@@ -713,6 +713,21 @@ export class RegistryJobModel extends BaseModel {
       LIMIT ${limit}`;
   }
 
+  /** Rate an ended run, or clear its rating with null. */
+  async setRating(
+    id: string,
+    rating: { value: 'up' | 'down'; note: string | null; at: Date } | null
+  ): Promise<RegistryJob> {
+    return this.db.registryJob.update({
+      where: { id },
+      data: {
+        rating: rating?.value ?? null,
+        ratingNote: rating?.note ?? null,
+        ratedAt: rating?.at ?? null,
+      },
+    });
+  }
+
   /** How long an agent's last finished runs took, in ms, newest first. */
   async recentDurations(
     workspaceId: string,

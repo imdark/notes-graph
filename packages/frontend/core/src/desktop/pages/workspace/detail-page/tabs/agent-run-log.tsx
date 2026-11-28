@@ -14,7 +14,9 @@ import {
   type RemoteQuestion,
   type RemoteSteer,
   type RunChanges,
+  type RunRating,
 } from '@notesgraph/core/modules/agents';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { WorkspaceService } from '@notesgraph/core/modules/workspace';
 import { useLiveData, useService } from '@notesgraph/infra';
 import clsx from 'clsx';
@@ -36,6 +38,7 @@ import { AgentRunChat } from './agent-run-chat';
 import { AgentRunDeploy } from './agent-run-deploy';
 import { AgentRunFix } from './agent-run-fix';
 import { AgentRunProject } from './agent-run-project';
+import { AgentRunRating } from './agent-run-rating';
 import { formatDuration } from './agent-run-row';
 import { AgentRunShare } from './agent-run-share';
 import { AgentRunSteer } from './agent-run-steer';
@@ -67,6 +70,8 @@ interface RunLogState {
   jobStatus: RemoteJob['status'] | null;
   /** Epoch seconds a queued remote run is held until (a session limit). */
   runAfter: number | null;
+  /** How the reader rated a remote run that ended; null for none yet. */
+  rating: RunRating | null;
 }
 
 const EMPTY: RunLogState = {
@@ -82,6 +87,7 @@ const EMPTY: RunLogState = {
   artifacts: [],
   jobStatus: null,
   runAfter: null,
+  rating: null,
 };
 
 /**
@@ -145,6 +151,7 @@ const useRunLog = (run: AgentRun | undefined): RunLogState => {
             artifacts: job.artifacts ?? prev.artifacts,
             jobStatus: job.status,
             runAfter: job.runAfter ?? null,
+            rating: job.rating ?? null,
           }));
         }
       })().catch(err => {
@@ -181,6 +188,7 @@ const useRunLog = (run: AgentRun | undefined): RunLogState => {
             artifacts: [],
             jobStatus: null,
             runAfter: null,
+            rating: null,
           });
         })
         .catch(() => {
@@ -217,6 +225,7 @@ const useRunLog = (run: AgentRun | undefined): RunLogState => {
       artifacts: [],
       jobStatus: null,
       runAfter: null,
+      rating: null,
     };
   }
   return state;
@@ -417,7 +426,11 @@ export const AgentRunLogDialog = ({
     artifacts,
     jobStatus,
     runAfter,
+    rating,
   } = useRunLog(run ?? undefined);
+  const ratingOn = useLiveData(
+    useService(FeatureFlagService).flags.enable_run_rating.$
+  );
   // For a chat about a run, that run: the chat goes on with its context.
   const parentRunId = run?.parentRunId;
   const parent = useLiveData(
@@ -698,6 +711,11 @@ export const AgentRunLogDialog = ({
                   onOpenRun={setFixRunId}
                 />
               </div>
+            ) : null}
+
+            {/* Only a device run lives on the server, so only it is rated. */}
+            {ratingOn && run?.remoteJobId && ended && !askRow && !loading ? (
+              <AgentRunRating jobId={run.remoteJobId} rating={rating} />
             ) : null}
 
             {canStop || canAllowAll ? (

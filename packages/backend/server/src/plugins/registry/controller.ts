@@ -695,6 +695,21 @@ export class RegistryController {
     return { job: await this.jobs.rerun(workspaceId, user.id, jobId) };
   }
 
+  /** Rate an ended run 👍 or 👎, with a note; only its starter may. */
+  @Post('/workspaces/:workspaceId/jobs/:jobId/rating')
+  async rateJob(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('jobId') jobId: string,
+    @Body() body: Record<string, unknown>
+  ) {
+    this.assertEnabled();
+    await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
+    return {
+      job: await this.jobs.rate(workspaceId, jobId, user.id, body ?? {}),
+    };
+  }
+
   /** A device's job runner: when it last asked for work, its build, its load. */
   @Get('/workspaces/:workspaceId/devices/:key/runner')
   async runnerStatus(

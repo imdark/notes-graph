@@ -563,6 +563,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_run_rating: {
+    commit: '',
+    category: 'notesgraph',
+    displayName: 'Rate agent runs',
+    description:
+      'An ended device run\u2019s log asks "How did this run go?" with Good and Not right, and a line on what was wrong. wf learn reads a Not right as a complaint about how agents work, next to re-runs and cancels.',
+    configurable: true,
+    defaultState: true,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

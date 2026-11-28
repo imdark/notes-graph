@@ -157,6 +157,11 @@ export interface JobDto {
    * Claims only, so a secret's value never sits in the job row.
    */
   secrets?: Record<string, string>;
+  /**
+   * How its starter rated the ended run: 'up' or 'down', with an optional
+   * note; null until they do.
+   */
+  rating: { value: 'up' | 'down'; note: string | null; at: number } | null;
   createdAt: number;
   startedAt: number | null;
   finishedAt: number | null;
@@ -301,6 +306,14 @@ export function toJobDto(
             .map(toSteerDto),
         }
       : {}),
+    rating:
+      (job.rating === 'up' || job.rating === 'down') && job.ratedAt
+        ? {
+            value: job.rating,
+            note: job.ratingNote ?? null,
+            at: job.ratedAt.getTime() / 1000,
+          }
+        : null,
     createdAt: job.createdAt.getTime() / 1000,
     startedAt: job.startedAt ? job.startedAt.getTime() / 1000 : null,
     finishedAt: job.finishedAt ? job.finishedAt.getTime() / 1000 : null,
@@ -417,6 +430,8 @@ const MAX_DETAIL = 200_000;
 const MAX_ANSWER = 20_000;
 const MAX_OPTIONS = 10;
 const MAX_OPTION = 500;
+/** Most of a rating's note kept: a sentence or two on what went wrong. */
+const MAX_RATING_NOTE = 2000;
 
 // The run's own tools only talk back to NotesGraph: naming the run or asking
 // the person something. A runner that still puts them to the user (one
@@ -1490,6 +1505,42 @@ export class RegistryJobService {
       throw new NotFound(`No job '${jobId}' in this workspace`);
     }
     return job;
+  }
+
+  /**
+   * Its starter rates an ended run: 'up' or 'down' with an optional note
+   * on what was wrong, or null to take the rating back. wf learn counts a
+   * 'down' as a complaint, next to re-runs and cancels.
+   */
+  async rate(
+    workspaceId: string,
+    jobId: string,
+    userId: string,
+    body: Record<string, unknown>
+  ): Promise<JobDto> {
+    const job = await this.runningJob(workspaceId, jobId);
+    if (job.createdBy && job.createdBy !== userId) {
+      throw new ActionForbidden(
+        'Only the person who started this run can rate it.'
+      );
+    }
+    if (!(JOB_TERMINAL as readonly string[]).includes(job.status)) {
+      throw new BadRequest('A run is rated once it has ended.');
+    }
+    const value = body.rating;
+    if (value !== 'up' && value !== 'down' && value !== null) {
+      throw new BadRequest("rating must be 'up', 'down' or null");
+    }
+    const note =
+      value && typeof body.note === 'string'
+        ? body.note.trim().slice(0, MAX_RATING_NOTE) || null
+        : null;
+    const rated = await this.models.registryJob.setRating(
+      job.id,
+      value ? { value, note, at: new Date() } : null
+    );
+    this.logger.log(`job ${jobId} rated ${value ?? '(cleared)'}`);
+    return toJobDto(rated);
   }
 
   /** A runner asks the person who started the job something, and waits. */

@@ -221,6 +221,7 @@ export {
   type RemoteQuestion,
   type RemoteSteer,
   RESEARCH_MODEL,
+  type RunRating,
   type RunShare,
   savedPlacement,
   type SharedRun,

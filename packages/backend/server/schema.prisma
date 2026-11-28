@@ -1870,6 +1870,11 @@ model RegistryJob {
   /// the runner resumes that run's session in the worktree it left. Queued
   /// on the same device, since only that device has the run's files.
   continues      String?   @db.VarChar
+  /// How the person who started the run rated it once it ended: 'up' or
+  /// 'down', with what they said. wf learn reads a 'down' as a complaint.
+  rating         String?   @db.VarChar
+  ratingNote     String?   @map("rating_note") @db.Text
+  ratedAt        DateTime? @map("rated_at") @db.Timestamptz(3)
   startedAt      DateTime? @map("started_at") @db.Timestamptz(3)
   finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
