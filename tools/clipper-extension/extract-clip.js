@@ -121,13 +121,49 @@ function extractClip() {
   );
 
   // ---- text ----
+  function textOf(sel) {
+    const el = document.querySelector(sel);
+    return el ? (el.innerText || el.textContent || '').trim() : '';
+  }
+  const host = location.hostname.replace(/^(www|m|music)\./, '');
   const titleEl = document.querySelector('title');
-  const title = (
-    meta('meta[property="og:title"]') ||
-    (titleEl && titleEl.textContent) ||
-    document.title ||
-    ''
-  )
+  // A tab's title, without the unread count sites put in front: "(12) Title".
+  const tabTitle = ((titleEl && titleEl.textContent) || document.title || '')
+    .replace(/^\s*\(\d+\+?\)\s*/, '')
+    .trim();
+
+  // What the page is about, where the site's own title says something else.
+  let ownTitle = '';
+  if (host === 'youtube.com') {
+    // The video's title. og:title is left over from the first page this tab
+    // loaded (YouTube swaps pages without reloading), often just "YouTube".
+    ownTitle =
+      textOf('ytd-watch-metadata h1') ||
+      (tabTitle.endsWith(' - YouTube')
+        ? tabTitle.slice(0, -' - YouTube'.length)
+        : '');
+  } else if (host === 'linkedin.com') {
+    // A post has no title (the tab says "Post | LinkedIn"): its first line.
+    const post =
+      textOf('[data-testid="expandable-text-box"]') ||
+      textOf('.update-components-text') ||
+      textOf('.feed-shared-update-v2__description');
+    const line = post
+      .split('\n')
+      .map(function (s) {
+        return s.replace(/\s+/g, ' ').trim();
+      })
+      .find(Boolean);
+    if (line) {
+      const MAX_TITLE = 120;
+      ownTitle =
+        line.length <= MAX_TITLE
+          ? line
+          : line.slice(0, MAX_TITLE).replace(/\s+\S*$/, '') + '…';
+    }
+  }
+
+  const title = (ownTitle || meta('meta[property="og:title"]') || tabTitle)
     .replace(/\s+/g, ' ')
     .trim();
 
