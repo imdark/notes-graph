@@ -54,6 +54,7 @@ import { SessionModel } from './session';
 import { UserModel } from './user';
 import { UserDocModel } from './user-doc';
 import { UserFeatureModel } from './user-feature';
+import { UserPushLogModel } from './user-push-log';
 import { UserPushTokenModel } from './user-push-token';
 import { UserSettingsModel } from './user-settings';
 import { VerificationTokenModel } from './verification-token';
@@ -107,6 +108,7 @@ const MODELS = {
   registryJob: RegistryJobModel,
   registryJobShare: RegistryJobShareModel,
   userPushToken: UserPushTokenModel,
+  userPushLog: UserPushLogModel,
   monitor: MonitorModel,
   monitoringAgent: MonitoringAgentModel,
   workspaceSecret: WorkspaceSecretModel,
@@ -208,6 +210,7 @@ export * from './session';
 export * from './user';
 export * from './user-doc';
 export * from './user-feature';
+export * from './user-push-log';
 export * from './user-push-token';
 export * from './user-settings';
 export * from './verification-token';

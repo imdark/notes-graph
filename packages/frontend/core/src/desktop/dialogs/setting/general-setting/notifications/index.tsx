@@ -8,11 +8,13 @@ import {
   type UserSettings,
   UserSettingsService,
 } from '@notesgraph/core/modules/cloud';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { UserFriendlyError } from '@notesgraph/error';
 import { useI18n } from '@notesgraph/i18n';
 import { useLiveData, useService } from '@notesgraph/infra';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { PhoneNotificationSettings } from './phone';
 import * as styles from './style.css';
 
 export const NotificationSettings = () => {
@@ -24,6 +26,9 @@ export const NotificationSettings = () => {
   }, [userSettingsService]);
 
   const userSettings = useLiveData(userSettingsService.userSettings$);
+  const pushPolicyOn = useLiveData(
+    useService(FeatureFlagService).flags.enable_push_policy.$
+  );
   const [isMutating, setIsMutating] = useState(false);
   const error = useLiveData(userSettingsService.error$);
   const errorMessage = useMemo(() => {
@@ -117,6 +122,7 @@ export const NotificationSettings = () => {
           />
         </SettingRow>
       </SettingWrapper>
+      {pushPolicyOn && <PhoneNotificationSettings />}
     </>
   );
 };

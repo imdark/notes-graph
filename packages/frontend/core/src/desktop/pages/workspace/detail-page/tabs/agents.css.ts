@@ -341,6 +341,37 @@ export const projectSelect = style({
   },
 });
 
+/** Good / Not right under an ended run; wraps under each other on a phone. */
+export const ratingRow = style({
+  display: 'flex',
+  alignItems: 'center',
+  flexWrap: 'wrap',
+  gap: 8,
+});
+
+/** The rating's question and label: secondary text, readable as a label. */
+export const ratingLabel = style({
+  fontSize: cssVar('fontSm'),
+  color: cssVarV2('text/secondary'),
+});
+
+export const ratingForm = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 6,
+});
+
+/** The note on a Not right: the same box as the project picker, two lines tall. */
+export const ratingNote = style([
+  projectSelect,
+  {
+    width: '100%',
+    resize: 'vertical',
+    fontSize: cssVar('fontSm'),
+    lineHeight: 1.5,
+  },
+]);
+
 export const attachCommand = style({
   fontFamily: cssVar('fontMonoFamily'),
   fontSize: cssVar('fontXs'),

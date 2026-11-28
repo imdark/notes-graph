@@ -19,9 +19,16 @@ export interface MemoryFact {
   date: string | null;
 }
 
+/**
+ * Where a fact came from: the user said it (an answer, their own words), or
+ * the agent worked it out. Written into the date, "(as of 2026-11-28, said)".
+ */
+export type FactSource = 'said' | 'inferred';
+
 export interface MemoryOp {
   subject: string;
   fact: string;
+  source?: FactSource;
 }
 
 export interface MemoryOps {
@@ -60,7 +67,8 @@ export interface LessonOp {
 const APPLIES_TO = /^applies\s+(?:to|when)\s*:\s*(.*)$/i;
 const MAX_LESSON_OPS = 10;
 
-const AS_OF = /\s*\(as of (\d{4}-\d{2}-\d{2})\)\s*\.?\s*$/i;
+const AS_OF =
+  /\s*\(as of (\d{4}-\d{2}-\d{2})(?:,\s*(?:said|inferred))?\)\s*\.?\s*$/i;
 const LIST_MARKER = /^(?:[-*+]|\d+[.)])\s+(?:\[[ xX-]\]\s+)?/;
 const STAMP = /^>\s*Edited via MCP by /;
 const ONLY_LINK = /^\[[^\]]*\]\([^)]*\)$/;
@@ -145,6 +153,9 @@ export function parseExtraction(
       .map(item => ({
         subject: oneLine(item?.subject, MAX_SUBJECT),
         fact: oneLine(item?.fact, MAX_FACT),
+        ...(item?.source === 'said' || item?.source === 'inferred'
+          ? { source: item.source as FactSource }
+          : {}),
       }))
       .filter(
         op =>
@@ -248,6 +259,99 @@ export function groupBySubject(
   ops.delete.forEach(op => add(op, 'delete'));
   ops.create.forEach(op => add(op, 'create'));
   return groups;
+}
+
+/** A new fact as written: dated today, with where it came from when known. */
+export function datedFact(op: MemoryOp, today: string): string {
+  if (AS_OF.test(op.fact)) return op.fact;
+  const text = op.fact.replace(/[\s.]+$/, '');
+  return `${text} (as of ${today}${op.source ? `, ${op.source}` : ''})`;
+}
+
+/**
+ * Whether an extraction's deletes for one note look like erosion rather
+ * than correction: two or more facts more deleted than created, or more
+ * than half of what the note holds. A correction deletes one wording and
+ * creates the next; a model that empties a note is wrong, not tidy.
+ * Adapted from LifeOS's MemoryWriter (EROSION_LIMIT = 2).
+ */
+export function erodes(
+  noteFacts: number,
+  deletes: number,
+  creates: number
+): boolean {
+  if (deletes === 0) return false;
+  return deletes - creates >= 2 || deletes > noteFacts / 2;
+}
+
+/** Facts with these many words or fewer are too short to be judged a repeat by overlap. */
+const MIN_OVERLAP_WORDS = 4;
+
+/**
+ * Whether `a` says nothing that `b` doesn't: the same once dates and markup
+ * are set aside, or all of its words are in `b` with `b` the longer.
+ */
+function coveredBy(a: string, b: string, subject: string): boolean {
+  const ka = factKey(a, subject);
+  const kb = factKey(b, subject);
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+  if (kb.length <= ka.length) return false;
+  if (kb.startsWith(ka)) return true;
+  const wa = words(ka);
+  if (wa.size < MIN_OVERLAP_WORDS) return false;
+  const wb = words(kb);
+  return [...wa].every(word => wb.has(word));
+}
+
+/**
+ * A subject note with its repeated facts merged: a fact another line says
+ * in full (the same wording with another date, or a shorter version of a
+ * longer line) is dropped, keeping the fuller one, and of two equal ones
+ * the newer. Nothing is reworded, and no more than half of the note's facts
+ * go in one pass, so a bad match can't empty it.
+ */
+export function consolidateFacts(
+  markdown: string,
+  subject: string
+): { markdown: string; merged: number } {
+  const lines = markdown.split('\n');
+  const facts = lines
+    .map((line, index) => {
+      const text = factFromLine(line);
+      return text ? { index, text, date: AS_OF.exec(text)?.[1] ?? '' } : null;
+    })
+    .filter(
+      (fact): fact is { index: number; text: string; date: string } => !!fact
+    );
+  const drop = new Set<number>();
+  // Drops judged by overlap rather than by equal wording: the risky kind.
+  let overlaps = 0;
+  for (const fact of facts) {
+    for (const other of facts) {
+      if (other === fact || drop.has(other.index)) continue;
+      if (!coveredBy(fact.text, other.text, subject)) continue;
+      // Two of the same: the newer stays (the later line on a tie).
+      const same = factKey(fact.text, subject) === factKey(other.text, subject);
+      if (
+        same &&
+        (fact.date > other.date ||
+          (fact.date === other.date && fact.index > other.index))
+      ) {
+        continue;
+      }
+      drop.add(fact.index);
+      if (!same) overlaps++;
+      break;
+    }
+  }
+  if (!drop.size || overlaps > facts.length / 2) {
+    return { markdown, merged: 0 };
+  }
+  return {
+    markdown: lines.filter((_, index) => !drop.has(index)).join('\n'),
+    merged: drop.size,
+  };
 }
 
 /**

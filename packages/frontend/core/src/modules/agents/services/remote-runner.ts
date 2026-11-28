@@ -306,6 +306,16 @@ export interface RemoteJob {
    * recorded nothing (an older runner). Single-job reads only.
    */
   changes?: RunChanges | null;
+  /** How its starter rated the ended run; null or absent until they do. */
+  rating?: RunRating | null;
+}
+
+/** A 👍 or 👎 on an ended run, with what was wrong. */
+export interface RunRating {
+  value: 'up' | 'down';
+  note: string | null;
+  /** Epoch seconds. */
+  at: number;
 }
 
 /**
@@ -1019,6 +1029,20 @@ export class RemoteAgentRunnerService extends Service {
       { method: 'POST', body: JSON.stringify({ text }) }
     );
     return data.steer;
+  }
+
+  /** Rate an ended run, or take the rating back with null; only its starter may. */
+  async rate(
+    workspaceId: string,
+    jobId: string,
+    rating: 'up' | 'down' | null,
+    note?: string
+  ): Promise<RemoteJob> {
+    const data = await this.json<{ job: RemoteJob }>(
+      `${this.base(workspaceId)}/jobs/${encodeURIComponent(jobId)}/rating`,
+      { method: 'POST', body: JSON.stringify({ rating, note }) }
+    );
+    return data.job;
   }
 
   async cancel(workspaceId: string, jobId: string): Promise<void> {

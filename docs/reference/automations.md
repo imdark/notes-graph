@@ -45,6 +45,31 @@ cannot shadow them.
 Because the token acts as the creator, only workspace admins may write
 automations, and a run can do nothing its creator could not.
 
+## Asking before a step that sends, spends or deploys
+
+- `await notesgraph.approve(text, {detail?})`: put an Approve / Deny
+  question on this run and wait. True only when the answer is Approve; a
+  Deny or a typed reply is false. The decision goes to the run's log.
+- `await notesgraph.ask(text, {options?, detail?})`: any question; returns
+  the answer as text.
+
+The question is the run's own (`POST /api/registry/.../jobs/:jobId/questions`,
+the job id comes with the run), so it shows under Needs you on the Agents
+page and goes to the creator's phone, and only the creator can answer it.
+The wait counts against the run's time limit (at most 15 minutes), so give
+an automation that asks some room; a run cancelled or timed out while
+waiting throws. Adapted from LifeOS's human-approval workflow step
+(danielmiessler/LifeOS `LIFEOS/WORKFLOWS/engine/human.ts`).
+
+```js
+const invoice = await buildInvoice();
+if (await notesgraph.approve(`Email invoice ${invoice.id} to ${invoice.to}?`)) {
+  await sendInvoice(invoice);
+}
+```
+
+This is the cloud runner's helper; code run by a wf device doesn't have it.
+
 ## Calling other automations
 
 `notesgraph.automations` lets one automation run another, so small ones

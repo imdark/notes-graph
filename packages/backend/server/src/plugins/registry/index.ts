@@ -13,6 +13,7 @@ import { AgentRules } from './agent-rules';
 import { RegistryController } from './controller';
 import { RegistryHealthService } from './health';
 import { JobGates } from './job-gates';
+import { JobWatchCron } from './job-watch';
 import { RegistryJobService } from './jobs';
 import { MonitoringAgentService } from './monitoring-agent';
 import { AgentPushService } from './push';
@@ -57,6 +58,7 @@ import { TerminalSessionService } from './terminal-sessions';
     TerminalGateway,
     ReleaseService,
     ReleaseCronJobs,
+    JobWatchCron,
   ],
   controllers: [
     RegistryController,
