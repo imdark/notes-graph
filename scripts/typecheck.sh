@@ -14,8 +14,14 @@
 # with origin/main, plus uncommitted and untracked files) fail the check. Main
 # carries some errors of its own; those are counted but not listed.
 #
-# In a fresh worktree the referenced projects have no dist/*.d.ts yet (tsc
-# reports TS6305); the script then builds them once with `tsc -b` and retries.
+# Before checking, the projects the tsconfig references are brought up to date
+# with `tsc -b` (their dist/*.d.ts is what the check reads). That takes about
+# 30 s in a fresh worktree and a few seconds after. The target itself is not
+# built: `tsc -b` on it would emit its JS and then check it a second time.
+#
+# tsc on packages/frontend/core peaks at about 2.5-3 GB. Under a smaller
+# memory limit (a container's cgroup) it does not fail, it crawls, so the
+# script warns up front when it sees one.
 set -uo pipefail
 cd "$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -40,13 +46,26 @@ fi
 log="$(mktemp -t ng-tsc.XXXXXX)"
 trap 'rm -f "$log" "$log.changed"' EXIT
 
+limit_file=/sys/fs/cgroup/memory.max
+[ -r "$limit_file" ] || limit_file=/sys/fs/cgroup/memory/memory.limit_in_bytes
+if [ -r "$limit_file" ]; then
+  limit="$(cat "$limit_file")"
+  if [ "$limit" != max ] && [ "$limit" -lt $((4 * 1024 * 1024 * 1024)) ] 2>/dev/null; then
+    echo "warning: memory limit is $((limit / 1024 / 1024)) MB; tsc on a large package (core: ~3 GB) will crawl or be killed. Raise the limit; NODE_OPTIONS can't help." >&2
+  fi
+fi
+
+refs="$(node scripts/lib/tsconfig-references.mjs "$tsconfig")" || exit 2
+if [ -n "$refs" ]; then
+  # Word splitting is wanted: one tsconfig path per line, none with spaces.
+  # shellcheck disable=SC2086
+  npx tsc -b $refs >/dev/null 2>&1 || true
+fi
+
 npx tsc --noEmit -p "$tsconfig" >"$log" 2>&1
 rc=$?
 if grep -q 'error TS6305' "$log"; then
-  echo "building referenced projects first (tsc -b $tsconfig)..."
-  npx tsc -b "$tsconfig" >/dev/null 2>&1
-  npx tsc --noEmit -p "$tsconfig" >"$log" 2>&1
-  rc=$?
+  echo "a referenced project did not build; see: npx tsc -b $(printf '%s ' $refs)" >&2
 fi
 
 errors="$(grep -c 'error TS' "$log" || true)"
