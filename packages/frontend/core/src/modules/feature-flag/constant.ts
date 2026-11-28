@@ -555,7 +555,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_move_run_to_cloud: {
-    commit: '',
+    commit: 'c63f2516ddf7d19058457b7b64368495069cb557',
     category: 'notesgraph',
     displayName: 'Continue a device run in the cloud',
     description:
