@@ -11,6 +11,11 @@ vi.mock('@notesgraph/core/blocksuite/manager/store', () => ({
     config: { init: () => ({ value: { get: () => [] } }) },
   }),
 }));
+// Players for clipped video have their own tests (playable-video.spec.ts).
+vi.mock('../utils/playable-video', () => ({
+  addPlayableVideos: async () => [],
+  isPlayableMedia: () => false,
+}));
 vi.mock('../../doc', () => ({ DocsService: class DocsService {} }));
 vi.mock('../../workspace', () => ({
   getNotesGraphWorkspaceSchema: () => ({}),
