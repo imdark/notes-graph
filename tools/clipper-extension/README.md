@@ -14,7 +14,10 @@ browser session**, so it captures content on sites a server crawler can't reach
    to be read.
 2. Meanwhile `extract-clip.js` reads the live DOM (title, `<article>/<main>`
    text, og + in-page images, direct `<video>` sources). Injected as a plain
-   content script — no page-CSP exceptions needed.
+   content script — no page-CSP exceptions needed. The note's title is the
+   page's `og:title`, else the tab's title without its unread count; on
+   YouTube it is the video's title and on a LinkedIn post the post's first
+   line, since those sites' own titles say "YouTube" and "Post | LinkedIn".
 3. `background.js` fetches each image **in the page** (so your cookies/referer
    apply), turns them into data URLs, builds a markdown body that references
    them, and posts the full

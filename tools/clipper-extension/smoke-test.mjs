@@ -243,3 +243,63 @@ got = await requestYoutubeVideo(ask, server.io);
 assert.deepStrictEqual(got, { reason: 'Failed to fetch' });
 
 console.log('youtube-video smoke test: PASS');
+
+// ---- extract-clip.js: the note's title on YouTube and LinkedIn ----
+const titleOf = (url, html) => withPage(url, html, () => extractClip().title);
+
+// YouTube: the video's title, not the stale og:title or the unread count.
+assert.strictEqual(
+  titleOf(
+    'https://www.youtube.com/watch?v=Y0lC16cDOek',
+    `<head><title>(661) A video about things - YouTube</title>
+      <meta property="og:title" content="YouTube" /></head>
+     <body><ytd-watch-metadata><h1>A video about things</h1></ytd-watch-metadata></body>`
+  ),
+  'A video about things'
+);
+// Before the title has rendered: the tab's title, cleaned up.
+assert.strictEqual(
+  titleOf(
+    'https://www.youtube.com/watch?v=Y0lC16cDOek',
+    `<head><title>(661) A video about things - YouTube</title>
+      <meta property="og:title" content="YouTube" /></head><body></body>`
+  ),
+  'A video about things'
+);
+
+// LinkedIn: the post's first line, cut at a word when it runs long.
+assert.strictEqual(
+  titleOf(
+    'https://www.linkedin.com/posts/someone_activity-1',
+    `<head><title>(3) Post | LinkedIn</title></head>
+     <body><main><div data-testid="expandable-text-box">Headsets need apps that solve real problems.
+
+My bet: glasses win.</div></main></body>`
+  ),
+  'Headsets need apps that solve real problems.'
+);
+const longLine = 'word '.repeat(40).trim();
+const longTitle = titleOf(
+  'https://www.linkedin.com/posts/someone_activity-1',
+  `<head><title>Post | LinkedIn</title></head>
+   <body><div data-testid="expandable-text-box">${longLine}</div></body>`
+);
+assert.ok(longTitle.length <= 121 && longTitle.endsWith('word…'), longTitle);
+// A LinkedIn page that isn't a post keeps its tab title, without the count.
+assert.strictEqual(
+  titleOf(
+    'https://www.linkedin.com/in/someone/',
+    `<head><title>(3) Someone | LinkedIn</title></head><body></body>`
+  ),
+  'Someone | LinkedIn'
+);
+// Other sites are unchanged: og:title first.
+assert.strictEqual(
+  titleOf(
+    'https://example.com/a',
+    `<head><title>tab</title><meta property="og:title" content="An article" /></head><body></body>`
+  ),
+  'An article'
+);
+
+console.log('clip title smoke test: PASS');
