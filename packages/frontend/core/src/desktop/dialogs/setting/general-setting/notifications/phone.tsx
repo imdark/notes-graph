@@ -105,20 +105,21 @@ export const PhoneNotificationSettings = () => {
   const quiet = policy.quietHours ?? null;
   const disabled = load.state !== 'ready' || saving;
 
-  const setQuiet = (on: boolean) =>
+  const setQuiet = (on: boolean) => {
     save({
       ...policy,
       quietHours: on
         ? { start: '22:00', end: '07:00', timeZone: localZone() }
         : null,
-    });
+    }).catch(console.error);
+  };
 
   const setQuietTime = (field: 'start' | 'end', value: string) => {
     if (!quiet || !/^\d\d:\d\d$/.test(value) || quiet[field] === value) return;
     save({
       ...policy,
       quietHours: { ...quiet, [field]: value, timeZone: localZone() },
-    });
+    }).catch(console.error);
   };
 
   const saveLimit = () => {
@@ -131,14 +132,14 @@ export const PhoneNotificationSettings = () => {
       return;
     }
     if (value === (policy.dailyLimit ?? 0)) return;
-    save({ ...policy, dailyLimit: value });
+    save({ ...policy, dailyLimit: value }).catch(console.error);
   };
 
   return (
     <SettingWrapper title="Phone notifications">
       {load.state === 'error' && (
         <div className={styles.errorMessage}>
-          Couldn't load your phone notification settings: {load.message}
+          Couldn&apos;t load your phone notification settings: {load.message}
         </div>
       )}
       <SettingRow

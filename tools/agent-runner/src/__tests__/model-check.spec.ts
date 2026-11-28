@@ -3,12 +3,19 @@ import { describe, expect, test } from 'vitest';
 import { billingDrift, modelDrift } from '../model-check';
 import { Narrator } from '../narrate';
 
-const route = { model: 'opus', effort: 'high' as const, fallbackModel: 'sonnet' };
+const route = {
+  model: 'opus',
+  effort: 'high' as const,
+  fallbackModel: 'sonnet',
+};
 
 describe('model check', () => {
   test('a run on its routed model says nothing', () => {
     expect(
-      modelDrift(route, 'claude-opus-5-5', ['claude-opus-5-5', 'claude-haiku-5-5'])
+      modelDrift(route, 'claude-opus-5-5', [
+        'claude-opus-5-5',
+        'claude-haiku-5-5',
+      ])
     ).toBeNull();
   });
 
@@ -20,14 +27,19 @@ describe('model check', () => {
 
   test('a run whose answers all came from the fallback is named', () => {
     expect(
-      modelDrift(route, 'claude-opus-5-5', ['claude-sonnet-5-5', 'claude-haiku-5-5'])
+      modelDrift(route, 'claude-opus-5-5', [
+        'claude-sonnet-5-5',
+        'claude-haiku-5-5',
+      ])
     ).toBe(
       'this run was routed to opus, but every answer came from claude-sonnet-5-5 (its fallback).'
     );
   });
 
   test("haiku's background use alone is not drift", () => {
-    expect(modelDrift(route, 'claude-opus-5-5', ['claude-haiku-5-5'])).toBeNull();
+    expect(
+      modelDrift(route, 'claude-opus-5-5', ['claude-haiku-5-5'])
+    ).toBeNull();
     expect(
       modelDrift({ model: 'haiku', effort: 'low' }, 'claude-haiku-5-5', [
         'claude-haiku-5-5',

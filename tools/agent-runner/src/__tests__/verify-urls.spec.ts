@@ -54,6 +54,12 @@ describe('verify urls', () => {
     expect(normalize('It’s  “BIG” — really')).toBe(`it's "big" - really`);
   });
 
+  test('an escaped entity reads as the entity, not as what it stands for', () => {
+    expect(visibleText('<p>Write &amp;lt;br&amp;gt; or &amp;quot;</p>')).toBe(
+      'Write &lt;br&gt; or &quot;'
+    );
+  });
+
   test('a phrase in the page text supports the claim, case and quotes aside', () => {
     expect(
       judge(

@@ -79,7 +79,10 @@ const commandOf = (input: unknown) => {
 };
 
 const fileOf = (input: unknown) => {
-  const fields = (input ?? {}) as { file_path?: unknown; notebook_path?: unknown };
+  const fields = (input ?? {}) as {
+    file_path?: unknown;
+    notebook_path?: unknown;
+  };
   const path = fields.file_path ?? fields.notebook_path;
   return typeof path === 'string' ? path : '';
 };
@@ -87,7 +90,10 @@ const fileOf = (input: unknown) => {
 const responseText = (response: unknown): string => {
   if (typeof response === 'string') return response;
   if (response && typeof response === 'object') {
-    const { stdout, stderr } = response as { stdout?: unknown; stderr?: unknown };
+    const { stdout, stderr } = response as {
+      stdout?: unknown;
+      stderr?: unknown;
+    };
     if (typeof stdout === 'string' || typeof stderr === 'string') {
       return `${stdout ?? ''}\n${stderr ?? ''}`;
     }
@@ -155,10 +161,11 @@ export class VerifyGate {
       ) {
         this.editedSinceCheck = null;
       }
-    } else if (CHECK_TOOL.test(tool)) {
-      if (!FAILED_OUTPUT.test(responseText(input.tool_response))) {
-        this.editedSinceCheck = null;
-      }
+    } else if (
+      CHECK_TOOL.test(tool) &&
+      !FAILED_OUTPUT.test(responseText(input.tool_response))
+    ) {
+      this.editedSinceCheck = null;
     }
     // A subagent's calls don't say how the main run's last step went.
     if (!input.agent_id) this.lastFailure = null;
@@ -173,7 +180,7 @@ export class VerifyGate {
       return {};
     }
     // The run was stopped from NotesGraph; that is not the model's to fix.
-    if (/^Stop:/.test(input.error)) return {};
+    if (input.error.startsWith('Stop:')) return {};
     this.lastFailure = { tool: input.tool_name, error: input.error };
     return {};
   };

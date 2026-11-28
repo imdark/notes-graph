@@ -43,20 +43,23 @@ const MAX_BYTES = 3_000_000;
 const MAX_REDIRECTS = 5;
 const TIMEOUT_MS = 15_000;
 
-/** The text a reader sees: no scripts, styles, tags or entities. */
+/**
+ * The text a reader sees: no scripts, styles, tags or entities. `&amp;` is
+ * decoded last, so `&amp;lt;` reads as `&lt;` and isn't decoded twice.
+ */
 export function visibleText(html: string): string {
   return html
     .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1\s*>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;|&#160;/gi, ' ')
-    .replace(/&amp;/gi, '&')
     .replace(/&quot;|&#34;/gi, '"')
     .replace(/&#39;|&apos;|&rsquo;|&lsquo;/gi, "'")
     .replace(/&ldquo;|&rdquo;/gi, '"')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&mdash;|&ndash;/gi, '-')
+    .replace(/&amp;/gi, '&')
     .replace(/\s+/g, ' ')
     .trim();
 }

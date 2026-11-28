@@ -746,8 +746,10 @@ export class RegistryJobModel extends BaseModel {
       orderBy: { finishedAt: 'desc' },
       take: limit,
     });
-    return rows.map(
-      row => row.finishedAt!.getTime() - row.startedAt!.getTime()
+    return rows.flatMap(({ startedAt, finishedAt }) =>
+      startedAt && finishedAt
+        ? [finishedAt.getTime() - startedAt.getTime()]
+        : []
     );
   }
 

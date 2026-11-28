@@ -16,7 +16,12 @@ function gate() {
   const hooks = g.hooks()!;
   const call = (cb: HookCallback, input: HookInput) =>
     cb(input, undefined, { signal: new AbortController().signal });
-  const ok = (tool: string, input: unknown, response: unknown = '', sub = false) =>
+  const ok = (
+    tool: string,
+    input: unknown,
+    response: unknown = '',
+    sub = false
+  ) =>
     call(hooks.PostToolUse![0].hooks[0], {
       ...base,
       ...(sub ? { agent_id: 'a1' } : {}),
@@ -49,7 +54,9 @@ function gate() {
 describe('verify gate', () => {
   test('knows a check command and a code file', () => {
     expect(isCheckCommand('npx vitest run tools/agent-runner')).toBe(true);
-    expect(isCheckCommand('scripts/typecheck.sh --changed packages/x')).toBe(true);
+    expect(isCheckCommand('scripts/typecheck.sh --changed packages/x')).toBe(
+      true
+    );
     expect(isCheckCommand('yarn test')).toBe(true);
     expect(isCheckCommand('cargo test -p y-octo')).toBe(true);
     expect(isCheckCommand('git status')).toBe(false);
@@ -68,7 +75,11 @@ describe('verify gate', () => {
 
   test('code edited with no passing check since is sent back once, then marked unverified', async () => {
     const { g, ok, stop } = gate();
-    await ok('Bash', { command: 'npx vitest run' }, { stdout: 'Tests 3 passed' });
+    await ok(
+      'Bash',
+      { command: 'npx vitest run' },
+      { stdout: 'Tests 3 passed' }
+    );
     await ok('Edit', { file_path: '/work/repo/src/a.ts' });
     const first = await stop();
     expect(first.decision).toBe('block');
@@ -80,9 +91,13 @@ describe('verify gate', () => {
   test('a passing check after the last edit clears it', async () => {
     const { g, ok, stop } = gate();
     await ok('Write', { file_path: '/work/repo/src/a.ts', content: 'x' });
-    await ok('Bash', { command: 'scripts/typecheck.sh packages/x' }, {
-      stdout: 'typecheck OK: packages/x (0 errors)',
-    });
+    await ok(
+      'Bash',
+      { command: 'scripts/typecheck.sh packages/x' },
+      {
+        stdout: 'typecheck OK: packages/x (0 errors)',
+      }
+    );
     expect(await stop()).toEqual({});
     expect(g.unverified).toBeNull();
   });
@@ -90,9 +105,13 @@ describe('verify gate', () => {
   test('a check that printed failures does not count, even with exit 0', async () => {
     const { ok, stop } = gate();
     await ok('Edit', { file_path: '/work/repo/src/a.ts' });
-    await ok('Bash', { command: 'npx vitest run 2>&1 | tail -5' }, {
-      stdout: ' FAIL  src/a.spec.ts\n Tests  1 failed | 4 passed',
-    });
+    await ok(
+      'Bash',
+      { command: 'npx vitest run 2>&1 | tail -5' },
+      {
+        stdout: ' FAIL  src/a.spec.ts\n Tests  1 failed | 4 passed',
+      }
+    );
     expect((await stop()).decision).toBe('block');
   });
 
@@ -109,7 +128,11 @@ describe('verify gate', () => {
     expect(await lookup.stop()).toEqual({});
 
     const write = gate();
-    await write.fail('mcp__notesgraph__update_block', { docId: 'd' }, 'HTTP 500');
+    await write.fail(
+      'mcp__notesgraph__update_block',
+      { docId: 'd' },
+      'HTTP 500'
+    );
     const out = await write.stop();
     expect(out.decision).toBe('block');
     expect(out.reason).toContain('update_block');
@@ -132,7 +155,9 @@ describe('verify gate', () => {
   test('an honest "not verified" answer is not sent back', async () => {
     const { g, ok, stop } = gate();
     await ok('Edit', { file_path: '/work/repo/src/a.ts' });
-    expect(await stop("Built it. Not verified: there's no docker here.")).toEqual({});
+    expect(
+      await stop("Built it. Not verified: there's no docker here.")
+    ).toEqual({});
     expect(g.unverified).toContain('src/a.ts');
   });
 
