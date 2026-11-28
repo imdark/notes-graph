@@ -183,6 +183,7 @@ export const Component = () => {
       .fillClippedDoc(pendingDoc.workspace, pendingDoc.docId, fullInput)
       .then(handleSuccess)
       .catch(err => {
+        console.error('Filling the clipped note failed', err);
         setImportingError(err);
         setImporting(false);
       });

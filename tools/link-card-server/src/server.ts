@@ -18,8 +18,12 @@ import { ImapFlow } from 'imapflow';
 import { NewsFeedCache } from './news-feed';
 import {
   DEFAULT_MAX_VIDEO_BYTES,
+  type DownloadedVideo,
   downloadYoutubeVideo,
+  startVideoJob,
+  takeVideoJob,
   VideoDownloadError,
+  videoJob,
 } from './youtube-video';
 
 const PORT = Number(process.env.PORT ?? 8088);
@@ -110,6 +114,22 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown) {
     ...CORS,
   });
   res.end(JSON.stringify(body));
+}
+
+/** Streams a downloaded video back, then removes it. The title rides in a header. */
+function sendVideo(res: http.ServerResponse, video: DownloadedVideo) {
+  res.writeHead(200, {
+    'content-type': 'video/mp4',
+    'content-length': String(video.size),
+    'cache-control': 'no-store',
+    'x-video-title': encodeURIComponent(video.title),
+    'Access-Control-Expose-Headers': 'x-video-title',
+    ...CORS,
+  });
+  const stream = createReadStream(video.path);
+  stream.on('close', () => void video.cleanup());
+  stream.on('error', () => res.destroy());
+  stream.pipe(res);
 }
 
 /** Build the link-preview payload NotesGraph expects (images[0] -> bookmark image). */
@@ -469,18 +489,66 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
         sendJson(res, status, { error: (err as Error).message });
         return;
       }
-      res.writeHead(200, {
-        'content-type': 'video/mp4',
-        'content-length': String(video.size),
-        'cache-control': 'no-store',
-        'x-video-title': encodeURIComponent(video.title),
-        'Access-Control-Expose-Headers': 'x-video-title',
-        ...CORS,
-      });
-      const stream = createReadStream(video.path);
-      stream.on('close', () => void video.cleanup());
-      stream.on('error', () => res.destroy());
-      stream.pipe(res);
+      sendVideo(res, video);
+      return;
+    }
+
+    // The same download as a job, for the web clipper: it sends the YouTube
+    // cookies of the browser the video is open in (YouTube refuses this
+    // server's address unless signed in), and it cannot wait on one long
+    // request. Start, ask until done, then fetch the file once.
+    if (path === '/clip/video/jobs' && req.method === 'POST') {
+      let body: { url?: unknown; maxBytes?: unknown; cookies?: unknown };
+      try {
+        body = JSON.parse((await readBody(req)) || '{}');
+      } catch {
+        sendJson(res, 400, { error: 'Invalid JSON body' });
+        return;
+      }
+      const url = typeof body.url === 'string' ? body.url : null;
+      if (!isHttpUrl(url)) {
+        sendJson(res, 400, { error: 'Invalid or missing "url"' });
+        return;
+      }
+      const requested = Number(body.maxBytes);
+      const maxBytes =
+        Number.isFinite(requested) && requested > 0
+          ? Math.min(requested, DEFAULT_MAX_VIDEO_BYTES)
+          : DEFAULT_MAX_VIDEO_BYTES;
+      try {
+        sendJson(res, 202, { id: startVideoJob(url, maxBytes, body.cookies) });
+      } catch (err) {
+        const status = err instanceof VideoDownloadError ? err.status : 500;
+        sendJson(res, status, { error: (err as Error).message });
+      }
+      return;
+    }
+    const jobPath = /^\/clip\/video\/jobs\/([\w-]{1,64})(\/file)?$/.exec(path);
+    if (jobPath) {
+      const [, id, file] = jobPath;
+      const job = videoJob(id);
+      if (!job) {
+        sendJson(res, 404, { error: 'No such video download' });
+        return;
+      }
+      if (!file) {
+        sendJson(
+          res,
+          200,
+          job.state === 'done'
+            ? { state: 'done', size: job.video.size, title: job.video.title }
+            : job.state === 'failed'
+              ? { state: 'failed', error: job.error }
+              : { state: 'running' }
+        );
+        return;
+      }
+      const video = takeVideoJob(id);
+      if (!video) {
+        sendJson(res, 409, { error: 'The video is not ready' });
+        return;
+      }
+      sendVideo(res, video);
       return;
     }
 
