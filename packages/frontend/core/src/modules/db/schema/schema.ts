@@ -386,6 +386,11 @@ export const NotesGraph_WORKSPACE_USERDATA_DB_SCHEMA = {
     kind: f.string().optional(),
     /** The run an 'ask' row is a chat about. */
     parentRunId: f.string().optional(),
+    /**
+     * Taken on from a device job this browser didn't start. When two devices
+     * both record a job, the row that started it is the one kept.
+     */
+    adopted: f.boolean().optional(),
   },
 } as const satisfies DBSchemaBuilder;
 export type NotesGraphWorkspaceUserdataDbSchema =

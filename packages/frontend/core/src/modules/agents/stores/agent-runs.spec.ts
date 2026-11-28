@@ -1,4 +1,5 @@
 import { Framework, LiveData } from '@notesgraph/infra';
+import { of } from 'rxjs';
 import { describe, expect, test } from 'vitest';
 
 import { WorkspaceDBService } from '../../db';
@@ -234,6 +235,70 @@ describe('AgentRunsStore runs it did not start', () => {
       error: undefined,
       durationMs: undefined,
     });
+  });
+
+  const job = {
+    id: 'job-1',
+    agentId: 'a',
+    agentName: 'Doer',
+    deviceKey: 'mac',
+    docId: 'd',
+    createdAt: 1_795_000_000,
+  };
+
+  /** One synced table, as the desktop and the phone both see it. */
+  const synced = (rows: Record<string, Record<string, unknown>>) => {
+    const { store } = setup(rows);
+    const table = (store as any).table;
+    table.find$ = () => of(Object.values(rows));
+    table.delete = (id: string) => delete rows[id];
+    const deletedLogs: string[] = [];
+    (store as any).logsStore = {
+      delete: async (ids: string[]) => deletedLogs.push(...ids),
+    };
+    return { store, deletedLogs };
+  };
+
+  test('a job two devices both took on is listed once, and one row is dropped', () => {
+    const restore = withStorage();
+    try {
+      const rows: Record<string, Record<string, unknown>> = {};
+      const { store: desktop } = synced(rows);
+      const { store: phone, deletedLogs } = synced(rows);
+      // Each looked before the other's row had synced.
+      const first = desktop.adopt(job);
+      const second = phone.adopt(job);
+      expect(Object.keys(rows)).toHaveLength(2);
+
+      expect(desktop.watchRuns().value.map(run => run.id)).toEqual([first]);
+
+      phone.dropDuplicateJobs();
+      expect(Object.keys(rows)).toEqual([first]);
+      expect(deletedLogs).toEqual([second]);
+      // Still shown from its kept row, so it must not count as deleted.
+      expect(desktop.dismissedJobIds().size).toBe(0);
+    } finally {
+      restore();
+    }
+  });
+
+  test('the row that started a job is kept over one taken on, and chats follow it', () => {
+    const rows: Record<string, Record<string, unknown>> = {
+      a1: {
+        id: 'a1',
+        remoteJobId: 'job-1',
+        adopted: true,
+        status: 'running',
+        startedAt: 0,
+      },
+      z9: { id: 'z9', remoteJobId: 'job-1', status: 'running', startedAt: 0 },
+      ask: { id: 'ask', kind: 'ask', parentRunId: 'a1', startedAt: 1 },
+      other: { id: 'other', remoteJobId: 'job-2', startedAt: 0 },
+    };
+    const { store } = synced(rows);
+    store.dropDuplicateJobs();
+    expect(Object.keys(rows).sort()).toEqual(['ask', 'other', 'z9']);
+    expect(rows.ask.parentRunId).toBe('z9');
   });
 
   test("deleting a run remembers its job, so it isn't taken on again", () => {
