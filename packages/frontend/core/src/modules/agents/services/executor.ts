@@ -830,6 +830,9 @@ export class AgentExecutorService extends Service implements AgentExecutor {
     if (this.adopting || !workspaceId) return;
     this.adopting = true;
     try {
+      // Another tab or device may have taken on the same jobs before this
+      // one's rows reached it.
+      this.runsStore.dropDuplicateJobs();
       const jobs = await this.remoteRunner.listJobs(workspaceId);
       const plan = planAdoptions(
         jobs,

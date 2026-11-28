@@ -39,11 +39,19 @@ export interface NotesGraphIdentity {
    */
   automationId?: string;
   runId?: string;
+  /**
+   * The registry job this run is, which `notesgraph.ask` and `approve` put
+   * their question on, so it reaches the person through Needs you and a push.
+   */
+  jobId?: string;
 }
 
 /** How often `notesgraph.automations.wait` looks at a called run, at first and at most. */
 const CALL_POLL_MS = 1000;
 const CALL_POLL_MAX_MS = 5000;
+/** How often `notesgraph.ask` looks for an answer, at first and at most. */
+const ASK_POLL_MS = 1000;
+const ASK_POLL_MAX_MS = 3000;
 
 export interface CodeRunOptions {
   /** Each console line as the code writes it. */
@@ -180,6 +188,47 @@ async function waitForRun(handle) {
   }
 }
 
+// Ask the automation's creator something on this run's job, and wait for
+// the answer: it shows under Needs you and goes to their phone. The wait
+// counts against the run's time limit.
+const questionsPath = () =>
+  '/api/registry/workspaces/' + encodeURIComponent(identity.workspaceId) +
+  '/jobs/' + encodeURIComponent(identity.jobId) + '/questions';
+
+async function ask(text, options = {}) {
+  if (!identity.jobId) throw new Error('This run has no job to ask on');
+  const { question } = await apiFetch(questionsPath(), {
+    method: 'POST',
+    body: {
+      kind: 'question',
+      text: String(text),
+      ...(options.detail ? { detail: String(options.detail) } : {}),
+      ...(Array.isArray(options.options) ? { options: options.options.map(String) } : {}),
+    },
+  });
+  let delay = ${ASK_POLL_MS};
+  for (;;) {
+    await sleep(delay);
+    delay = Math.min(delay * 2, ${ASK_POLL_MAX_MS});
+    const { question: now, jobStatus } = await apiFetch(
+      questionsPath() + '/' + encodeURIComponent(question.id)
+    );
+    if (now.answeredAt) return now.answer ?? '';
+    if (jobStatus !== 'running') {
+      throw new Error('The run ended while waiting for an answer');
+    }
+  }
+}
+
+// Ask before doing something that sends, spends or deploys. True only when
+// the answer is Approve; anything else (Deny, or a typed reply) is false.
+async function approve(text, options = {}) {
+  const answer = await ask(text, { detail: options.detail, options: ['Approve', 'Deny'] });
+  const approved = String(answer).trim().toLowerCase() === 'approve';
+  logAt('')((approved ? 'Approved: ' : 'Not approved (' + answer + '): ') + text);
+  return approved;
+}
+
 const context = vm.createContext({
   console: {
     log: logAt(''),
@@ -196,11 +245,15 @@ const context = vm.createContext({
   // reply is not JSON); it throws with the status and message on an error.
   // \`automations.run(nameOrId, input)\` calls another automation and waits
   // for its output; \`start\` only starts it, returning a handle to \`wait\` on.
+  // \`ask(text, {options, detail})\` waits for the creator's answer;
+  // \`approve(text, {detail})\` is true when they choose Approve.
   notesgraph: identity
     ? Object.freeze({
         url: identity.url,
         workspaceId: identity.workspaceId,
         fetch: apiFetch,
+        ask,
+        approve,
         automations: Object.freeze({
           list: listAutomations,
           start: startAutomation,

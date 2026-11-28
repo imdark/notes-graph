@@ -6,6 +6,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Put,
   Query,
   Res,
 } from '@nestjs/common';
@@ -17,9 +18,11 @@ import { CurrentUser } from '../../core/auth';
 import { PermissionAccess } from '../../core/permission';
 import { Models } from '../../models';
 import { parseJobKinds } from '../../models/registry-job';
+import { PushPolicySchema } from '../../models/user-settings';
 import { RegistryHealthService } from './health';
 import { RegistryJobService } from './jobs';
 import { type AgentSettings, MonitoringAgentService } from './monitoring-agent';
+import { localMinutes } from './push-policy';
 import { RegistryService } from './service';
 import { SkillNoteService } from './skill-notes';
 import type { DeviceStatusBody, RegisterDeviceBody } from './types';
@@ -99,6 +102,34 @@ export class RegistryController {
       String(body?.token ?? '')
     );
     return { ok: removed > 0 };
+  }
+
+  /** When pushes other than questions may go out: quiet hours, a daily limit. */
+  @Get('/push-policy')
+  async getPushPolicy(@CurrentUser() user: CurrentUserType) {
+    this.assertEnabled();
+    const settings = await this.models.userSettings.get(user.id);
+    return { policy: settings.pushPolicy ?? {} };
+  }
+
+  @Put('/push-policy')
+  async setPushPolicy(
+    @CurrentUser() user: CurrentUserType,
+    @Body() body: { policy?: unknown }
+  ) {
+    this.assertEnabled();
+    const parsed = PushPolicySchema.safeParse(body?.policy ?? {});
+    if (!parsed.success) {
+      throw new BadRequest(
+        `policy: ${parsed.error.issues.map(i => `${i.path.join('.')} ${i.message}`).join('; ')}`
+      );
+    }
+    const quiet = parsed.data.quietHours;
+    if (quiet && localMinutes(quiet.timeZone, new Date()) === null) {
+      throw new BadRequest(`policy: unknown time zone ${quiet.timeZone}`);
+    }
+    await this.models.userSettings.set(user.id, { pushPolicy: parsed.data });
+    return { policy: parsed.data };
   }
 
   @Get('/workspaces/:workspaceId/devices')
@@ -662,6 +693,21 @@ export class RegistryController {
       .workspace(workspaceId)
       .assert('Workspace.Settings.Update');
     return { job: await this.jobs.rerun(workspaceId, user.id, jobId) };
+  }
+
+  /** Rate an ended run 👍 or 👎, with a note; only its starter may. */
+  @Post('/workspaces/:workspaceId/jobs/:jobId/rating')
+  async rateJob(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('jobId') jobId: string,
+    @Body() body: Record<string, unknown>
+  ) {
+    this.assertEnabled();
+    await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
+    return {
+      job: await this.jobs.rate(workspaceId, jobId, user.id, body ?? {}),
+    };
   }
 
   /** A device's job runner: when it last asked for work, its build, its load. */

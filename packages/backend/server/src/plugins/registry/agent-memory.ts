@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import type { RegistryJob } from '@prisma/client';
 
@@ -11,8 +11,15 @@ import {
   type RequiredStructuredOutputContract,
 } from '../copilot/runtime/contracts';
 import { PromptRuntime } from '../copilot/runtime/prompt-runtime';
+import { tokenList } from '../copilot/search-filter';
+import { IndexerService } from '../indexer';
+import { SearchTable } from '../indexer/tables';
+import { SearchQueryOccur, SearchQueryType } from '../indexer/types';
 import {
   applyMemoryOps,
+  consolidateFacts,
+  datedFact,
+  erodes,
   extractionContent,
   groupByDomain,
   groupBySubject,
@@ -31,8 +38,18 @@ import {
   recallSection,
 } from './agent-memory-facts';
 import { type AgentProfile, profileFor } from './agent-profiles';
+import {
+  type Goal,
+  goalId,
+  goalsSection,
+  goalText,
+  isOpen,
+  MAX_GOALS,
+} from './goals';
 
 const EXTRACT_PROMPT = 'Extract user memory';
+/** #goal to-dos read from the index per run, open or not. */
+const GOAL_SEARCH_LIMIT = 100;
 
 const OP_SCHEMA = {
   type: 'array',
@@ -40,6 +57,21 @@ const OP_SCHEMA = {
     type: 'object',
     properties: { subject: { type: 'string' }, fact: { type: 'string' } },
     required: ['subject', 'fact'],
+    additionalProperties: false,
+  },
+};
+
+/** A new fact also says whether the user said it or the agent worked it out. */
+const CREATE_SCHEMA = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      subject: { type: 'string' },
+      fact: { type: 'string' },
+      source: { type: 'string', enum: ['said', 'inferred'] },
+    },
+    required: ['subject', 'fact', 'source'],
     additionalProperties: false,
   },
 };
@@ -60,7 +92,11 @@ const LESSON_SCHEMA = {
 
 const EXTRACTION_SCHEMA = {
   type: 'object',
-  properties: { create: OP_SCHEMA, delete: OP_SCHEMA, lessons: LESSON_SCHEMA },
+  properties: {
+    create: CREATE_SCHEMA,
+    delete: OP_SCHEMA,
+    lessons: LESSON_SCHEMA,
+  },
   required: ['create', 'delete', 'lessons'],
   additionalProperties: false,
 };
@@ -126,7 +162,8 @@ export class AgentMemoryService {
     private readonly reader: DocReader,
     private readonly writer: DocWriter,
     private readonly ac: PermissionAccess,
-    private readonly ref: ModuleRef
+    private readonly ref: ModuleRef,
+    @Optional() private readonly indexer?: IndexerService
   ) {}
 
   private get enabled() {
@@ -171,6 +208,7 @@ export class AgentMemoryService {
         job.createdBy,
         LESSONS_ROOT_TITLE
       );
+      const goals = await this.activeGoals(job.workspaceId, job.createdBy);
       const section =
         recallSection(recallFacts(facts, query)) +
         lessonsSection(
@@ -180,7 +218,8 @@ export class AgentMemoryService {
             ),
             query
           )
-        );
+        ) +
+        goalsSection(goals);
       if (!section) return profile;
       return {
         ...profile,
@@ -343,7 +382,12 @@ export class AgentMemoryService {
   ) {
     let created = 0;
     let deleted = 0;
-    for (const [key, group] of groupBySubject(ops)) {
+    // Each new fact dated and marked said or inferred before it is grouped.
+    const dated: MemoryOps = {
+      create: ops.create.map(op => ({ ...op, fact: datedFact(op, today) })),
+      delete: ops.delete,
+    };
+    for (const [key, group] of groupBySubject(dated)) {
       const note = memory.notes.find(
         n => n.subject.trim().toLowerCase() === key
       );
@@ -354,17 +398,33 @@ export class AgentMemoryService {
           .doc(note.docId)
           .can('Doc.Update');
         if (!can) continue;
-        const next = applyMemoryOps(note.markdown, note.subject, group, today);
-        if (!next.created && !next.deleted) continue;
+        const held = parseFacts(note.subject, note.markdown).length;
+        if (erodes(held, group.delete.length, group.create.length)) {
+          this.logger.warn(
+            `agent memory: refused ${group.delete.length} deletion(s) from ` +
+              `"${note.subject}" (${held} facts, ${group.create.length} new)`
+          );
+          group.delete = [];
+        }
+        const applied = applyMemoryOps(
+          note.markdown,
+          note.subject,
+          group,
+          today
+        );
+        // Repeats merged as the note is written, so it doesn't fill up
+        // with the same fact under different dates.
+        const merged = consolidateFacts(applied.markdown, note.subject);
+        if (!applied.created && !applied.deleted && !merged.merged) continue;
         await this.writer.updateDoc(
           workspaceId,
           note.docId,
-          next.markdown,
+          merged.markdown,
           userId
         );
-        note.markdown = next.markdown;
-        created += next.created;
-        deleted += next.deleted;
+        note.markdown = merged.markdown;
+        created += applied.created;
+        deleted += applied.deleted + merged.merged;
         continue;
       }
 
@@ -465,6 +525,76 @@ export class AgentMemoryService {
         notes.push({ docId, subject, markdown: doc.markdown });
     }
     return { rootId, notes };
+  }
+
+  /**
+   * The open #goal to-dos `userId` can read, from the block index; none
+   * when the index isn't there or can't be searched.
+   */
+  async activeGoals(workspaceId: string, userId: string): Promise<Goal[]> {
+    if (!this.indexer) return [];
+    try {
+      const result = await this.indexer.search({
+        table: SearchTable.block,
+        query: {
+          type: SearchQueryType.boolean,
+          occur: SearchQueryOccur.must,
+          queries: [
+            {
+              type: SearchQueryType.match,
+              field: 'workspaceId',
+              match: workspaceId,
+            },
+            {
+              type: SearchQueryType.match,
+              field: 'flavour',
+              match: 'notesgraph:list',
+            },
+            { type: SearchQueryType.match, field: 'tags', match: 'goal' },
+          ],
+        },
+        options: {
+          fields: ['docId', 'blockId', 'content', 'orgStatus', 'tags', 'props'],
+          pagination: { limit: GOAL_SEARCH_LIMIT },
+        },
+      });
+      const one = (value: unknown) => {
+        const item = Array.isArray(value) ? value[0] : value;
+        return typeof item === 'string' ? item : '';
+      };
+      const open = result.nodes
+        .map(node => ({
+          docId: one(node.fields.docId),
+          blockId: one(node.fields.blockId),
+          content: one(node.fields.content),
+          status: one(node.fields.orgStatus),
+          tags: tokenList(node.fields.tags),
+          props: tokenList(node.fields.props),
+        }))
+        // The index matches tokens loosely; check the tag itself.
+        .filter(row => row.tags.includes('goal') && isOpen(row.status));
+      const access = this.ac.user(userId).workspace(workspaceId);
+      const goals: Goal[] = [];
+      const readable = new Map<string, boolean>();
+      for (const row of open) {
+        if (goals.length >= MAX_GOALS) break;
+        if (!readable.has(row.docId)) {
+          readable.set(row.docId, await access.doc(row.docId).can('Doc.Read'));
+        }
+        const text = goalText(row.content);
+        if (!readable.get(row.docId) || !text) continue;
+        goals.push({
+          docId: row.docId,
+          blockId: row.blockId,
+          text,
+          id: goalId(row.props),
+        });
+      }
+      return goals;
+    } catch (err) {
+      this.logger.warn(`couldn't read active goals: ${(err as Error).message}`);
+      return [];
+    }
   }
 
   /** Copilot's prompt runner, or null on a server without copilot. */

@@ -98,6 +98,12 @@ export class Narrator {
   steps = 0;
   cost: number | null = null;
   tokens: number | null = null;
+  /** The model Claude Code started the run on, from its init message. */
+  model: string | null = null;
+  /** How Claude Code signed in for the run (init's apiKeySource). */
+  apiKeySource: string | null = null;
+  /** Models that wrote output in the run, subagents' included, from the result. */
+  modelsUsed: string[] = [];
   private started = false;
   /** NotesGraph searches awaiting their result, by tool_use id. */
   private readonly searches = new Map<string, string>();
@@ -141,8 +147,11 @@ export class Narrator {
       const init = event as {
         model?: string;
         cwd?: string;
+        apiKeySource?: string;
         mcp_servers?: Array<{ name: string; status: string }>;
       };
+      this.model = init.model ?? null;
+      this.apiKeySource = init.apiKeySource ?? null;
       this.say(`▶ started · model ${init.model ?? '?'} · ${init.cwd ?? ''}`);
       for (const server of init.mcp_servers ?? []) {
         if (server.status !== 'connected') {
@@ -205,6 +214,9 @@ export class Narrator {
           : this.cost;
       // modelUsage covers subagents too; `usage` is the main loop only.
       const usage = Object.values(event.modelUsage ?? {});
+      this.modelsUsed = Object.entries(event.modelUsage ?? {})
+        .filter(([, model]) => (model.outputTokens ?? 0) > 0)
+        .map(([name]) => name);
       if (usage.length) {
         this.tokens = usage.reduce(
           (sum, model) =>
