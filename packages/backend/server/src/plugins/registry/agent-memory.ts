@@ -13,6 +13,9 @@ import {
 import { PromptRuntime } from '../copilot/runtime/prompt-runtime';
 import {
   applyMemoryOps,
+  consolidateFacts,
+  datedFact,
+  erodes,
   extractionContent,
   groupByDomain,
   groupBySubject,
@@ -44,6 +47,21 @@ const OP_SCHEMA = {
   },
 };
 
+/** A new fact also says whether the user said it or the agent worked it out. */
+const CREATE_SCHEMA = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      subject: { type: 'string' },
+      fact: { type: 'string' },
+      source: { type: 'string', enum: ['said', 'inferred'] },
+    },
+    required: ['subject', 'fact', 'source'],
+    additionalProperties: false,
+  },
+};
+
 const LESSON_SCHEMA = {
   type: 'array',
   items: {
@@ -60,7 +78,11 @@ const LESSON_SCHEMA = {
 
 const EXTRACTION_SCHEMA = {
   type: 'object',
-  properties: { create: OP_SCHEMA, delete: OP_SCHEMA, lessons: LESSON_SCHEMA },
+  properties: {
+    create: CREATE_SCHEMA,
+    delete: OP_SCHEMA,
+    lessons: LESSON_SCHEMA,
+  },
   required: ['create', 'delete', 'lessons'],
   additionalProperties: false,
 };
@@ -343,7 +365,12 @@ export class AgentMemoryService {
   ) {
     let created = 0;
     let deleted = 0;
-    for (const [key, group] of groupBySubject(ops)) {
+    // Each new fact dated and marked said or inferred before it is grouped.
+    const dated: MemoryOps = {
+      create: ops.create.map(op => ({ ...op, fact: datedFact(op, today) })),
+      delete: ops.delete,
+    };
+    for (const [key, group] of groupBySubject(dated)) {
       const note = memory.notes.find(
         n => n.subject.trim().toLowerCase() === key
       );
@@ -354,17 +381,33 @@ export class AgentMemoryService {
           .doc(note.docId)
           .can('Doc.Update');
         if (!can) continue;
-        const next = applyMemoryOps(note.markdown, note.subject, group, today);
-        if (!next.created && !next.deleted) continue;
+        const held = parseFacts(note.subject, note.markdown).length;
+        if (erodes(held, group.delete.length, group.create.length)) {
+          this.logger.warn(
+            `agent memory: refused ${group.delete.length} deletion(s) from ` +
+              `"${note.subject}" (${held} facts, ${group.create.length} new)`
+          );
+          group.delete = [];
+        }
+        const applied = applyMemoryOps(
+          note.markdown,
+          note.subject,
+          group,
+          today
+        );
+        // Repeats merged as the note is written, so it doesn't fill up
+        // with the same fact under different dates.
+        const merged = consolidateFacts(applied.markdown, note.subject);
+        if (!applied.created && !applied.deleted && !merged.merged) continue;
         await this.writer.updateDoc(
           workspaceId,
           note.docId,
-          next.markdown,
+          merged.markdown,
           userId
         );
-        note.markdown = next.markdown;
-        created += next.created;
-        deleted += next.deleted;
+        note.markdown = merged.markdown;
+        created += applied.created;
+        deleted += applied.deleted + merged.merged;
         continue;
       }
 
