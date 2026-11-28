@@ -296,6 +296,7 @@ describe('AgentExecutorService device runs', () => {
             yield {
               job: job({ id: 'j70', deviceKey: 'cloud', status: 'queued' }),
               logDelta: 'restored\n',
+              waitingForSlot: true,
             };
             yield {
               job: job({
@@ -344,7 +345,16 @@ describe('AgentExecutorService device runs', () => {
       .join('');
     expect(text).toContain('Moved to cloud');
     // Its slot wait is the cloud's, said for the cloud.
-    expect(text).toContain('Waiting for a free job slot on cloud');
+    const logs = events
+      .filter(e => e.type === 'log')
+      .map(e => e.text)
+      .join('');
+    expect(logs).toContain('⏳ Waiting for a free job slot on cloud');
+    expect(
+      events.filter(e => e.type === 'status').map(e => e.text)
+    ).toContainEqual(
+      expect.stringMatching(/^Waiting for a free job slot on cloud/)
+    );
     expect(events.at(-1)).toEqual({
       type: 'done',
       output: 'finished in the cloud',
