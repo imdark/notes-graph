@@ -50,6 +50,14 @@ You must be **signed in** to NotesGraph in that browser.
 node tools/clipper-extension/smoke-test.mjs
 ```
 
+End to end, with the real extension in a throwaway Chromium (signed in to
+nothing): `e2e.mjs` clips a page and prints what reached the app tab. See its
+header for the arguments.
+
+```bash
+node tools/clipper-extension/e2e.mjs tools/clipper-extension <url-to-clip>
+```
+
 ## Video download (LinkedIn / Facebook / any plain `<video>` file)
 
 Clipping a video page first looks for the **page's own video file**
@@ -70,9 +78,29 @@ page, with its cookies), capped at 150 MB, and sends it to the app tab in
 16 MB pieces. The note says "Video downloaded". When no file comes through,
 the clip falls back to the playback capture below.
 
-**YouTube is not covered.** Its pages don't hand the browser a plain file, and
-fetching one means imitating YouTube's own apps to get around its download
-protection, which this extension doesn't do.
+## YouTube video (downloaded by the server, signed in as you)
+
+A YouTube page hands the browser streams, not a file, so the NotesGraph
+server downloads the video (`/clip/video/jobs` on the link-card sidecar:
+yt-dlp, up to 720p mp4 with audio) and the clip attaches it.
+
+YouTube answers a server's address with "Sign in to confirm you're not a bot"
+unless the request is signed in. Measured 2026-11-28 from one Mac with one
+yt-dlp: direct from a home connection it works, through the prod server's
+address it gets the bot check, and through that address with the browser's
+YouTube cookies it works. So `youtube-video.js` sends **this browser's
+youtube.com cookies** with the request (the `cookies` permission). The server
+writes them to a file only it can read, uses them for that one download and
+deletes them; they are never logged.
+
+- Be signed in to YouTube in the browser you clip from. Signed out, the note
+  says "The video wasn't downloaded" and why.
+- The setting "Download YouTube videos as me" (extension options) turns the
+  cookies off, for a server that isn't yours to trust.
+- The download runs as a job the extension asks about every few seconds: the
+  browser stops a background worker whose request waits 30 seconds for an
+  answer. The toolbar button shows "…" meanwhile.
+- Same 150 MB cap as other videos.
 
 ## Video capture fallback (LinkedIn / Facebook)
 

@@ -53,6 +53,17 @@
       The workspace you clip into. Use your self-hosted URL, or
       http://localhost:8080 for local development.
     </p>
+    <label for="yt" style="margin-top: 20px">
+      <input id="yt" type="checkbox" style="width: auto" />
+      Download YouTube videos as me
+    </label>
+    <p class="hint">
+      YouTube refuses a server's download unless it is signed in. With this on,
+      clipping a YouTube video sends this browser's youtube.com cookies to the
+      NotesGraph server above, which uses them for that one download and then
+      deletes them. Turn it off if that server isn't yours to trust; the video
+      will usually not be downloaded then.
+    </p>
     <button id="save">Save</button>
     <span class="saved" id="saved"></span>
     <script src="options.js"></script>
