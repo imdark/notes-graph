@@ -2027,7 +2027,9 @@ export class RegistryJobService {
     }
     const given = Number(seq);
     const number =
-      Number.isInteger(given) && given > 0 ? given : (job.checkpointSeq ?? 0) + 1;
+      Number.isInteger(given) && given > 0
+        ? given
+        : (job.checkpointSeq ?? 0) + 1;
     const key = `checkpoint-${jobId.slice(0, 8)}-${number}-${randomBytes(5).toString('hex')}`;
     const at = new Date();
     await this.blobs.put(workspaceId, key, bytes);
@@ -2038,7 +2040,9 @@ export class RegistryJobService {
     });
     if (!saved) {
       await this.deleteBlob(workspaceId, key);
-      throw new BadRequest(`Job '${jobId}' stopped running; its checkpoint wasn't kept.`);
+      throw new BadRequest(
+        `Job '${jobId}' stopped running; its checkpoint wasn't kept.`
+      );
     }
     if (saved.replaced) await this.deleteBlob(workspaceId, saved.replaced);
     return { seq: number, at: at.getTime() / 1000, size: bytes.length };
@@ -2080,7 +2084,9 @@ export class RegistryJobService {
   ): Promise<JobDto> {
     const job = await this.runningJob(workspaceId, id);
     if (job.createdBy && job.createdBy !== userId) {
-      throw new ActionForbidden('Only the person who started this run can move it.');
+      throw new ActionForbidden(
+        'Only the person who started this run can move it.'
+      );
     }
     if (job.kind !== 'agent' || isSystemJob(job)) {
       throw new BadRequest(
@@ -2147,7 +2153,11 @@ export class RegistryJobService {
           return toJobDto(asked);
         }
         return toJobDto(
-          await this.moveNow(job, deviceKey, `lost contact with ${job.deviceKey}`)
+          await this.moveNow(
+            job,
+            deviceKey,
+            `lost contact with ${job.deviceKey}`
+          )
         );
       }
       case 'error':

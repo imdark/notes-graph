@@ -66,7 +66,10 @@ describe('reading a checkpoint', () => {
         tarEntry('notes.txt', Buffer.from('x'))
       )
     );
-    expect([...files.keys()].sort()).toEqual(['manifest.json', 'session.jsonl']);
+    expect([...files.keys()].sort()).toEqual([
+      'manifest.json',
+      'session.jsonl',
+    ]);
     expect(files.get('manifest.json')?.toString()).toBe('{"seq":3}');
   });
 
@@ -109,7 +112,11 @@ describe('running a moved job', () => {
       tarEntry(
         'manifest.json',
         Buffer.from(
-          JSON.stringify({ seq: 2, device: 'laptop', session: { id: 'sess-9' } })
+          JSON.stringify({
+            seq: 2,
+            device: 'laptop',
+            session: { id: 'sess-9' },
+          })
         )
       ),
       tarEntry('session.jsonl', Buffer.from('{"type":"user"}\n'))
@@ -212,7 +219,15 @@ describe('restoring a moved run', () => {
       env: index,
       encoding: 'utf8',
     }).trim();
-    snapshot = git(laptop, 'commit-tree', tree, '-p', head, '-m', 'wf checkpoint');
+    snapshot = git(
+      laptop,
+      'commit-tree',
+      tree,
+      '-p',
+      head,
+      '-m',
+      'wf checkpoint'
+    );
     git(laptop, 'update-ref', 'refs/wf/checkpoints/job-1', snapshot);
     const packed = join(root, 'packed');
     await mkdir(packed);
@@ -247,7 +262,15 @@ describe('restoring a moved run', () => {
     await writeFile(join(packed, 'session.jsonl'), '{"type":"user"}\n');
     execFileSync(
       'tar',
-      ['-czf', join(root, 'checkpoint.tgz'), '-C', packed, 'manifest.json', 'work.bundle', 'session.jsonl'],
+      [
+        '-czf',
+        join(root, 'checkpoint.tgz'),
+        '-C',
+        packed,
+        'manifest.json',
+        'work.bundle',
+        'session.jsonl',
+      ],
       { env }
     );
 
@@ -360,7 +383,15 @@ describe('restoring a moved run', () => {
     );
     execFileSync(
       'tar',
-      ['-czf', join(root, 'checkpoint.tgz'), '-C', packed, 'manifest.json', 'work.bundle', 'session.jsonl'],
+      [
+        '-czf',
+        join(root, 'checkpoint.tgz'),
+        '-C',
+        packed,
+        'manifest.json',
+        'work.bundle',
+        'session.jsonl',
+      ],
       { env }
     );
     const { restored, said } = await restore(

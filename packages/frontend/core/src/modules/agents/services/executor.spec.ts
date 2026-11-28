@@ -288,7 +288,10 @@ describe('AgentExecutorService device runs', () => {
           enqueue: async () => job({ id: 'j7', status: 'queued' }),
           agentTargets: async () => [],
           watch: async function* () {
-            yield { job: job({ id: 'j7', status: 'running' }), logDelta: 'a\n' };
+            yield {
+              job: job({ id: 'j7', status: 'running' }),
+              logDelta: 'a\n',
+            };
             yield {
               job: job({ id: 'j7', status: 'moved', movedTo: 'j70' }),
               logDelta: '',
@@ -336,9 +339,12 @@ describe('AgentExecutorService device runs', () => {
       ['run-1', 'j70', 'cloud'],
     ]);
     // Questions are answered on the job that carries the run now.
-    expect(
-      events.filter(e => e.type === 'waiting').map(e => e.jobId)
-    ).toEqual(['j7', 'j7', 'j70', 'j70']);
+    expect(events.filter(e => e.type === 'waiting').map(e => e.jobId)).toEqual([
+      'j7',
+      'j7',
+      'j70',
+      'j70',
+    ]);
     const text = events
       .filter(e => e.type === 'text')
       .map(e => e.delta)

@@ -9,8 +9,12 @@ describe('Continue in the cloud', () => {
   const laptop = { remoteJobId: 'job-1', deviceKey: 'laptop' } as const;
 
   test('offered on a laptop run that is going, waiting to start, or failed', () => {
-    expect(canMoveToCloud({ ...laptop, status: 'running' }, 'running')).toBe(true);
-    expect(canMoveToCloud({ ...laptop, status: 'running' }, 'queued')).toBe(true);
+    expect(canMoveToCloud({ ...laptop, status: 'running' }, 'running')).toBe(
+      true
+    );
+    expect(canMoveToCloud({ ...laptop, status: 'running' }, 'queued')).toBe(
+      true
+    );
     // Before the first poll says how its job stands.
     expect(canMoveToCloud({ ...laptop, status: 'running' }, null)).toBe(true);
     expect(canMoveToCloud({ ...laptop, status: 'error' }, 'error')).toBe(true);
@@ -27,9 +31,9 @@ describe('Continue in the cloud', () => {
       false
     );
     expect(canMoveToCloud({ ...laptop, status: 'done' }, 'done')).toBe(false);
-    expect(canMoveToCloud({ ...laptop, status: 'cancelled' }, 'cancelled')).toBe(
-      false
-    );
+    expect(
+      canMoveToCloud({ ...laptop, status: 'cancelled' }, 'cancelled')
+    ).toBe(false);
     expect(
       canMoveToCloud(
         { remoteJobId: undefined, deviceKey: undefined, status: 'running' },

@@ -74,9 +74,10 @@ export const AgentRunMove = ({
         runsStore.reattach(run.id, job.id, job.deviceKey);
         notify.success({
           title: 'Continues in the cloud',
-          message: job.status === 'queued'
-            ? 'Queued on the cloud runner. Its log goes on here.'
-            : 'Its log goes on here.',
+          message:
+            job.status === 'queued'
+              ? 'Queued on the cloud runner. Its log goes on here.'
+              : 'Its log goes on here.',
         });
       })
       .catch(err =>

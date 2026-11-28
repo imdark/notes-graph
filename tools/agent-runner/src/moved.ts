@@ -41,9 +41,7 @@ const GIT_TIMEOUT_MS = 120_000;
 const text = (bytes: Uint8Array, start: number, length: number) => {
   const field = bytes.subarray(start, start + length);
   const end = field.indexOf(0);
-  return Buffer.from(end < 0 ? field : field.subarray(0, end)).toString(
-    'utf8'
-  );
+  return Buffer.from(end < 0 ? field : field.subarray(0, end)).toString('utf8');
 };
 
 /** The `path` record of a pax extended header, if it has one. */
@@ -87,7 +85,8 @@ export function readCheckpoint(gz: Uint8Array): Map<CheckpointFile, Buffer> {
     }
     const prefix = text(header, 345, 155);
     const name =
-      longName ?? (prefix ? `${prefix}/${text(header, 0, 100)}` : text(header, 0, 100));
+      longName ??
+      (prefix ? `${prefix}/${text(header, 0, 100)}` : text(header, 0, 100));
     longName = null;
     const bare = name.replace(/^\.\//, '');
     if ((type === '0' || type === '\0') && wanted.has(bare)) {
@@ -146,7 +145,10 @@ export function sessionDir(configDir: string, cwd: string): string | null {
 }
 
 interface Git {
-  (cwd: string, args: string[]): Promise<{ ok: boolean; out: string; err: string }>;
+  (
+    cwd: string,
+    args: string[]
+  ): Promise<{ ok: boolean; out: string; err: string }>;
 }
 
 const runGit: Git = (cwd, args) =>
@@ -270,9 +272,7 @@ export async function restoreMoved(
     cwd,
     resume,
     base: work.restored ? manifest.repo?.base : undefined,
-    prompt: resume
-      ? resumedPrompt(where)
-      : freshPrompt(original, where),
+    prompt: resume ? resumedPrompt(where) : freshPrompt(original, where),
   };
 }
 
@@ -351,13 +351,22 @@ async function restoreWork(
   }
   // At the snapshot, then back to the commit it sits on: the run's
   // uncommitted changes are uncommitted again, its own commits as they were.
-  const atSnapshot = await git(top, ['reset', '--quiet', '--hard', repo.checkpoint]);
+  const atSnapshot = await git(top, [
+    'reset',
+    '--quiet',
+    '--hard',
+    repo.checkpoint,
+  ]);
   const unwound =
     atSnapshot.ok &&
     (await git(top, ['reset', '--quiet', `${repo.checkpoint}^`])).ok;
   if (!unwound) {
     say(`  Work: not restored (git: ${atSnapshot.err.split('\n')[0]}).`);
-    return { restored: false, top, note: 'The work could not be checked out here.' };
+    return {
+      restored: false,
+      top,
+      note: 'The work could not be checked out here.',
+    };
   }
   let branch = (await git(top, ['branch', '--show-current'])).out || undefined;
   const wanted = repo.headBranch || repo.branch;
@@ -401,7 +410,9 @@ async function restoreSession(
   const id = manifest.session?.id;
   const session = files.get('session.jsonl');
   if (!id || !/^[\w-]+$/.test(id) || !session) {
-    deps.say('  Conversation: not in the checkpoint, so it starts from the task.');
+    deps.say(
+      '  Conversation: not in the checkpoint, so it starts from the task.'
+    );
     return undefined;
   }
   const configDir =

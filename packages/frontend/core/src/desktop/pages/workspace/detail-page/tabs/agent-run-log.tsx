@@ -730,7 +730,11 @@ export const AgentRunLogDialog = ({
                   onOpenRun={setFixRunId}
                 />
                 {run.status === 'error' ? (
-                  <AgentRunMove run={run} jobStatus={jobStatus} moveTo={moveTo} />
+                  <AgentRunMove
+                    run={run}
+                    jobStatus={jobStatus}
+                    moveTo={moveTo}
+                  />
                 ) : null}
               </div>
             ) : null}
@@ -762,7 +766,11 @@ export const AgentRunLogDialog = ({
                   )
                 ) : null}
                 {run && !askRow && run.remoteJobId ? (
-                  <AgentRunMove run={run} jobStatus={jobStatus} moveTo={moveTo} />
+                  <AgentRunMove
+                    run={run}
+                    jobStatus={jobStatus}
+                    moveTo={moveTo}
+                  />
                 ) : null}
                 {canStop ? (
                   <Button

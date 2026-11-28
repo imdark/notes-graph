@@ -2,11 +2,7 @@ import { Readable } from 'node:stream';
 
 import test from 'ava';
 
-import {
-  MOVE_WAIT_MS,
-  RegistryJobService,
-  remainingCap,
-} from '../jobs';
+import { MOVE_WAIT_MS, RegistryJobService, remainingCap } from '../jobs';
 
 /**
  * Moving a run to another device (the cloud runner, when a laptop is shut):
@@ -78,7 +74,12 @@ function makeService(jobs: Record<string, any>) {
   const deleted: string[] = [];
   const logs: Record<string, string> = {};
   const devices: Record<string, any> = {
-    laptop: { key: 'laptop', name: 'laptop', agentTarget: true, adminOnly: false },
+    laptop: {
+      key: 'laptop',
+      name: 'laptop',
+      agentTarget: true,
+      adminOnly: false,
+    },
     cloud: { key: 'cloud', name: 'Cloud', agentTarget: true, adminOnly: false },
     desk: { key: 'desk', name: 'desk', agentTarget: false, adminOnly: false },
   };
@@ -101,7 +102,12 @@ function makeService(jobs: Record<string, any>) {
       allowAllTools: async (id: string) => {
         jobs[id].allowAllTools = true;
       },
-      retarget: async (id: string, deviceKey: string, runAfter: any, note: string) => {
+      retarget: async (
+        id: string,
+        deviceKey: string,
+        runAfter: any,
+        note: string
+      ) => {
         if (!['queued', 'held'].includes(jobs[id].status)) return null;
         Object.assign(jobs[id], { deviceKey, runAfter });
         append(id, note);
@@ -305,7 +311,7 @@ test('Allow all goes with the run', async t => {
   t.true((await move(service, 'e')).allowAllTools);
 });
 
-test("a runner that never answers the move (one from before moves) loses the run on its next report", async t => {
+test('a runner that never answers the move (one from before moves) loses the run on its next report', async t => {
   const { service, jobs } = makeService({
     r: makeJob('r', {
       moveTo: 'cloud',
