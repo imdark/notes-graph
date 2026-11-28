@@ -25,6 +25,9 @@ export interface ClipperInput {
   pending?: boolean;
 }
 
+/** How long a clip's note may take to show up in a reopened workspace. */
+const FILL_WAIT_MS = 60_000;
+
 export class ImportClipperService extends Service {
   constructor(private readonly workspacesService: WorkspacesService) {
     super();
@@ -41,6 +44,18 @@ export class ImportClipperService extends Service {
         metadata: workspaceMetadata,
       });
     const docsService = workspace.scope.get(DocsService);
+    try {
+      // The workspace the note was made in has been closed by now when the
+      // page took a while to read (a video download does), and a workspace
+      // just opened lists no notes until its root doc has loaded.
+      await workspace.engine.doc.waitForDocReady(workspace.id);
+      await docsService.list
+        .doc$(docId)
+        .waitForNonNull(AbortSignal.timeout(FILL_WAIT_MS));
+    } catch (err) {
+      disposeWorkspace();
+      throw err;
+    }
     const { doc, release } = docsService.open(docId);
     try {
       // The page's own title can differ from the tab title the note got.
