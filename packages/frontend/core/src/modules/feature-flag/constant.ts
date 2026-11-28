@@ -564,7 +564,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_run_rating: {
-    commit: '',
+    commit: '1353d863dea12f3109866cb631b132178ef63d5f',
     category: 'notesgraph',
     displayName: 'Rate agent runs',
     description:
