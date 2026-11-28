@@ -45,6 +45,7 @@ import {
   repoFromUrl,
 } from './github';
 import { healthReading, isHealthCheck } from './health';
+import { billingDrift, modelDrift } from './model-check';
 import { Narrator } from './narrate';
 import { permissionPrompt, runServer, steerHooks } from './run-tools';
 import { SessionInput } from './session-input';
@@ -449,6 +450,13 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       deps.signal.removeEventListener('abort', stopInput);
     }
     narrator.finish();
+    const drift = modelDrift(route, narrator.model, narrator.modelsUsed);
+    if (drift) say(`! Model: ${drift}`);
+    const billing = billingDrift(
+      !!settings.claudeOauthToken,
+      narrator.apiKeySource
+    );
+    if (billing) say(`! Billing: ${billing}`);
     // Before teardown, which may remove the checkout.
     const changes = await collectChanges(recorder, cwd, base);
     if (narrator.result !== null) {
