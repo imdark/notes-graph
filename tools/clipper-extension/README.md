@@ -101,6 +101,27 @@ deletes them; they are never logged.
   browser stops a background worker whose request waits 30 seconds for an
   answer. The toolbar button shows "…" meanwhile.
 - Same 150 MB cap as other videos.
+- When the download doesn't come, the note keeps YouTube's own player instead
+  (below).
+
+## The video plays in the note
+
+The app (`addPlayableVideos` in
+`packages/frontend/core/src/modules/import-clipper/utils/playable-video.ts`)
+puts the video right below the note's **Original** link:
+
+- A downloaded or recorded video file becomes an **inline player** (an
+  embedded attachment; the file is kept as a workspace blob).
+- Clipping a **YouTube video page** (`watch`, `shorts`, `live`, `youtu.be`)
+  whose video wasn't downloaded adds YouTube's player for that video, titled
+  with the page title. When the file came, it is that video, so the note gets
+  only the file's player.
+- Any page with **YouTube players embedded** (`<iframe src=".../embed/<id>">`)
+  keeps up to four of them, each once. The extractor sends them as
+  `videoEmbeds`.
+
+A YouTube player streams from YouTube, so it stops working if the video is
+taken down; a downloaded file doesn't.
 
 ## Video capture fallback (LinkedIn / Facebook)
 
@@ -127,6 +148,3 @@ clicking Clip. The result shows "+ video"; the note says "(with audio)" or
 - The audio path is **realtime** — only the portion you actually played is
   recorded.
 - Output is **WebM** (audio path) or MP4 (fallback); capped at ~80 MB.
-- The stored blob is linked via `![](video-0.<ext>)`; rendering it as an inline
-  **video player** (vs a thumbnail) is a small app-side follow-up — the bytes
-  are archived regardless and downloadable from the note.
