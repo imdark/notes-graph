@@ -164,6 +164,47 @@ describe('runs a slow poll recorded as failed', () => {
   });
 });
 
+describe('runs that moved to the cloud', () => {
+  const laptopRun = run({
+    id: 'laptop-run',
+    status: 'running',
+    remoteJobId: 'job-1',
+    deviceKey: 'laptop',
+  });
+  const moved = job({ id: 'job-1', status: 'moved', movedTo: 'job-2' });
+  const continuation = job({
+    id: 'job-2',
+    status: 'running',
+    movedFrom: 'job-1',
+  });
+
+  test('the continuation is the run that had the job it goes on from', () => {
+    expect(planAdoptions([continuation, moved], [laptopRun], NOW)).toEqual([
+      {
+        kind: 'reattach',
+        runId: 'laptop-run',
+        job: expect.objectContaining({ id: 'job-2' }),
+      },
+    ]);
+  });
+
+  test('a moved job is never a run of its own, here or not', () => {
+    expect(planAdoptions([moved], [], NOW)).toEqual([]);
+    // Its continuation, with no run here for the first job, is adopted once.
+    expect(planAdoptions([continuation, moved], [], NOW)).toEqual([
+      { kind: 'adopt', job: expect.objectContaining({ id: 'job-2' }) },
+    ]);
+  });
+
+  test('once reattached, or when its run was deleted here, nothing more', () => {
+    const reattached = { ...laptopRun, remoteJobId: 'job-2' };
+    expect(planAdoptions([continuation, moved], [reattached], NOW)).toEqual([]);
+    expect(
+      planAdoptions([continuation, moved], [], NOW, new Set(['job-1']))
+    ).toEqual([]);
+  });
+});
+
 describe('what is worth retrying', () => {
   test('a request that gave up after its timeout (499) is', () => {
     const err = (status: number) =>

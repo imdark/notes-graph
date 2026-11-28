@@ -248,8 +248,30 @@ export interface RemoteJob {
   agentId: string;
   agentName: string;
   model: string | null;
-  /** 'held' while the workspace's prestart automations check it. */
-  status: 'held' | 'queued' | 'running' | 'done' | 'error' | 'cancelled';
+  /**
+   * 'held' while the workspace's prestart automations check it; 'moved'
+   * once it goes on as another job (`movedTo`) on another device.
+   */
+  status:
+    | 'held'
+    | 'queued'
+    | 'running'
+    | 'done'
+    | 'error'
+    | 'cancelled'
+    | 'moved';
+  /** On a moved job: the job it goes on as. Absent from older servers. */
+  movedTo?: string | null;
+  /** The moved job this one goes on from. Absent from older servers. */
+  movedFrom?: string | null;
+  /**
+   * On a running job: the device it is being moved to, while its runner
+   * sends a last checkpoint. Absent from older servers.
+   */
+  moveTo?: string | null;
+  /** The newest checkpoint its runner sent: its number, and when (seconds). */
+  checkpointSeq?: number | null;
+  checkpointAt?: number | null;
   /** What the run is called; the agent may rename it. Absent from older servers. */
   title?: string | null;
   result: string | null;
@@ -582,6 +604,8 @@ export const SLOT_WAIT_AFTER_MS = 20_000;
  * run carries on on its device meanwhile and must not be recorded as failed.
  */
 const WATCH_OUTAGE_MS = 3 * 60_000;
+/** Most earlier jobs of a moved run whose transcripts are shown with it. */
+const MAX_MOVES_SHOWN = 5;
 
 /**
  * Whether a failed read is the server being briefly away (a restart's 502,
@@ -1031,6 +1055,24 @@ export class RemoteAgentRunnerService extends Service {
     return data.steer;
   }
 
+  /**
+   * Move a run to another device (the server's runner unless one is named),
+   * to go on there from its last checkpoint. Returns the job that carries
+   * the run now: its continuation, or this job while its device hands it
+   * over (`moveTo` set). Only its starter is allowed to.
+   */
+  async move(
+    workspaceId: string,
+    jobId: string,
+    deviceKey: string = CLOUD_DEVICE_KEY
+  ): Promise<RemoteJob> {
+    const data = await this.json<{ job: RemoteJob }>(
+      `${this.base(workspaceId)}/jobs/${encodeURIComponent(jobId)}/move`,
+      { method: 'POST', body: JSON.stringify({ deviceKey }) }
+    );
+    return data.job;
+  }
+
   /** Rate an ended run, or take the rating back with null; only its starter may. */
   async rate(
     workspaceId: string,
@@ -1043,6 +1085,27 @@ export class RemoteAgentRunnerService extends Service {
       { method: 'POST', body: JSON.stringify({ rating, note }) }
     );
     return data.job;
+  }
+
+  /**
+   * The transcripts of the jobs a moved run went on from, oldest first, so a
+   * log opened on its continuation still shows what it did before it moved.
+   * Empty for a run that never moved; a job that can't be read ends it.
+   */
+  async movedFromLog(workspaceId: string, job: RemoteJob): Promise<string> {
+    const parts: string[] = [];
+    let from = job.movedFrom;
+    for (let hop = 0; from && hop < MAX_MOVES_SHOWN; hop++) {
+      let earlier: RemoteJob;
+      try {
+        earlier = await this.get(workspaceId, from, 0);
+      } catch {
+        break;
+      }
+      parts.unshift(earlier.log ?? '');
+      from = earlier.movedFrom;
+    }
+    return parts.join('');
   }
 
   async cancel(workspaceId: string, jobId: string): Promise<void> {
@@ -1064,18 +1127,24 @@ export class RemoteAgentRunnerService extends Service {
    * working on a run whose tab has closed is the one failure mode that costs
    * someone else's hardware. Someone merely viewing a run's log passes
    * false, so closing the log does not stop the run.
+   *
+   * A job that moves to another device goes on as its continuation: the
+   * moved job is yielded once, then the continuation is followed from the
+   * start of its transcript, so the updates come from a job with another id.
    */
   async *watch(
     workspaceId: string,
-    jobId: string,
+    startJobId: string,
     signal: AbortSignal,
     { cancelOnAbort = true }: { cancelOnAbort?: boolean } = {}
   ): AsyncIterable<RemoteJobUpdate> {
+    let jobId = startJobId;
     let lastStatus = '';
     let lastOpen = '';
     let lastWaiting = '';
     let lastTitle: string | null | undefined;
     let lastAllowAll: boolean | undefined;
+    let lastMoveTo: string | null | undefined;
     let lastWaitingForSlot = false;
     let queuedSince: number | null = null;
     let logFrom = 0;
@@ -1123,6 +1192,7 @@ export class RemoteAgentRunnerService extends Service {
           waiting !== lastWaiting ||
           job.title !== lastTitle ||
           job.allowAllTools !== lastAllowAll ||
+          job.moveTo !== lastMoveTo ||
           waitingForSlot !== lastWaitingForSlot
         ) {
           lastStatus = job.status;
@@ -1130,10 +1200,17 @@ export class RemoteAgentRunnerService extends Service {
           lastWaiting = waiting;
           lastTitle = job.title;
           lastAllowAll = job.allowAllTools;
+          lastMoveTo = job.moveTo;
           lastWaitingForSlot = waitingForSlot;
           yield { job, logDelta, waitingForSlot };
         }
-        if (['done', 'error', 'cancelled'].includes(job.status)) {
+        if (job.status === 'moved' && job.movedTo) {
+          jobId = job.movedTo;
+          logFrom = 0;
+          lastStatus = '';
+          continue;
+        }
+        if (['done', 'error', 'cancelled', 'moved'].includes(job.status)) {
           return;
         }
         await new Promise(resolve => setTimeout(resolve, POLL_MS));

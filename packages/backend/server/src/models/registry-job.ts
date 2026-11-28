@@ -9,8 +9,11 @@ import {
 
 import { BaseModel } from './base';
 
-/** Terminal states: a job in one of these is never handed out again. */
-export const JOB_TERMINAL = ['done', 'error', 'cancelled'] as const;
+/**
+ * Terminal states: a job in one of these is never handed out again. A
+ * `moved` job goes on as another job (`movedTo`), on another device.
+ */
+export const JOB_TERMINAL = ['done', 'error', 'cancelled', 'moved'] as const;
 export const JOB_STATUSES = ['queued', 'running', ...JOB_TERMINAL] as const;
 export const QUESTION_KINDS = ['question', 'permission'] as const;
 export type QuestionKind = (typeof QUESTION_KINDS)[number];
@@ -19,6 +22,16 @@ export type QuestionKind = (typeof QUESTION_KINDS)[number];
  * is the instruction and `answeredAt` is when the runner took it.
  */
 export const STEER_KIND = 'steer';
+
+/**
+ * Where a job can be moved from: running (its runner is told, or its lease
+ * lapsed), or failed (continued from its last checkpoint). A job no runner
+ * has taken is pointed at the other device instead; see `retarget`.
+ */
+export const MOVABLE = ['running', 'error'] as const;
+
+/** Another move, or the job's end, got there first. */
+class MoveRaced extends Error {}
 
 /** The job fields an open question is listed with. */
 const OPEN_QUESTION_JOB = {
@@ -65,6 +78,17 @@ export interface CreateRegistryJobInput {
   payload?: Prisma.InputJsonValue | null;
   /** The ended job this one follows up, in that run's session. */
   continues?: string | null;
+  /** The moved job this one goes on from, restored from its checkpoint. */
+  movedFrom?: string | null;
+  /** Tasks a claim already moved to in progress (carried over by a move). */
+  startedTaskIds?: string[];
+}
+
+/** Where a job's newest uploaded checkpoint is. */
+export interface JobCheckpoint {
+  key: string;
+  seq: number;
+  at: Date;
 }
 
 /**
@@ -143,11 +167,12 @@ export interface RunningForWatch {
 
 /**
  * A job that can be handed to a runner: queued and not held back to a later
- * time, or running on a lease that has lapsed.
+ * time, or running on a lease that has lapsed. One whose lapsed lease has a
+ * move waiting goes to the device it was moved to, not back to its own.
  */
 const claimable = (now: Date): Prisma.RegistryJobWhereInput[] => [
   { status: 'queued', OR: [{ runAfter: null }, { runAfter: { lte: now } }] },
-  { status: 'running', leaseExpiresAt: { lt: now } },
+  { status: 'running', leaseExpiresAt: { lt: now }, moveTo: null },
 ];
 
 @Injectable()
@@ -177,6 +202,8 @@ export class RegistryJobModel extends BaseModel {
         kind: input.kind ?? 'agent',
         payload: input.payload ?? Prisma.DbNull,
         continues: input.continues ?? null,
+        movedFrom: input.movedFrom ?? null,
+        startedTaskIds: input.startedTaskIds ?? [],
         status: input.status ?? 'queued',
       },
     });
@@ -311,8 +338,10 @@ export class RegistryJobModel extends BaseModel {
       return null;
     }
     // A cancelled job stays cancelled: the user's decision outranks a report
-    // from a runner that had not noticed yet.
-    if (job.status === 'cancelled') {
+    // from a runner that had not noticed yet. A moved job goes on elsewhere,
+    // so a runner that comes back to it (a laptop waking) is told so and
+    // stops, and nothing it reports is taken.
+    if (job.status === 'cancelled' || job.status === 'moved') {
       return job;
     }
 
@@ -335,6 +364,8 @@ export class RegistryJobModel extends BaseModel {
         ...(terminal && input.changes !== undefined
           ? { changes: input.changes }
           : {}),
+        // It ended before it could be handed over: nothing is left to move.
+        ...(terminal ? { moveTo: null, moveAskedAt: null } : {}),
         finishedAt: terminal ? new Date() : null,
         leaseExpiresAt: terminal
           ? null
@@ -354,7 +385,9 @@ export class RegistryJobModel extends BaseModel {
     logAppend?: string
   ): Promise<RegistryJob | null> {
     const job = await this.get(workspaceId, id);
-    if (!job || job.status === 'cancelled') {
+    // Nor does a moved one: it goes on elsewhere, and its old runner hitting
+    // a limit must not bring it back to that device's queue.
+    if (!job || job.status === 'cancelled' || job.status === 'moved') {
       return job;
     }
     if (logAppend) {
@@ -873,6 +906,170 @@ export class RegistryJobModel extends BaseModel {
         leaseExpiresAt: null,
       },
     });
+  }
+
+  /**
+   * Keep a checkpoint the runner uploaded, while its job is running. Returns
+   * the key of the checkpoint it replaces, for its blob to be dropped, or
+   * null when the job has stopped running and the upload is not kept.
+   */
+  async saveCheckpoint(
+    id: string,
+    checkpoint: JobCheckpoint
+  ): Promise<{ replaced: string | null } | null> {
+    const job = await this.db.registryJob.findUnique({
+      where: { id },
+      select: { status: true, checkpointKey: true },
+    });
+    if (job?.status !== 'running') return null;
+    const { count } = await this.db.registryJob.updateMany({
+      where: { id, status: 'running' },
+      data: {
+        checkpointKey: checkpoint.key,
+        checkpointSeq: checkpoint.seq,
+        checkpointAt: checkpoint.at,
+      },
+    });
+    return count ? { replaced: job.checkpointKey } : null;
+  }
+
+  /**
+   * Ask a running job's runner to hand the job over to `deviceKey`: it sees
+   * `moveTo` in the answer to its next report. Null when the job isn't
+   * running (it ended, or was moved meanwhile).
+   */
+  async askMove(
+    id: string,
+    deviceKey: string,
+    logAppend: string
+  ): Promise<RegistryJob | null> {
+    const { count } = await this.db.registryJob.updateMany({
+      where: { id, status: 'running', movedTo: null },
+      data: { moveTo: deviceKey, moveAskedAt: new Date() },
+    });
+    if (!count) return null;
+    await this.appendLog(id, logAppend, Prisma.empty, true);
+    return this.db.registryJob.findUnique({ where: { id } });
+  }
+
+  /** Ended jobs still holding a checkpoint, that ended before `before`. */
+  async endedWithCheckpoint(
+    before: Date,
+    limit = 100
+  ): Promise<Pick<RegistryJob, 'id' | 'workspaceId' | 'checkpointKey'>[]> {
+    return this.db.registryJob.findMany({
+      where: {
+        checkpointKey: { not: null },
+        status: { in: [...JOB_TERMINAL] },
+        finishedAt: { lt: before },
+      },
+      select: { id: true, workspaceId: true, checkpointKey: true },
+      orderBy: { finishedAt: 'asc' },
+      take: limit,
+    });
+  }
+
+  /** Forget a job's checkpoint once its blob is gone. */
+  async clearCheckpoint(id: string, key: string): Promise<void> {
+    await this.db.registryJob.updateMany({
+      where: { id, checkpointKey: key },
+      data: { checkpointKey: null },
+    });
+  }
+
+  /**
+   * Point a job no runner has taken yet at another device. Null when one
+   * took it meanwhile.
+   */
+  async retarget(
+    id: string,
+    deviceKey: string,
+    runAfter: Date | null,
+    logAppend: string
+  ): Promise<RegistryJob | null> {
+    const { count } = await this.db.registryJob.updateMany({
+      where: { id, status: { in: ['queued', 'held'] } },
+      data: { deviceKey, runAfter },
+    });
+    if (!count) return null;
+    await this.appendLog(id, logAppend, Prisma.empty, true);
+    return this.db.registryJob.findUnique({ where: { id } });
+  }
+
+  /**
+   * Running jobs waiting to move to `deviceKey` whose own runner won't hand
+   * them over: its lease ran out before `leaseBefore`, or the move was asked
+   * for before `askedBefore` and it still hasn't (a runner from before moves
+   * keeps reporting without noticing).
+   */
+  async staleMoves(
+    workspaceId: string,
+    deviceKey: string,
+    { leaseBefore, askedBefore }: { leaseBefore: Date; askedBefore: Date }
+  ): Promise<RegistryJob[]> {
+    return this.db.registryJob.findMany({
+      where: {
+        workspaceId,
+        moveTo: deviceKey,
+        status: 'running',
+        OR: [
+          { leaseExpiresAt: null },
+          { leaseExpiresAt: { lt: leaseBefore } },
+          { moveAskedAt: { lt: askedBefore } },
+        ],
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 20,
+    });
+  }
+
+  /**
+   * End a job as moved and queue the job it goes on as, in one transaction,
+   * so two moves racing (or a move racing the job's end) can't leave two
+   * continuations. Null when the job could no longer be moved.
+   */
+  async moveJob(
+    fromId: string,
+    next: CreateRegistryJobInput,
+    /** The transcript lines for both, once the continuation's id is known. */
+    notes: (toId: string) => { from: string; to: string }
+  ): Promise<{ from: RegistryJob; to: RegistryJob } | null> {
+    try {
+      return await this.moveJobOnce(fromId, next, notes);
+    } catch (err) {
+      if (err instanceof MoveRaced) return null;
+      throw err;
+    }
+  }
+
+  @Transactional()
+  private async moveJobOnce(
+    fromId: string,
+    next: CreateRegistryJobInput,
+    notes: (toId: string) => { from: string; to: string }
+  ): Promise<{ from: RegistryJob; to: RegistryJob }> {
+    const to = await this.create(next);
+    const { count } = await this.db.registryJob.updateMany({
+      where: { id: fromId, status: { in: [...MOVABLE] }, movedTo: null },
+      data: {
+        status: 'moved',
+        movedTo: to.id,
+        moveTo: null,
+        moveAskedAt: null,
+        finishedAt: new Date(),
+        leaseExpiresAt: null,
+      },
+    });
+    // Rolls the continuation back with it.
+    if (!count) throw new MoveRaced();
+    const lines = notes(to.id);
+    await this.appendLog(fromId, lines.from, Prisma.empty, true);
+    await this.appendLog(to.id, lines.to);
+    const [from, queued] = await Promise.all([
+      this.db.registryJob.findUniqueOrThrow({ where: { id: fromId } }),
+      this.db.registryJob.findUniqueOrThrow({ where: { id: to.id } }),
+    ]);
+    return { from, to: queued };
   }
 
   /** What the workspace's runs created since `since` have cost (USD). */

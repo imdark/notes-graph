@@ -65,8 +65,23 @@ export function planAdoptions(
       .filter(isLostFollow)
       .map(run => [run.remoteJobId as string, run] as const)
   );
+  const byJob = new Map(
+    runs
+      .filter(run => !!run.remoteJobId)
+      .map(run => [run.remoteJobId as string, run] as const)
+  );
   const plan: Adoption[] = [];
   for (const job of jobs) {
+    // A moved job goes on as its continuation, which stands for it; a
+    // continuation of a run deleted here stays deleted.
+    if (job.status === 'moved') continue;
+    if (job.movedFrom && dismissed.has(job.movedFrom)) continue;
+    // A continuation is the run that had the job it goes on from.
+    const movedFrom = job.movedFrom ? byJob.get(job.movedFrom) : undefined;
+    if (movedFrom && !known.has(job.id)) {
+      plan.push({ kind: 'reattach', runId: movedFrom.id, job });
+      continue;
+    }
     const lostFollow = lostFollows.get(job.id);
     // Its job failed too: the recorded failure stands.
     if (lostFollow && job.status !== 'error') {

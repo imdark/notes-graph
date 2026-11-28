@@ -950,6 +950,84 @@ export class RegistryController {
     };
   }
 
+  /**
+   * A running job's runner sends its newest checkpoint, a gzipped tar, as the
+   * body (`application/octet-stream`); `seq` in the query numbers it.
+   * Workspace.Read, like artifacts: the runner's own side of its job.
+   */
+  @Post('/workspaces/:workspaceId/jobs/:jobId/checkpoint')
+  async uploadCheckpoint(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('jobId') jobId: string,
+    @Query('seq') seq: string | undefined,
+    @Body() body: unknown
+  ) {
+    this.assertEnabled();
+    await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
+    // Only raw bytes are a checkpoint: a JSON or form body (an array, a
+    // string) is refused before anything reads its length.
+    if (
+      Array.isArray(body) ||
+      typeof body === 'string' ||
+      !Buffer.isBuffer(body)
+    ) {
+      throw new BadRequest(
+        'Send the checkpoint as the request body with Content-Type: application/octet-stream'
+      );
+    }
+    return {
+      checkpoint: await this.jobs.uploadCheckpoint(
+        workspaceId,
+        jobId,
+        typeof seq === 'string' ? seq : undefined,
+        body
+      ),
+    };
+  }
+
+  /**
+   * A job's newest checkpoint, for the runner of the job that goes on from
+   * it. Workspace.Read: it holds what the run's transcript already shows.
+   */
+  @Get('/workspaces/:workspaceId/jobs/:jobId/checkpoint')
+  async downloadCheckpoint(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('jobId') jobId: string,
+    @Res() res: Response
+  ) {
+    this.assertEnabled();
+    await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
+    const { body, seq } = await this.jobs.readCheckpoint(workspaceId, jobId);
+    res.setHeader('content-type', 'application/gzip');
+    if (seq) res.setHeader('x-checkpoint-seq', String(seq));
+    body.pipe(res);
+  }
+
+  /**
+   * Move a run to another device, the cloud runner unless `deviceKey` says
+   * otherwise, to go on there from its newest checkpoint. Settings.Update,
+   * as queuing a run is: it makes another machine run something. The
+   * service lets only the run's starter.
+   */
+  @Post('/workspaces/:workspaceId/jobs/:jobId/move')
+  async moveJob(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('jobId') jobId: string,
+    @Body() body: Record<string, unknown>
+  ) {
+    this.assertEnabled();
+    await this.ac
+      .user(user.id)
+      .workspace(workspaceId)
+      .assert('Workspace.Settings.Update');
+    return {
+      job: await this.jobs.move(workspaceId, user.id, jobId, body ?? {}),
+    };
+  }
+
   @Get('/workspaces/:workspaceId/jobs/:jobId/artifacts')
   async listArtifacts(
     @CurrentUser() user: CurrentUserType,

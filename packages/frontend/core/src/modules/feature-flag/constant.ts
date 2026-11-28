@@ -554,6 +554,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_move_run_to_cloud: {
+    commit: 'c63f2516ddf7d19058457b7b64368495069cb557',
+    category: 'notesgraph',
+    displayName: 'Continue a device run in the cloud',
+    description:
+      'A Continue in the cloud button on the log of a run going on a device (your laptop, say), or one that failed there. The run moves to the server\u2019s runner and goes on from the last checkpoint its device sent: the files it changed, its branch and its conversation. Use it before you shut the laptop, or after: a run whose device went quiet moves from what it sent last. The run keeps its place in the list, and its log goes on in the same window.',
+    configurable: true,
+    defaultState: true,
+  },
   enable_push_policy: {
     commit: '97cbeecf31b3234c4e22c9bed810eec843f79a58',
     category: 'notesgraph',

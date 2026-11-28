@@ -46,6 +46,7 @@ import {
 } from './github';
 import { healthReading, isHealthCheck } from './health';
 import { billingDrift, modelDrift } from './model-check';
+import { restoreMoved } from './moved';
 import { Narrator } from './narrate';
 import { permissionPrompt, runServer, steerHooks } from './run-tools';
 import { SessionInput } from './session-input';
@@ -87,6 +88,11 @@ export interface RunDeps {
   fetchImpl?: typeof fetch;
   /** `gh`; a stand-in in tests. */
   gh?: Gh;
+  /**
+   * Whether Claude Code finds a session for a working directory (the SDK's
+   * getSessionInfo), to check a moved run's restored conversation.
+   */
+  findSession?: (sessionId: string, cwd: string) => Promise<boolean>;
 }
 
 /** What a run spent, reported with its end whichever way it ended. */
@@ -342,11 +348,26 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       api
     );
     const plugins = [...(handed.plugins ?? []), ...(skills ? [skills] : [])];
-    const cwd = handed.cwd ?? render(automation.cwd ?? '{job_dir}', values);
+    let cwd = handed.cwd ?? render(automation.cwd ?? '{job_dir}', values);
+    // A run moved here from another device (its laptop was shut) goes on
+    // from that device's last checkpoint: its work, its conversation.
+    const moved = job.movedFrom
+      ? await restoreMoved(job, handed.prompt ?? jobPrompt(job), {
+          api,
+          workspaceId,
+          jobDir: workdir.path,
+          cwd,
+          repo: settings.repo,
+          say,
+          findSession: deps.findSession,
+        })
+      : null;
+    if (moved) cwd = moved.cwd;
     // Tools and teardown work where the agent does.
     shell.env.AGENT_CWD = cwd;
-    // Where the run starts from, to say later what it committed and changed.
-    const base = await gitBase(cwd);
+    // Where the run starts from, to say later what it committed and changed:
+    // for a moved run, where the first device started it.
+    const base = moved?.base ?? (await gitBase(cwd));
 
     const mcpServers: Record<string, McpServerConfig> = {};
     if (profile.mcpServers.includes('notesgraph')) {
@@ -391,6 +412,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     const gate = new VerifyGate(cwd);
     const options: Options = {
       cwd,
+      ...(moved?.resume ? { resume: moved.resume } : {}),
       ...(maxTurns ? { maxTurns } : {}),
       ...(route
         ? {
@@ -434,7 +456,9 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     const recorder = new ChangeRecorder(cwd);
     const narrator = new Narrator(say, maxTurns, recorder);
     // Open until the run is over, background work included: see SessionInput.
-    const input = new SessionInput(handed.prompt ?? jobPrompt(job));
+    const input = new SessionInput(
+      moved?.prompt ?? handed.prompt ?? jobPrompt(job)
+    );
     const stopInput = () => input.end();
     deps.signal.addEventListener('abort', stopInput);
     try {

@@ -116,6 +116,7 @@ const jobStatus: Record<RemoteJob['status'], string> = {
   done: 'Done',
   error: 'Failed',
   cancelled: 'Cancelled',
+  moved: 'Moved',
 };
 
 const runLabel = (job: RemoteJob) =>
