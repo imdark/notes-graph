@@ -919,7 +919,13 @@ export class RegistryController {
   ) {
     this.assertEnabled();
     await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
-    if (!Buffer.isBuffer(body)) {
+    // Only raw bytes are a checkpoint: a JSON or form body (an array, a
+    // string) is refused before anything reads its length.
+    if (
+      Array.isArray(body) ||
+      typeof body === 'string' ||
+      !Buffer.isBuffer(body)
+    ) {
       throw new BadRequest(
         'Send the checkpoint as the request body with Content-Type: application/octet-stream'
       );
@@ -928,7 +934,7 @@ export class RegistryController {
       checkpoint: await this.jobs.uploadCheckpoint(
         workspaceId,
         jobId,
-        seq,
+        typeof seq === 'string' ? seq : undefined,
         body
       ),
     };
