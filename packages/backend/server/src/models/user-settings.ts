@@ -12,6 +12,25 @@ declare global {
   }
 }
 
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM, 24-hour');
+
+/** When phone pushes other than questions may go out. Off until set. */
+export const PushPolicySchema = z.object({
+  /** Hold pushes between these local times; the window may wrap past midnight. */
+  quietHours: z
+    .object({
+      start: clock,
+      end: clock,
+      /** An IANA zone such as America/Vancouver, taken from the user's browser. */
+      timeZone: z.string().min(1).max(100),
+    })
+    .nullable()
+    .optional(),
+  /** At most this many pushes a day besides questions; 0 or unset is no limit. */
+  dailyLimit: z.number().int().min(0).max(1000).nullable().optional(),
+});
+export type PushPolicy = z.infer<typeof PushPolicySchema>;
+
 export const UserSettingsSchema = z.object({
   receiveInvitationEmail: z.boolean().default(true),
   receiveMentionEmail: z.boolean().default(true),
@@ -40,6 +59,7 @@ export const UserSettingsSchema = z.object({
     )
     .max(500)
     .optional(),
+  pushPolicy: PushPolicySchema.optional(),
 });
 
 export type UserSettingsInput = z.input<typeof UserSettingsSchema>;

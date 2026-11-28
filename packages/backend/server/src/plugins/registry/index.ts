@@ -14,6 +14,7 @@ import { CheckpointCronJobs } from './checkpoint-cron';
 import { RegistryController } from './controller';
 import { RegistryHealthService } from './health';
 import { JobGates } from './job-gates';
+import { JobWatchCron } from './job-watch';
 import { RegistryJobService } from './jobs';
 import { MonitoringAgentService } from './monitoring-agent';
 import { AgentPushService } from './push';
@@ -59,6 +60,7 @@ import { TerminalSessionService } from './terminal-sessions';
     ReleaseService,
     ReleaseCronJobs,
     CheckpointCronJobs,
+    JobWatchCron,
   ],
   controllers: [
     RegistryController,

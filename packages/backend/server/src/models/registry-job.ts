@@ -148,6 +148,23 @@ export interface ReportRegistryJobInput {
   changes?: Prisma.InputJsonValue;
 }
 
+/** A running job as the job watch reads it (plugins/registry/job-watch.ts). */
+export interface RunningForWatch {
+  id: string;
+  workspaceId: string;
+  deviceKey: string;
+  agentId: string;
+  agentName: string;
+  title: string | null;
+  createdBy: string | null;
+  docId: string | null;
+  blockId: string | null;
+  startedAt: Date | null;
+  leaseExpiresAt: Date | null;
+  tail: string;
+  waiting: boolean;
+}
+
 /**
  * A job that can be handed to a runner: queued and not held back to a later
  * time, or running on a lease that has lapsed. One whose lapsed lease has a
@@ -704,6 +721,69 @@ export class RegistryJobModel extends BaseModel {
       orderBy: { createdAt: 'asc' },
       take: Math.min(limit, 500),
     });
+  }
+
+  /**
+   * Every running job with the end of its log (where the last line stamp
+   * is) and whether it waits on an answer: what the job watch looks at.
+   */
+  async listRunningForWatch(limit = 500): Promise<RunningForWatch[]> {
+    return this.db.$queryRaw<RunningForWatch[]>`
+      SELECT j."id", j."workspace_id" AS "workspaceId",
+        j."device_key" AS "deviceKey", j."agent_id" AS "agentId",
+        j."agent_name" AS "agentName", j."title", j."created_by" AS "createdBy",
+        j."doc_id" AS "docId", j."block_id" AS "blockId",
+        j."started_at" AS "startedAt", j."lease_expires_at" AS "leaseExpiresAt",
+        RIGHT(j."log", 8000) AS "tail",
+        EXISTS (
+          SELECT 1 FROM "registry_job_questions" q
+          WHERE q."job_id" = j."id" AND q."answered_at" IS NULL
+            AND q."kind" <> ${STEER_KIND}
+        ) AS "waiting"
+      FROM "registry_jobs" j
+      WHERE j."status" = 'running'
+      ORDER BY j."started_at" ASC NULLS LAST
+      LIMIT ${limit}`;
+  }
+
+  /** Rate an ended run, or clear its rating with null. */
+  async setRating(
+    id: string,
+    rating: { value: 'up' | 'down'; note: string | null; at: Date } | null
+  ): Promise<RegistryJob> {
+    return this.db.registryJob.update({
+      where: { id },
+      data: {
+        rating: rating?.value ?? null,
+        ratingNote: rating?.note ?? null,
+        ratedAt: rating?.at ?? null,
+      },
+    });
+  }
+
+  /** How long an agent's last finished runs took, in ms, newest first. */
+  async recentDurations(
+    workspaceId: string,
+    agentId: string,
+    limit = 20
+  ): Promise<number[]> {
+    const rows = await this.db.registryJob.findMany({
+      where: {
+        workspaceId,
+        agentId,
+        status: 'done',
+        startedAt: { not: null },
+        finishedAt: { not: null },
+      },
+      select: { startedAt: true, finishedAt: true },
+      orderBy: { finishedAt: 'desc' },
+      take: limit,
+    });
+    return rows.flatMap(({ startedAt, finishedAt }) =>
+      startedAt && finishedAt
+        ? [finishedAt.getTime() - startedAt.getTime()]
+        : []
+    );
   }
 
   async listQuestions(jobId: string): Promise<RegistryJobQuestion[]> {

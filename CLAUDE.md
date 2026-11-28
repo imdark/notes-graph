@@ -78,7 +78,9 @@ generated edgeless templates, and copies the Android `local.properties` and
 - Run vitest from the repo root, e.g. `npx vitest run tools/agent-runner`;
   the root config holds the setup files and aliases.
 - The first `scripts/typecheck.sh` builds the referenced projects' `dist`
-  (about a minute for core). Use `--changed`.
+  (about 45 s for core on a Mac, then about 3 s). Use `--changed`. tsc on
+  core needs about 2.5 GB of memory: under a smaller container limit it
+  crawls, and `NODE_OPTIONS=--max-old-space-size` makes that worse.
 - The native addon is main's build: rebuild it in the worktree if the branch
   changes Rust code.
 

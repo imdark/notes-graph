@@ -274,6 +274,148 @@ describe('notesgraph helper', () => {
     }
   });
 
+  /**
+   * A fake questions API for job j1: each question is answered with
+   * `answers` in turn on its second read; `ended` makes the job stop running.
+   */
+  async function questionsServer(answers: string[], ended = false) {
+    const { createServer } = await import('node:http');
+    const asked: any[] = [];
+    const reads = new Map<string, number>();
+    const server = createServer((req, res) => {
+      let raw = '';
+      req.on('data', chunk => (raw += chunk));
+      req.on('end', () => {
+        const reply = (status: number, body: unknown) => {
+          res.writeHead(status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(body));
+        };
+        const base = '/api/registry/workspaces/ws1/jobs/j1/questions';
+        const url = req.url ?? '';
+        if (url === base && req.method === 'POST') {
+          asked.push(JSON.parse(raw));
+          reply(200, {
+            question: { id: `q${asked.length}`, answeredAt: null },
+          });
+          return;
+        }
+        const read = url.match(/\/questions\/q(\d+)$/);
+        if (read) {
+          const id = `q${read[1]}`;
+          const seen = (reads.get(id) ?? 0) + 1;
+          reads.set(id, seen);
+          const answered = seen >= 2 && !ended;
+          reply(200, {
+            question: {
+              id,
+              answer: answered ? answers[Number(read[1]) - 1] : null,
+              answeredAt: answered ? 1 : null,
+            },
+            jobStatus: ended && seen >= 2 ? 'cancelled' : 'running',
+          });
+          return;
+        }
+        reply(404, { message: 'no route' });
+      });
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as { port: number };
+    return {
+      asked,
+      close: () => server.close(),
+      identity: {
+        url: `http://127.0.0.1:${port}`,
+        workspaceId: 'ws1',
+        token: 'ut_run',
+        jobId: 'j1',
+      },
+    };
+  }
+
+  test('ask puts a question on the run and returns the answer', async () => {
+    const fake = await questionsServer(['Tuesday']);
+    try {
+      const output = await runCode({
+        code: `return await notesgraph.ask('Which day?', { options: ['Monday', 'Tuesday'], detail: 'For the digest' });`,
+        notesgraph: fake.identity,
+        timeoutSeconds: 20,
+      });
+      expect(JSON.parse(output!)).toBe('Tuesday');
+      expect(fake.asked).toEqual([
+        {
+          kind: 'question',
+          text: 'Which day?',
+          detail: 'For the digest',
+          options: ['Monday', 'Tuesday'],
+        },
+      ]);
+    } finally {
+      fake.close();
+    }
+  });
+
+  test('approve is true only for Approve, and logs the decision', async () => {
+    const fake = await questionsServer(['Approve', 'Deny', 'not now']);
+    const log: string[] = [];
+    try {
+      const output = await runCode(
+        {
+          code: `return [
+            await notesgraph.approve('Send the invoice email?'),
+            await notesgraph.approve('Deploy?'),
+            await notesgraph.approve('Post to Slack?'),
+          ];`,
+          notesgraph: fake.identity,
+          timeoutSeconds: 30,
+        },
+        { say: line => log.push(line) }
+      );
+      expect(JSON.parse(output!)).toEqual([true, false, false]);
+      expect(fake.asked.map(q => q.options)).toEqual([
+        ['Approve', 'Deny'],
+        ['Approve', 'Deny'],
+        ['Approve', 'Deny'],
+      ]);
+      expect(log).toEqual([
+        'Approved: Send the invoice email?',
+        'Not approved (Deny): Deploy?',
+        'Not approved (not now): Post to Slack?',
+      ]);
+    } finally {
+      fake.close();
+    }
+  }, 30_000);
+
+  test('a run cancelled while waiting stops waiting with an error', async () => {
+    const fake = await questionsServer([], true);
+    try {
+      await expect(
+        runCode({
+          code: `return await notesgraph.approve('Deploy?');`,
+          notesgraph: fake.identity,
+          timeoutSeconds: 20,
+        })
+      ).rejects.toThrow('The run ended while waiting for an answer');
+    } finally {
+      fake.close();
+    }
+  });
+
+  test('without a job id, ask says so', async () => {
+    const fake = await questionsServer([]);
+    try {
+      const { jobId: _, ...noJob } = fake.identity;
+      await expect(
+        runCode({
+          code: `return await notesgraph.ask('Hi?');`,
+          notesgraph: noJob,
+        })
+      ).rejects.toThrow('This run has no job to ask on');
+    } finally {
+      fake.close();
+    }
+  });
+
   test('without an identity there is no notesgraph global', async () => {
     expect(await runCode({ code: 'return typeof notesgraph;' })).toBe(
       '"undefined"'

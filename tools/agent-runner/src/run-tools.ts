@@ -20,6 +20,7 @@ import {
   type Question,
   type Steer,
 } from './api';
+import { report, verifyClaims } from './verify-urls';
 
 /** Matches the server's cap on a question's detail (registry jobs.ts MAX_DETAIL). */
 const MAX_DETAIL = 200_000;
@@ -156,7 +157,10 @@ const withSteers = async (ctx: RunContext, value: string) => {
   return text(note ? `${value}\n\n${note}` : value);
 };
 
-/** The `run` MCP server: mcp__run__ask_user and mcp__run__set_title. */
+/**
+ * The `run` MCP server: mcp__run__ask_user, set_title, upload_artifact and
+ * verify_sources.
+ */
 export function runServer(ctx: RunContext) {
   return createSdkMcpServer({
     name: 'run',
@@ -257,6 +261,38 @@ export function runServer(ctx: RunContext) {
             if (err instanceof JobCancelled) return stopOr(err);
             return text(`Upload failed: ${err}`, true);
           }
+        }
+      ),
+      tool(
+        'verify_sources',
+        'Check research claims against the pages they cite, before you write ' +
+          'them into a note. For each claim give its URL and a short phrase ' +
+          'copied from that page that the claim rests on. Each comes back ' +
+          'SUPPORTED (the phrase is in the page text), NOT FOUND (the page ' +
+          'loads but the phrase is not there) or DEAD (gone, a soft 404, a ' +
+          'sign-in wall, or a redirect to the home page). Up to 30 claims.',
+        {
+          claims: z
+            .array(
+              z.object({
+                url: z.string().describe('The source URL, as cited.'),
+                quote: z
+                  .string()
+                  .describe(
+                    'A phrase from the page, a few words to a sentence, as the page has it.'
+                  ),
+                claim: z
+                  .string()
+                  .optional()
+                  .describe('The claim, as you will write it.'),
+              })
+            )
+            .describe('The claims to check.'),
+        },
+        async ({ claims }) => {
+          if (!claims.length) return text('claims is required', true);
+          const checks = await verifyClaims(claims);
+          return await withSteers(ctx, report(checks));
         }
       ),
       tool(

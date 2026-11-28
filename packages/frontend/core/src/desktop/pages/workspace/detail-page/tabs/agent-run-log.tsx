@@ -5,6 +5,7 @@ import {
   AgentRunLogsStore,
   AgentRunSessionService,
   AgentRunsStore,
+  AskTurnsService,
   deviceHarnessName,
   isAskRun,
   openQuestions,
@@ -14,7 +15,9 @@ import {
   type RemoteQuestion,
   type RemoteSteer,
   type RunChanges,
+  type RunRating,
 } from '@notesgraph/core/modules/agents';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { WorkspaceService } from '@notesgraph/core/modules/workspace';
 import { useLiveData, useService } from '@notesgraph/infra';
 import clsx from 'clsx';
@@ -37,6 +40,7 @@ import { AgentRunDeploy } from './agent-run-deploy';
 import { AgentRunFix } from './agent-run-fix';
 import { AgentRunMove } from './agent-run-move';
 import { AgentRunProject } from './agent-run-project';
+import { AgentRunRating } from './agent-run-rating';
 import { formatDuration } from './agent-run-row';
 import { AgentRunShare } from './agent-run-share';
 import { AgentRunSteer } from './agent-run-steer';
@@ -70,6 +74,8 @@ interface RunLogState {
   runAfter: number | null;
   /** The device a remote run is being handed over to, while it is. */
   moveTo: string | null;
+  /** How the reader rated a remote run that ended; null for none yet. */
+  rating: RunRating | null;
 }
 
 const EMPTY: RunLogState = {
@@ -86,6 +92,7 @@ const EMPTY: RunLogState = {
   jobStatus: null,
   runAfter: null,
   moveTo: null,
+  rating: null,
 };
 
 /**
@@ -157,6 +164,7 @@ const useRunLog = (run: AgentRun | undefined): RunLogState => {
             jobStatus: job.status,
             runAfter: job.runAfter ?? null,
             moveTo: job.moveTo ?? null,
+            rating: job.rating ?? null,
           }));
         }
       })().catch(err => {
@@ -194,6 +202,7 @@ const useRunLog = (run: AgentRun | undefined): RunLogState => {
             jobStatus: null,
             runAfter: null,
             moveTo: null,
+            rating: null,
           });
         })
         .catch(() => {
@@ -231,6 +240,7 @@ const useRunLog = (run: AgentRun | undefined): RunLogState => {
       jobStatus: null,
       runAfter: null,
       moveTo: null,
+      rating: null,
     };
   }
   return state;
@@ -411,6 +421,7 @@ export const AgentRunLogDialog = ({
   const sessionService = useService(AgentRunSessionService);
   const remoteRunner = useService(RemoteAgentRunnerService);
   const workspaceService = useService(WorkspaceService);
+  const askTurns = useService(AskTurnsService);
   const sessions = useLiveData(sessionService.sessions$);
   const run = useLiveData(
     useMemo(
@@ -432,7 +443,11 @@ export const AgentRunLogDialog = ({
     jobStatus,
     runAfter,
     moveTo,
+    rating,
   } = useRunLog(run ?? undefined);
+  const ratingOn = useLiveData(
+    useService(FeatureFlagService).flags.enable_run_rating.$
+  );
   // For a chat about a run, that run: the chat goes on with its context.
   const parentRunId = run?.parentRunId;
   const parent = useLiveData(
@@ -445,15 +460,17 @@ export const AgentRunLogDialog = ({
 
   // A run can be stopped from here when this tab is driving it, or when it
   // is a device job (the server cancels it for whoever asks). An on-device
-  // run in another tab has nothing here to stop.
+  // run in another tab has nothing here to stop. A chat about a run is
+  // answered on in this tab after its panel closes, and stopped here.
   const session = run
     ? sessions.find(({ runId }) => runId === run.id)
     : undefined;
-  const ownsRun = !!session?.running;
+  const ownsRun = !!session?.running || (!!run && !!askTurns.get(run.id));
   const canStop = run?.status === 'running' && (ownsRun || !!run.remoteJobId);
   const [stopping, setStopping] = useState(false);
   const stop = useCallback(() => {
     if (!run) return;
+    if (askTurns.cancel(run.id)) return;
     if (session?.running) {
       sessionService.cancel(session.id);
       return;
@@ -470,7 +487,7 @@ export const AgentRunLogDialog = ({
         })
       )
       .finally(() => setStopping(false));
-  }, [remoteRunner, run, session, sessionService, workspaceService]);
+  }, [askTurns, remoteRunner, run, session, sessionService, workspaceService]);
 
   // "Allow all" up front, for a device run that hasn't finished — before it
   // asks anything, even while it waits to be picked up. Set here at once on
@@ -716,6 +733,11 @@ export const AgentRunLogDialog = ({
                   <AgentRunMove run={run} jobStatus={jobStatus} moveTo={moveTo} />
                 ) : null}
               </div>
+            ) : null}
+
+            {/* Only a device run lives on the server, so only it is rated. */}
+            {ratingOn && run?.remoteJobId && ended && !askRow && !loading ? (
+              <AgentRunRating jobId={run.remoteJobId} rating={rating} />
             ) : null}
 
             {canStop || canAllowAll ? (

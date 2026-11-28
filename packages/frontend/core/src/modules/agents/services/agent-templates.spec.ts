@@ -8,6 +8,7 @@ import {
   COMPILE_SOURCE_TEMPLATE,
   DEAL_MONITOR_TEMPLATE,
   GOAL_CHECK_TEMPLATE,
+  GOALS_SWEEP_TEMPLATE,
   RESEARCH_TEMPLATE,
 } from './agent-templates';
 import { editorHarness, RESEARCH_MODEL } from './remote-runner';
@@ -62,6 +63,17 @@ describe('agent templates', () => {
     expect(draft.instructions).toContain(
       'Do not tick, edit, reschedule or delete milestones yourself.'
     );
+  });
+
+  test('goals sweep finds goals with no open tasks and changes nothing itself', () => {
+    expect(AGENT_TEMPLATES).toContain(GOALS_SWEEP_TEMPLATE);
+    const { draft } = GOALS_SWEEP_TEMPLATE;
+    expect(editorHarness(draft.harness, draft.model, draft.deviceKey)).toBe(
+      'cloud'
+    );
+    expect(draft.instructions).toContain('props ["goal:<name>"]');
+    expect(draft.instructions).toContain('Goals with no open tasks');
+    expect(draft.instructions).toContain('Do not add tags, create tasks');
   });
 
   test('compile runs on a whole note on the server runner, without research skills', () => {

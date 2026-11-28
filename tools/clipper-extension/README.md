@@ -50,6 +50,14 @@ You must be **signed in** to NotesGraph in that browser.
 node tools/clipper-extension/smoke-test.mjs
 ```
 
+End to end, with the real extension in a throwaway Chromium (signed in to
+nothing): `e2e.mjs` clips a page and prints what reached the app tab. See its
+header for the arguments.
+
+```bash
+node tools/clipper-extension/e2e.mjs tools/clipper-extension <url-to-clip>
+```
+
 ## Video download (LinkedIn / Facebook / any plain `<video>` file)
 
 Clipping a video page first looks for the **page's own video file**
@@ -70,9 +78,50 @@ page, with its cookies), capped at 150 MB, and sends it to the app tab in
 16 MB pieces. The note says "Video downloaded". When no file comes through,
 the clip falls back to the playback capture below.
 
-**YouTube is not covered.** Its pages don't hand the browser a plain file, and
-fetching one means imitating YouTube's own apps to get around its download
-protection, which this extension doesn't do.
+## YouTube video (downloaded by the server, signed in as you)
+
+A YouTube page hands the browser streams, not a file, so the NotesGraph
+server downloads the video (`/clip/video/jobs` on the link-card sidecar:
+yt-dlp, up to 720p mp4 with audio) and the clip attaches it.
+
+YouTube answers a server's address with "Sign in to confirm you're not a bot"
+unless the request is signed in. Measured 2026-11-28 from one Mac with one
+yt-dlp: direct from a home connection it works, through the prod server's
+address it gets the bot check, and through that address with the browser's
+YouTube cookies it works. So `youtube-video.js` sends **this browser's
+youtube.com cookies** with the request (the `cookies` permission). The server
+writes them to a file only it can read, uses them for that one download and
+deletes them; they are never logged.
+
+- Be signed in to YouTube in the browser you clip from. Signed out, the note
+  says "The video wasn't downloaded" and why.
+- The setting "Download YouTube videos as me" (extension options) turns the
+  cookies off, for a server that isn't yours to trust.
+- The download runs as a job the extension asks about every few seconds: the
+  browser stops a background worker whose request waits 30 seconds for an
+  answer. The toolbar button shows "…" meanwhile.
+- Same 150 MB cap as other videos.
+- When the download doesn't come, the note keeps YouTube's own player instead
+  (below).
+
+## The video plays in the note
+
+The app (`addPlayableVideos` in
+`packages/frontend/core/src/modules/import-clipper/utils/playable-video.ts`)
+puts the video right below the note's **Original** link:
+
+- A downloaded or recorded video file becomes an **inline player** (an
+  embedded attachment; the file is kept as a workspace blob).
+- Clipping a **YouTube video page** (`watch`, `shorts`, `live`, `youtu.be`)
+  whose video wasn't downloaded adds YouTube's player for that video, titled
+  with the page title. When the file came, it is that video, so the note gets
+  only the file's player.
+- Any page with **YouTube players embedded** (`<iframe src=".../embed/<id>">`)
+  keeps up to four of them, each once. The extractor sends them as
+  `videoEmbeds`.
+
+A YouTube player streams from YouTube, so it stops working if the video is
+taken down; a downloaded file doesn't.
 
 ## Video capture fallback (LinkedIn / Facebook)
 
@@ -99,6 +148,3 @@ clicking Clip. The result shows "+ video"; the note says "(with audio)" or
 - The audio path is **realtime** — only the portion you actually played is
   recorded.
 - Output is **WebM** (audio path) or MP4 (fallback); capped at ~80 MB.
-- The stored blob is linked via `![](video-0.<ext>)`; rendering it as an inline
-  **video player** (vs a thumbnail) is a small app-side follow-up — the bytes
-  are archived regardless and downloadable from the note.

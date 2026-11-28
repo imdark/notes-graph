@@ -563,6 +563,24 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_push_policy: {
+    commit: '97cbeecf31b3234c4e22c9bed810eec843f79a58',
+    category: 'notesgraph',
+    displayName: 'Quiet hours and a daily limit for phone pushes',
+    description:
+      'Settings \u2192 Notifications gets a Phone notifications section: quiet hours and a daily limit for pushes other than questions. What waits arrives as one push when the quiet hours end. Questions from runs and critical machine alerts always come straight through. The server already drops a push that repeats one from the last 72 hours unless it got more severe.',
+    configurable: true,
+    defaultState: true,
+  },
+  enable_run_rating: {
+    commit: '1353d863dea12f3109866cb631b132178ef63d5f',
+    category: 'notesgraph',
+    displayName: 'Rate agent runs',
+    description:
+      'An ended device run\u2019s log asks "How did this run go?" with Good and Not right, and a line on what was wrong. wf learn reads a Not right as a complaint about how agents work, next to re-runs and cancels.',
+    configurable: true,
+    defaultState: true,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

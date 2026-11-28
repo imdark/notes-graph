@@ -55,7 +55,10 @@ agent-runner:
     # Job directories, and the repo mirror kept between jobs.
     - /opt/notesgraph/data/agent-runner:/work
   networks: [agents]
-  mem_limit: 2g
+  # tsc on packages/frontend/core peaks at ~2.5 GB, and two jobs can run at
+  # once. At 2g a core typecheck swapped for 10+ minutes (2026-11-28). The
+  # box has 7.8 GB, so a full runner squeezes the server into swap.
+  mem_limit: 6g
   pids_limit: 512
   restart: unless-stopped
   depends_on: [notesgraph]

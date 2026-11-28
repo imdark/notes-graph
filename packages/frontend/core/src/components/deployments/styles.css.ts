@@ -55,8 +55,13 @@ export const rows = style({
   overflow: 'hidden',
 });
 
+/**
+ * A list row: the text, its actions on the right. It wraps, so on a phone
+ * the actions drop under the text instead of squeezing it to a sliver.
+ */
 export const row = style({
   display: 'flex',
+  flexWrap: 'wrap',
   alignItems: 'flex-start',
   gap: 10,
   padding: '10px 12px',
@@ -72,7 +77,8 @@ export const rowBody = style({
   flexDirection: 'column',
   gap: 4,
   minWidth: 0,
-  flex: 1,
+  // The narrowest the text gets beside the actions before they wrap below.
+  flex: '1 1 220px',
 });
 
 export const rowTitle = style({
@@ -146,6 +152,7 @@ export const rowActions = style({
   flexWrap: 'wrap',
   gap: 6,
   flexShrink: 0,
+  maxWidth: '100%',
 });
 
 export const problemForm = style({
@@ -172,6 +179,7 @@ export const badge = style({
   borderRadius: 4,
   fontSize: 11,
   fontWeight: 500,
+  whiteSpace: 'nowrap',
   background: cssVarV2('layer/background/tertiary'),
   color: cssVarV2('text/secondary'),
 });

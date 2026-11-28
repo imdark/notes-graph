@@ -10,6 +10,9 @@
  * attachments as blobs (ImportClipperService.fillClippedDoc).
  */
 
+/* global importScripts, youtubeVideoId, requestYoutubeVideo */
+importScripts('youtube-video.js');
+
 const DEFAULT_APP_BASE = 'https://app.notesgraph.com';
 
 // Every step that waits on the page gets a deadline, so a stalled image host
@@ -20,6 +23,10 @@ const IMAGE_MS = 8_000;
 const VIDEO_MS = 20_000;
 // A whole video file can take a while on a slow connection.
 const DOWNLOAD_MS = 120_000;
+// The server downloads a YouTube video and joins its audio and picture
+// before any of it comes back.
+const YOUTUBE_MS = 10 * 60_000;
+const YOUTUBE_POLL_MS = 3_000;
 // Base64 makes it ~1.33x on its way to the app tab, and the workspace's file
 // limit applies when it's stored, so stay well under both.
 const MAX_VIDEO_BYTES = 150 * 1024 * 1024;
@@ -125,6 +132,7 @@ function deliverToApp(payload) {
     contentMarkdown: payload.contentMarkdown,
     contentHtml: payload.contentHtml || '',
     sourceUrl: payload.sourceUrl,
+    videoEmbeds: payload.videoEmbeds || [],
     attachments,
     workspace: payload.workspace,
     pending: !!payload.pending,
@@ -343,6 +351,66 @@ async function downloadPageVideo(tabId) {
   return null;
 }
 
+/**
+ * A YouTube page's video, downloaded by the NotesGraph server as the person
+ * clipping (see youtube-video.js). Resolves `{ video }` or `{ reason }`.
+ */
+async function downloadYoutubeVideo(pageUrl) {
+  const videoId = youtubeVideoId(pageUrl);
+  const { sendYoutubeCookies } = await chrome.storage.sync
+    .get('sendYoutubeCookies')
+    .catch(() => ({}));
+  let cookies = [];
+  if (sendYoutubeCookies !== false) {
+    try {
+      cookies = await chrome.cookies.getAll({ domain: 'youtube.com' });
+    } catch {
+      /* an older install without the permission: ask without them */
+    }
+  }
+  // The browser stops an idle background worker after 30 seconds; calling an
+  // extension API counts as activity. The badge shows the wait as well.
+  void chrome.action.setBadgeBackgroundColor({ color: '#1e96eb' });
+  void chrome.action.setBadgeText({ text: '…' });
+  const keepAlive = setInterval(() => {
+    void chrome.runtime.getPlatformInfo();
+  }, 20_000);
+  try {
+    const result = await requestYoutubeVideo(
+      {
+        appBase: await getAppBase(),
+        videoId,
+        cookies,
+        maxBytes: MAX_VIDEO_BYTES,
+        timeoutMs: YOUTUBE_MS,
+        pollMs: YOUTUBE_POLL_MS,
+      },
+      {
+        fetch: (url, init) => fetch(url, init),
+        wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
+        now: () => Date.now(),
+      }
+    );
+    if (!result.response) return { reason: result.reason };
+    const body = await readVideoBody(result.response, MAX_VIDEO_BYTES);
+    if (!body) return { reason: "the video didn't arrive whole" };
+    return {
+      video: {
+        ext: 'mp4',
+        mime: body.mime,
+        hasAudio: true,
+        downloaded: true,
+        dataUrl: bytesToDataUrl(body.bytes, body.mime),
+      },
+    };
+  } catch (err) {
+    return { reason: String(err && err.message ? err.message : err) };
+  } finally {
+    clearInterval(keepAlive);
+    void chrome.action.setBadgeText({ text: '' });
+  }
+}
+
 function waitForTabComplete(tabId) {
   return new Promise(resolve => {
     const listener = (id, info) => {
@@ -355,22 +423,21 @@ function waitForTabComplete(tabId) {
   });
 }
 
-function buildMarkdown(clip, imageKeys, videoKey, video) {
+function buildMarkdown(clip, imageKeys, videoKey, video, videoProblem) {
   const parts = [`# ${clip.title || clip.siteName || 'Clipped page'}`, ''];
   parts.push(`[Original](${clip.url})`, '');
-  // Captured video: the app turns non-image attachments into an attachment
-  // block (openable/plays), so we DON'T image-ref it here (that'd be a broken
-  // thumbnail). Just leave a note; the blob rides in attachments.
+  // The video rides in attachments, not as an image ref (that'd be a broken
+  // thumbnail): the app puts it in as a player right below the Original link,
+  // and YouTube players on the page too. This line says what was kept.
   if (videoKey && video) {
     if (video.downloaded) {
-      parts.push('> 📹 Video downloaded — attached below.', '');
+      parts.push('> 📹 Video downloaded.', '');
     } else {
       const audioNote = video.hasAudio ? ' (with audio)' : ' (video only)';
-      parts.push(
-        `> 📹 Recorded the played part of the video${audioNote} — attached below.`,
-        ''
-      );
+      parts.push(`> 📹 Recorded the played part of the video${audioNote}.`, '');
     }
+  } else if (videoProblem) {
+    parts.push(`> 📹 The video wasn't downloaded: ${videoProblem}`, '');
   }
   for (const key of imageKeys) parts.push(`![](${key})`, '');
   // Direct-src (non-MSE) videos we can only link to.
@@ -521,9 +588,16 @@ async function readClip(tab) {
   // otherwise the captured playback (LinkedIn/Facebook), with audio when the
   // element was recorded via captureStream; webm (recorder) or mp4 (segment
   // fallback).
+  // A YouTube page has no file of its own: the server downloads that one.
   let videoKey = null;
-  const video =
-    (await downloadPageVideo(tab.id)) || (await assembleCapturedVideo(tab.id));
+  let videoProblem = null;
+  let video = await downloadPageVideo(tab.id);
+  if (!video && youtubeVideoId(tab.url || '')) {
+    const fromServer = await downloadYoutubeVideo(tab.url);
+    video = fromServer.video || null;
+    videoProblem = fromServer.reason || null;
+  }
+  if (!video) video = await assembleCapturedVideo(tab.id);
   if (video && video.dataUrl) {
     videoKey = `video-0.${video.ext || 'webm'}`;
     attachmentsData[videoKey] = video.dataUrl;
@@ -531,10 +605,17 @@ async function readClip(tab) {
 
   return {
     title: clip.title || clip.siteName || 'Clipped page',
-    contentMarkdown: buildMarkdown(clip, imageKeys, videoKey, video),
+    contentMarkdown: buildMarkdown(
+      clip,
+      imageKeys,
+      videoKey,
+      video,
+      videoProblem
+    ),
     contentHtml: '',
     attachmentsData,
     videos: clip.videos,
+    videoEmbeds: clip.videoEmbeds || [],
     // Kept on the note as where the clip came from.
     sourceUrl: clip.url,
     workspace: 'last-open-workspace',

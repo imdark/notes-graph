@@ -212,6 +212,8 @@ const CLAUDE_CODE_ALLOWED_TOOLS = [
   'mcp__run__ask_user',
   'mcp__run__set_title',
   'mcp__run__upload_artifact',
+  // Reads public pages only, like WebFetch.
+  'mcp__run__verify_sources',
   'WebSearch',
   'WebFetch',
   'Read',
@@ -233,6 +235,14 @@ skill. Sweep in parallel with omniseek_gather, judge the signals, zoom
 rather than counting sources, flag conflicts instead of averaging them, build
 the evidence graph, and close with the gap ledger: what you did not find and
 why. Back every claim with its source URL.
+
+Tag each claim's confidence: [HIGH] when a source independent of the first
+reporter confirms it, [MED] for one source, [LOW] for less, and [CONFLICT]
+when sources disagree, giving each side with its source. Before you write the
+findings into a note, check them with mcp__run__verify_sources if this run
+has it: each claim with its URL and a phrase copied from that page. Fix the
+quote, find another source or lower the tag for a NOT FOUND claim. A DEAD
+source does not count, so a [HIGH] claim resting on it drops to [MED].
 
 Write the findings and the gap ledger into the note you were started from, or
 a new note linked from it, with mcp__notesgraph, so they outlast the run. If
