@@ -26,7 +26,11 @@ function openedWorkspace(docId: string) {
   const note = { id: 'note', model: { children: [] } };
   const docsService = {
     list: {
-      doc$: (id: string) => (id === docId ? record$ : new LiveData(undefined)),
+      // The name is DocRecordList's.
+      // eslint-disable-next-line rxjs/finnish
+      doc$(id: string) {
+        return id === docId ? record$ : new LiveData(undefined);
+      },
     },
     open: vi.fn(() => {
       if (!record$.value) throw new Error('Doc record not found');

@@ -131,6 +131,7 @@ async function runAutomation(
               token: secrets.NOTESGRAPH_TOKEN,
               automationId: job.payload.automationId,
               runId: job.payload.runId,
+              jobId: job.id,
             }
           : undefined,
       },

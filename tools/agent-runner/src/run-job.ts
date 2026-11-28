@@ -45,11 +45,13 @@ import {
   repoFromUrl,
 } from './github';
 import { healthReading, isHealthCheck } from './health';
+import { billingDrift, modelDrift } from './model-check';
 import { restoreMoved } from './moved';
 import { Narrator } from './narrate';
 import { permissionPrompt, runServer, steerHooks } from './run-tools';
 import { SessionInput } from './session-input';
 import { skillsPlugin } from './skills';
+import { mergeHooks, VerifyGate } from './verify-gate';
 import { jobDir } from './workdir';
 
 export interface RunnerSettings {
@@ -104,6 +106,8 @@ export interface RunOutcome extends RunUsage {
   steps: number;
   /** What the run changed, when it changed anything. */
   changes?: RunChanges;
+  /** What the run left unchecked when it stopped (see VerifyGate). */
+  unverified?: string;
 }
 
 /** A run that ended in an error, with what it spent getting there. */
@@ -405,6 +409,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     const abortController = new AbortController();
     deps.signal.addEventListener('abort', () => abortController.abort());
     const maxTurns = turnLimit(job);
+    const gate = new VerifyGate(cwd);
     const options: Options = {
       cwd,
       ...(moved?.resume ? { resume: moved.resume } : {}),
@@ -425,9 +430,10 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       },
       allowedTools,
       canUseTool: permissionPrompt(ctx),
-      // What the person sends the run from NotesGraph while it works, and
-      // no more fetches from a site that keeps failing.
-      hooks: { ...steerHooks(ctx), ...fetchGuardHooks() },
+      // What the person sends the run from NotesGraph while it works, no
+      // more fetches from a site that keeps failing, and no stopping on
+      // unchecked code once.
+      hooks: mergeHooks(steerHooks(ctx), fetchGuardHooks(), gate.hooks()),
       mcpServers,
       strictMcpConfig: true,
       // Nothing from the runner's own settings or CLAUDE.md files; the profile is the agent.
@@ -468,14 +474,26 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       deps.signal.removeEventListener('abort', stopInput);
     }
     narrator.finish();
+    const drift = modelDrift(route, narrator.model, narrator.modelsUsed);
+    if (drift) say(`! Model: ${drift}`);
+    const billing = billingDrift(
+      !!settings.claudeOauthToken,
+      narrator.apiKeySource
+    );
+    if (billing) say(`! Billing: ${billing}`);
     // Before teardown, which may remove the checkout.
     const changes = await collectChanges(recorder, cwd, base);
     if (narrator.result !== null) {
+      const unverified = gate.unverified;
+      if (unverified) say(`! Not verified: ${unverified}`);
       return {
-        result: narrator.result,
+        result: unverified
+          ? `${narrator.result}\n\nNot verified: ${unverified}.`
+          : narrator.result,
         steps: narrator.steps,
         ...usageOf(narrator),
         ...(changes ? { changes } : {}),
+        ...(unverified ? { unverified } : {}),
       };
     }
     throw new RunFailed(

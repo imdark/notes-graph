@@ -619,15 +619,25 @@ export class MonitoringAgentService {
           decision.deviceKey
         );
         // The phone already shows monitor alerts; this rides on the same type.
-        await this.push?.monitorAlert(agent.updatedBy, {
-          monitorId: `agent:${decision.deviceKey}:${decision.metric}`,
-          name: `${device?.name ?? decision.deviceKey}: ${decision.severity}`,
-          value: '',
-          reason: decision.summary,
-          workspaceId: agent.workspaceId,
-          docId: '',
-          blockId: '',
-        });
+        await this.push?.monitorAlert(
+          agent.updatedBy,
+          {
+            monitorId: `agent:${decision.deviceKey}:${decision.metric}`,
+            name: `${device?.name ?? decision.deviceKey}: ${decision.severity}`,
+            value: '',
+            reason: decision.summary,
+            workspaceId: agent.workspaceId,
+            docId: '',
+            blockId: '',
+          },
+          {
+            // A failing check is critical and goes out in quiet hours too.
+            severity: decision.severity === 'critical' ? 'critical' : 'high',
+            // One story per machine and metric: the summary's numbers change
+            // with every reading, the problem doesn't.
+            storyKey: `agent:${decision.deviceKey}:${decision.metric}`,
+          }
+        );
       } catch (err) {
         this.logger.warn(
           `monitoring alert push failed: ${(err as Error).message}`

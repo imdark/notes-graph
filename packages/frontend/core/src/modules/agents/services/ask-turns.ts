@@ -22,7 +22,7 @@ export interface AskTurnState {
  */
 export class LiveAskTurn {
   readonly controller = new AbortController();
-  private listeners = new Set<(state: AskTurnState) => void>();
+  private readonly listeners = new Set<(state: AskTurnState) => void>();
 
   constructor(
     private current: AskTurnState,
@@ -74,7 +74,7 @@ export class LiveAskTurn {
  * the turn with it.
  */
 export class AskTurnsService extends Service {
-  private live = new Map<string, LiveAskTurn>();
+  private readonly live = new Map<string, LiveAskTurn>();
 
   /** The turn being answered in chat `key`, if one is. */
   get(key: string): LiveAskTurn | undefined {

@@ -236,26 +236,26 @@ test('learn ends a finding with the repo its runs worked in', async t => {
       '/Users/someone/code/notes-graph-personal-12-Fix-the-thing'
     ),
     // A plain checkout on another machine.
-    checkout: transcript([
-      ...[1, 2, 3].flatMap(() => [
+    checkout: transcript(
+      [1, 2, 3].flatMap(() => [
         '→ Bash  {"command":"pytest /home/ubuntu/code/robots_realtime/tests"}',
         '  ✗ Exit code 1 pytest: collection error',
-      ]),
-    ]),
+      ])
+    ),
     // No path under a code folder: nothing to say.
-    nowhere: transcript([
-      ...[1, 2, 3].flatMap(() => [
+    nowhere: transcript(
+      [1, 2, 3].flatMap(() => [
         '→ Bash  {"command":"curl https://example.com/x"}',
         '  ✗ Exit code 7 curl: could not connect',
-      ]),
-    ]),
+      ])
+    ),
     // Half in one repo, half in another: not clearly either.
-    split: transcript([
-      ...[1, 2, 3].flatMap(() => [
+    split: transcript(
+      [1, 2, 3].flatMap(() => [
         '→ Bash  {"command":"diff /Users/someone/code/workflow/a /Users/someone/code/notes-graph/a"}',
         '  ✗ Exit code 3 diff: files differ',
-      ]),
-    ]),
+      ])
+    ),
   };
   const jobs = Object.keys(logs).map(id => ({
     id,
