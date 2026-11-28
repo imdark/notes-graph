@@ -9,7 +9,13 @@
 // "NotesGraph app URL" setting; a local link-card sidecar works for it
 // (http://localhost:8088): its /clipper/import is a 404 page, which still
 // receives the clip, and its /clip/video/jobs downloads YouTube videos.
-import { mkdtempSync } from 'node:fs';
+//
+// CLIP_E2E_COOKIES=<Netscape cookie file> signs the browser in with those
+// cookies first (youtube.com ones only), to test the signed-in YouTube path:
+//   yt-dlp --cookies-from-browser chrome --cookies <file> --simulate <video url>
+// That file holds live sessions for every site: keep it out of the repo and
+// delete it afterwards.
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -30,6 +36,29 @@ const context = await chromium.launchPersistentContext(profile, {
     '--mute-audio',
   ],
 });
+if (process.env.CLIP_E2E_COOKIES) {
+  const cookies = [];
+  for (const line of readFileSync(process.env.CLIP_E2E_COOKIES, 'utf8').split(
+    '\n'
+  )) {
+    const httpOnly = line.startsWith('#HttpOnly_');
+    const fields = (httpOnly ? line.slice(10) : line).split('\t');
+    if (fields.length !== 7 || fields[0].startsWith('#')) continue;
+    const [domain, , cookiePath, secure, expires, name, value] = fields;
+    if (!/(^|\.)youtube\.com$/.test(domain)) continue;
+    cookies.push({
+      name,
+      value,
+      domain,
+      path: cookiePath,
+      secure: secure === 'TRUE',
+      httpOnly,
+      expires: Number(expires) > 0 ? Number(expires) : -1,
+    });
+  }
+  await context.addCookies(cookies);
+  console.log(`signed in with ${cookies.length} youtube.com cookies`);
+}
 // Record every clipper message a page receives, before the app's own code.
 await context.addInitScript(() => {
   window.__got = [];
