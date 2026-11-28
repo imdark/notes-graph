@@ -554,6 +554,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_push_policy: {
+    commit: '',
+    category: 'notesgraph',
+    displayName: 'Quiet hours and a daily limit for phone pushes',
+    description:
+      'Settings \u2192 Notifications gets a Phone notifications section: quiet hours and a daily limit for pushes other than questions. What waits arrives as one push when the quiet hours end. Questions from runs and critical machine alerts always come straight through. The server already drops a push that repeats one from the last 72 hours unless it got more severe.',
+    configurable: true,
+    defaultState: true,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

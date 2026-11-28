@@ -1,9 +1,22 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import type { RegistryJob, RegistryJobQuestion } from '@prisma/client';
 import { GoogleAuth } from 'google-auth-library';
 
 import { Config, URLHelper } from '../../base';
 import { Models } from '../../models';
+import {
+  decide,
+  digestDue,
+  digestText,
+  type PushEvent,
+  REPEAT_WINDOW_MS,
+  type SentPush,
+  type Severity,
+} from './push-policy';
+
+/** How long the push log keeps what went out; past the repeat window, nothing reads it. */
+const PUSH_LOG_DAYS = 7;
 
 /** FCM caps a message's data at 4 KB; leave room for keys and the envelope. */
 const MAX_DATA_BYTES = 3_500;
@@ -110,6 +123,34 @@ export function pushesWhenFinished(job: {
   return true;
 }
 
+/** How urgent a finished run's push is: what needs the user ranks above what shipped. */
+export function outcomeSeverity(outcome: RunOutcome): Severity {
+  if (outcome === 'failed' || outcome === 'blocked') return 'high';
+  if (outcome === 'review') return 'medium';
+  return 'low';
+}
+
+/** The phone's monitor alert, reused for the digest: no note to open, so it opens the app. */
+export function digestPushData(
+  serverBaseUrl: string,
+  titles: string[]
+): Record<string, string> {
+  return {
+    type: 'monitor-alert',
+    server: serverBaseUrl,
+    monitorId: 'push-digest',
+    name:
+      titles.length === 1
+        ? '1 notification waited'
+        : `${titles.length} notifications waited`,
+    value: '',
+    reason: digestText(titles),
+    workspaceId: '',
+    docId: '',
+    blockId: '',
+  };
+}
+
 /** A run ended: enough for the phone to say how, and open its note at its block. */
 export function finishedPushData(
   serverBaseUrl: string,
@@ -154,6 +195,8 @@ export class AgentPushService {
   private readonly logger = new Logger(AgentPushService.name);
   private auth: { raw: string; client: GoogleAuth; projectId: string } | null =
     null;
+  /** The clock quiet hours and the daily count are read against; tests set it. */
+  now = () => new Date();
 
   constructor(
     private readonly config: Config,
@@ -224,17 +267,21 @@ export class AgentPushService {
     taskStatuses: Record<string, string>
   ): Promise<void> {
     if (!pushesWhenFinished(job) || !job.createdBy) return;
-    await this.send(
+    const outcome = runOutcome(job.status, taskStatuses);
+    await this.notice(
       job.createdBy,
-      finishedPushData(
-        this.url.baseUrl,
-        job,
-        runOutcome(job.status, taskStatuses)
-      )
+      { storyKey: `run:${job.id}`, severity: outcomeSeverity(outcome) },
+      `${job.title || job.agentName}: ${outcome}`,
+      finishedPushData(this.url.baseUrl, job, outcome)
     );
   }
 
-  /** A monitor's alert, to its owner's phones; opening it goes to the block. */
+  /**
+   * A monitor's alert, to its owner's phones; opening it goes to the block.
+   * The story is the monitor and its value unless the caller names one:
+   * the same reading pushed again within 72 hours stays quiet unless it
+   * got more severe.
+   */
   async monitorAlert(
     userId: string,
     alert: {
@@ -245,13 +292,106 @@ export class AgentPushService {
       workspaceId: string;
       docId: string;
       blockId: string;
-    }
+    },
+    {
+      severity = 'medium',
+      storyKey = `monitor:${alert.monitorId}:${alert.value}`,
+    }: { severity?: Severity; storyKey?: string } = {}
   ): Promise<void> {
-    await this.send(userId, {
-      type: 'monitor-alert',
-      server: this.url.baseUrl,
-      ...alert,
-    });
+    await this.notice(
+      userId,
+      { storyKey, severity },
+      [alert.name, alert.value, alert.reason].filter(Boolean).join(': '),
+      { type: 'monitor-alert', server: this.url.baseUrl, ...alert }
+    );
+  }
+
+  /**
+   * Send a push that isn't a question through the user's push policy: now,
+   * held for the next digest, or dropped as a repeat. Each is logged, so
+   * the next one can count and spot repeats.
+   */
+  private async notice(
+    userId: string,
+    event: Omit<PushEvent, 'kind'>,
+    title: string,
+    data: Record<string, string>
+  ) {
+    const now = this.now();
+    const [settings, sent] = await Promise.all([
+      this.models.userSettings.get(userId),
+      this.recentlySent(userId, now),
+    ]);
+    const verdict = decide(
+      { kind: 'notice', ...event },
+      settings.pushPolicy ?? {},
+      sent,
+      now
+    );
+    const status =
+      verdict.action === 'send'
+        ? 'sent'
+        : verdict.action === 'hold'
+          ? 'held'
+          : 'dropped';
+    await this.models.userPushLog.record({ userId, ...event, status, title });
+    if (verdict.action === 'send') await this.send(userId, data);
+  }
+
+  private async recentlySent(userId: string, now: Date): Promise<SentPush[]> {
+    const rows = await this.models.userPushLog.pushedSince(
+      userId,
+      new Date(now.getTime() - REPEAT_WINDOW_MS)
+    );
+    return rows.map(row => ({
+      storyKey: row.storyKey,
+      severity: row.severity,
+      at: row.createdAt,
+      own: row.status === 'sent',
+    }));
+  }
+
+  /**
+   * Every five minutes: each user whose quiet hours are over (and whose
+   * daily limit has room) gets what waited as one push. Then the log is
+   * pruned.
+   */
+  @Cron(CronExpression.EVERY_5_MINUTES)
+  async sendDigests(now = this.now()): Promise<number> {
+    let digests = 0;
+    for (const userId of await this.models.userPushLog.usersWithHeld()) {
+      try {
+        const [settings, sent] = await Promise.all([
+          this.models.userSettings.get(userId),
+          this.recentlySent(userId, now),
+        ]);
+        if (!digestDue(settings.pushPolicy ?? {}, sent, now)) continue;
+        const held = await this.models.userPushLog.listHeld(userId);
+        if (held.length === 0) continue;
+        await this.models.userPushLog.markDigested(held.map(row => row.id));
+        await this.models.userPushLog.record({
+          userId,
+          storyKey: `digest:${now.toISOString()}`,
+          severity: 'low',
+          status: 'sent',
+          title: `digest of ${held.length}`,
+        });
+        await this.send(
+          userId,
+          digestPushData(
+            this.url.baseUrl,
+            held.map(row => row.title)
+          )
+        );
+        digests++;
+      } catch (err) {
+        this.logger.warn(`push digest for ${userId} failed: ${err}`);
+      }
+    }
+    await this.models.userPushLog
+      .pruneBefore(new Date(now.getTime() - PUSH_LOG_DAYS * 24 * 3_600_000))
+      .catch(err => this.logger.warn(`pruning the push log failed: ${err}`));
+    return digests;
   }
 
   private async send(userId: string, data: Record<string, string>) {

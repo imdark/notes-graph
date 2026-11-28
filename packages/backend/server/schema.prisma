@@ -39,6 +39,7 @@ model User {
   connectedAccounts           ConnectedAccount[]
   calendarAccounts            CalendarAccount[]
   pushTokens                  UserPushToken[]
+  pushLog                     UserPushLog[]
   monitors                    Monitor[]
   connectedDirectoryAccounts  DirectoryAccount[]
   sessions                    UserSession[]
@@ -2016,6 +2017,30 @@ model UserPushToken {
 
   @@index([userId])
   @@map("user_push_tokens")
+}
+
+/// Phone pushes other than questions, as the push policy decided them: sent,
+/// held for the next digest (quiet hours, daily limit), or dropped as a
+/// repeat. Sent rows feed the daily count and the 72-hour repeat rule; rows
+/// older than a week are pruned.
+model UserPushLog {
+  id        String   @id @default(uuid()) @db.VarChar
+  userId    String   @map("user_id") @db.VarChar
+  /// What the push is about, e.g. run:<jobId>, monitor:<id>, digest.
+  storyKey  String   @map("story_key") @db.VarChar
+  /// low | medium | high | critical
+  severity  String   @db.VarChar
+  /// sent | held | dropped | digested (a held push that went out in a digest)
+  status    String   @db.VarChar
+  /// One line for the digest.
+  title     String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([status])
+  @@map("user_push_log")
 }
 
 /// Watches something on a schedule and keeps a note block up to date: a
