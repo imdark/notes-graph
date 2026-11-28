@@ -37,9 +37,12 @@ const useSlowLoadLog = (
     opened: 0,
     waitingLogged: false,
   });
+  // The clock is read during render on purpose: each stage is timed from the
+  // render that first saw it, and the times only go to the log.
   if (timing.current.pageId !== pageId) {
     timing.current = {
       pageId,
+      // eslint-disable-next-line react-hooks/purity
       start: Date.now(),
       list: 0,
       opened: 0,
@@ -47,7 +50,9 @@ const useSlowLoadLog = (
     };
   }
   const t = timing.current;
+  // eslint-disable-next-line react-hooks/purity
   if (docListReady && !t.list) t.list = Date.now();
+  // eslint-disable-next-line react-hooks/purity
   if (doc && !t.opened) t.opened = Date.now();
 
   useEffect(() => {
