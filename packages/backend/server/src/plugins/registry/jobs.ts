@@ -89,6 +89,21 @@ export interface JobDto {
    * that run's Claude session in the worktree it left. Null for a fresh run.
    */
   continues: string | null;
+  /**
+   * The moved job this one goes on from: its runner restores that job's
+   * newest checkpoint (`GET /jobs/:movedFrom/checkpoint`) before starting.
+   */
+  movedFrom: string | null;
+  /** On a `moved` job: the job it goes on as. */
+  movedTo: string | null;
+  /**
+   * On a running job: the device the person asked to move it to. Its runner
+   * stops the agent, uploads a last checkpoint and reports `moved`.
+   */
+  moveTo: string | null;
+  /** The newest checkpoint the runner uploaded: its number and when. */
+  checkpointSeq: number | null;
+  checkpointAt: number | null;
   deviceKey: string;
   agentId: string;
   agentName: string;
@@ -258,6 +273,11 @@ export function toJobDto(
     kind: job.kind,
     payload: job.payload ?? null,
     continues: job.continues ?? null,
+    movedFrom: job.movedFrom ?? null,
+    movedTo: job.movedTo ?? null,
+    moveTo: job.moveTo ?? null,
+    checkpointSeq: job.checkpointSeq ?? null,
+    checkpointAt: job.checkpointAt ? job.checkpointAt.getTime() / 1000 : null,
     deviceKey: job.deviceKey,
     agentId: job.agentId,
     agentName: job.agentName,
@@ -468,13 +488,44 @@ function unclaimedNote(
 function leaseLapsedNote(job: RegistryJob, lease: Date) {
   const marker = `lease ran out at ${lease.toISOString()}`;
   const runner = job.claimedBy ? `The runner (${job.claimedBy})` : 'The runner';
+  const resume = job.checkpointSeq
+    ? `from its last checkpoint (#${job.checkpointSeq})`
+    : 'from the beginning';
   const note =
     `⚠ Lost contact with ${job.deviceKey}. ${runner} stopped reporting ` +
     `and its ${marker}, so it most likely crashed, was stopped, or the ` +
     `machine went to sleep or offline. Nothing is working on this run now. ` +
-    `If a runner on ${job.deviceKey} comes back it starts the run again ` +
-    `from the beginning; otherwise stop the run.`;
+    `If a runner on ${job.deviceKey} comes back it carries the run on ` +
+    `${resume}. To go on without it, move the run to the cloud ` +
+    `(Continue in the cloud on its log), or stop it.`;
   return { marker, note };
+}
+
+/** Most a checkpoint may weigh: the raw body parser's limit, as for artifacts. */
+export const MAX_CHECKPOINT_BYTES = 100 * OneMB;
+
+/**
+ * How long a runner asked to hand its job over has to send its last
+ * checkpoint and report `moved`. Past it the job moves from the newest
+ * checkpoint it sent; a runner from before moves never answers.
+ */
+export const MOVE_WAIT_MS = 90_000;
+
+/**
+ * Jobs the server starts for itself (monitors, health checks, chat turns,
+ * GitHub requests) have an agent id with a prefix: they aren't a person's
+ * run, and something waits on each by its id, so they are never moved.
+ */
+const isSystemJob = (job: RegistryJob) => job.agentId.includes(':');
+
+/** What a moved run's budget is: what is left of its cap, never nothing. */
+export function remainingCap(job: {
+  maxCostUsd: number | null;
+  costUsd: number | null;
+}): number | null {
+  if (job.maxCostUsd === null) return null;
+  const left = job.maxCostUsd - (job.costUsd ?? 0);
+  return Math.max(0.01, Math.round(left * 10_000) / 10_000);
 }
 
 /** A question's choices: trimmed, non-empty, de-duplicated and capped. */
@@ -880,6 +931,7 @@ export class RegistryJobService {
   ): Promise<JobDto | null> {
     let job = await this.models.registryJob.get(workspaceId, id);
     if (!job) return null;
+    job = await this.finishStaleMove(job);
     job = await this.noteLostRunner(job);
     job = await this.noteUnclaimed(job);
     // Questions travel with the transcript: both are what a viewer of one
@@ -1216,6 +1268,13 @@ export class RegistryJobService {
     } catch (err) {
       this.logger.warn(`touchRunner failed: ${err}`);
     }
+    // Runs moved here whose own runner won't hand them over (its machine
+    // went to sleep, say) are queued here now, so this claim can take them.
+    try {
+      await this.finishStaleMovesTo(workspaceId, deviceKey);
+    } catch (err) {
+      this.logger.warn(`moving stale runs to ${deviceKey} failed: ${err}`);
+    }
     // Best effort too: unread, the runner's own limit still holds.
     let maxJobs: number | null = null;
     try {
@@ -1420,8 +1479,12 @@ export class RegistryJobService {
       return requeued ? toJobDto(requeued) : null;
     }
 
-    const job = await this.models.registryJob.report(workspaceId, id, {
-      status,
+    // A runner asked to hand its job over reports `moved` once its last
+    // checkpoint is up. What it sends with that is an ordinary progress
+    // report; the move itself is the server's to make.
+    const handedOver = status === 'moved';
+    const reported = await this.models.registryJob.report(workspaceId, id, {
+      status: handedOver ? undefined : status,
       result,
       error,
       steps: body.steps === undefined ? undefined : Number(body.steps),
@@ -1441,6 +1504,15 @@ export class RegistryJobService {
         body.leaseSeconds === undefined ? undefined : Number(body.leaseSeconds),
       changes: capChanges(body.changes) as Prisma.InputJsonValue | undefined,
     });
+    const job = !reported
+      ? null
+      : handedOver
+        ? await this.handOver(reported)
+        : await this.finishStaleMove(reported);
+    if (job && job.status === 'moved') {
+      // Never announced as ended: it goes on as its continuation, which is.
+      return toJobDto(job);
+    }
     // Whoever queued the job may be waiting on its end (a monitor, say).
     if (job && (JOB_TERMINAL as readonly string[]).includes(job.status)) {
       // Only on the report that ended it: a cancelled job answers later
@@ -1456,6 +1528,7 @@ export class RegistryJobService {
    */
   private async ended(job: RegistryJob, { push = true } = {}) {
     const taskStatuses = (await this.tasks?.finished(job)) ?? {};
+    await this.dropCheckpoints(job);
     if (push) this.notify(p => p.runFinished(job, taskStatuses));
     this.event?.emit('registry.job.finished', {
       workspaceId: job.workspaceId,
@@ -1866,7 +1939,330 @@ export class RegistryJobService {
 
   async cancel(workspaceId: string, id: string): Promise<JobDto | null> {
     const job = await this.models.registryJob.cancel(workspaceId, id);
-    if (job?.status === 'cancelled') await this.tasks?.finished(job);
+    if (job?.status === 'cancelled') {
+      await this.tasks?.finished(job);
+      await this.dropCheckpoints(job);
+    }
     return job ? toJobDto(job) : null;
+  }
+
+  // --- moving a run to another device (docs/MOBILE_AGENTS.md) ---------------
+
+  /**
+   * A running job's runner sends its newest checkpoint: a gzipped tar of its
+   * manifest, a git bundle of the work and the provider's session. Only the
+   * newest is kept; it is what a move continues from.
+   */
+  async uploadCheckpoint(
+    workspaceId: string,
+    jobId: string,
+    seq: unknown,
+    bytes: Buffer
+  ): Promise<{ seq: number; at: number; size: number }> {
+    const job = await this.runningJob(workspaceId, jobId);
+    if (job.status !== 'running') {
+      throw new BadRequest(`Job '${jobId}' is ${job.status}, not running`);
+    }
+    if (bytes.length === 0) {
+      throw new BadRequest('The checkpoint is empty');
+    }
+    if (bytes.length > MAX_CHECKPOINT_BYTES) {
+      throw new BadRequest(
+        `The checkpoint is ${Math.round(bytes.length / OneMB)} MB; at most ${MAX_CHECKPOINT_BYTES / OneMB} MB is kept.`
+      );
+    }
+    const given = Number(seq);
+    const number =
+      Number.isInteger(given) && given > 0 ? given : (job.checkpointSeq ?? 0) + 1;
+    const key = `checkpoint-${jobId.slice(0, 8)}-${number}-${randomBytes(5).toString('hex')}`;
+    const at = new Date();
+    await this.blobs.put(workspaceId, key, bytes);
+    const saved = await this.models.registryJob.saveCheckpoint(jobId, {
+      key,
+      seq: number,
+      at,
+    });
+    if (!saved) {
+      await this.deleteBlob(workspaceId, key);
+      throw new BadRequest(`Job '${jobId}' stopped running; its checkpoint wasn't kept.`);
+    }
+    if (saved.replaced) await this.deleteBlob(workspaceId, saved.replaced);
+    return { seq: number, at: at.getTime() / 1000, size: bytes.length };
+  }
+
+  /** A job's newest checkpoint, for the runner that goes on from it. */
+  async readCheckpoint(workspaceId: string, jobId: string) {
+    const job = await this.runningJob(workspaceId, jobId);
+    if (!job.checkpointKey) {
+      throw new NotFound(`Job '${jobId}' has no checkpoint`);
+    }
+    const stored = await this.blobs.get(workspaceId, job.checkpointKey);
+    if (!stored.body) {
+      throw new NotFound(`Job '${jobId}''s checkpoint is gone from storage`);
+    }
+    return { body: stored.body, seq: job.checkpointSeq };
+  }
+
+  /**
+   * Move a run to another device (the cloud runner unless another is
+   * named), to go on there from its newest checkpoint.
+   *
+   * - Not started yet: it is just pointed at the other device.
+   * - Running, its runner still reporting: the runner is asked to stop the
+   *   agent, send a last checkpoint and report `moved` (see `handOver`);
+   *   past MOVE_WAIT_MS it moves anyway.
+   * - Running on a lapsed lease (the laptop went to sleep), or failed: it
+   *   moves now, from the checkpoint the server already has.
+   *
+   * Only its starter may, as with steering it. Returns the job that now
+   * carries the run: the continuation, or this one while its runner hands it
+   * over.
+   */
+  async move(
+    workspaceId: string,
+    userId: string,
+    id: string,
+    body: Record<string, unknown>
+  ): Promise<JobDto> {
+    const job = await this.runningJob(workspaceId, id);
+    if (job.createdBy && job.createdBy !== userId) {
+      throw new ActionForbidden('Only the person who started this run can move it.');
+    }
+    if (job.kind !== 'agent' || isSystemJob(job)) {
+      throw new BadRequest(
+        "Only an agent run someone started can be moved; this one is the server's own."
+      );
+    }
+    const deviceKey = String(body.deviceKey ?? CLOUD_RUNNER_KEY).trim();
+    if (deviceKey === job.deviceKey) {
+      throw new BadRequest(`It already runs on ${deviceKey}.`);
+    }
+    const device = await this.models.registryDevice.get(workspaceId, deviceKey);
+    if (!device) {
+      throw new BadRequest(`No device '${deviceKey}' in this workspace`);
+    }
+    if (!device.agentTarget) {
+      throw new BadRequest(
+        `Device '${deviceKey}' is not an agent target. Re-register it with agent execution allowed.`
+      );
+    }
+    await this.assertMayRunOn(device, userId);
+    if (
+      deviceKey === CLOUD_RUNNER_KEY &&
+      !profileFor(job.model, job.skills, job.access)
+    ) {
+      throw new BadRequest(
+        `A ${job.model ?? 'plain'} run can't go to the cloud runner, which runs Claude Code, Workflow and Research agents.`
+      );
+    }
+    if (job.maxCostUsd !== null && (job.costUsd ?? 0) >= job.maxCostUsd) {
+      throw new BadRequest(
+        `It has spent its $${job.maxCostUsd.toFixed(2)} cap, so it can't go on anywhere.`
+      );
+    }
+
+    switch (job.status) {
+      case 'queued':
+      case 'held': {
+        const runAfter = await this.models.registryJob.heldUntil(
+          workspaceId,
+          deviceKey
+        );
+        const moved = await this.models.registryJob.retarget(
+          id,
+          deviceKey,
+          runAfter,
+          `↪ Moved to ${deviceKey} before any runner on ${job.deviceKey} took it.\n`
+        );
+        if (!moved) {
+          throw new BadRequest('A runner took it just now; move it again.');
+        }
+        this.logger.log(`job ${id} moved to ${deviceKey} before it started`);
+        return toJobDto(moved);
+      }
+      case 'running': {
+        if (job.moveTo === deviceKey) return toJobDto(job);
+        if (!this.leaseLapsed(job)) {
+          const asked = await this.models.registryJob.askMove(
+            id,
+            deviceKey,
+            `↪ Moving to ${deviceKey}: asked ${job.deviceKey}'s runner to stop and send a last checkpoint.\n`
+          );
+          if (!asked) throw new BadRequest(`Job '${id}' ended just now.`);
+          this.logger.log(`job ${id}: move to ${deviceKey} asked`);
+          return toJobDto(asked);
+        }
+        return toJobDto(
+          await this.moveNow(job, deviceKey, `lost contact with ${job.deviceKey}`)
+        );
+      }
+      case 'error':
+        return toJobDto(
+          await this.moveNow(job, deviceKey, `it failed on ${job.deviceKey}`)
+        );
+      case 'done':
+        throw new BadRequest(
+          'It has finished. To go on from it, ask for more in its Ask tab.'
+        );
+      case 'moved':
+        throw new BadRequest(
+          `It has already moved; it goes on as job ${job.movedTo}.`
+        );
+      default:
+        throw new BadRequest('It was stopped; run it again instead.');
+    }
+  }
+
+  private leaseLapsed(job: RegistryJob, now = Date.now()) {
+    return (
+      !job.leaseExpiresAt ||
+      job.leaseExpiresAt.getTime() + LEASE_LAPSE_GRACE_MS < now
+    );
+  }
+
+  /** A pending move whose runner won't hand it over: its lease lapsed, or it took too long. */
+  private moveIsStale(job: RegistryJob, now = Date.now()) {
+    return (
+      job.status === 'running' &&
+      !!job.moveTo &&
+      (this.leaseLapsed(job, now) ||
+        !job.moveAskedAt ||
+        job.moveAskedAt.getTime() + MOVE_WAIT_MS < now)
+    );
+  }
+
+  /** The runner reported `moved`: its last checkpoint is up, so move it. */
+  private async handOver(job: RegistryJob): Promise<RegistryJob> {
+    if (job.status !== 'running' || !job.moveTo) return job;
+    await this.moveNow(job, job.moveTo, 'moved by you');
+    return (await this.models.registryJob.get(job.workspaceId, job.id)) ?? job;
+  }
+
+  /** Move a job whose runner didn't hand it over in time; others are as they were. */
+  private async finishStaleMove(job: RegistryJob): Promise<RegistryJob> {
+    if (!job.moveTo || !this.moveIsStale(job)) return job;
+    const why = this.leaseLapsed(job)
+      ? `moved by you; lost contact with ${job.deviceKey}`
+      : `moved by you; ${job.deviceKey}'s runner didn't send a last checkpoint`;
+    try {
+      await this.moveNow(job, job.moveTo, why);
+    } catch (err) {
+      this.logger.warn(`job ${job.id}: move to ${job.moveTo} failed: ${err}`);
+      return job;
+    }
+    return (await this.models.registryJob.get(job.workspaceId, job.id)) ?? job;
+  }
+
+  /** Every run waiting to move to this device that its own runner won't hand over. */
+  private async finishStaleMovesTo(workspaceId: string, deviceKey: string) {
+    const now = Date.now();
+    const stale = await this.models.registryJob.staleMoves(
+      workspaceId,
+      deviceKey,
+      {
+        leaseBefore: new Date(now - LEASE_LAPSE_GRACE_MS),
+        askedBefore: new Date(now - MOVE_WAIT_MS),
+      }
+    );
+    for (const job of stale) await this.finishStaleMove(job);
+  }
+
+  /**
+   * End `job` as moved and queue its continuation on `deviceKey`: the same
+   * agent, brief, note and tasks, what is left of its cost cap, and Allow
+   * all if it had it. The continuation's runner restores the newest
+   * checkpoint (`movedFrom`); without one it starts over, told the run moved.
+   * Its tasks stay in progress: the continuation holds them now.
+   */
+  private async moveNow(
+    job: RegistryJob,
+    deviceKey: string,
+    why: string
+  ): Promise<RegistryJob> {
+    const runAfter = await this.models.registryJob.heldUntil(
+      job.workspaceId,
+      deviceKey
+    );
+    const from = job.checkpointSeq
+      ? `checkpoint #${job.checkpointSeq} (${job.checkpointAt?.toISOString() ?? 'time unknown'})`
+      : 'no checkpoint, so it starts over and is told what this run did';
+    const moved = await this.models.registryJob.moveJob(
+      job.id,
+      {
+        workspaceId: job.workspaceId,
+        deviceKey,
+        agentId: job.agentId,
+        agentName: job.agentName,
+        instructions: job.instructions,
+        context: job.context,
+        model: job.model,
+        tools: job.tools as Prisma.InputJsonValue,
+        maxSteps: job.maxSteps,
+        targetKind: job.targetKind,
+        docId: job.docId,
+        blockId: job.blockId,
+        title: job.title,
+        taskIds: job.taskIds,
+        skills: Array.isArray(job.skills) ? job.skills.map(String) : null,
+        createdBy: job.createdBy,
+        runAfter,
+        maxCostUsd: remainingCap(job),
+        access: job.access,
+        movedFrom: job.id,
+        startedTaskIds: job.startedTaskIds,
+      },
+      toId => ({
+        from: `↪ Moved to ${deviceKey} (${why}). It goes on there as job ${toId}, from ${from}.\n`,
+        to: `↪ Goes on from job ${job.id} on ${job.deviceKey} (${why}), from ${from}.\n`,
+      })
+    );
+    if (!moved) {
+      throw new BadRequest(
+        `Job '${job.id}' changed just now (it ended, or moved); look at it again.`
+      );
+    }
+    if (job.allowAllTools && job.createdBy) {
+      await this.models.registryJob.allowAllTools(moved.to.id, job.createdBy);
+      moved.to.allowAllTools = true;
+    }
+    this.logger.log(
+      `job ${job.id} moved from ${job.deviceKey} to ${deviceKey} as ${moved.to.id} (${why})`
+    );
+    return moved.to;
+  }
+
+  /**
+   * Drop the checkpoints nothing will go on from: an ended run's own, and,
+   * once a continuation has finished or been stopped, the one it started
+   * from. A failed run keeps its own, to be continued elsewhere.
+   */
+  private async dropCheckpoints(job: RegistryJob) {
+    if (!['done', 'cancelled'].includes(job.status)) return;
+    const drop = async (owner: RegistryJob | null) => {
+      if (!owner?.checkpointKey) return;
+      await this.deleteBlob(owner.workspaceId, owner.checkpointKey);
+      await this.models.registryJob.clearCheckpoint(
+        owner.id,
+        owner.checkpointKey
+      );
+    };
+    try {
+      await drop(job);
+      if (job.movedFrom) {
+        await drop(
+          await this.models.registryJob.get(job.workspaceId, job.movedFrom)
+        );
+      }
+    } catch (err) {
+      this.logger.warn(`dropping job ${job.id}'s checkpoints failed: ${err}`);
+    }
+  }
+
+  private async deleteBlob(workspaceId: string, key: string) {
+    try {
+      await this.blobs.delete(workspaceId, key, true);
+    } catch (err) {
+      this.logger.warn(`deleting blob ${key} failed: ${err}`);
+    }
   }
 }

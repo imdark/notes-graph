@@ -1869,6 +1869,21 @@ model RegistryJob {
   /// the runner resumes that run's session in the worktree it left. Queued
   /// on the same device, since only that device has the run's files.
   continues      String?   @db.VarChar
+  /// The newest checkpoint the runner uploaded (docs/MOBILE_AGENTS.md in
+  /// the workflow repo): a gzipped tar of its manifest, a git bundle of the
+  /// work and the provider's session, in the workspace's blob storage.
+  checkpointKey  String?   @map("checkpoint_key") @db.VarChar
+  checkpointSeq  Int?      @map("checkpoint_seq")
+  checkpointAt   DateTime? @map("checkpoint_at") @db.Timestamptz(3)
+  /// A move the person asked for while the run's runner was still
+  /// reporting: the device it goes to. The runner sends a last checkpoint
+  /// and reports `moved`; past a short wait the server moves it anyway.
+  moveTo         String?   @map("move_to") @db.VarChar
+  moveAskedAt    DateTime? @map("move_asked_at") @db.Timestamptz(3)
+  /// Set on a job that was moved (status `moved`): the job it goes on as.
+  movedTo        String?   @map("moved_to") @db.VarChar
+  /// The job this one goes on from, restored from that job's checkpoint.
+  movedFrom      String?   @map("moved_from") @db.VarChar
   startedAt      DateTime? @map("started_at") @db.Timestamptz(3)
   finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -1881,6 +1896,7 @@ model RegistryJob {
 
   @@index([workspaceId, deviceKey, status])
   @@index([workspaceId, status, createdAt])
+  @@index([workspaceId, moveTo])
   @@map("registry_jobs")
 }
 
