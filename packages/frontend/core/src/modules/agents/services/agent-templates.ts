@@ -229,6 +229,56 @@ export const GOAL_CHECK_TEMPLATE: AgentTemplate = {
   },
 };
 
+export const GOALS_SWEEP_INSTRUCTIONS = [
+  'You check which goals have work behind them. A goal is an open to-do',
+  'tagged #goal. It may have a name, #id:<name>; a task serves that goal when',
+  'it carries #goal:<name>.',
+  '',
+  'How to work:',
+  '1. list_blocks with tags ["goal"] for the goals; keep the open ones.',
+  '2. For each goal with a name, list_blocks with props ["goal:<name>"] for',
+  '   its tasks, and count the open ones and the ones closed in the last 14',
+  '   days.',
+  '3. list_blocks for open tasks in the projects the goals mention, and pick',
+  '   out up to 10 that look like they serve a goal but carry no #goal tag.',
+  '',
+  "Report, in today's journal (ensure_journal, then append_to_section) under",
+  'a heading "Goals check":',
+  '- "Goals with no open tasks": each goal that has none, with its last',
+  '  closed task and when, or "nothing yet".',
+  '- "Goals with no name": goals without #id, so no task can point at them.',
+  '- "Tasks that may serve a goal": the ones from step 3, each with the goal',
+  '  it seems to serve.',
+  'Keep each list short. Say "All goals have open work" when that is so.',
+  '',
+  'Do not add tags, create tasks or edit goals yourself. If a task should',
+  'carry a goal tag or a goal needs a name, ask the user with',
+  'mcp__run__ask_user, listing them, before changing anything.',
+].join('\n');
+
+/**
+ * Put it on a schedule (an agent monitor, weekly) to see which goals have
+ * nothing moving them. Adapted from LifeOS's WorkSweep, which lists goals
+ * with no open work (danielmiessler/LifeOS LIFEOS/TOOLS/WorkSweep.ts).
+ */
+export const GOALS_SWEEP_TEMPLATE: AgentTemplate = {
+  id: 'goals-sweep',
+  label: 'Goals with no open work',
+  draft: {
+    name: 'Goals with no open work',
+    instructions: GOALS_SWEEP_INSTRUCTIONS,
+    kind: 'worker',
+    harness: 'remote',
+    model: CLAUDE_CODE_MODEL,
+    deviceKey: CLOUD_DEVICE_KEY,
+    tools: [],
+    targets: ['doc'],
+    output: 'panel',
+    maxSteps: 30,
+    enabled: true,
+  },
+};
+
 export const VIDEO_EDITOR_INSTRUCTIONS = [
   'You edit a video by conversation. You are started on a project note with',
   'a "Footage" section (a folder path on this device holding the source',
@@ -332,6 +382,7 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
   DEAL_MONITOR_TEMPLATE,
   RESEARCH_TEMPLATE,
   GOAL_CHECK_TEMPLATE,
+  GOALS_SWEEP_TEMPLATE,
   COMPILE_SOURCE_TEMPLATE,
   NOTES_HEALTH_TEMPLATE,
   FIX_AGENT_TEMPLATE,
