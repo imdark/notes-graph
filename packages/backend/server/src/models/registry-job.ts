@@ -368,7 +368,9 @@ export class RegistryJobModel extends BaseModel {
     logAppend?: string
   ): Promise<RegistryJob | null> {
     const job = await this.get(workspaceId, id);
-    if (!job || job.status === 'cancelled') {
+    // Nor does a moved one: it goes on elsewhere, and its old runner hitting
+    // a limit must not bring it back to that device's queue.
+    if (!job || job.status === 'cancelled' || job.status === 'moved') {
       return job;
     }
     if (logAppend) {
