@@ -307,6 +307,40 @@ export class AgentPushService {
   }
 
   /**
+   * A running job went wrong without failing (job-watch.ts): tell its
+   * starter, once per job and kind of trouble. Rides on the monitor alert,
+   * which opens the run's note at its block.
+   */
+  async jobTrouble(
+    userId: string,
+    job: {
+      id: string;
+      workspaceId: string;
+      title: string | null;
+      agentName: string;
+      docId: string | null;
+      blockId: string | null;
+    },
+    kind: string,
+    text: string,
+    severity: Severity
+  ): Promise<void> {
+    await this.monitorAlert(
+      userId,
+      {
+        monitorId: `watch:${job.id}`,
+        name: clip(job.title || job.agentName, 120),
+        value: '',
+        reason: text,
+        workspaceId: job.workspaceId,
+        docId: job.docId ?? '',
+        blockId: job.blockId ?? '',
+      },
+      { severity, storyKey: `watch:${job.id}:${kind}` }
+    );
+  }
+
+  /**
    * Send a push that isn't a question through the user's push policy: now,
    * held for the next digest, or dropped as a repeat. Each is logged, so
    * the next one can count and spot repeats.

@@ -163,3 +163,38 @@ test('past the daily limit, runs wait for the digest', async t => {
   // The limit is still full, so the digest waits too.
   t.is(await service.sendDigests(), 0);
 });
+
+test('a stuck run pushes once per kind of trouble, opening its note', async t => {
+  const { service, sent, job } = setup();
+  const stuck = job('j1');
+  await service.jobTrouble(
+    'u1',
+    stuck,
+    'silent',
+    'nothing in its log for 35 min',
+    'high'
+  );
+  await service.jobTrouble(
+    'u1',
+    stuck,
+    'silent',
+    'nothing in its log for 40 min',
+    'high'
+  );
+  await service.jobTrouble(
+    'u1',
+    stuck,
+    'lost',
+    'its runner stopped checking in',
+    'high'
+  );
+  t.is(sent.length, 2);
+  t.like(sent[0], {
+    type: 'monitor-alert',
+    monitorId: 'watch:j1',
+    name: 'Task j1',
+    reason: 'nothing in its log for 35 min',
+    docId: 'd',
+    blockId: 'b',
+  });
+});
