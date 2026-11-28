@@ -35,6 +35,7 @@ import { AgentRunChanges } from './agent-run-changes';
 import { AgentRunChat } from './agent-run-chat';
 import { AgentRunDeploy } from './agent-run-deploy';
 import { AgentRunFix } from './agent-run-fix';
+import { AgentRunMove } from './agent-run-move';
 import { AgentRunProject } from './agent-run-project';
 import { formatDuration } from './agent-run-row';
 import { AgentRunShare } from './agent-run-share';
@@ -67,6 +68,8 @@ interface RunLogState {
   jobStatus: RemoteJob['status'] | null;
   /** Epoch seconds a queued remote run is held until (a session limit). */
   runAfter: number | null;
+  /** The device a remote run is being handed over to, while it is. */
+  moveTo: string | null;
 }
 
 const EMPTY: RunLogState = {
@@ -82,6 +85,7 @@ const EMPTY: RunLogState = {
   artifacts: [],
   jobStatus: null,
   runAfter: null,
+  moveTo: null,
 };
 
 /**
@@ -124,6 +128,7 @@ const useRunLog = (run: AgentRun | undefined): RunLogState => {
     if (remoteJobId) {
       const workspaceId = workspaceService.workspace.id;
       (async () => {
+        let first = true;
         for await (const { job, logDelta } of remoteRunner.watch(
           workspaceId,
           remoteJobId,
@@ -131,8 +136,14 @@ const useRunLog = (run: AgentRun | undefined): RunLogState => {
           // Closing the log must not stop the run it shows.
           { cancelOnAbort: false }
         )) {
+          // A run that moved here: what it did first, on the device it left.
+          const before = first
+            ? await remoteRunner.movedFromLog(workspaceId, job)
+            : '';
+          first = false;
+          if (controller.signal.aborted) return;
           setState(prev => ({
-            log: prev.log + logDelta,
+            log: prev.log + before + logDelta,
             tmuxSession: job.tmuxSession,
             questions: openQuestions(job),
             steers: job.steers ?? [],
@@ -145,6 +156,7 @@ const useRunLog = (run: AgentRun | undefined): RunLogState => {
             artifacts: job.artifacts ?? prev.artifacts,
             jobStatus: job.status,
             runAfter: job.runAfter ?? null,
+            moveTo: job.moveTo ?? null,
           }));
         }
       })().catch(err => {
@@ -181,6 +193,7 @@ const useRunLog = (run: AgentRun | undefined): RunLogState => {
             artifacts: [],
             jobStatus: null,
             runAfter: null,
+            moveTo: null,
           });
         })
         .catch(() => {
@@ -217,6 +230,7 @@ const useRunLog = (run: AgentRun | undefined): RunLogState => {
       artifacts: [],
       jobStatus: null,
       runAfter: null,
+      moveTo: null,
     };
   }
   return state;
@@ -417,6 +431,7 @@ export const AgentRunLogDialog = ({
     artifacts,
     jobStatus,
     runAfter,
+    moveTo,
   } = useRunLog(run ?? undefined);
   // For a chat about a run, that run: the chat goes on with its context.
   const parentRunId = run?.parentRunId;
@@ -697,6 +712,9 @@ export const AgentRunLogDialog = ({
                   target={{ kind: 'run', run, summary }}
                   onOpenRun={setFixRunId}
                 />
+                {run.status === 'error' ? (
+                  <AgentRunMove run={run} jobStatus={jobStatus} moveTo={moveTo} />
+                ) : null}
               </div>
             ) : null}
 
@@ -720,6 +738,9 @@ export const AgentRunLogDialog = ({
                       Allow all tools
                     </Button>
                   )
+                ) : null}
+                {run && !askRow && run.remoteJobId ? (
+                  <AgentRunMove run={run} jobStatus={jobStatus} moveTo={moveTo} />
                 ) : null}
                 {canStop ? (
                   <Button

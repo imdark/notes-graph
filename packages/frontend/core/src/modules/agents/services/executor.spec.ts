@@ -216,6 +216,81 @@ describe('AgentExecutorService device runs', () => {
     ]);
   });
 
+  test('a run that moves to the cloud goes on as its continuation, on the same run', async () => {
+    const { executor } = setup(
+      [],
+      {},
+      {
+        context: {
+          build: async () => ({ text: 'x', label: 'a block', title: 'x' }),
+        },
+        remoteRunner: {
+          enqueue: async () => job({ id: 'j7', status: 'queued' }),
+          agentTargets: async () => [],
+          watch: async function* () {
+            yield { job: job({ id: 'j7', status: 'running' }), logDelta: 'a\n' };
+            yield {
+              job: job({ id: 'j7', status: 'moved', movedTo: 'j70' }),
+              logDelta: '',
+            };
+            yield {
+              job: job({ id: 'j70', deviceKey: 'cloud', status: 'queued' }),
+              logDelta: 'restored\n',
+            };
+            yield {
+              job: job({
+                id: 'j70',
+                deviceKey: 'cloud',
+                status: 'done',
+                result: 'finished in the cloud',
+              }),
+              logDelta: '',
+            };
+          },
+        },
+      }
+    );
+    const attached: string[][] = [];
+    (executor as any).runsStore.attachRemote = (...args: string[]) =>
+      attached.push(args);
+    const events: any[] = [];
+    for await (const event of executor.run(
+      {
+        id: 'a1',
+        name: 'W',
+        harness: 'remote',
+        deviceKey: 'laptop',
+        model: 'workflow',
+        tools: [],
+        instructions: 'go',
+        maxSteps: 4,
+      } as any,
+      { kind: 'block', docId: 'doc', blockId: 'b1' },
+      new AbortController().signal
+    )) {
+      events.push(event);
+    }
+    expect(attached).toEqual([
+      ['run-1', 'j7', 'laptop'],
+      ['run-1', 'j70', 'cloud'],
+    ]);
+    // Questions are answered on the job that carries the run now.
+    expect(
+      events.filter(e => e.type === 'waiting').map(e => e.jobId)
+    ).toEqual(['j7', 'j7', 'j70', 'j70']);
+    const text = events
+      .filter(e => e.type === 'text')
+      .map(e => e.delta)
+      .join('');
+    expect(text).toContain('Moved to cloud');
+    // Its slot wait is the cloud's, said for the cloud.
+    expect(text).toContain('Waiting for a free job slot on cloud');
+    expect(events.at(-1)).toEqual({
+      type: 'done',
+      output: 'finished in the cloud',
+    });
+  });
+
   test('a device run is queued with its cost cap and permission level, and records its cost', async () => {
     const enqueued: any[] = [];
     const { executor, usages } = setup(

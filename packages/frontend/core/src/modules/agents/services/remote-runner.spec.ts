@@ -230,6 +230,88 @@ describe('RemoteAgentRunnerService.watch', () => {
   });
 });
 
+describe('a run that moves to the cloud', () => {
+  test('watch follows it onto the job it goes on as, transcript from the start', async () => {
+    const { runner, requests } = createRunner([
+      () => job({ log: 'working\n', logFrom: 0, logEnd: 8 }),
+      () =>
+        job({
+          status: 'moved',
+          movedTo: 'job-2',
+          log: '↪ Moved\n',
+          logFrom: 8,
+          logEnd: 16,
+        }),
+      () =>
+        job({
+          id: 'job-2',
+          deviceKey: 'cloud',
+          movedFrom: 'job-1',
+          log: 'restored\n',
+          logFrom: 0,
+          logEnd: 9,
+        }),
+      () =>
+        job({
+          id: 'job-2',
+          deviceKey: 'cloud',
+          status: 'done',
+          result: 'ok',
+          log: '',
+          logFrom: 9,
+          logEnd: 9,
+        }),
+    ]);
+
+    const updates = [];
+    for await (const update of runner.watch(
+      'ws-1',
+      'job-1',
+      new AbortController().signal
+    )) {
+      updates.push(update);
+    }
+
+    expect(updates.map(u => [u.job.id, u.job.status, u.logDelta])).toEqual([
+      ['job-1', 'running', 'working\n'],
+      ['job-1', 'moved', '↪ Moved\n'],
+      ['job-2', 'running', 'restored\n'],
+      ['job-2', 'done', ''],
+    ]);
+    expect(requests.map(r => r.url)).toEqual([
+      '/api/registry/workspaces/ws-1/jobs/job-1?logFrom=0',
+      '/api/registry/workspaces/ws-1/jobs/job-1?logFrom=8',
+      '/api/registry/workspaces/ws-1/jobs/job-2?logFrom=0',
+      '/api/registry/workspaces/ws-1/jobs/job-2?logFrom=9',
+    ]);
+  });
+
+  test('a log opened on the continuation starts with what the run did before it moved', async () => {
+    const { runner, requests } = createRunner([
+      () => job({ status: 'moved', log: 'on the laptop\n', movedFrom: null }),
+    ]);
+    const log = await runner.movedFromLog(
+      'ws-1',
+      job({ id: 'job-2', movedFrom: 'job-1' })
+    );
+    expect(log).toBe('on the laptop\n');
+    expect(requests.map(r => r.url)).toEqual([
+      '/api/registry/workspaces/ws-1/jobs/job-1?logFrom=0',
+    ]);
+    // A run that never moved reads nothing more.
+    expect(await runner.movedFromLog('ws-1', job({}))).toBe('');
+    expect(requests).toHaveLength(1);
+  });
+
+  test('move asks the server to move it to the cloud runner', async () => {
+    const { runner, requests } = createRunner([() => job({})]);
+    await runner.move('ws-1', 'job-1');
+    expect(requests).toEqual([
+      { url: '/api/registry/workspaces/ws-1/jobs/job-1/move', method: 'POST' },
+    ]);
+  });
+});
+
 describe('RemoteAgentRunnerService.watch through a server outage', () => {
   const serverError = (status: number, message: string) => () => {
     throw new UserFriendlyError({

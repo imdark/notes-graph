@@ -100,6 +100,9 @@ const RESEARCH_WALL_CLOCK_MS = 20 * 60_000;
  * tab driving it must have closed before it could record the end.
  */
 const ORPHANED_AFTER_MS = RESEARCH_WALL_CLOCK_MS + 60_000;
+
+/** Most moves followed from one job in a pass; past it, the next pass goes on. */
+const MAX_MOVES_FOLLOWED = 5;
 /** What an orphaned in-tab run is recorded as having ended with. */
 const ORPHANED_ERROR =
   'Interrupted: the tab running it closed before it finished.';
@@ -864,11 +867,21 @@ export class AgentExecutorService extends Service implements AgentExecutor {
             if (!workspaceId) return;
             try {
               // Past the end of any transcript: only the status is wanted.
-              const job = await this.remoteRunner.get(
+              let job = await this.remoteRunner.get(
                 workspaceId,
                 run.remoteJobId,
                 Number.MAX_SAFE_INTEGER
               );
+              // Moved to another device: the run is its continuation now.
+              for (let hop = 0; job.status === 'moved' && job.movedTo; hop++) {
+                if (hop >= MAX_MOVES_FOLLOWED) return;
+                job = await this.remoteRunner.get(
+                  workspaceId,
+                  job.movedTo,
+                  Number.MAX_SAFE_INTEGER
+                );
+                this.runsStore.reattach(run.id, job.id, job.deviceKey);
+              }
               this.settleFromJob(run.id, job);
             } catch {
               // Unreachable for now; the next pass tries again.
@@ -1213,11 +1226,24 @@ export class AgentExecutorService extends Service implements AgentExecutor {
     // Whether "waiting for a free slot" was said, so it is said once.
     let saidWaiting = false;
     let title = job.title ?? context.title;
+    // The job carrying the run, and its device: another once it moves.
+    let jobId = job.id;
+    let onDevice = agent.deviceKey;
     for await (const { job: update, logDelta } of this.remoteRunner.watch(
       workspaceId,
       job.id,
       signal
     )) {
+      if (update.id !== jobId) {
+        jobId = update.id;
+        onDevice = update.deviceKey;
+        saidWaiting = false;
+        this.runsStore.attachRemote(runId, update.id, onDevice);
+        yield {
+          type: 'text',
+          delta: `Moved to ${onDevice}; it goes on there from its last checkpoint.\n`,
+        };
+      }
       if (logDelta) yield { type: 'log', text: logDelta };
       this.runsStore.setUsage(runId, {
         costUsd: update.costUsd,
@@ -1229,16 +1255,18 @@ export class AgentExecutorService extends Service implements AgentExecutor {
       }
       yield {
         type: 'waiting',
-        jobId: job.id,
+        jobId: update.id,
         questions: openQuestions(update),
       };
+      // Handed over: what follows is its continuation's.
+      if (update.status === 'moved') continue;
       // Queued with no session-limit hold: every job slot on the device is
       // taken. Said once in the log, and kept on the run so other screens
       // (the Deployments rows, the run cards) can show it is waiting.
       const waitingForSlot = update.status === 'queued' && !update.runAfter;
       if (waitingForSlot && !saidWaiting) {
         saidWaiting = true;
-        const waiting = `Waiting for a free job slot on ${agent.deviceKey}: every slot is taken, by other runs or runs waiting on you. Raise "Jobs at once" for ${agent.deviceKey} on the Monitoring page to run more at once.`;
+        const waiting = `Waiting for a free job slot on ${onDevice}: every slot is taken, by other runs or runs waiting on you. Raise "Jobs at once" for ${onDevice} on the Monitoring page to run more at once.`;
         yield logLine(`⏳ ${waiting}`);
         yield { type: 'text', delta: `${waiting}\n` };
       }
@@ -1250,7 +1278,7 @@ export class AgentExecutorService extends Service implements AgentExecutor {
       ) {
         heldUntil = update.runAfter;
         const at = new Date(update.runAfter * 1000).toLocaleString();
-        const held = `Session limit reached on ${agent.deviceKey}; waiting to run again at ${at}…`;
+        const held = `Session limit reached on ${onDevice}; waiting to run again at ${at}…`;
         // In the log too: a held run has nothing else to show there, and an
         // empty log reads as a stuck run.
         yield logLine(`⏸ ${held}`);
@@ -1266,9 +1294,7 @@ export class AgentExecutorService extends Service implements AgentExecutor {
         return;
       }
       if (update.status === 'error') {
-        throw new Error(
-          update.error || `The run failed on ${agent.deviceKey}.`
-        );
+        throw new Error(update.error || `The run failed on ${onDevice}.`);
       }
       if (update.status === 'cancelled') {
         throw new Error('The run was cancelled.');
