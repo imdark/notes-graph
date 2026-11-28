@@ -5,7 +5,7 @@
 import { mkdir } from 'node:fs/promises';
 import { hostname } from 'node:os';
 
-import { query } from '@anthropic-ai/claude-agent-sdk';
+import { getSessionInfo, query } from '@anthropic-ai/claude-agent-sdk';
 
 import { NotesGraphApi } from './api';
 import { canStartWorkflows, ghCli, repoFromUrl } from './github';
@@ -92,6 +92,8 @@ await serve({
   deviceKey,
   runnerId: `cloud-${hostname()}-${Math.floor(Date.now() / 1000)}`,
   query,
+  findSession: async (sessionId, dir) =>
+    !!(await getSessionInfo(sessionId, { dir })),
   maxJobs: Number(process.env.RUNNER_MAX_JOBS ?? 2),
   // Automations run workspace code here; RUNNER_AUTOMATIONS=0 turns them off.
   automations: process.env.RUNNER_AUTOMATIONS?.trim() !== '0',

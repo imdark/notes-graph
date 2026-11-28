@@ -71,6 +71,15 @@ export interface Job {
   payload?: AutomationPayload | null;
   /** For an automation: the workspace secrets its code names. Claims only. */
   secrets?: Record<string, string>;
+  /**
+   * The job this one goes on from, moved here from another device: its
+   * checkpoint is restored before the agent starts (moved.ts).
+   */
+  movedFrom?: string | null;
+  /** On a moved job: the job it goes on as. */
+  movedTo?: string | null;
+  /** Transcript text, on single-job reads. */
+  log?: string;
 }
 
 /** What an automation job carries; see plugins/automations on the server. */
@@ -312,6 +321,45 @@ export class NotesGraphApi {
     }
     const { artifact } = JSON.parse(text) as { artifact: Artifact };
     return artifact;
+  }
+
+  /** One job, with its transcript from absolute offset `logFrom`. */
+  async getJob(workspaceId: string, jobId: string, logFrom = 0): Promise<Job> {
+    const { job } = await this.request<{ job: Job }>(
+      'GET',
+      `${this.base(workspaceId)}/jobs/${jobId}?logFrom=${logFrom}`
+    );
+    return job;
+  }
+
+  /**
+   * A job's newest checkpoint (a gzipped tar), for the job that goes on
+   * from it; null when it sent none.
+   */
+  async downloadCheckpoint(
+    workspaceId: string,
+    jobId: string
+  ): Promise<Uint8Array | null> {
+    const path = `${this.base(workspaceId)}/jobs/${jobId}/checkpoint`;
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${this.url}${path}`, {
+        headers: { Authorization: `Bearer ${this.token}` },
+      });
+    } catch (err) {
+      throw new NotesGraphError(
+        `NotesGraph unreachable at ${this.url}: ${err}`
+      );
+    }
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      const text = await response.text();
+      throw new NotesGraphError(
+        `GET ${path} failed: ${response.status} ${text.slice(0, 300)}`,
+        response.status
+      );
+    }
+    return new Uint8Array(await response.arrayBuffer());
   }
 
   /** Take the instructions sent to the job since the last take; each comes once. */

@@ -32,6 +32,8 @@ export interface ServeOptions {
   tickMs?: number;
   log?: (line: string) => void;
   signal?: AbortSignal;
+  /** The SDK's session lookup, to check a moved run's restored conversation. */
+  findSession?: (sessionId: string, cwd: string) => Promise<boolean>;
 }
 
 /**
@@ -72,7 +74,10 @@ class Reporter {
       });
       this.pending = this.pending.slice(logAppend.length);
       this.last = Date.now();
-      if (job?.status === 'cancelled') this.cancel();
+      // Moved goes on elsewhere: stop here as for a cancel.
+      if (job?.status === 'cancelled' || job?.status === 'moved') {
+        this.cancel();
+      }
     } catch (err) {
       // Keep the text for the next tick. A lost heartbeat is survivable: the
       // lease lapses and the job can be claimed again.
@@ -179,6 +184,7 @@ export async function runClaimed(
       query: opts.query,
       say: line => reporter.append(line.endsWith('\n') ? line : `${line}\n`),
       signal: stop.signal,
+      findSession: opts.findSession,
     });
     clearInterval(ticker);
     const logAppend = await reporter.drain();
