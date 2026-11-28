@@ -555,7 +555,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_push_policy: {
-    commit: '',
+    commit: '97cbeecf31b3234c4e22c9bed810eec843f79a58',
     category: 'notesgraph',
     displayName: 'Quiet hours and a daily limit for phone pushes',
     description:
