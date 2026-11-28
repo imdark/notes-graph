@@ -42,9 +42,39 @@ export interface AgentRun {
   /** 'ask': a chat about the run `parentRunId`, not a run of its own. */
   kind?: 'ask';
   parentRunId?: string;
+  /** Recorded from a device job this browser didn't start; see adopt. */
+  adopted?: boolean;
 }
 
 export const isAskRun = (run: AgentRun) => run.kind === 'ask';
+
+/**
+ * Rows that repeat another row's device job, each with the row kept in its
+ * place.
+ *
+ * Every open tab and device takes on the jobs it has no row for (see
+ * adopt-runs.ts), and rows sync: two of them that look before the other's
+ * row arrives each record the job, and the job, with its questions, is
+ * listed once per row. The row that started the job is kept over one taken
+ * on, then the lowest id, so every device that settles this drops the same
+ * rows.
+ */
+export function duplicateJobRows(runs: AgentRun[]): Map<string, string> {
+  const keepers = new Map<string, AgentRun>();
+  const better = (a: AgentRun, b: AgentRun) =>
+    !!a.adopted !== !!b.adopted ? !a.adopted : a.id < b.id;
+  for (const run of runs) {
+    if (!run.remoteJobId) continue;
+    const kept = keepers.get(run.remoteJobId);
+    if (!kept || better(run, kept)) keepers.set(run.remoteJobId, run);
+  }
+  const dropped = new Map<string, string>();
+  for (const run of runs) {
+    const kept = run.remoteJobId && keepers.get(run.remoteJobId);
+    if (kept && kept.id !== run.id) dropped.set(run.id, kept.id);
+  }
+  return dropped;
+}
 
 /** What a run used, as its runner reported it; absent parts are unknown. */
 export interface AgentRunUsage {
@@ -138,9 +168,14 @@ export class AgentRunsStore extends Store {
     return this.workspaceDBService.userdataDB$
       .map(db => LiveData.from(db.agentRuns.find$(), []))
       .flat()
-      .map(rows =>
-        (rows as AgentRun[]).slice().sort((a, b) => b.startedAt - a.startedAt)
-      );
+      .map(rows => {
+        const runs = rows as AgentRun[];
+        // Listed once even before dropDuplicateJobs has removed the copies.
+        const dropped = duplicateJobRows(runs);
+        return runs
+          .filter(run => !dropped.has(run.id))
+          .sort((a, b) => b.startedAt - a.startedAt);
+      });
   }
 
   watchRunsForDoc(docId: string): LiveData<AgentRun[]> {
@@ -274,9 +309,29 @@ export class AgentRunsStore extends Store {
       startedAt: job.createdAt * 1000,
       remoteJobId: job.id,
       deviceKey: job.deviceKey,
+      adopted: true,
     });
     this.prune();
     return row.id;
+  }
+
+  /**
+   * Remove the rows that repeat another's device job (see duplicateJobRows).
+   * Unlike delete, the job is not dismissed: its kept row still shows it.
+   * Chats about a removed row move to the kept one.
+   */
+  dropDuplicateJobs(): void {
+    const runs = this.table.find() as AgentRun[];
+    const dropped = duplicateJobRows(runs);
+    if (dropped.size === 0) return;
+    for (const run of runs) {
+      const keeper = run.parentRunId && dropped.get(run.parentRunId);
+      if (keeper) this.table.update(run.id, { parentRunId: keeper });
+    }
+    dropped.forEach((_, id) => this.table.delete(id));
+    this.logsStore.delete([...dropped.keys()]).catch(() => {
+      // A transcript left behind is harmless; it just isn't reachable.
+    });
   }
 
   attachRemote(runId: string, remoteJobId: string, deviceKey: string): void {
