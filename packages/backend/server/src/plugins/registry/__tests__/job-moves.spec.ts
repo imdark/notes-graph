@@ -436,6 +436,26 @@ test('a continuation that finishes drops the checkpoint it went on from', async 
   t.is(jobs.from.checkpointKey, null);
 });
 
+test('checkpoints are dropped once their run ended more than 14 days ago', async t => {
+  const { service, jobs, deleted } = makeService({
+    old: makeJob('old', {
+      status: 'error',
+      finishedAt: new Date(NOW - 15 * 86_400_000),
+    }),
+  });
+  let asked: Date | null = null;
+  (service as any).models.registryJob.endedWithCheckpoint = async (
+    before: Date
+  ) => {
+    asked = before;
+    return [jobs.old];
+  };
+  t.is(await service.pruneCheckpoints(NOW), 1);
+  t.is(asked!.getTime(), NOW - 14 * 86_400_000);
+  t.deepEqual(deleted, ['checkpoint-old']);
+  t.is(jobs.old.checkpointKey, null);
+});
+
 test("what's left of the cap goes with a moved run", t => {
   t.is(remainingCap({ maxCostUsd: null, costUsd: 3 }), null);
   t.is(remainingCap({ maxCostUsd: 5, costUsd: 1.25 }), 3.75);

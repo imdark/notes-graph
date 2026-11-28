@@ -872,6 +872,23 @@ export class RegistryJobModel extends BaseModel {
     return this.db.registryJob.findUnique({ where: { id } });
   }
 
+  /** Ended jobs still holding a checkpoint, that ended before `before`. */
+  async endedWithCheckpoint(
+    before: Date,
+    limit = 100
+  ): Promise<Pick<RegistryJob, 'id' | 'workspaceId' | 'checkpointKey'>[]> {
+    return this.db.registryJob.findMany({
+      where: {
+        checkpointKey: { not: null },
+        status: { in: [...JOB_TERMINAL] },
+        finishedAt: { lt: before },
+      },
+      select: { id: true, workspaceId: true, checkpointKey: true },
+      orderBy: { finishedAt: 'asc' },
+      take: limit,
+    });
+  }
+
   /** Forget a job's checkpoint once its blob is gone. */
   async clearCheckpoint(id: string, key: string): Promise<void> {
     await this.db.registryJob.updateMany({

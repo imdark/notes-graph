@@ -504,6 +504,9 @@ function leaseLapsedNote(job: RegistryJob, lease: Date) {
 /** Most a checkpoint may weigh: the raw body parser's limit, as for artifacts. */
 export const MAX_CHECKPOINT_BYTES = 100 * OneMB;
 
+/** How long an ended run's checkpoint is kept, as wf keeps its own. */
+export const CHECKPOINT_KEEP_DAYS = 14;
+
 /**
  * How long a runner asked to hand its job over has to send its last
  * checkpoint and report `moved`. Past it the job moves from the newest
@@ -2256,6 +2259,26 @@ export class RegistryJobService {
     } catch (err) {
       this.logger.warn(`dropping job ${job.id}'s checkpoints failed: ${err}`);
     }
+  }
+
+  /**
+   * Drop checkpoints kept past CHECKPOINT_KEEP_DAYS after their run ended: a
+   * failed run's, kept to be continued elsewhere, and a moved run's whose
+   * continuation never finished. They can hold tool output a person would
+   * not want kept. Returns how many went.
+   */
+  async pruneCheckpoints(now = Date.now()): Promise<number> {
+    const before = new Date(now - CHECKPOINT_KEEP_DAYS * 24 * 60 * 60 * 1000);
+    const stale = await this.models.registryJob.endedWithCheckpoint(before);
+    for (const job of stale) {
+      if (!job.checkpointKey) continue;
+      await this.deleteBlob(job.workspaceId, job.checkpointKey);
+      await this.models.registryJob.clearCheckpoint(job.id, job.checkpointKey);
+    }
+    if (stale.length) {
+      this.logger.log(`dropped ${stale.length} checkpoint(s) past their keep`);
+    }
+    return stale.length;
   }
 
   private async deleteBlob(workspaceId: string, key: string) {

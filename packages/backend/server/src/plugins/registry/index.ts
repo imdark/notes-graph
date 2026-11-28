@@ -10,6 +10,7 @@ import { WorkspaceModule } from '../../core/workspaces';
 import { IndexerModule } from '../indexer';
 import { AgentMemoryService } from './agent-memory';
 import { AgentRules } from './agent-rules';
+import { CheckpointCronJobs } from './checkpoint-cron';
 import { RegistryController } from './controller';
 import { RegistryHealthService } from './health';
 import { JobGates } from './job-gates';
@@ -57,6 +58,7 @@ import { TerminalSessionService } from './terminal-sessions';
     TerminalGateway,
     ReleaseService,
     ReleaseCronJobs,
+    CheckpointCronJobs,
   ],
   controllers: [
     RegistryController,
