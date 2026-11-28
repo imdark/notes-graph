@@ -112,3 +112,126 @@ console.log('video-source smoke test: PASS', {
   linkedin: li.length,
   facebook: fb.length,
 });
+
+// ---- youtube-video.js: the server downloads a YouTube page's video ----
+const { youtubeVideoId, requestYoutubeVideo } = require('./youtube-video.js');
+
+assert.strictEqual(
+  youtubeVideoId('https://www.youtube.com/watch?v=Q0jqfKUnQQk&t=10s'),
+  'Q0jqfKUnQQk'
+);
+assert.strictEqual(
+  youtubeVideoId('https://youtu.be/Q0jqfKUnQQk'),
+  'Q0jqfKUnQQk'
+);
+assert.strictEqual(
+  youtubeVideoId('https://www.youtube.com/shorts/Q0jqfKUnQQk'),
+  'Q0jqfKUnQQk'
+);
+assert.strictEqual(
+  youtubeVideoId('https://www.youtube.com/feed/history'),
+  null
+);
+assert.strictEqual(youtubeVideoId('https://www.linkedin.com/feed/'), null);
+
+/** A server that answers each request from a script, and records them. */
+function fakeServer(answers) {
+  const calls = [];
+  let clock = 0;
+  return {
+    calls,
+    io: {
+      fetch: async (url, init = {}) => {
+        calls.push({ url, method: init.method || 'GET', body: init.body });
+        const answer = answers.shift();
+        if (answer instanceof Error) throw answer;
+        return {
+          ok: answer.status < 400,
+          status: answer.status,
+          json: async () => answer.json,
+          file: answer.file,
+        };
+      },
+      wait: async ms => {
+        clock += ms;
+      },
+      now: () => clock,
+    },
+  };
+}
+const ask = {
+  appBase: 'https://app.test',
+  videoId: 'Q0jqfKUnQQk',
+  cookies: [{ domain: '.youtube.com', name: 'SID', value: 'abc' }],
+  maxBytes: 1000,
+  timeoutMs: 60_000,
+  pollMs: 3000,
+};
+
+// Started with the cookies, asked about until done, then the file is fetched.
+let server = fakeServer([
+  { status: 202, json: { id: 'job1' } },
+  { status: 200, json: { state: 'running' } },
+  { status: 200, json: { state: 'done', size: 900 } },
+  { status: 200, file: 'the mp4' },
+]);
+let got = await requestYoutubeVideo(ask, server.io);
+assert.strictEqual(got.response.file, 'the mp4');
+assert.deepStrictEqual(
+  server.calls.map(c => `${c.method} ${c.url}`),
+  [
+    'POST https://app.test/clip/video/jobs',
+    'GET https://app.test/clip/video/jobs/job1',
+    'GET https://app.test/clip/video/jobs/job1',
+    'GET https://app.test/clip/video/jobs/job1/file',
+  ]
+);
+assert.deepStrictEqual(JSON.parse(server.calls[0].body), {
+  url: 'https://www.youtube.com/watch?v=Q0jqfKUnQQk',
+  maxBytes: 1000,
+  cookies: ask.cookies,
+});
+
+// The server's reason reaches the note.
+server = fakeServer([
+  { status: 202, json: { id: 'job2' } },
+  {
+    status: 200,
+    json: { state: 'failed', error: 'YouTube asked for a sign-in.' },
+  },
+]);
+got = await requestYoutubeVideo(ask, server.io);
+assert.deepStrictEqual(got, { reason: 'YouTube asked for a sign-in.' });
+
+// Too large to attach: the file is not fetched.
+server = fakeServer([
+  { status: 202, json: { id: 'job3' } },
+  { status: 200, json: { state: 'done', size: 5000 } },
+]);
+got = await requestYoutubeVideo(ask, server.io);
+assert.deepStrictEqual(got, { reason: 'the video is too large to attach' });
+assert.strictEqual(server.calls.length, 2);
+
+// A download that never finishes ends at the deadline.
+server = fakeServer(
+  [{ status: 202, json: { id: 'job4' } }].concat(
+    Array.from({ length: 40 }, () => ({
+      status: 200,
+      json: { state: 'running' },
+    }))
+  )
+);
+got = await requestYoutubeVideo(ask, server.io);
+assert.deepStrictEqual(got, { reason: 'the download took too long' });
+
+// A server from before this, and one that can't be reached.
+server = fakeServer([{ status: 404, json: { error: 'Not found' } }]);
+got = await requestYoutubeVideo(ask, server.io);
+assert.deepStrictEqual(got, {
+  reason: "this NotesGraph server can't download YouTube videos",
+});
+server = fakeServer([new TypeError('Failed to fetch')]);
+got = await requestYoutubeVideo(ask, server.io);
+assert.deepStrictEqual(got, { reason: 'Failed to fetch' });
+
+console.log('youtube-video smoke test: PASS');
