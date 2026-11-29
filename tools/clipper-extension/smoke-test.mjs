@@ -370,3 +370,62 @@ assert.strictEqual(
 );
 
 console.log('facebook title smoke test: PASS');
+
+// ---- mse-hook.js on Facebook: links of reels scrolled to are kept ----
+{
+  const w = new Window({ url: 'https://www.facebook.com/reel/111111111111' });
+  w.document.documentElement.innerHTML = '<head></head><body></body>';
+  const sent = [];
+  class FakeXhr {
+    constructor() {
+      this.responseType = '';
+      this.listeners = {};
+    }
+    addEventListener(type, fn) {
+      this.listeners[type] = fn;
+    }
+    send() {
+      sent.push(this);
+    }
+  }
+  globalThis.window = w;
+  globalThis.document = w.document;
+  globalThis.location = w.location;
+  globalThis.XMLHttpRequest = FakeXhr;
+  globalThis.MediaSource = undefined;
+  require('./mse-hook.js');
+
+  // A response naming two reels' files, as the feed sends them ahead.
+  const reel = (id, name) =>
+    `{"progressive_urls":[{"progressive_url":"https:\\/\\/video.xx.fbcdn.net\\/${name}-sd.mp4?a=1","failure_reason":null,"metadata":{"quality":"SD"}},{"progressive_url":"https:\\/\\/video.xx.fbcdn.net\\/${name}-hd.mp4?a=1","failure_reason":null,"metadata":{"quality":"HD"}}],"x":"${'y'.repeat(1500)}","id":"${id}"}${' '.repeat(40000)}`;
+  const xhr = new FakeXhr();
+  xhr.send();
+  xhr.responseText =
+    reel('222222222222', 'second') + reel('333333333333', 'third');
+  xhr.listeners.load.call(xhr);
+  // One with nothing about video leaves the page alone.
+  const other = new FakeXhr();
+  other.send();
+  other.responseText = '{"data":{"viewer":{}}}';
+  other.listeners.load.call(other);
+
+  const holder = w.document.querySelector('code[data-ng-clip-video-data]');
+  assert.ok(holder && holder.hidden, 'kept in a hidden element');
+  assert.ok(
+    holder.textContent.replace(/ {100,}/g, '').length < 20000,
+    'only the parts around links (spaced apart)'
+  );
+
+  // Scrolled to the third reel: its files, HD first, and not the second's.
+  w.happyDOM.setURL('https://www.facebook.com/reel/333333333333');
+  globalThis.location = w.location;
+  assert.deepStrictEqual(
+    findVideoSources().map(s => s.url),
+    [
+      'https://video.xx.fbcdn.net/third-hd.mp4?a=1',
+      'https://video.xx.fbcdn.net/third-sd.mp4?a=1',
+    ],
+    'facebook: a reel scrolled to is found in the kept data'
+  );
+  console.log('facebook scrolled-reel smoke test: PASS');
+}
