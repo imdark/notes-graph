@@ -57,6 +57,7 @@ describe('verify gate', () => {
     expect(isCheckCommand('scripts/typecheck.sh --changed packages/x')).toBe(
       true
     );
+    expect(isCheckCommand('scripts/lint.sh --fix packages/x')).toBe(true);
     expect(isCheckCommand('yarn test')).toBe(true);
     expect(isCheckCommand('cargo test -p y-octo')).toBe(true);
     expect(isCheckCommand('git status')).toBe(false);
