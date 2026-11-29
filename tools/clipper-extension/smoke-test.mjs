@@ -123,6 +123,21 @@ assert.deepStrictEqual(
   'facebook: this video only, hd then sd'
 );
 
+// Facebook's newer data: progressive_urls with a quality, SD listed first.
+const fbReel = withPage(
+  'https://www.facebook.com/reel/1028853919472975',
+  `<body><script type="application/json">{"other":{"id":"555555555","progressive_urls":[{"progressive_url":"https:\\/\\/video.xx.fbcdn.net\\/other-sd.mp4?x=1","failure_reason":null,"metadata":{"quality":"SD"}}]}${' '.repeat(30000)}{"id":"1028853919472975","progressive_urls":[{"progressive_url":"https:\\/\\/video.xx.fbcdn.net\\/reel-sd.mp4?a=1","failure_reason":null,"metadata":{"quality":"SD"}},{"progressive_url":"https:\\/\\/video.xx.fbcdn.net\\/reel-hd.mp4?a=1\\u00262","failure_reason":null,"metadata":{"quality":"HD"}}],"hls_playlist_urls":[{"hls_playlist_url":null}]}}</script></body>`,
+  findVideoSources
+);
+assert.deepStrictEqual(
+  fbReel.map(s => s.url),
+  [
+    'https://video.xx.fbcdn.net/reel-hd.mp4?a=1&2',
+    'https://video.xx.fbcdn.net/reel-sd.mp4?a=1',
+  ],
+  'facebook reel: this reel only, hd then sd'
+);
+
 // A stream-only page has nothing to download.
 const none = withPage(
   'https://www.linkedin.com/posts/x',
