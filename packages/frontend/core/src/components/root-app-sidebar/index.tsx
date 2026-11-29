@@ -538,6 +538,7 @@ export const RootAppSidebar = memo((): ReactElement => {
         </div>
         <RunReconciler />
         <RunAdopter />
+        <AllDocsButton />
         {shown('graph') && <GraphButton />}
         {shown('discover') && <DiscoverButton />}
         {shown('journals') && <AppSidebarJournalButton />}
@@ -579,7 +580,6 @@ export const RootAppSidebar = memo((): ReactElement => {
           title={t['com.notesgraph.rootAppSidebar.others']()}
           contentStyle={{ padding: '6px 8px 0 8px' }}
         >
-          <AllDocsButton />
           <AIChatButton />
           <TrashButton />
           <MenuItem
