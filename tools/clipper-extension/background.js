@@ -204,6 +204,8 @@ async function readVideoBody(res, maxBytes) {
   if (!res.ok) return null;
   const type = (res.headers.get('content-type') || '').split(';')[0].trim();
   if (type && !/^video\/|^application\/octet-stream$/i.test(type)) return null;
+  // A piece of a stream (video/iso.segment), not a file that plays.
+  if (/segment/i.test(type)) return null;
   const announced = Number(res.headers.get('content-length') || 0);
   if (announced > maxBytes) return null;
   const reader = res.body.getReader();
@@ -226,6 +228,9 @@ async function readVideoBody(res, maxBytes) {
     bytes.set(c, off);
     off += c.length;
   }
+  // The same, by its first box, when the server calls it video/mp4.
+  const box = String.fromCharCode(...bytes.subarray(4, 8));
+  if (box === 'styp' || box === 'moof' || box === 'sidx') return null;
   return {
     bytes,
     mime: type && type !== 'application/octet-stream' ? type : 'video/mp4',
@@ -256,6 +261,7 @@ async function fetchVideoInPage(url, maxBytes, timeoutMs) {
     const type = (res.headers.get('content-type') || '').split(';')[0].trim();
     if (type && !/^video\/|^application\/octet-stream$/i.test(type))
       return null;
+    if (/segment/i.test(type)) return null; // a piece of a stream
     if (Number(res.headers.get('content-length') || 0) > maxBytes) return null;
     const blob = await res.blob();
     if (!blob.size || blob.size > maxBytes) return null;

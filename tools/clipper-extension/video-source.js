@@ -4,7 +4,8 @@
  * (defines a global `findVideoSources`), like extract-clip.js.
  *
  * - LinkedIn: <video data-sources='[{"src": …mp4}]'> and the
- *   dms.licdn.com/playlist/vid/… progressive-stream links in the page's data.
+ *   dms.licdn.com/playlist/vid/…/mp4-720p-…/ whole-file links in the page's
+ *   data (not the hls-… ones, which are a stream's pieces).
  * - Facebook: the progressive "playable_url(_quality_hd)" /
  *   "browser_native_(hd|sd)_url" fields in the page's data, preferring the
  *   ones next to the video id in the address bar.
@@ -123,6 +124,11 @@ function findVideoSources() {
       if (url.indexOf('/playlist/vid/') === -1) continue;
       // Skip thumbnails/captions that live under the same path.
       if (/thumbnail|captions|\.vtt|\.jpg|\.png/i.test(url)) continue;
+      // The stream's renditions (…/hls-720p-…/<n>/…) are its pieces, dozens
+      // per quality, not files: one of them is a few seconds that won't play.
+      // The whole files are the …/mp4-720p-…/ ones.
+      if (/\/playlist\/vid\/(?:[^/]+\/)*(?:hls|dash)-[^/]*\//i.test(url))
+        continue;
       push(url, heightFromUrl(url), 'linkedin', 20);
     }
   }
