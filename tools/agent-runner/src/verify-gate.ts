@@ -44,6 +44,7 @@ const CHECK_COMMAND = new RegExp(
   [
     String.raw`\b(vitest|jest|mocha|ava|playwright|cypress|pytest|tox|nox|phpunit|rspec|ruff|mypy|pyright|eslint|biome|oxlint|tsc|vue-tsc|svelte-check|clippy)\b`,
     String.raw`\b(typecheck|check-syntax|run-tests?)(\.sh)?\b`,
+    String.raw`\blint\.sh\b`,
     String.raw`\b(npm|yarn|pnpm|bun)( run)? (test|lint|check|typecheck|verify)\b`,
     String.raw`\b(cargo|go|swift|dotnet|mvn|deno) (test|check|vet|build)\b`,
     String.raw`\bgradlew? \S*(test|check|lint|assemble|compile)`,
