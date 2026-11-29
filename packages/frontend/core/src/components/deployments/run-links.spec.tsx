@@ -19,7 +19,7 @@ vi.mock('@notesgraph/core/modules/workbench', () => ({
 }));
 vi.mock('@notesgraph/component', () => ({
   Button: ({ children }: any) => <button>{children}</button>,
-  Menu: ({ children }: any) => <>{children}</>,
+  Menu: ({ children }: any) => children,
   MenuItem: ({ children }: any) => <div>{children}</div>,
   Input: () => <input />,
   Modal: ({ children }: any) => <div>{children}</div>,
@@ -31,7 +31,10 @@ const { AndroidCard } = await import('./android-card');
 const runUrl = (id: number) =>
   `https://github.com/imdark/notes-graph/actions/runs/${id}`;
 
-const releaseRun = (id: number, patch: Partial<ReleaseRun> = {}): ReleaseRun => ({
+const releaseRun = (
+  id: number,
+  patch: Partial<ReleaseRun> = {}
+): ReleaseRun => ({
   id,
   url: runUrl(id),
   sha: String(id).padEnd(40, '0'),
