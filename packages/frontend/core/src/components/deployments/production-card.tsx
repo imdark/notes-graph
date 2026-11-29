@@ -83,6 +83,7 @@ export const ProductionCard = ({
       : (deployInfo?.commit ?? run?.sha);
   const times = productionTimes(state);
   const liveRun = times.live.run ?? (deploying ? null : run);
+  const liveLabel = deploying ? 'Live since' : 'Last deployed';
 
   return (
     <section className={styles.card} data-testid="release-production">
@@ -103,22 +104,24 @@ export const ProductionCard = ({
         </div>
       )}
       <div className={styles.cardLine}>
-        {times.live.at ? (
+        {times.live.at || liveRun ? (
           <span>
-            {deploying ? 'live since' : 'deployed'} {when(times.live.at)}
+            {liveRun ? (
+              <a
+                className={styles.link}
+                href={liveRun.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {liveLabel}
+              </a>
+            ) : (
+              liveLabel
+            )}{' '}
+            {when(times.live.at)}
           </span>
         ) : null}
         {deployInfo?.dirty ? <span>with uncommitted changes</span> : null}
-        {liveRun ? (
-          <a
-            className={styles.link}
-            href={liveRun.url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            run {liveRun.id}
-          </a>
-        ) : null}
         {liveRun?.durationMs ? (
           <span>{formatDuration(liveRun.durationMs)}</span>
         ) : null}
@@ -126,19 +129,18 @@ export const ProductionCard = ({
       {times.deploying ? (
         <div className={styles.cardLine} data-testid="release-deploying">
           <span>
-            Deploying{' '}
+            <a
+              className={styles.link}
+              href={times.deploying.run.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Deploying
+            </a>{' '}
             <code className={styles.sha}>{sha7(times.deploying.sha)}</code>,
             started {when(times.deploying.startedAt)} (
             {elapsedSince(times.deploying.startedAt)} so far)
           </span>
-          <a
-            className={styles.link}
-            href={times.deploying.run.url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            run {times.deploying.run.id}
-          </a>
         </div>
       ) : null}
       {deploying && steps.length > 0 ? (
