@@ -6,9 +6,9 @@
  * - LinkedIn: <video data-sources='[{"src": …mp4}]'> and the
  *   dms.licdn.com/playlist/vid/…/mp4-720p-…/ whole-file links in the page's
  *   data (not the hls-… ones, which are a stream's pieces).
- * - Facebook: the progressive "playable_url(_quality_hd)" /
- *   "browser_native_(hd|sd)_url" fields in the page's data, preferring the
- *   ones next to the video id in the address bar.
+ * - Facebook: the "progressive_url" entries (and the older
+ *   "playable_url(_quality_hd)" / "browser_native_(hd|sd)_url" fields) in the
+ *   page's data, preferring the ones next to the video id in the address bar.
  * - Anywhere: a <video src> (or <source>) that is a plain http(s) file.
  *
  * These are whole files with audio. When a page has none (a stream-only
@@ -171,6 +171,27 @@ function findVideoSources() {
       const hd = /hd/.test(m[1]);
       found.push({ url: url, hd: hd, near: distance(m.index) });
     }
+    // The newer shape: "progressive_urls":[{"progressive_url":"…",
+    // "failure_reason":null,"metadata":{"quality":"HD"}}, …].
+    const reProgressive = /"progressive_url":"(https:[^"]+)"/g;
+    while ((m = reProgressive.exec(data))) {
+      let url;
+      try {
+        url = JSON.parse('"' + m[1] + '"');
+      } catch {
+        continue;
+      }
+      const after = data.slice(
+        m.index + m[0].length,
+        m.index + m[0].length + 120
+      );
+      const quality = /^[^{}]*"metadata":\{"quality":"(\w+)"/.exec(after);
+      found.push({
+        url: url,
+        hd: !!quality && quality[1] === 'HD',
+        near: distance(m.index),
+      });
+    }
     // Nearest to this video's id first (a page also carries suggestions),
     // HD before SD at the same place.
     found
@@ -178,8 +199,10 @@ function findVideoSources() {
         return !id || f.near < 20000;
       })
       .sort(function (a, b) {
-        const da = Math.floor(a.near / 2000);
-        const db = Math.floor(b.near / 2000);
+        // One video's HD and SD links sit within a few thousand characters
+        // of each other; another video's are tens of thousands away.
+        const da = Math.floor(a.near / 10000);
+        const db = Math.floor(b.near / 10000);
         if (da !== db) return da - db;
         return (b.hd ? 1 : 0) - (a.hd ? 1 : 0);
       })
