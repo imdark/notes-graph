@@ -253,10 +253,13 @@ function bytesToDataUrl(bytes, mime) {
  */
 async function fetchVideoInPage(url, maxBytes, timeoutMs) {
   try {
-    const res = await fetch(url, {
-      credentials: 'include',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    const signal = AbortSignal.timeout(timeoutMs);
+    // With the page's cookies first. A video host that allows any origin
+    // (Facebook's does) makes the browser refuse a request sent with
+    // cookies, so that one is asked for again without them.
+    const res = await fetch(url, { credentials: 'include', signal }).catch(() =>
+      fetch(url, { credentials: 'omit', signal })
+    );
     if (!res.ok) return null;
     const type = (res.headers.get('content-type') || '').split(';')[0].trim();
     if (type && !/^video\/|^application\/octet-stream$/i.test(type))
@@ -532,6 +535,22 @@ function reportClipFailure(err) {
 }
 
 async function finishClip(tab, appTabId) {
+  // The browser stops this worker after 30 seconds without an extension
+  // call, and a slow video download or a page slow to answer is one long
+  // wait. A stopped worker never sends the page's content: the note stays on
+  // "Clipping the page…" with nothing to say why.
+  const keepAlive = setInterval(
+    () => void chrome.runtime.getPlatformInfo(),
+    20_000
+  );
+  try {
+    await finishClipWhileAwake(tab, appTabId);
+  } finally {
+    clearInterval(keepAlive);
+  }
+}
+
+async function finishClipWhileAwake(tab, appTabId) {
   const title = tab.title || 'Clipped page';
   const noteCreated = waitForTabComplete(appTabId)
     .then(() =>

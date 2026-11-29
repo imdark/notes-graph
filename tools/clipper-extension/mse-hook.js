@@ -88,9 +88,34 @@
       rec.start(1000); // gather in 1s chunks
       video.__ngRec = entry;
       entry.recorder = rec;
+      entry.video = video;
       store.recordings.push(entry);
+      dropOldRecordings();
     } catch {
       /* tainted stream / not allowed — fall back to segment capture */
+    }
+  }
+
+  function endRecording(entry) {
+    try {
+      if (entry.recorder && entry.recorder.state !== 'inactive') {
+        entry.recorder.stop();
+      }
+    } catch {}
+  }
+
+  // A feed plays one video after another for as long as the tab is open.
+  // Only the last few recordings are kept; an older video that plays again
+  // is recorded afresh.
+  const KEEP_RECORDINGS = 3;
+  function dropOldRecordings() {
+    while (store.recordings.length > KEEP_RECORDINGS) {
+      const old = store.recordings.shift();
+      endRecording(old);
+      old.chunks = [];
+      old.bytes = 0;
+      if (old.video && old.video.__ngRec === old) old.video.__ngRec = null;
+      old.video = null;
     }
   }
 
@@ -103,6 +128,75 @@
     },
     true
   );
+  // A player given another video (a feed reuses its players): that is a new
+  // recording, not more of the last one.
+  document.addEventListener(
+    'emptied',
+    function (e) {
+      const t = e.target;
+      if (t && t.tagName === 'VIDEO' && t.__ngRec) {
+        endRecording(t.__ngRec);
+        t.__ngRec = null;
+      }
+    },
+    true
+  );
+
+  // ---------- Facebook: the video files of reels scrolled to -----------------
+  // The page's own data names the files of the video it opened on. The ones
+  // scrolled to afterwards arrive in later responses, so the part of each
+  // response around a file link (the link, its quality, the video's id) is
+  // kept in a hidden element, where video-source.js reads it with the rest of
+  // the page's data.
+  if (
+    /(^|\.)facebook\.com$/.test(location.hostname) &&
+    typeof XMLHttpRequest !== 'undefined'
+  ) {
+    const MAX_DATA_CHARS = 2 * 1024 * 1024;
+    // video-source.js takes the links nearest the video's id, within 20,000
+    // characters. Pieces are spaced further apart than that, as videos are
+    // in the response, so one video's id doesn't claim the next one's links.
+    const GAP = ' '.repeat(30000);
+    const MAX_RESPONSE_CHARS = 8 * 1024 * 1024;
+    let kept = '';
+    let holder = null;
+    const keepVideoLinks = function (text) {
+      const marker = '"progressive_url":"http';
+      let at = text.indexOf(marker);
+      let end = 0;
+      let added = '';
+      while (at !== -1) {
+        // Links of one video sit together; one piece covers them.
+        if (at >= end) {
+          end = Math.min(text.length, at + 6000);
+          added += text.slice(Math.max(0, at - 100), end) + GAP;
+        }
+        at = text.indexOf(marker, at + marker.length);
+      }
+      if (!added) return;
+      kept = (kept + added).slice(-MAX_DATA_CHARS);
+      if (!holder) {
+        holder = document.createElement('code');
+        holder.hidden = true;
+        holder.dataset.ngClipVideoData = '1';
+      }
+      holder.textContent = kept;
+      if (!holder.isConnected && document.documentElement) {
+        document.documentElement.append(holder);
+      }
+    };
+    const origSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function () {
+      this.addEventListener('load', function () {
+        try {
+          if (this.responseType !== '' && this.responseType !== 'text') return;
+          const text = this.responseText;
+          if (text && text.length <= MAX_RESPONSE_CHARS) keepVideoLinks(text);
+        } catch {}
+      });
+      return origSend.apply(this, arguments);
+    };
+  }
 
   // ---------- fallback path: copy MSE segments (video track only) -------------
   if (typeof MediaSource !== 'undefined' && MediaSource.prototype) {
@@ -157,14 +251,40 @@
    * segments (video only).
    */
   window.__ngAssembleCapturedVideo = function () {
-    // 1) best MediaRecorder recording (audio + video)
-    let best = null;
-    for (const r of store.recordings) {
-      if (r.bytes > 0 && (!best || r.bytes > best.bytes)) best = r;
+    // 1) the MediaRecorder recording (audio + video) of the video being
+    // watched: the one playing, else the one on screen. A feed has recorded
+    // others too. Failing that, the latest recording.
+    const videos = Array.prototype.slice.call(
+      document.querySelectorAll('video')
+    );
+    const recorded = function (v) {
+      return !!v.__ngRec && v.__ngRec.bytes > 0;
+    };
+    const onScreen = function (v) {
+      const r = v.getBoundingClientRect();
+      return r.width > 0 && r.bottom > 0 && r.top < window.innerHeight;
+    };
+    const watched =
+      videos.find(function (v) {
+        return recorded(v) && !v.paused && !v.ended && onScreen(v);
+      }) ||
+      videos.find(function (v) {
+        return recorded(v) && onScreen(v);
+      });
+    let best = watched ? watched.__ngRec : null;
+    if (!best) {
+      for (const r of store.recordings) {
+        if (r.bytes > 0) best = r;
+      }
     }
     if (best) {
       const finish = function () {
-        const blob = new Blob(best.chunks, { type: best.mime });
+        // No more than the cap, whatever the recorder's last piece added.
+        const blob = new Blob(best.chunks, { type: best.mime }).slice(
+          0,
+          MAX_BYTES,
+          best.mime
+        );
         const ext = /mp4/.test(best.mime) ? 'mp4' : 'webm';
         return blobToDataUrl(blob).then(function (dataUrl) {
           return dataUrl
