@@ -93,6 +93,21 @@ assert.deepStrictEqual(
   'linkedin: unescaped progressive link, thumbnail skipped'
 );
 
+// LinkedIn: a stream's pieces (hls-…/<n>/) are not files; the mp4-… ones are.
+const liStream = withPage(
+  'https://www.linkedin.com/posts/someone_activity-1',
+  `<body><code>{"a":["https:\\/\\/dms.licdn.com\\/playlist\\/vid\\/v2\\/C\\/hls-av1-720p-quality-analysis\\/D\\/2\\/17?e=1","https:\\/\\/dms.licdn.com\\/playlist\\/vid\\/v2\\/C\\/hls-720p-quality-analysis\\/D\\/1\\/17?e=1","https:\\/\\/dms.licdn.com\\/playlist\\/vid\\/v2\\/C\\/mp4-640p-30fp-crf28\\/E\\/0\\/17?e=2","https:\\/\\/dms.licdn.com\\/playlist\\/vid\\/v2\\/C\\/mp4-720p-30fp-crf28\\/F\\/0\\/17?e=3"]}</code></body>`,
+  findVideoSources
+);
+assert.deepStrictEqual(
+  liStream.map(s => s.url),
+  [
+    'https://dms.licdn.com/playlist/vid/v2/C/mp4-720p-30fp-crf28/F/0/17?e=3',
+    'https://dms.licdn.com/playlist/vid/v2/C/mp4-640p-30fp-crf28/E/0/17?e=2',
+  ],
+  'linkedin: whole files only, 720p first'
+);
+
 // Facebook: the video in the address bar, not the suggestion; HD first.
 const fb = withPage(
   'https://www.facebook.com/someone/videos/1234567890/',
