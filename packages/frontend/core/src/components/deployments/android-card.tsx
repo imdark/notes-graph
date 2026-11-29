@@ -7,14 +7,15 @@ import {
   type ReleaseState,
   sha7,
 } from '@notesgraph/core/modules/agents';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { elapsedSince, pillClass, when } from './shared';
 import * as styles from './styles.css';
 
-const RunLink = ({ url, id }: { url: string; id: number }) => (
+/** Words that open a GitHub run, in place of a "run 123" beside them. */
+const RunLink = ({ url, children }: { url: string; children: ReactNode }) => (
   <a className={styles.link} href={url} target="_blank" rel="noreferrer">
-    run {id}
+    {children}
   </a>
 );
 
@@ -106,23 +107,20 @@ export const AndroidCard = ({
       <div className={styles.cardLine} data-testid="apk-published">
         {published ? (
           <>
-            <span>APK built from</span>
+            <span>
+              {published.runUrl ? (
+                <RunLink url={published.runUrl}>APK built</RunLink>
+              ) : (
+                'APK built'
+              )}{' '}
+              from
+            </span>
             <code className={styles.sha}>{sha7(published.sha)}</code>
             {published.ref && !published.sha.startsWith(published.ref) ? (
               <span>({published.ref})</span>
             ) : null}
             {published.builtAt ? (
               <span>· {when(published.builtAt)}</span>
-            ) : null}
-            {published.runUrl ? (
-              <a
-                className={styles.link}
-                href={published.runUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                run
-              </a>
             ) : null}
           </>
         ) : (
@@ -140,12 +138,11 @@ export const AndroidCard = ({
             {line.run.status === 'waiting' ? 'Waiting' : 'Building'}
           </span>
           <span>
-            APK from {line.ref}
+            <RunLink url={line.run.url}>APK build</RunLink> from {line.ref}
             {line.run.forced ? ' (forced)' : ''}, started{' '}
             {when(line.run.startedAt)} ({elapsedSince(line.run.startedAt)} so
             far)
           </span>
-          <RunLink url={line.run.url} id={line.run.id} />
         </div>
       ) : line?.kind === 'failed' ? (
         <div className={styles.cardLine} data-testid="apk-failed">
@@ -165,21 +162,20 @@ export const AndroidCard = ({
       ) : line?.kind === 'skipped' ? (
         <div className={styles.cardLine} data-testid="apk-skipped">
           <span>
-            Skipped: no app changes
+            <RunLink url={line.run.url}>Skipped</RunLink>: no app changes
             {line.since ? ` since ${sha7(line.since)}` : ''} ·{' '}
             {when(line.run.startedAt)}
           </span>
-          <RunLink url={line.run.url} id={line.run.id} />
         </div>
       ) : line?.kind === 'built' && line.run.url !== published?.runUrl ? (
         <div className={styles.cardLine}>
           <span>
-            Last build from {line.ref} · {when(line.run.startedAt)}
+            <RunLink url={line.run.url}>Last build</RunLink> from {line.ref} ·{' '}
+            {when(line.run.startedAt)}
             {line.run.durationMs
               ? ` · ${formatDuration(line.run.durationMs)}`
               : ''}
           </span>
-          <RunLink url={line.run.url} id={line.run.id} />
         </div>
       ) : null}
       {android.error ? (
