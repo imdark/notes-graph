@@ -132,6 +132,52 @@ function extractClip() {
     .replace(/^\s*\(\d+\+?\)\s*/, '')
     .trim();
 
+  // A text's first line as a title, cut at a word when it runs long.
+  function firstLine(text) {
+    const MAX_TITLE = 120;
+    const line = String(text || '')
+      .split('\n')
+      .map(function (s) {
+        return s.replace(/\s+/g, ' ').trim();
+      })
+      .find(Boolean);
+    if (!line) return '';
+    return line.length <= MAX_TITLE
+      ? line
+      : line.slice(0, MAX_TITLE).replace(/\s+\S*$/, '') + '…';
+  }
+
+  // The caption beside the video being watched: the first text in the
+  // nearest block around the player that has any. The author's name there is
+  // a heading, so it isn't taken for the caption.
+  function facebookVideoCaption() {
+    const videos = Array.prototype.slice.call(
+      document.querySelectorAll('video')
+    );
+    const onScreen = function (v) {
+      const r = v.getBoundingClientRect ? v.getBoundingClientRect() : null;
+      return (
+        !!r && r.width > 0 && r.bottom > 0 && r.top < (window.innerHeight || 0)
+      );
+    };
+    const video =
+      videos.find(function (v) {
+        return !v.paused && !v.ended;
+      }) ||
+      videos.find(onScreen) ||
+      videos[0];
+    let el = video ? video.parentElement : null;
+    for (let i = 0; el && i < 10; i++, el = el.parentElement) {
+      const texts = el.querySelectorAll('span[dir="auto"], div[dir="auto"]');
+      for (const node of texts) {
+        if (node.closest('h1, h2, h3, a, [role="button"]')) continue;
+        const text = (node.innerText || node.textContent || '').trim();
+        if (text) return text;
+      }
+    }
+    return '';
+  }
+
   // What the page is about, where the site's own title says something else.
   let ownTitle = '';
   if (host === 'youtube.com') {
@@ -148,19 +194,21 @@ function extractClip() {
       textOf('[data-testid="expandable-text-box"]') ||
       textOf('.update-components-text') ||
       textOf('.feed-shared-update-v2__description');
-    const line = post
-      .split('\n')
-      .map(function (s) {
-        return s.replace(/\s+/g, ' ').trim();
-      })
-      .find(Boolean);
-    if (line) {
-      const MAX_TITLE = 120;
-      ownTitle =
-        line.length <= MAX_TITLE
-          ? line
-          : line.slice(0, MAX_TITLE).replace(/\s+\S*$/, '') + '…';
-    }
+    ownTitle = firstLine(post);
+  } else if (
+    (host === 'facebook.com' &&
+      /^\/(reel|watch|[^/]+\/videos)(\/|$)/.test(location.pathname)) ||
+    host === 'fb.watch'
+  ) {
+    // A video or reel: its caption, the text shown with the player. Signed
+    // in, the tab says only "Facebook" and the page has no og:title; signed
+    // out, og:title leads with the counts ("982K views · 3.7K reactions | ").
+    ownTitle =
+      firstLine(facebookVideoCaption()) ||
+      (meta('meta[property="og:title"]') || '').replace(
+        /^[\d.,]+[KMB]? views\b[^|]*\|\s*/i,
+        ''
+      );
   }
 
   const title = (ownTitle || meta('meta[property="og:title"]') || tabTitle)
