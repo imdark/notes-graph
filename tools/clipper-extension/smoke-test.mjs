@@ -333,3 +333,40 @@ assert.strictEqual(
 );
 
 console.log('clip title smoke test: PASS');
+
+// Facebook video or reel: the caption beside the player, not "Facebook" and
+// not the author's name (a heading) or a button's label.
+assert.strictEqual(
+  titleOf(
+    'https://www.facebook.com/reel/1028853919472975',
+    `<head><title>(4) Facebook</title></head>
+     <body><div><span dir="auto">Someone else's post</span></div>
+     <div><div><div><video></video></div>
+       <h2><span dir="auto">Fake Pranks TV</span></h2>
+       <div role="button"><span dir="auto">Follow</span></div>
+       <div><span dir="auto"><div>He Catfished A Gold Digger</div></span></div>
+     </div></div></body>`
+  ),
+  'He Catfished A Gold Digger'
+);
+// Signed out there is an og:title, led by the counts.
+assert.strictEqual(
+  titleOf(
+    'https://www.facebook.com/reel/1028853919472975',
+    `<head><title>Facebook</title>
+      <meta property="og:title" content="982K views · 3.7K reactions | He Catfished A Gold Digger | Fake Pranks TV" /></head>
+     <body><video></video></body>`
+  ),
+  'He Catfished A Gold Digger | Fake Pranks TV'
+);
+// A Facebook page that isn't a video keeps its own title.
+assert.strictEqual(
+  titleOf(
+    'https://www.facebook.com/groups/1/permalink/2/',
+    `<head><title>(4) A group post | Facebook</title></head>
+     <body><div><video></video><span dir="auto">A caption</span></div></body>`
+  ),
+  'A group post | Facebook'
+);
+
+console.log('facebook title smoke test: PASS');
