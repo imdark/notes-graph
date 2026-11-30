@@ -8,6 +8,10 @@
  * the page so cookies/referer are the user's), then send that as the full
  * ClipperInput, which the app writes into the same note and stores the
  * attachments as blobs (ImportClipperService.fillClippedDoc).
+ *
+ * The popup starts a clip when it opens and shows it from `clip` in
+ * chrome.storage.session, which this worker keeps up to date. A parent note
+ * or project picked there is sent to the app as a request (askApp).
  */
 
 /* global importScripts, youtubeVideoId, requestYoutubeVideo */
@@ -137,7 +141,8 @@ function deliverToApp(payload) {
     workspace: payload.workspace,
     pending: !!payload.pending,
   };
-  // Resolves true once the page answers, false if it hasn't in 20s.
+  // Resolves with the page's answer (for a pending clip, the note it made),
+  // or false if it hasn't answered in 20s.
   return new Promise(resolve => {
     let done = false;
     const started = Date.now();
@@ -149,9 +154,9 @@ function deliverToApp(payload) {
       }
       // A port can be transferred only once, so each send gets its own.
       const channel = new MessageChannel();
-      channel.port1.onmessage = () => {
+      channel.port1.onmessage = event => {
         done = true;
-        resolve(true);
+        resolve(event.data || true);
       };
       window.postMessage(
         { type: 'notesgraph-clipper:import', payload: clipperInput },
@@ -422,13 +427,30 @@ async function downloadYoutubeVideo(pageUrl) {
 
 function waitForTabComplete(tabId) {
   return new Promise(resolve => {
+    const finish = () => {
+      chrome.tabs.onUpdated.removeListener(listener);
+      clearInterval(poll);
+      resolve();
+    };
     const listener = (id, info) => {
-      if (id === tabId && info.status === 'complete') {
-        chrome.tabs.onUpdated.removeListener(listener);
-        resolve();
-      }
+      if (id === tabId && info.status === 'complete') finish();
     };
     chrome.tabs.onUpdated.addListener(listener);
+    // The tab may have finished loading before the listener was there, so
+    // its state is asked for as well. A tab just made is "complete" too, on
+    // the blank page it starts from: a script sent to that one is lost when
+    // the tab moves on, and never answers.
+    const check = () =>
+      chrome.tabs.get(tabId).then(
+        tab =>
+          tab.status === 'complete' &&
+          !tab.pendingUrl &&
+          /^https?:/.test(tab.url || '') &&
+          finish(),
+        finish // the tab is gone: the caller's next step says so
+      );
+    const poll = setInterval(check, 250);
+    void check();
   });
 }
 
@@ -495,18 +517,242 @@ async function sendToAppTab(tabId, payload) {
     func: deliverToApp,
     args: [{ ...payload, attachmentsData, partedKeys }],
   });
-  return !!(r && r.result);
+  return (r && r.result) || false;
+}
+
+// ---- The clip the popup shows, and filing it under a parent and project ----
+
+// How long the app may take to answer a request: in the clip's own tab,
+// which is loaded, and in a tab opened for the request, which has to load.
+const ASK_CLIP_TAB_MS = 15_000;
+const ASK_NEW_TAB_MS = 30_000;
+
+// Clips this worker is running. A clip left unfinished in storage by a worker
+// the browser stopped isn't one of them, so the popup starts a new one.
+const runningClips = new Set();
+
+async function storedClip() {
+  const { clip } = await chrome.storage.session.get('clip');
+  return clip || null;
+}
+
+// One write at a time: each reads the clip before changing it.
+let clipWrites = Promise.resolve();
+
+/**
+ * Changes the stored clip, unless a newer clip has taken its place. `patch`
+ * is the fields to set, or a function from the clip to them.
+ */
+function updateClip(clipId, patch) {
+  const write = clipWrites.then(async () => {
+    const clip = await storedClip();
+    if (!clip || clip.id !== clipId) return null;
+    const next = {
+      ...clip,
+      ...(typeof patch === 'function' ? patch(clip) : patch),
+    };
+    await chrome.storage.session.set({ clip: next });
+    return next;
+  });
+  clipWrites = write.catch(console.error);
+  return write;
+}
+
+/** Calls an extension API now and then, so the browser keeps the worker. */
+async function whileAwake(work) {
+  const keepAlive = setInterval(
+    () => void chrome.runtime.getPlatformInfo(),
+    20_000
+  );
+  try {
+    return await work();
+  } finally {
+    clearInterval(keepAlive);
+  }
+}
+
+/**
+ * Runs IN a NotesGraph /clipper/import tab: send it a request and resolve
+ * with its answer, or null when none came in `timeoutMs`. The page's listener
+ * is there only once its route has loaded, so the request is repeated; the
+ * page runs a request once, by its id.
+ */
+function askAppPage(request, timeoutMs) {
+  return new Promise(resolve => {
+    let done = false;
+    const started = Date.now();
+    const send = () => {
+      if (done) return;
+      if (Date.now() - started > timeoutMs) {
+        resolve(null);
+        return;
+      }
+      const channel = new MessageChannel();
+      channel.port1.onmessage = event => {
+        done = true;
+        resolve(event.data || null);
+      };
+      window.postMessage(
+        { type: 'notesgraph-clipper:request', request },
+        window.location.origin,
+        [channel.port2]
+      );
+      setTimeout(send, 500);
+    };
+    send();
+  });
+}
+
+async function askAppTab(tabId, request, timeoutMs) {
+  const [r] = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: askAppPage,
+    args: [request, timeoutMs],
+  });
+  return (r && r.result) || null;
+}
+
+/**
+ * Asks the app about a clip's note: `{ action: 'targets' }` for the notes and
+ * projects it can be filed under, `{ action: 'file', filing }` to file it.
+ * Resolves with the app's answer, `{ ok, targets?, error? }`, or null.
+ */
+async function askApp(clip, request) {
+  const full = {
+    ...request,
+    id: crypto.randomUUID(),
+    workspace: clip.workspace,
+    docId: clip.docId,
+  };
+  const importUrl = `${clip.appBase}/clipper/import`;
+  // The clip's own tab, while it is still open on the import page.
+  try {
+    const tab = await chrome.tabs.get(clip.appTabId);
+    if ((tab.url || '').startsWith(importUrl)) {
+      const answer = await askAppTab(clip.appTabId, full, ASK_CLIP_TAB_MS);
+      if (answer) return answer;
+    }
+  } catch {
+    /* it closed, as it does when the clip is done */
+  }
+  const tab = await chrome.tabs.create({ url: importUrl, active: false });
+  try {
+    await waitForTabComplete(tab.id);
+    return await askAppTab(tab.id, full, ASK_NEW_TAB_MS);
+  } finally {
+    chrome.tabs.remove(tab.id).catch(() => {});
+  }
+}
+
+/** The app made the note: learn what it can be filed under. */
+async function noteCreated(clipId, created) {
+  const clip = await updateClip(clipId, {
+    phase: 'reading',
+    workspace: created.workspace,
+    docId: created.docId,
+  });
+  if (!clip) return;
+  const answer = await askApp(clip, { action: 'targets' }).catch(err => {
+    console.error(err);
+    return null;
+  });
+  if (answer && answer.ok && answer.targets) {
+    await updateClip(clipId, { targets: answer.targets });
+    // Shown by the next clip's popup until that clip has its own.
+    await chrome.storage.local.set({
+      targetsCache: { appBase: clip.appBase, ...answer.targets },
+    });
+  }
+  // A parent or project picked before the note existed.
+  const waiting = await storedClip();
+  if (waiting && waiting.id === clipId && Object.keys(waiting.want).length) {
+    await updateClip(clipId, { want: {} });
+    await fileClip(clipId, waiting.want);
+  }
+}
+
+// One filing at a time: each starts from what the last one saved.
+let filings = Promise.resolve();
+
+/**
+ * Files a clip's note. `choice` holds `parentId` and/or `projectId`, each a
+ * note or project id, or null for none.
+ */
+function fileClip(clipId, choice) {
+  const filed = filings.then(() => fileClipNow(clipId, choice));
+  filings = filed.catch(console.error);
+  return filed;
+}
+
+async function fileClipNow(clipId, choice) {
+  const clip = await storedClip();
+  if (!clip || clip.id !== clipId) return;
+  if (!clip.docId) {
+    // Kept until the app has made the note (noteCreated).
+    await updateClip(clipId, c => ({ want: { ...c.want, ...choice } }));
+    return;
+  }
+  // "None" goes to the app as '': a null inside a script's arguments doesn't
+  // arrive, and a field left out means "keep what the note has".
+  const filing = {};
+  if ('parentId' in choice && choice.parentId !== clip.parentId) {
+    filing.parentId = choice.parentId || '';
+    if (clip.parentId) filing.previousParentId = clip.parentId;
+  }
+  if ('projectId' in choice && choice.projectId !== clip.projectId) {
+    filing.projectId = choice.projectId || '';
+  }
+  if (!Object.keys(filing).length) return;
+  await updateClip(clipId, { filing: 'saving', filingError: null });
+  let answer;
+  try {
+    answer = await askApp(clip, { action: 'file', filing });
+  } catch (err) {
+    answer = {
+      ok: false,
+      error: String(err && err.message ? err.message : err),
+    };
+  }
+  if (answer && answer.ok) {
+    const saved = { filing: 'saved' };
+    if ('parentId' in filing) saved.parentId = filing.parentId || null;
+    if ('projectId' in filing) saved.projectId = filing.projectId || null;
+    await updateClip(clipId, saved);
+  } else {
+    await updateClip(clipId, {
+      filing: 'failed',
+      filingError: (answer && answer.error) || "NotesGraph didn't answer.",
+    });
+  }
 }
 
 /**
  * Starts a clip and returns as soon as the NotesGraph tab is open, so the
  * popup isn't held while the page is read. The note is made first from the
  * tab's title and link; the text, images and video follow when they're read.
+ * `tabId` clips that tab instead of the active one.
  */
-async function clipActiveTab() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab || !tab.id || /^(chrome|edge|about):/.test(tab.url || '')) {
+async function clipActiveTab({ tabId } = {}) {
+  const tab = tabId
+    ? await chrome.tabs.get(tabId)
+    : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+  if (
+    !tab ||
+    !tab.id ||
+    /^(chrome|chrome-extension|edge|about):/.test(tab.url || '')
+  ) {
     throw new Error('This page cannot be clipped.');
+  }
+  // The popup clips when it opens: opened again while its page is still
+  // being clipped, it shows that clip.
+  const running = await storedClip();
+  if (
+    running &&
+    runningClips.has(running.id) &&
+    running.tabId === tab.id &&
+    running.url === tab.url
+  ) {
+    return { started: false, clipId: running.id };
   }
   const appBase = await getAppBase();
   // Opened behind the current tab, so reading the page isn't interrupted.
@@ -515,16 +761,45 @@ async function clipActiveTab() {
     active: false,
   });
   void chrome.action.setBadgeText({ text: '' });
-  void finishClip(tab, appTab.id).catch(reportClipFailure);
-  return { started: true };
+  const clip = {
+    id: crypto.randomUUID(),
+    tabId: tab.id,
+    url: tab.url,
+    appBase,
+    appTabId: appTab.id,
+    // starting → reading (the note is made) → done, or failed with `error`.
+    phase: 'starting',
+    error: null,
+    // The note, once the app has made it.
+    workspace: null,
+    docId: null,
+    // { parents, projects } it can be filed under.
+    targets: null,
+    // What it is filed under now, and what was picked before it existed.
+    parentId: null,
+    projectId: null,
+    want: {},
+    // idle, saving, saved, or failed with `filingError`.
+    filing: 'idle',
+    filingError: null,
+  };
+  await chrome.storage.session.set({ clip });
+  runningClips.add(clip.id);
+  void finishClip(tab, appTab.id, clip.id)
+    .then(
+      () => updateClip(clip.id, { phase: 'done' }),
+      err => reportClipFailure(err, clip.id)
+    )
+    .finally(() => runningClips.delete(clip.id));
+  return { started: true, clipId: clip.id };
 }
 
 /**
- * The popup has closed by the time a clip fails, so the failure goes on the
- * toolbar button: a "!" badge, and the reason in its tooltip. The next clip
- * clears it.
+ * The popup has usually closed by the time a clip fails, so the failure goes
+ * on the toolbar button: a "!" badge, and the reason in its tooltip. The next
+ * clip clears it.
  */
-function reportClipFailure(err) {
+function reportClipFailure(err, clipId) {
   console.error(err);
   const reason = String(err && err.message ? err.message : err);
   void chrome.action.setBadgeBackgroundColor({ color: '#d93025' });
@@ -532,27 +807,20 @@ function reportClipFailure(err) {
   void chrome.action.setTitle({
     title: `Last clip didn't reach NotesGraph: ${reason}`.slice(0, 300),
   });
+  return updateClip(clipId, { phase: 'failed', error: reason });
 }
 
-async function finishClip(tab, appTabId) {
+function finishClip(tab, appTabId, clipId) {
   // The browser stops this worker after 30 seconds without an extension
   // call, and a slow video download or a page slow to answer is one long
   // wait. A stopped worker never sends the page's content: the note stays on
   // "Clipping the page…" with nothing to say why.
-  const keepAlive = setInterval(
-    () => void chrome.runtime.getPlatformInfo(),
-    20_000
-  );
-  try {
-    await finishClipWhileAwake(tab, appTabId);
-  } finally {
-    clearInterval(keepAlive);
-  }
+  return whileAwake(() => finishClipWhileAwake(tab, appTabId, clipId));
 }
 
-async function finishClipWhileAwake(tab, appTabId) {
+async function finishClipWhileAwake(tab, appTabId, clipId) {
   const title = tab.title || 'Clipped page';
-  const noteCreated = waitForTabComplete(appTabId)
+  const noteMade = waitForTabComplete(appTabId)
     .then(() =>
       sendToAppTab(appTabId, {
         pending: true,
@@ -562,6 +830,15 @@ async function finishClipWhileAwake(tab, appTabId) {
         workspace: 'last-open-workspace',
       })
     )
+    .then(async created => {
+      // An app from before the popup's pickers answers without the note.
+      if (created && created.docId && created.workspace) {
+        await noteCreated(clipId, created);
+      } else if (created) {
+        await updateClip(clipId, { phase: 'reading' });
+      }
+      return !!created;
+    })
     // The app tab reloading under the script (an update, a sign-in redirect)
     // rejects this. The page content is still sent below, as one whole clip.
     .catch(err => {
@@ -576,7 +853,7 @@ async function finishClipWhileAwake(tab, appTabId) {
     sourceUrl: tab.url,
     workspace: 'last-open-workspace',
   }));
-  if (!(await noteCreated)) {
+  if (!(await noteMade)) {
     // Not signed in, or no workspace to pick by itself: show the tab so the
     // user can finish there. The content is sent to it all the same.
     await chrome.tabs.update(appTabId, { active: true });
@@ -652,8 +929,15 @@ chrome.commands.onCommand.addListener(command => {
 });
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg && msg.type === 'file-clip') {
+    whileAwake(() => fileClip(msg.clipId, msg.choice || {})).then(
+      () => sendResponse({ ok: true }),
+      e => sendResponse({ ok: false, error: String(e) })
+    );
+    return true; // async response
+  }
   if (msg && msg.type === 'clip-active-tab') {
-    clipActiveTab().then(
+    clipActiveTab({ tabId: msg.tabId }).then(
       r => sendResponse({ ok: true, ...r }),
       e =>
         sendResponse({

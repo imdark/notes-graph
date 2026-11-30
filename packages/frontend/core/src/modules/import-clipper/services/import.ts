@@ -1,8 +1,11 @@
 import { MarkdownTransformer } from '@blocksuite/notesgraph/widgets/linked-doc';
 import { getStoreManager } from '@notesgraph/core/blocksuite/manager/store';
 import { Service } from '@notesgraph/infra';
+import { catchError, firstValueFrom, of, timeout } from 'rxjs';
 
 import { DocsService } from '../../doc';
+import { ProjectsService } from '../../projects';
+import { SpecialTagsService } from '../../special-tags';
 import {
   getNotesGraphWorkspaceSchema,
   type WorkspaceMetadata,
@@ -50,12 +53,147 @@ function playableVideosOf(input: ClipperInput, media: Record<string, Blob>) {
   };
 }
 
+/** What the clipper's popup offers to file a clip under. */
+export interface ClipTargets {
+  /** Notes the clip can be linked under, most recently edited first. */
+  parents: { id: string; title: string }[];
+  projects: { id: string; name: string }[];
+}
+
+/**
+ * Where to file a clipped note. A field left out keeps what the note has;
+ * null or '' (what the clipper sends) takes it out of its parent or project.
+ */
+export interface ClipFiling {
+  parentId?: string | null;
+  /** The parent an earlier choice for this clip linked it under. */
+  previousParentId?: string | null;
+  projectId?: string | null;
+}
+
 /** How long a clip's note may take to show up in a reopened workspace. */
 const FILL_WAIT_MS = 60_000;
+
+/** The popup searches these by title; more would only slow it down. */
+const MAX_PARENTS = 2000;
+/** A daily note, which records a day and isn't a topic to file under. */
+const DATE_TITLE = /^\d{4}-\d{2}-\d{2}$/;
+/** The list of notes not to offer comes from the index, which may be busy. */
+const NOT_PARENTS_WAIT_MS = 2000;
 
 export class ImportClipperService extends Service {
   constructor(private readonly workspacesService: WorkspacesService) {
     super();
+  }
+
+  /** Runs `fn` in the clip's workspace once the clipped note is listed. */
+  private async withClippedDoc<T>(
+    workspaceMetadata: WorkspaceMetadata,
+    docId: string,
+    fn: (
+      workspace: ReturnType<WorkspacesService['open']>['workspace']
+    ) => Promise<T>
+  ) {
+    const { workspace, dispose } = this.workspacesService.open({
+      metadata: workspaceMetadata,
+    });
+    try {
+      await workspace.engine.doc.waitForDocReady(workspace.id);
+      await workspace.scope
+        .get(DocsService)
+        .list.doc$(docId)
+        .waitForNonNull(AbortSignal.timeout(FILL_WAIT_MS));
+      return await fn(workspace);
+    } finally {
+      dispose();
+    }
+  }
+
+  /** The notes and projects a clipped note can be filed under. */
+  async listClipTargets(
+    workspaceMetadata: WorkspaceMetadata,
+    docId: string
+  ): Promise<ClipTargets> {
+    return this.withClippedDoc(workspaceMetadata, docId, async workspace => {
+      const noIds = () => of(new Set<string>());
+      // Journal pages, agent conversations and the like.
+      const notParentIds = await firstValueFrom(
+        workspace.scope
+          .get(SpecialTagsService)
+          .notParentIds$.pipe(
+            timeout({ first: NOT_PARENTS_WAIT_MS, with: noIds }),
+            catchError(noIds)
+          )
+      );
+      const parents = workspace.scope
+        .get(DocsService)
+        .list.docs$.value.filter(
+          record =>
+            record.id !== docId &&
+            !record.trash$.value &&
+            !notParentIds.has(record.id)
+        )
+        .map(record => ({
+          id: record.id,
+          title: record.title$.value.trim(),
+          editedAt: record.updatedAt$.value ?? record.createdAt$.value ?? 0,
+        }))
+        .filter(parent => parent.title && !DATE_TITLE.test(parent.title))
+        .sort((a, b) => b.editedAt - a.editedAt)
+        .slice(0, MAX_PARENTS)
+        .map(({ id, title }) => ({ id, title }));
+
+      const projectsService = workspace.scope.get(ProjectsService);
+      await projectsService.projects.revalidate();
+      const projects = (projectsService.projects.projects$.value ?? []).map(
+        ({ id, name }) => ({ id, name })
+      );
+      return { parents, projects };
+    });
+  }
+
+  /** Links a clipped note under a parent note and puts it in a project. */
+  async fileClippedDoc(
+    workspaceMetadata: WorkspaceMetadata,
+    docId: string,
+    filing: ClipFiling
+  ) {
+    await this.withClippedDoc(workspaceMetadata, docId, async workspace => {
+      const docsService = workspace.scope.get(DocsService);
+      const { parentId, previousParentId, projectId } = filing;
+      if (parentId !== undefined) {
+        const changed: string[] = [];
+        if (previousParentId && previousParentId !== parentId) {
+          await docsService.removeLinkedDoc(previousParentId, docId);
+          changed.push(previousParentId);
+        }
+        if (parentId) {
+          // The clipper asks again when an answer is lost, and the same
+          // choice must not link the note twice.
+          await docsService.removeLinkedDoc(parentId, docId);
+          await docsService.addLinkedDoc(parentId, docId);
+          changed.push(parentId);
+        }
+        // The tab closes when the clip is done: the link has to be on the
+        // server by then.
+        for (const id of changed) {
+          workspace.engine.doc.addPriority(id, 100);
+          await workspace.engine.doc.waitForSynced(id);
+        }
+      }
+      if (projectId !== undefined) {
+        const projectsService = workspace.scope.get(ProjectsService);
+        if (projectId) {
+          await projectsService.assignDocToProject(docId, projectId);
+        } else {
+          await projectsService.projects.revalidate();
+          const current = projectsService.getProjectForDoc(docId);
+          if (current) {
+            await projectsService.removeDocFromProject(current.id, docId);
+          }
+        }
+      }
+    });
   }
 
   /** Replaces the body of a note made from a pending clip with the full clip. */

@@ -6,7 +6,9 @@ import { useWorkspaceName } from '@notesgraph/core/components/hooks/use-workspac
 import { WorkspaceSelector } from '@notesgraph/core/components/workspace-selector';
 import { AuthService, ServerService } from '@notesgraph/core/modules/cloud';
 import {
+  type ClipFiling,
   type ClipperInput,
+  type ClipTargets,
   ImportClipperService,
 } from '@notesgraph/core/modules/import-clipper';
 import {
@@ -46,8 +48,86 @@ window.addEventListener('message', event => {
   }
 });
 
-function reply(port: MessagePort | null, type: string) {
-  const arg = { type };
+/**
+ * Once a note is made, the clipper's popup asks what it can be filed under
+ * (`targets`) and files it under the parent and project picked there
+ * (`file`). A request names its workspace and note, so it also works in a
+ * tab opened after the clip's own tab has closed.
+ */
+interface ClipperRequest {
+  id: string;
+  action: 'targets' | 'file';
+  workspace: WorkspaceMetadata;
+  docId: string;
+  filing?: ClipFiling;
+}
+type ClipperAnswer =
+  | { ok: true; targets?: ClipTargets }
+  | { ok: false; error: string };
+
+// The clipper repeats a request until it is answered, each time with a new
+// port, so a request runs once and its answer goes to every port.
+const requests = new Map<
+  string,
+  { ports: MessagePort[]; answer?: ClipperAnswer }
+>();
+// Requests that arrived before the page's services were there to run them.
+const waitingRequests: ClipperRequest[] = [];
+let runRequest: ((request: ClipperRequest) => Promise<ClipperAnswer>) | null =
+  null;
+// The tab stays open until these are done.
+const requestsInFlight = new Set<Promise<void>>();
+const requestSeen$ = new LiveData(false);
+
+function startRequest(request: ClipperRequest) {
+  if (!runRequest) {
+    waitingRequests.push(request);
+    return;
+  }
+  const done: Promise<void> = runRequest(request)
+    .catch(
+      (err): ClipperAnswer => ({
+        ok: false,
+        error: String(err?.message ?? err),
+      })
+    )
+    .then(answer => {
+      const entry = requests.get(request.id);
+      if (!entry) return;
+      entry.answer = answer;
+      for (const port of entry.ports.splice(0)) {
+        port.postMessage({ type: 'notesgraph-clipper:answer', ...answer });
+      }
+    })
+    .finally(() => requestsInFlight.delete(done));
+  requestsInFlight.add(done);
+}
+
+window.addEventListener('message', event => {
+  if (
+    event.source !== window ||
+    typeof event.data !== 'object' ||
+    event.data?.type !== 'notesgraph-clipper:request'
+  ) {
+    return;
+  }
+  const request: ClipperRequest = event.data.request;
+  const port = event.ports.at(0);
+  if (!request?.id || !port) return;
+  requestSeen$.value = true;
+  const known = requests.get(request.id);
+  if (known?.answer) {
+    port.postMessage({ type: 'notesgraph-clipper:answer', ...known.answer });
+  } else if (known) {
+    known.ports.push(port);
+  } else {
+    requests.set(request.id, { ports: [port] });
+    startRequest(request);
+  }
+});
+
+function reply(port: MessagePort | null, type: string, extra?: object) {
+  const arg = { type, ...extra };
   if (port) {
     port.postMessage(arg);
   } else {
@@ -74,6 +154,8 @@ export const Component = () => {
   } | null>(null);
   const fillStarted = useRef(false);
   const isMissingInput = !clipperInput;
+  // A tab the clipper opened only to file a note that is already made.
+  const filingOnly = useLiveData(requestSeen$) && isMissingInput;
   const workspaceStrategy = clipperInput?.workspace ?? 'select-by-user';
   const serverService = useService(ServerService);
   const workspacesService = useService(WorkspacesService);
@@ -118,15 +200,44 @@ export const Component = () => {
   const handleSuccess = useCallback(() => {
     track.clipper.$.$.createDoc();
     reply(fullPort$.value, 'notesgraph-clipper:import:success');
-    window.close();
+    // A parent or project picked in the clipper's popup may still be saving.
+    Promise.allSettled(requestsInFlight)
+      .then(() => window.close())
+      .catch(console.error);
   }, []);
+
+  useEffect(() => {
+    runRequest = async request => {
+      if (request.action === 'targets') {
+        const targets = await importClipperService.listClipTargets(
+          request.workspace,
+          request.docId
+        );
+        return { ok: true, targets };
+      }
+      await importClipperService.fileClippedDoc(
+        request.workspace,
+        request.docId,
+        request.filing ?? {}
+      );
+      return { ok: true };
+    };
+    for (const request of waitingRequests.splice(0)) startRequest(request);
+    return () => {
+      runRequest = null;
+    };
+  }, [importClipperService]);
 
   // Once a note exists: done if it holds the full clip, otherwise tell the
   // clipper the note is made and wait for the page content.
   const handleCreated = useCallback(
     (input: ClipperInput, workspace: WorkspaceMetadata, docId: string) => {
       if (input.pending) {
-        reply(pendingPort$.value, 'notesgraph-clipper:import:created');
+        // The clipper files the note by these (see ClipperRequest).
+        reply(pendingPort$.value, 'notesgraph-clipper:import:created', {
+          workspace: { id: workspace.id, flavour: workspace.flavour },
+          docId,
+        });
         setPendingDoc({ workspace, docId });
       } else {
         handleSuccess();
@@ -253,6 +364,15 @@ export const Component = () => {
         >
           {t['com.notesgraph.auth.sign.in']()}
         </Button>
+      </div>
+    );
+  }
+
+  if (filingOnly) {
+    return (
+      <div className={styles.container}>
+        <AllDocsIcon className={styles.mainIcon} />
+        <p className={styles.desc}>Filing the clipped note…</p>
       </div>
     );
   }
