@@ -10,8 +10,9 @@ browser session**, so it captures content on sites a server crawler can't reach
 1. `background.js` opens the app's **`/clipper/import`** page in a background
    tab and posts it a pending `ClipperInput` (`pending: true`, the tab's title
    and link) via `window.postMessage`. The app creates the note from that
-   straight away. The popup returns at this point; it doesn't wait for the page
-   to be read.
+   straight away and answers with the note's workspace and id. The popup shows
+   the clip's progress from then on; it doesn't hold the clip up, and can be
+   closed.
 2. Meanwhile `extract-clip.js` reads the live DOM (title, `<article>/<main>`
    text, og + in-page images, direct `<video>` sources). Injected as a plain
    content script — no page-CSP exceptions needed. The note's title is the
@@ -32,15 +33,43 @@ last-used workspace), the tab is brought to the front so you can finish there.
 The app must be deployed with `pending` support before this extension is used:
 an older app would save the title-and-link note as the whole clip.
 
+## Parent note and project
+
+Clicking the toolbar button clips the page at once: the popup has no button to
+press. While the page is clipped, and after, the popup has two dropdowns:
+
+- **Parent note** searches the workspace's notes by title (most recently
+  edited first; journal pages and agent conversations are left out). Picking
+  one links the clip under it; picking another moves it; "No parent" takes it
+  out.
+- **Project** puts the clip in one of the workspace's projects, or in none.
+
+Either can be hidden in the extension's **Settings** ("Show the parent note
+dropdown", "Show the project dropdown").
+
+How it works: once the note exists, `background.js` asks the app tab for the
+lists (`notesgraph-clipper:request`, action `targets`) and sends each pick as
+a request too (action `file`); the app does the work in
+`ImportClipperService.listClipTargets` / `fileClippedDoc`. The app tab closes
+when the clip is in, so a pick made after that goes through a background tab
+opened for it and closed again. The lists of the last clip are kept, so the
+next popup can show them before its own note exists; a pick made that early
+is filed once the note is made. The clip's state lives in
+`chrome.storage.session` (`clip`), which is what the popup renders.
+
+Opening the popup again while its page is still being clipped shows that clip
+instead of starting a second one. An app from before this feature answers
+without the note's id: the clip works and the dropdowns stay hidden.
+
 ## Load it (unpacked)
 
 1. `chrome://extensions` → enable **Developer mode**.
 2. **Load unpacked** → select this `tools/clipper-extension` folder.
 3. (Optional) Extension **Settings** → set the app URL (default
    `https://app.notesgraph.com`; use `http://localhost:8080` for local dev).
-4. Open any page → click the toolbar icon → **Clip this page** (or `Ctrl/⌘+Shift+Y`).
-   A NotesGraph tab opens behind the current one and imports it into your last
-   workspace.
+4. Open any page → click the toolbar icon (or `Ctrl/⌘+Shift+Y`). The clip
+   starts at once: a NotesGraph tab opens behind the current one and imports
+   the page into your last workspace.
 
 You must be **signed in** to NotesGraph in that browser.
 
@@ -59,6 +88,13 @@ header for the arguments.
 
 ```bash
 node tools/clipper-extension/e2e.mjs tools/clipper-extension <url-to-clip>
+```
+
+The popup, its dropdowns and the settings that hide them, against a stand-in
+for the app (`CLIP_E2E_SHOTS=<dir>` saves pictures of the popup):
+
+```bash
+node tools/clipper-extension/e2e-popup.mjs
 ```
 
 ## Video download (LinkedIn / Facebook / any plain `<video>` file)

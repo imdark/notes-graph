@@ -429,3 +429,55 @@ console.log('facebook title smoke test: PASS');
   );
   console.log('facebook scrolled-reel smoke test: PASS');
 }
+
+// ---- popup-lib.js: the parent picker's search and the popup's status ----
+{
+  const { filterParents, clipStatus, filingStatus } = require('./popup-lib.js');
+  // Most recently edited first, as the app sends them.
+  const parents = [
+    { id: 'a', title: 'Home network' },
+    { id: 'b', title: 'Network security' },
+    { id: 'c', title: 'Recipes' },
+    { id: 'd', title: 'Notes on networks at work' },
+  ];
+  const ids = (query, limit = 10) =>
+    filterParents(parents, query, limit).map(p => p.id);
+
+  assert.deepStrictEqual(ids(''), ['a', 'b', 'c', 'd'], 'nothing typed');
+  assert.deepStrictEqual(ids('', 2), ['a', 'b'], 'nothing typed, limited');
+  assert.deepStrictEqual(
+    ids('net'),
+    ['b', 'a', 'd'],
+    'title starting with it, then a word starting with it, each by recency'
+  );
+  assert.deepStrictEqual(ids('NETWORK sec'), ['b'], 'every word, any case');
+  assert.deepStrictEqual(ids('ecip'), ['c'], 'inside a word');
+  assert.deepStrictEqual(ids('zzz'), [], 'no match');
+
+  assert.match(clipStatus(null).text, /Creating the note/);
+  assert.match(clipStatus({ phase: 'reading' }).text, /Note created/);
+  assert.deepStrictEqual(clipStatus({ phase: 'done' }), {
+    text: 'Clipped to NotesGraph.',
+    cls: 'ok',
+  });
+  assert.deepStrictEqual(clipStatus({ phase: 'failed', error: 'no tab' }), {
+    text: "The clip didn't reach NotesGraph: no tab",
+    cls: 'err',
+  });
+
+  assert.strictEqual(filingStatus({ filing: 'idle', want: {} }).text, '');
+  assert.match(
+    filingStatus({ filing: 'idle', docId: null, want: { projectId: 'p' } })
+      .text,
+    /once the note is made/
+  );
+  assert.strictEqual(
+    filingStatus({ filing: 'saved', docId: 'd', want: {} }).text,
+    'Saved.'
+  );
+  assert.deepStrictEqual(
+    filingStatus({ filing: 'failed', filingError: 'offline', docId: 'd' }),
+    { text: 'Not saved: offline', cls: 'err' }
+  );
+  console.log('popup-lib smoke test: PASS');
+}

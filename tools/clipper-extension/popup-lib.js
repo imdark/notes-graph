@@ -1,0 +1,74 @@
+/**
+ * The popup's logic that needs no browser: which notes the parent picker
+ * lists for what was typed, and what the status line says about a clip.
+ * Loaded by popup.html as a script and by smoke-test.mjs as a module.
+ */
+
+/**
+ * The notes whose title has every typed word, at most `limit` of them. A
+ * title that starts with what was typed comes first, then one with a word
+ * that does; within each group the given order (most recently edited first)
+ * is kept. Nothing typed lists the first `limit` notes.
+ */
+function filterParents(parents, query, limit) {
+  const typed = String(query || '')
+    .trim()
+    .toLowerCase();
+  if (!typed) return parents.slice(0, limit);
+  const words = typed.split(/\s+/);
+  const groups = [[], [], []];
+  for (const parent of parents) {
+    const title = String(parent.title || '').toLowerCase();
+    if (!words.every(word => title.includes(word))) continue;
+    if (title.startsWith(typed)) groups[0].push(parent);
+    else if (title.includes(' ' + typed)) groups[1].push(parent);
+    else groups[2].push(parent);
+  }
+  return groups.flat().slice(0, limit);
+}
+
+/** The status line for a clip: `{ text, cls }`, cls being '', 'ok' or 'err'. */
+function clipStatus(clip) {
+  if (!clip) return { text: 'Creating the note…', cls: '' };
+  switch (clip.phase) {
+    case 'reading':
+      return {
+        text: 'Note created. Adding the page’s text and images…',
+        cls: '',
+      };
+    case 'done':
+      return { text: 'Clipped to NotesGraph.', cls: 'ok' };
+    case 'failed':
+      return {
+        text: `The clip didn't reach NotesGraph: ${clip.error || 'unknown error'}`,
+        cls: 'err',
+      };
+    default:
+      return { text: 'Creating the note…', cls: '' };
+  }
+}
+
+/** What the line under the pickers says about filing the note. */
+function filingStatus(clip) {
+  if (!clip) return { text: '', cls: '' };
+  if (!clip.docId && Object.keys(clip.want || {}).length) {
+    return { text: 'Will be set once the note is made.', cls: '' };
+  }
+  switch (clip.filing) {
+    case 'saving':
+      return { text: 'Saving…', cls: '' };
+    case 'saved':
+      return { text: 'Saved.', cls: 'ok' };
+    case 'failed':
+      return {
+        text: `Not saved: ${clip.filingError || 'unknown error'}`,
+        cls: 'err',
+      };
+    default:
+      return { text: '', cls: '' };
+  }
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { filterParents, clipStatus, filingStatus };
+}

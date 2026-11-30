@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <style>
       body {
-        width: 260px;
+        width: 300px;
         margin: 0;
         font:
           13px/1.4 -apple-system,
@@ -18,14 +18,11 @@
       }
       h1 {
         font-size: 14px;
-        margin: 0 0 4px;
-      }
-      p.sub {
-        margin: 0 0 12px;
-        color: #666;
+        margin: 0 0 6px;
       }
       button {
         width: 100%;
+        margin-top: 10px;
         padding: 9px 12px;
         border: 0;
         border-radius: 8px;
@@ -34,38 +31,121 @@
         font-weight: 600;
         cursor: pointer;
       }
-      button:disabled {
-        opacity: 0.6;
-        cursor: default;
-      }
       .status {
-        margin-top: 10px;
-        min-height: 16px;
+        min-height: 18px;
         color: #444;
       }
+      #filing {
+        margin-top: 8px;
+      }
       .status.err {
-        color: #d23;
+        color: #c8102e;
       }
       .status.ok {
-        color: #0a7;
+        color: #077a55;
+      }
+      .field {
+        margin-top: 12px;
+        position: relative;
+      }
+      .field label {
+        display: block;
+        margin-bottom: 4px;
+        font-weight: 600;
+        font-size: 12px;
+        color: #444;
+      }
+      .field input,
+      .field select {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 7px 9px;
+        border: 1px solid #c4c4c4;
+        border-radius: 8px;
+        background: #fff;
+        font: inherit;
+        color: inherit;
+      }
+      .field input:focus-visible,
+      .field select:focus-visible,
+      button:focus-visible,
+      a:focus-visible {
+        outline: 2px solid #1e96eb;
+        outline-offset: 1px;
+      }
+      .field input:disabled,
+      .field select:disabled {
+        background: #f3f3f3;
+        color: #777;
+      }
+      .options {
+        list-style: none;
+        margin: 4px 0 0;
+        padding: 4px;
+        max-height: 190px;
+        overflow-y: auto;
+        border: 1px solid #c4c4c4;
+        border-radius: 8px;
+        background: #fff;
+      }
+      .options li {
+        padding: 5px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .options li.active {
+        background: #e3f1fc;
+      }
+      .options li.none {
+        color: #666;
+      }
+      .options li.empty {
+        color: #666;
+        cursor: default;
       }
       a {
-        color: #1e96eb;
+        color: #0f6fb8;
         font-size: 12px;
       }
       .foot {
         margin-top: 12px;
+      }
+      [hidden] {
+        display: none !important;
       }
     </style>
   </head>
   <body>
     <div class="wrap">
       <h1>NotesGraph Web Clipper</h1>
-      <p class="sub">Save this page — text &amp; images — to NotesGraph.</p>
-      <button id="clip">Clip this page</button>
-      <div class="status" id="status"></div>
+      <div class="status" id="status" role="status"></div>
+      <button id="retry" hidden>Try again</button>
+      <div class="field" id="parent-field" hidden>
+        <label for="parent">Parent note</label>
+        <input
+          id="parent"
+          type="text"
+          role="combobox"
+          aria-expanded="false"
+          aria-controls="parent-options"
+          aria-autocomplete="list"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="No parent"
+        />
+        <ul class="options" id="parent-options" role="listbox" hidden></ul>
+      </div>
+      <div class="field" id="project-field" hidden>
+        <label for="project">Project</label>
+        <select id="project"></select>
+      </div>
+      <div class="status" id="filing" role="status"></div>
       <div class="foot"><a href="#" id="opts">Settings</a></div>
     </div>
+    <script src="popup-lib.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

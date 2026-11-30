@@ -1,4 +1,5 @@
 import { LiveData } from '@notesgraph/infra';
+import { NEVER, of } from 'rxjs';
 import { describe, expect, test, vi } from 'vitest';
 
 const importMarkdownToBlock = vi.hoisted(() => vi.fn(async () => {}));
@@ -17,10 +18,19 @@ vi.mock('../utils/playable-video', () => ({
   isPlayableMedia: () => false,
 }));
 vi.mock('../../doc', () => ({ DocsService: class DocsService {} }));
+vi.mock('../../projects', () => ({
+  ProjectsService: class ProjectsService {},
+}));
+vi.mock('../../special-tags', () => ({
+  SpecialTagsService: class SpecialTagsService {},
+}));
 vi.mock('../../workspace', () => ({
   getNotesGraphWorkspaceSchema: () => ({}),
 }));
 
+import { DocsService } from '../../doc';
+import { ProjectsService } from '../../projects';
+import { SpecialTagsService } from '../../special-tags';
 import { ImportClipperService } from './import';
 
 /** A workspace as `fillClippedDoc` uses it, opened with no notes listed. */
@@ -110,6 +120,199 @@ describe('filling a note made from a pending clip', () => {
     expect(importMarkdownToBlock).toHaveBeenCalledWith(
       expect.objectContaining({ blockId: 'note', markdown: '# A video' })
     );
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The stand-ins below carry the services' own names (doc$, title$, ...).
+/* eslint-disable rxjs/finnish */
+
+/** A workspace whose services are the given ones, with the clip listed. */
+function workspaceWith(services: {
+  docs?: object;
+  projects?: object;
+  specialTags?: object;
+}) {
+  const waitForSynced = vi.fn(async () => {});
+  const dispose = vi.fn();
+  const docsService = {
+    list: {
+      doc$: () => new LiveData<object | undefined>({}),
+    },
+    ...services.docs,
+  };
+  const byToken = new Map<unknown, object>([
+    [DocsService, docsService],
+    [ProjectsService, services.projects ?? {}],
+    [SpecialTagsService, services.specialTags ?? {}],
+  ]);
+  const workspacesService = {
+    open: () => ({
+      dispose,
+      workspace: {
+        id: 'ws',
+        scope: { get: (token: unknown) => byToken.get(token) },
+        engine: {
+          doc: {
+            waitForDocReady: async () => {},
+            addPriority: vi.fn(),
+            waitForSynced,
+          },
+        },
+      },
+    }),
+  };
+  return {
+    service: Object.assign(Object.create(ImportClipperService.prototype), {
+      workspacesService,
+    }) as ImportClipperService,
+    waitForSynced,
+    dispose,
+  };
+}
+
+const workspaceMetadata = { id: 'ws', flavour: 'notesgraph-cloud' };
+
+function record(
+  id: string,
+  title: string,
+  editedAt: number,
+  trash = false
+): object {
+  return {
+    id,
+    title$: { value: title },
+    trash$: { value: trash },
+    updatedAt$: { value: editedAt },
+    createdAt$: { value: 0 },
+  };
+}
+
+describe('what the clipper offers to file a clip under', () => {
+  test('lists notes by recency, without the clip, trash, records and untitled notes', async () => {
+    const { service, dispose } = workspaceWith({
+      docs: {
+        list: {
+          doc$: () => new LiveData<object | undefined>({}),
+          docs$: {
+            value: [
+              record('clip', 'The clipped page', 9),
+              record('old', 'Older topic', 1),
+              record('new', '  Newer topic ', 5),
+              record('trashed', 'Thrown away', 8, true),
+              record('journal', 'A journal page', 7),
+              record('day', '2026-11-30', 6),
+              record('blank', '   ', 4),
+            ],
+          },
+        },
+      },
+      specialTags: { notParentIds$: of(new Set(['journal'])) },
+      projects: {
+        projects: {
+          revalidate: async () => {},
+          projects$: {
+            value: [{ id: 'pr1', name: 'Alpha', docIds: [], members: [] }],
+          },
+        },
+      },
+    });
+
+    expect(await service.listClipTargets(workspaceMetadata, 'clip')).toEqual({
+      parents: [
+        { id: 'new', title: 'Newer topic' },
+        { id: 'old', title: 'Older topic' },
+      ],
+      projects: [{ id: 'pr1', name: 'Alpha' }],
+    });
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  test('still lists notes when the index never says which are records', async () => {
+    vi.useFakeTimers();
+    try {
+      const { service } = workspaceWith({
+        docs: {
+          list: {
+            doc$: () => new LiveData<object | undefined>({}),
+            docs$: { value: [record('topic', 'A topic', 1)] },
+          },
+        },
+        specialTags: { notParentIds$: NEVER },
+        projects: {
+          projects: {
+            revalidate: async () => {},
+            projects$: { value: undefined },
+          },
+        },
+      });
+      const listed = service.listClipTargets(workspaceMetadata, 'clip');
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(await listed).toEqual({
+        parents: [{ id: 'topic', title: 'A topic' }],
+        projects: [],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('filing a clipped note', () => {
+  function filingWorkspace(currentProject?: { id: string }) {
+    const calls: string[] = [];
+    const docs = {
+      removeLinkedDoc: vi.fn(async (parent: string, child: string) => {
+        calls.push(`unlink ${parent} ${child}`);
+      }),
+      addLinkedDoc: vi.fn(async (parent: string, child: string) => {
+        calls.push(`link ${parent} ${child}`);
+      }),
+    };
+    const projects = {
+      projects: { revalidate: vi.fn(async () => {}) },
+      getProjectForDoc: vi.fn(() => currentProject),
+      assignDocToProject: vi.fn(async (doc: string, project: string) => {
+        calls.push(`assign ${doc} ${project}`);
+      }),
+      removeDocFromProject: vi.fn(async (project: string, doc: string) => {
+        calls.push(`unassign ${project} ${doc}`);
+      }),
+    };
+    return { ...workspaceWith({ docs, projects }), calls };
+  }
+
+  test('a new parent takes the place of the one picked before', async () => {
+    const { service, calls, waitForSynced } = filingWorkspace();
+    await service.fileClippedDoc(workspaceMetadata, 'clip', {
+      parentId: 'topic',
+      previousParentId: 'earlier',
+    });
+    // The same parent is unlinked first, so a repeated request links once.
+    expect(calls).toEqual([
+      'unlink earlier clip',
+      'unlink topic clip',
+      'link topic clip',
+    ]);
+    expect(waitForSynced.mock.calls).toEqual([['earlier'], ['topic']]);
+  });
+
+  test("'' takes the note out of its parent and its project", async () => {
+    const { service, calls } = filingWorkspace({ id: 'pr1' });
+    await service.fileClippedDoc(workspaceMetadata, 'clip', {
+      parentId: '',
+      previousParentId: 'earlier',
+      projectId: '',
+    });
+    expect(calls).toEqual(['unlink earlier clip', 'unassign pr1 clip']);
+  });
+
+  test('a project is set and the parent left alone when only it is sent', async () => {
+    const { service, calls, dispose } = filingWorkspace();
+    await service.fileClippedDoc(workspaceMetadata, 'clip', {
+      projectId: 'pr2',
+    });
+    expect(calls).toEqual(['assign clip pr2']);
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 });
