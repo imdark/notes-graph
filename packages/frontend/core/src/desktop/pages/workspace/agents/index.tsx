@@ -22,7 +22,8 @@ import {
 } from '@notesgraph/core/modules/workbench';
 import { WorkspaceService } from '@notesgraph/core/modules/workspace';
 import { useLiveData, useService } from '@notesgraph/infra';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { RemoteTerminal } from '../../../../components/remote-terminal';
 import { AgentQuestionCard } from '../detail-page/tabs/agent-question';
@@ -155,6 +156,22 @@ const AgentsPage = () => {
     setLogRunId(runId);
   }, []);
   const closeLog = useCallback(() => setLogRunId(null), []);
+
+  // An "Edited via MCP" stamp's run link lands here with `?job=<jobId>`:
+  // open that run's log. Once per job, so closing the log doesn't reopen
+  // it; the runs may sync in after the page.
+  const [searchParams] = useSearchParams();
+  const jobParam = searchParams.get('job');
+  const openedJob = useRef<string | null>(null);
+  useEffect(() => {
+    if (!jobParam || openedJob.current === jobParam) return;
+    const match = runs.find(
+      run => run.remoteJobId === jobParam || run.id === jobParam
+    );
+    if (!match) return;
+    openedJob.current = jobParam;
+    openLog(match.id);
+  }, [jobParam, runs, openLog]);
 
   const openSettings = useCallback(() => {
     dialogService.open('setting', { activeTab: 'workspace:agents' });

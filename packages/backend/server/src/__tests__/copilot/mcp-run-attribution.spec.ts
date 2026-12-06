@@ -100,8 +100,7 @@ async function serverFor(run?: string) {
   return { call, writes, blockWrites };
 }
 
-const RUN_LINK =
-  '[agent run](https://app.test/workspace/ws/agents?job=job-1)';
+const RUN_LINK = '[agent run](https://app.test/workspace/ws/agents?job=job-1)';
 const SOURCE_LINK =
   '[started from](https://app.test/workspace/ws/journal?mode=page&blockIds=task-block)';
 
@@ -130,7 +129,11 @@ test('the run link refreshes in place rather than stacking', async t => {
 
 test('a run started on no block links only the run', async t => {
   const { call, writes } = await serverFor('job-2');
-  await call('update_document', { docId: 'd1', content: 'Body.', agent: 'bot' });
+  await call('update_document', {
+    docId: 'd1',
+    content: 'Body.',
+    agent: 'bot',
+  });
   t.true(
     writes[0].body.endsWith(
       ' · [agent run](https://app.test/workspace/ws/agents?job=job-2)'

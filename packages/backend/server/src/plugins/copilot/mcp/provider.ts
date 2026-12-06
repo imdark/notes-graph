@@ -35,8 +35,8 @@ import {
 import { agentRunsAnswer } from './agent-runs';
 import {
   runStampLinks,
-  type StampLink,
   stampAttribution as stampContent,
+  type StampLink,
   stampPrefix,
 } from './attribution';
 import {
