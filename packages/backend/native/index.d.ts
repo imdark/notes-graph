@@ -794,6 +794,12 @@ export interface SafeFetchResponse {
   body: Buffer
 }
 
+/** A link shown after the "Edited via MCP" stamp. */
+export interface StampLink {
+  label: string
+  url: string
+}
+
 export interface ToolContract {
   name: string
   description?: string
@@ -864,12 +870,13 @@ export declare function updateTaskBlock(existingBinary: Buffer, docId: string, b
 /**
  * Replaces the entire text of a single text-bearing block (paragraph,
  * heading, list item …) as a surgical CRDT delta, appending/refreshing
- * the doc's trailing "Edited via MCP" attribution quote.
+ * the doc's trailing "Edited via MCP" attribution quote, followed by
+ * `links` (the agent run that made the edit).
  *
  * # Returns
  * A Buffer containing only the delta (changes) as a y-octo update binary
  */
-export declare function updateBlockText(existingBinary: Buffer, docId: string, blockId: string, newText: string, nowNaiveIso: string, agent?: string | undefined | null): Buffer
+export declare function updateBlockText(existingBinary: Buffer, docId: string, blockId: string, newText: string, nowNaiveIso: string, agent?: string | undefined | null, links?: Array<StampLink> | undefined | null): Buffer
 
 export declare function updateLicenseRecurring(request: LicenseRecurringRequest): Promise<CommandResponse>
 

@@ -33,6 +33,8 @@ type JsonRpcSuccessResponse = {
 type JsonRpcResponse = JsonRpcErrorResponse | JsonRpcSuccessResponse;
 
 const JSON_RPC_VERSION = '2.0';
+/** The registry job id of the agent run calling, set by its runner. */
+export const RUN_HEADER = 'x-notesgraph-run';
 const MAX_BATCH_SIZE = 20;
 const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
 const SUPPORTED_PROTOCOL_VERSIONS = new Set([
@@ -68,7 +70,9 @@ export class WorkspaceMcpController {
     req.on('close', () => abortController.abort());
 
     try {
-      const server = await this.provider.for(user.id, workspaceId);
+      // An agent run's runner names the run, so its edits' stamps link to it.
+      const run = req.header(RUN_HEADER)?.trim() || undefined;
+      const server = await this.provider.for(user.id, workspaceId, { run });
       const body = req.body as unknown;
       const isBatch = Array.isArray(body);
       const messages = isBatch ? body : [body];

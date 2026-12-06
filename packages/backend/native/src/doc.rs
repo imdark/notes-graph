@@ -361,9 +361,17 @@ pub fn update_task_block(
   Ok(Buffer::from(result))
 }
 
+/// A link shown after the "Edited via MCP" stamp.
+#[napi(object)]
+pub struct StampLink {
+  pub label: String,
+  pub url: String,
+}
+
 /// Replaces the entire text of a single text-bearing block (paragraph,
 /// heading, list item …) as a surgical CRDT delta, appending/refreshing
-/// the doc's trailing "Edited via MCP" attribution quote.
+/// the doc's trailing "Edited via MCP" attribution quote, followed by
+/// `links` (the agent run that made the edit).
 ///
 /// # Returns
 /// A Buffer containing only the delta (changes) as a y-octo update binary
@@ -375,15 +383,25 @@ pub fn update_block_text(
   new_text: String,
   now_naive_iso: String,
   agent: Option<String>,
+  links: Option<Vec<StampLink>>,
 ) -> Result<Buffer> {
+  let links: Vec<doc_parser::StampLink> = links
+    .unwrap_or_default()
+    .into_iter()
+    .map(|link| doc_parser::StampLink {
+      label: link.label,
+      url: link.url,
+    })
+    .collect();
   let result = map_napi_err(
-    doc_parser::update_block_text(
+    doc_parser::update_block_text_with_links(
       &existing_binary,
       &doc_id,
       &block_id,
       &new_text,
       agent.as_deref(),
       &now_naive_iso,
+      &links,
     ),
     Status::GenericFailure,
   )?;
