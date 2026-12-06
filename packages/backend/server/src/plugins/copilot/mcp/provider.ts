@@ -65,6 +65,7 @@ import {
 } from './outline';
 import { applyBudget, fuseRanked } from './rrf';
 import { findSecret, guardSecrets, secretRefusal } from './secret-guard';
+import { searchSlack, SLACK_NOT_CONNECTED, SLACK_TOKEN_SECRET } from './slack';
 import {
   runStatusAnswer,
   SUBTASK_KINDS,
@@ -1594,6 +1595,66 @@ export class WorkspaceMcpProvider {
       },
     });
 
+    const slackSearchTool = defineTool({
+      name: 'slack_search',
+      title: 'Search Slack',
+      description:
+        "Search the user's Slack for messages and files, as the user whose token the workspace keeps as the secret SLACK_TOKEN. Takes Slack's search syntax: words, \"exact phrase\", in:#channel, from:@name, after:YYYY-MM-DD, has:link. Returns the newest matches: messages (channel, author, date, text, link, attached files) and files (name, title, type, author, date, link). Use it for what was posted in Slack, such as a candidate's CV; the app's Slack views are kept on the user's devices and are not in the notes the other search tools read. It only reads.",
+      parser: z.object({
+        query: z.string().trim().min(1).max(500),
+        limit: z.number().int().min(1).max(50).optional(),
+      }),
+      inputSchema: {
+        type: 'object',
+        properties: {
+          query: {
+            type: 'string',
+            description:
+              'A Slack search query, e.g. "Madhu resume" or "in:#hiring Madhu".',
+          },
+          limit: {
+            type: 'number',
+            description:
+              'Most messages and most files to return (1-50, default 10).',
+          },
+        },
+        required: ['query'],
+        additionalProperties: false,
+      },
+      execute: async ({ query, limit }, options) => {
+        // The token is the person's who saved it; only someone who may see
+        // the workspace's secrets searches with it.
+        const allowed = await this.ac
+          .user(userId)
+          .workspace(workspaceId)
+          .can('Workspace.Settings.Read');
+        if (!allowed) {
+          return toolError(
+            'Searching Slack needs access to the workspace settings.'
+          );
+        }
+        const token = await this.models.workspaceSecret.reveal(
+          workspaceId,
+          SLACK_TOKEN_SECRET
+        );
+        if (!token) return toolError(SLACK_NOT_CONNECTED);
+        try {
+          const result = await searchSlack(
+            token,
+            query,
+            limit ?? 10,
+            fetch,
+            options.signal
+          );
+          return toolText(JSON.stringify(result));
+        } catch (error) {
+          return toolError(
+            error instanceof Error ? error.message : 'Slack search failed.'
+          );
+        }
+      },
+    });
+
     const tools = [
       readDocument,
       readComments,
@@ -1613,6 +1674,7 @@ export class WorkspaceMcpProvider {
       notesHealthTool,
       deployInfoTool,
       listAgentRunsTool,
+      slackSearchTool,
     ];
 
     if (env.dev || env.namespaces.canary || env.mcpWriteToolsEnabled) {

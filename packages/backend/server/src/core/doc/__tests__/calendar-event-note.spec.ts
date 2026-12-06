@@ -48,16 +48,27 @@ test('a note the app made is found by its event id', t => {
     note: { calendarEvent: { externalEventId: EVENT, date: '2026-12-07' } },
   });
   t.is(
-    findCalendarEventNote(props, root([{ id: 'other' }, { id: 'note' }]), EVENT),
+    findCalendarEventNote(
+      props,
+      root([{ id: 'other' }, { id: 'note' }]),
+      EVENT
+    ),
     'note'
   );
-  t.is(findCalendarEventNote(props, root([{ id: 'note' }]), 'other-event'), null);
+  t.is(
+    findCalendarEventNote(props, root([{ id: 'note' }]), 'other-event'),
+    null
+  );
 });
 
 test('a trashed, deleted or unlisted note does not count', t => {
   const ref = { calendarEvent: { externalEventId: EVENT, date: '2026-12-07' } };
   t.is(
-    findCalendarEventNote(table({ a: ref }), root([{ id: 'a', trash: true }]), EVENT),
+    findCalendarEventNote(
+      table({ a: ref }),
+      root([{ id: 'a', trash: true }]),
+      EVENT
+    ),
     null
   );
   t.is(

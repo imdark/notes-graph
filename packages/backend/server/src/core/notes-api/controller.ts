@@ -372,7 +372,12 @@ export class NotesApiController {
     @Param('workspaceId') workspaceId: string,
     @Param('externalEventId') externalEventId: string,
     @Body()
-    body: { date?: string; title?: string; markdown?: string; folder?: string[] }
+    body: {
+      date?: string;
+      title?: string;
+      markdown?: string;
+      folder?: string[];
+    }
   ) {
     const eventId = externalEventId.trim();
     if (!eventId) throw new BadRequestException('externalEventId is required');

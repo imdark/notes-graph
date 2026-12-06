@@ -879,6 +879,7 @@ const NOTESGRAPH_READ_TOOLS = [
   'get_board',
   'doc_outline',
   'read_section',
+  'slack_search',
 ].map(name => `mcp__notesgraph__${name}`);
 
 const FILE_EDIT_TOOLS = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit'];
