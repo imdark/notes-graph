@@ -2,7 +2,7 @@
  * Interview calendar events: an automation that spots events on the
  * workspace calendar that might be interviews and hands each to an agent,
  * which decides whether it is one, tags it, and adds the candidate's CV and
- * LinkedIn link, found in the notes the Slack sync brought in.
+ * LinkedIn link, found with the slack_search tool and in the notes.
  *
  * The code does the cheap, deterministic half (read the calendar, skip what
  * it has already handed over, queue the agent); the judgement calls are the
@@ -13,9 +13,10 @@
 
 export const INTERVIEW_EVENTS_TEMPLATE = String.raw`// Every run looks at the next LOOKAHEAD_DAYS of the workspace calendar,
 // keeps the events that could be interviews, and queues one agent run for
-// each it has not handed over before. The agent classifies the event, tags
-// the event's note #interview, and adds the candidate's CV and LinkedIn link,
-// searching the notes the Slack sync imported. AGENT_DEVICE is the device
+// each it has not handed over before, with the event's note (the one the
+// calendar opens). The agent classifies the event, tags that note
+// #interview, and adds the candidate's CV and LinkedIn link, searching Slack
+// (the workspace secret SLACK_TOKEN) and the notes. AGENT_DEVICE is the device
 // that runs the agent ('cloud': the server's runner). CALENDAR, when set,
 // keeps only calendars whose name override contains it; empty watches every
 // calendar (a calendar nobody renamed has no override, so a name filter
@@ -71,6 +72,15 @@ const fresh = events.filter(e => !seen.has(e.externalEventId));
 const queued = [];
 for (const event of fresh) {
   const when = event.startAtUtc;
+  // The note the calendar opens for this event: the server finds it, or
+  // makes it with the doc property that links it, which the agent's tools
+  // can't set. A note the agent made itself would not be linked.
+  const details = ['* **When:** ' + when + ' to ' + event.endAtUtc + ' (UTC)'];
+  if (event.location) details.push('* **Where:** ' + event.location);
+  const note = await notesgraph.fetch('/api/notes/workspaces/' + ws + '/calendar-events/' + encodeURIComponent(event.externalEventId) + '/note', {
+    method: 'PUT',
+    body: { date: String(when).slice(0, 10), title: event.title || 'Interview', markdown: details.join('\n') },
+  });
   const instructions = [
     'A calendar event may be a job interview. Decide, then add what the interviewer needs.',
     '',
@@ -78,13 +88,14 @@ for (const event of fresh) {
     'Starts: ' + when + ' (ends ' + event.endAtUtc + ')',
     event.location ? 'Where: ' + event.location : '',
     'Event id: ' + event.externalEventId,
+    'Event note: document ' + note.docId,
     'Description:',
     String(event.description || '(none)').slice(0, 4000),
     '',
     '1. Classify: is this a job interview with a candidate (not a standup, a 1:1, or an interview for a podcast)? If not, stop and say why in one line.',
-    '2. Find the event note (the note whose calendarEvent property has this event id, or one titled like the event); create one titled after the event if there is none. Add the tag #interview and #candidate:<name>.',
-    '3. Work out the candidate name from the title and description. Search NotesGraph (keyword_search, then semantic_search) for their CV, in the notes the Slack sync imported (Slack channels and messages), and for their LinkedIn URL.',
-    '4. In the event note add a "Candidate" section with the CV (a link to the note, or the file link from Slack) and the LinkedIn URL. Write only what you found; if you found neither, say so. Never guess a URL.',
+    '2. Work in the event note, document ' + note.docId + ': it is the note the calendar opens for this event. Do not create another note for the event; a new one would not be linked to it. Add the tags #interview and #candidate:<name> to it.',
+    '3. Work out the candidate name from the title and description. Search Slack with slack_search for their name: the CV is usually a file or a message in a hiring channel, so try the full name, the first name with "CV" or "resume", and "from:" a recruiter if the description names one. Search NotesGraph too (keyword_search, then semantic_search) for earlier notes about them and their LinkedIn URL.',
+    '4. In the event note add a "Candidate" section with the CV (the Slack file or message link, or a link to the note) and the LinkedIn URL. Write only what you found; if you found neither, say so, and if slack_search said Slack is not connected, say that. Never guess a URL.',
   ].filter(l => l !== '').join('\n');
   const { job } = await notesgraph.fetch('/api/registry/workspaces/' + ws + '/devices/' + encodeURIComponent(AGENT_DEVICE) + '/jobs', {
     method: 'POST',
@@ -113,7 +124,7 @@ export const INTERVIEW_TEMPLATES = [
     id: 'interview-events',
     name: 'Tag interview events and add the candidate CV and LinkedIn',
     description:
-      "Every 30 minutes, find upcoming calendar events that look like interviews and queue an agent for each: it classifies the event, tags it #interview, and adds the candidate's CV and LinkedIn link found in the Slack-synced notes. It runs the agent on the server's runner; change AGENT_DEVICE at the top of the code to run it on a Mac.",
+      "Every 30 minutes, find upcoming calendar events that look like interviews and queue an agent for each: it classifies the event, tags the event's note #interview, and adds the candidate's CV and LinkedIn link found in Slack and the notes. Searching Slack needs a Slack user token saved as the workspace secret SLACK_TOKEN. It runs the agent on the server's runner; change AGENT_DEVICE at the top of the code to run it on a Mac.",
     triggers: [{ type: 'interval', minutes: 30 }],
     code: INTERVIEW_EVENTS_TEMPLATE,
     timeoutSeconds: 5 * 60,
