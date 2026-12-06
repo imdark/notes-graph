@@ -3,6 +3,7 @@ import { ModuleRef } from '@nestjs/core';
 import { pick } from 'lodash-es';
 import z from 'zod/v3';
 
+import { URLHelper } from '../../../base';
 import { publishCommentChanged } from '../../../core/comment/realtime';
 import { readDeployInfo } from '../../../core/config';
 import { DocReader, DocWriter } from '../../../core/doc';
@@ -32,6 +33,12 @@ import {
   searchText,
 } from '../search-query';
 import { agentRunsAnswer } from './agent-runs';
+import {
+  runStampLinks,
+  type StampLink,
+  stampAttribution as stampContent,
+  stampPrefix,
+} from './attribution';
 import {
   CanvasError,
   canvasSvg,
@@ -270,8 +277,25 @@ export class WorkspaceMcpProvider {
     // The registry's job service, looked up when a tool starts or follows an
     // agent run: the registry module already imports copilot code, so the
     // copilot module doesn't import it back. Absent in unit tests.
-    @Optional() private readonly moduleRef?: ModuleRef
+    @Optional() private readonly moduleRef?: ModuleRef,
+    // Builds the app links in the "Edited via MCP" stamp; absent in unit tests.
+    @Optional() private readonly url?: URLHelper
   ) {}
+
+  /**
+   * Links for the stamp of an edit made by agent run `runId` (as its runner
+   * sends it): none when the run isn't a job of this workspace.
+   */
+  private async runLinks(
+    workspaceId: string,
+    runId: string | undefined
+  ): Promise<StampLink[]> {
+    const url = this.url;
+    if (!runId || !url) return [];
+    const job = await this.models.registryJob.get(workspaceId, runId);
+    if (!job) return [];
+    return runStampLinks(workspaceId, job, path => url.link(path));
+  }
 
   private registryJobs(): RegistryJobService | null {
     try {
@@ -309,8 +333,17 @@ export class WorkspaceMcpProvider {
     return typeof text === 'string' && text.trim() ? text : null;
   }
 
-  async for(userId: string, workspaceId: string): Promise<WorkspaceMcpServer> {
+  /**
+   * The workspace's MCP server for `userId`. `run` is the agent run making
+   * the calls, when its runner says so: its edits' stamps link to it.
+   */
+  async for(
+    userId: string,
+    workspaceId: string,
+    { run }: { run?: string } = {}
+  ): Promise<WorkspaceMcpServer> {
     await this.ac.user(userId).workspace(workspaceId).assert('Workspace.Read');
+    const stampLinks = await this.runLinks(workspaceId, run);
 
     const readDocument = defineTool({
       name: 'read_document',
@@ -1619,25 +1652,15 @@ export class WorkspaceMcpProvider {
       /**
        * Every MCP write is stamped with a visible attribution line so the
        * document itself — and every version of it in doc history — records
-       * that an AI edited it through MCP, and which one. The stamp is
-       * appended at the end; consecutive identical stamps are deduped so
-       * an agent echoing back the document's content doesn't stack them.
+       * that an AI edited it through MCP, and which one, with a link to the
+       * agent run that made the edit when one did. The stamp is appended at
+       * the end; consecutive identical stamps are deduped so an agent
+       * echoing back the document's content doesn't stack them.
        */
       const stampAttribution = (
         content: string,
         agent: string | undefined
-      ): string => {
-        const name =
-          (agent ?? '').replace(/[\r\n]+/g, ' ').trim() || 'AI agent';
-        const now = new Date();
-        const stamp = `> Edited via MCP by ${name} — ${now.toISOString().slice(0, 16).replace('T', ' ')}`;
-        const trimmed = content.replace(/\s+$/, '');
-        const lastLine = trimmed.split('\n').at(-1) ?? '';
-        if (lastLine.startsWith(`> Edited via MCP by ${name} — `)) {
-          return `${trimmed.slice(0, trimmed.length - lastLine.length)}${stamp}`;
-        }
-        return `${trimmed}\n\n${stamp}`;
-      };
+      ): string => stampContent(content, agent, new Date(), stampLinks);
 
       const agentInputSchema = {
         type: 'string',
@@ -2228,7 +2251,8 @@ export class WorkspaceMcpProvider {
               blockId,
               text,
               agent,
-              userId
+              userId,
+              stampLinks
             );
             return toolText(JSON.stringify({ success: true, docId, blockId }));
           } catch (error) {
@@ -2546,7 +2570,7 @@ export class WorkspaceMcpProvider {
               (agent ?? '').replace(/[\r\n]+/g, ' ').trim() || 'AI agent';
             const trimmed = current.markdown.replace(/\s+$/, '');
             const lastLine = trimmed.split('\n').at(-1) ?? '';
-            const body = lastLine.startsWith(`> Edited via MCP by ${name} — `)
+            const body = lastLine.startsWith(stampPrefix(name))
               ? trimmed.slice(0, trimmed.length - lastLine.length).trimEnd()
               : trimmed;
             await this.writer.updateDoc(

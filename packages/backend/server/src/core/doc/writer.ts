@@ -383,7 +383,8 @@ export class DocWriter {
   /**
    * Replaces one block's text in place (plain text; the block's inline
    * formatting is dropped) as a surgical CRDT delta, with the standard
-   * "Edited via MCP" attribution stamp appended/refreshed at the doc end.
+   * "Edited via MCP" attribution stamp appended/refreshed at the doc end,
+   * followed by `links` (the agent run that made the edit).
    */
   async updateBlock(
     workspaceId: string,
@@ -391,7 +392,8 @@ export class DocWriter {
     blockId: string,
     text: string,
     agent?: string,
-    editorId?: string
+    editorId?: string,
+    links: { label: string; url: string }[] = []
   ): Promise<UpdateDocResult> {
     const binary = await this.docBinary(workspaceId, docId);
     const nowNaiveIso = new Date().toISOString().slice(0, 16);
@@ -401,7 +403,8 @@ export class DocWriter {
       blockId,
       text,
       nowNaiveIso,
-      agent ?? null
+      agent ?? null,
+      links
     );
 
     const timestamp = await this.storage.pushDocUpdates(

@@ -374,7 +374,11 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       mcpServers.notesgraph = {
         type: 'http',
         url: `${api.url}/api/workspaces/${workspaceId}/mcp`,
-        headers: { Authorization: `Bearer ${api.token}` },
+        // Naming the run lets NotesGraph link its edits' stamps to it.
+        headers: {
+          Authorization: `Bearer ${api.token}`,
+          'X-NotesGraph-Run': job.id,
+        },
         timeout: profile.toolTimeoutMs,
       };
     }

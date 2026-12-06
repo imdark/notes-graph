@@ -10,7 +10,10 @@ pub use create::build_full_doc;
 pub use doc_meta::{update_doc_title, update_root_doc_meta_title};
 pub use doc_properties::update_doc_properties;
 pub use root_doc::{add_doc_to_root_doc, build_public_root_doc};
-pub use task::{BoardScope, TaskUpdate, list_board_scopes, update_block_text, update_task_block};
+pub use task::{
+  BoardScope, StampLink, TaskUpdate, list_board_scopes, update_block_text, update_block_text_with_links,
+  update_task_block,
+};
 pub use update::update_doc;
 use y_octo::{Any, Doc, Map, Value};
 
