@@ -301,7 +301,8 @@ export class AgentRunsStore extends Store {
     const row = this.table.create({
       agentId: job.agentId,
       agentName: job.agentName,
-      targetKind: job.targetKind || 'block',
+      // An automation's run on no note has nothing to run again on.
+      targetKind: job.targetKind || (job.docId ? 'block' : 'automation'),
       docId: job.docId,
       blockId: job.blockId || undefined,
       title: job.title || undefined,

@@ -62,6 +62,22 @@ describe('taking on runs this browser has no record of', () => {
     expect(plan).toEqual([]);
   });
 
+  test("adopts an automation's run though it is on no note", () => {
+    const fromAutomation = job({
+      id: 'interview',
+      docId: null,
+      blockId: null,
+      targetKind: null,
+      startedByAutomation: 'automation-1',
+    });
+    expect(planAdoptions([fromAutomation], [], NOW)).toEqual([
+      {
+        kind: 'adopt',
+        job: expect.objectContaining({ id: 'interview', docId: '' }),
+      },
+    ]);
+  });
+
   test('a run that timed out starting gets its job back instead of a copy', () => {
     const lost = run({
       id: 'lost',

@@ -8,9 +8,10 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 
 import { BadRequest, Config } from '../../base';
 import type { CurrentUser as CurrentUserType } from '../../core/auth';
@@ -20,7 +21,7 @@ import { Models } from '../../models';
 import { parseJobKinds } from '../../models/registry-job';
 import { PushPolicySchema } from '../../models/user-settings';
 import { RegistryHealthService } from './health';
-import { RegistryJobService } from './jobs';
+import { automationOfToken, RegistryJobService } from './jobs';
 import { type AgentSettings, MonitoringAgentService } from './monitoring-agent';
 import { localMinutes } from './push-policy';
 import { RegistryService } from './service';
@@ -511,14 +512,19 @@ export class RegistryController {
     @CurrentUser() user: CurrentUserType,
     @Param('workspaceId') workspaceId: string,
     @Param('key') key: string,
-    @Body() body: Record<string, unknown>
+    @Body() body: Record<string, unknown>,
+    @Req() req: Request
   ) {
     this.assertEnabled();
     await this.ac
       .user(user.id)
       .workspace(workspaceId)
       .assert('Workspace.Settings.Update');
-    const job = await this.jobs.enqueue(workspaceId, user.id, key, body ?? {});
+    // An automation's code calls with its run's token: the job is that
+    // automation's, which the Agents page needs to list a run on no note.
+    const job = await this.jobs.enqueue(workspaceId, user.id, key, body ?? {}, {
+      automationId: automationOfToken(req.token?.name),
+    });
     return { job };
   }
 

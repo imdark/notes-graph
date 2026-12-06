@@ -1866,6 +1866,10 @@ model RegistryJob {
   /// For an automation: {automationId, runId, versionId, code, input,
   /// timeoutSeconds, secrets}. Secret values are revealed only on claim.
   payload        Json?
+  /// On an agent job an automation's code queued (through its run token):
+  /// that automation's id. The Agents page lists such runs though they are
+  /// on no note.
+  startedByAutomation String? @map("started_by_automation") @db.VarChar
   /// The ended job this one follows up (a request from that run's Ask chat):
   /// the runner resumes that run's session in the worktree it left. Queued
   /// on the same device, since only that device has the run's files.
