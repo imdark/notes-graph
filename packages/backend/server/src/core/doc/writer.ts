@@ -22,6 +22,12 @@ import {
   type Flashcard,
   insertUnderHeading,
 } from './blocksuite-headless';
+import {
+  calendarEventPropertyUpdate,
+  type CalendarEventRef,
+  docPropertiesDocId,
+  findCalendarEventNote,
+} from './calendar-event-note';
 import { fileDocInFolders, foldersDocId } from './folders';
 
 export interface CreateDocResult {
@@ -740,6 +746,75 @@ export class DocWriter {
     return folderId;
   }
 
+  /**
+   * The note for a calendar event, the one the app's calendar opens for it:
+   * the existing note when there is one, otherwise a new doc titled `title`
+   * with its `calendarEvent` property set.
+   */
+  async ensureCalendarEventNote(
+    workspaceId: string,
+    ref: CalendarEventRef,
+    title: string,
+    markdown: string,
+    editorId?: string
+  ): Promise<{ docId: string; created: boolean }> {
+    const existing = await this.findCalendarEventNote(
+      workspaceId,
+      ref.externalEventId
+    );
+    if (existing) return { docId: existing, created: false };
+
+    const { docId } = await this.createDoc(
+      workspaceId,
+      title,
+      markdown,
+      editorId
+    );
+    const tableDocId = docPropertiesDocId(workspaceId);
+    const table = await this.storage.getDoc(workspaceId, tableDocId);
+    const update = calendarEventPropertyUpdate(
+      table?.bin ? new Uint8Array(table.bin) : null,
+      docId,
+      ref
+    );
+    const timestamp = await this.storage.pushDocUpdates(
+      workspaceId,
+      tableDocId,
+      [update],
+      editorId
+    );
+    this.emitDocUpdatesPushed({
+      spaceId: workspaceId,
+      docId: tableDocId,
+      updates: [update],
+      timestamp,
+      editor: editorId,
+    });
+    return { docId, created: true };
+  }
+
+  /** The doc holding a calendar event's note, or null. */
+  async findCalendarEventNote(
+    workspaceId: string,
+    externalEventId: string
+  ): Promise<string | null> {
+    const root = await this.storage.getDoc(workspaceId, workspaceId);
+    if (!root?.bin) {
+      throw new NotFoundException(
+        `Workspace ${workspaceId} not found or has no root document`
+      );
+    }
+    const table = await this.storage.getDoc(
+      workspaceId,
+      docPropertiesDocId(workspaceId)
+    );
+    return findCalendarEventNote(
+      table?.bin ? new Uint8Array(table.bin) : null,
+      new Uint8Array(root.bin),
+      externalEventId
+    );
+  }
+
   private emitDocUpdatesPushed(payload: {
     spaceId: string;
     docId: string;
@@ -779,7 +854,7 @@ export class DocWriter {
 
     // The rebuilt table (see ./rebuilt-tables); `docProperties` is its
     // source, which only old app versions still write.
-    const propertiesDocId = `db$${workspaceId}$docProperties2`;
+    const propertiesDocId = docPropertiesDocId(workspaceId);
     const existingDoc = await this.storage.getDoc(workspaceId, propertiesDocId);
     const existingBinary = existingDoc?.bin
       ? Buffer.isBuffer(existingDoc.bin)

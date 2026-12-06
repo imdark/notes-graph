@@ -50,6 +50,8 @@ async function run(
           };
         }
         if (path.includes('/devices/')) return { job: { id: 'job1' } };
+        const eventNote = /\/calendar-events\/([^/]+)\/note$/.exec(path);
+        if (eventNote) return { docId: 'note-' + eventNote[1], created: true };
         // The ledger as the server's markdown renders it: bullets are "* ",
         // whatever the template wrote ("- ").
         if (path.endsWith('/markdown')) return { markdown: ledgerMarkdown };
@@ -98,6 +100,26 @@ test('queues an agent for each likely interview on the watched calendar', async 
     c => c.path === '/api/notes/workspaces/ws1/docs' && c.method === 'POST'
   )!;
   t.regex(ledger.body.markdown, /- e1/);
+});
+
+test('the agent works in the note the calendar opens for the event', async t => {
+  const { calls } = await run(
+    [event('e1', 'Interview: Dana Cohen')],
+    [],
+    'cloud',
+    'pantheon'
+  );
+  // The server finds or makes the event's note with the property that
+  // links it; the agent's own tools can't set it.
+  const note = calls.find(
+    c => c.path === '/api/notes/workspaces/ws1/calendar-events/e1/note'
+  )!;
+  t.is(note.method, 'PUT');
+  t.is(note.body.date, '2026-12-01');
+  t.is(note.body.title, 'Interview: Dana Cohen');
+  const job = calls.find(c => c.path.includes('/devices/cloud/jobs'))!;
+  t.regex(job.body.instructions, /document note-e1/);
+  t.regex(job.body.instructions, /slack_search/);
 });
 
 test('an event already in the ledger is not queued twice', async t => {

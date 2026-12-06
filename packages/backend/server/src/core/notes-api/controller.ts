@@ -360,6 +360,51 @@ export class NotesApiController {
     return { ok: true };
   }
 
+  /**
+   * The note for a calendar event, the one the app's calendar opens for it,
+   * made (titled `title`, starting with `markdown`) when the event has none.
+   * A note created any other way isn't linked to the event, since the link
+   * is a doc property that markdown can't set.
+   */
+  @Put('/workspaces/:workspaceId/calendar-events/:externalEventId/note')
+  async ensureCalendarEventNote(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('externalEventId') externalEventId: string,
+    @Body()
+    body: {
+      date?: string;
+      title?: string;
+      markdown?: string;
+      folder?: string[];
+    }
+  ) {
+    const eventId = externalEventId.trim();
+    if (!eventId) throw new BadRequestException('externalEventId is required');
+    if (!body.date || !/^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
+      throw new BadRequestException('date must be YYYY-MM-DD');
+    }
+    await this.ac
+      .user(user.id)
+      .workspace(workspaceId)
+      .assert('Workspace.CreateDoc');
+    const folder = folderPath(body.folder);
+    const { docId, created } = await this.docWriter.ensureCalendarEventNote(
+      workspaceId,
+      { externalEventId: eventId, date: body.date },
+      body.title?.trim() || 'Untitled',
+      body.markdown ?? '',
+      user.id
+    );
+    if (!created) {
+      await this.ac.user(user.id).doc(workspaceId, docId).assert('Doc.Read');
+      return { docId, created };
+    }
+    this.logger.log(`created note ${docId} for calendar event ${eventId}`);
+    if (folder) await this.fileInFolder(workspaceId, docId, folder, user.id);
+    return { docId, created };
+  }
+
   private async fileInFolder(
     workspaceId: string,
     docId: string,
