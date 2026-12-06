@@ -3,6 +3,7 @@ import { getStoreManager } from '@notesgraph/core/blocksuite/manager/store';
 import { Service } from '@notesgraph/infra';
 import { catchError, firstValueFrom, of, timeout } from 'rxjs';
 
+import { tableStorageName } from '../../db/storage-names';
 import { DocsService } from '../../doc';
 import { ProjectsService } from '../../projects';
 import { SpecialTagsService } from '../../special-tags';
@@ -29,6 +30,28 @@ export interface ClipperInput {
    * which {@link ImportClipperService.fillClippedDoc} writes into that note.
    */
   pending?: boolean;
+  /**
+   * With `pending`: answer with the note an earlier clip of `sourceUrl` made,
+   * if there is one, instead of making a new note. A clipper that sends this
+   * stops the clip on that answer; an older one would fill the old note.
+   */
+  reuseExisting?: boolean;
+}
+
+/**
+ * A page's address as clips of it are matched: without the `#` part, a
+ * trailing slash or a case difference in the host. Null when it isn't one.
+ */
+export function clipUrlKey(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url.trim());
+    parsed.hash = '';
+    const path = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${path}${parsed.search}`;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -80,6 +103,11 @@ const MAX_PARENTS = 2000;
 const DATE_TITLE = /^\d{4}-\d{2}-\d{2}$/;
 /** The list of notes not to offer comes from the index, which may be busy. */
 const NOT_PARENTS_WAIT_MS = 2000;
+/**
+ * How long to wait for the server's copy of the notes' properties, where a
+ * clip made on another device is recorded, before looking at what is here.
+ */
+const PROPERTIES_SYNC_WAIT_MS = 5000;
 
 export class ImportClipperService extends Service {
   constructor(private readonly workspacesService: WorkspacesService) {
@@ -104,6 +132,47 @@ export class ImportClipperService extends Service {
         .list.doc$(docId)
         .waitForNonNull(AbortSignal.timeout(FILL_WAIT_MS));
       return await fn(workspace);
+    } finally {
+      dispose();
+    }
+  }
+
+  /**
+   * The note an earlier clip of `url` made in this workspace, the latest if
+   * there are several, or null. Notes in the trash don't count.
+   */
+  async findClippedDoc(
+    workspaceMetadata: WorkspaceMetadata,
+    url: string
+  ): Promise<string | null> {
+    const key = clipUrlKey(url);
+    if (!key) return null;
+    const { workspace, dispose } = this.workspacesService.open({
+      metadata: workspaceMetadata,
+    });
+    try {
+      await workspace.engine.doc.waitForDocReady(workspace.id);
+      // The notes' properties, `clipSource` among them, are a doc of their
+      // own: loaded from this device first, then brought up to date.
+      const propertiesDoc = `db$${tableStorageName(
+        'docProperties',
+        workspaceMetadata.flavour !== 'local'
+      )}`;
+      await workspace.engine.doc.waitForDocReady(propertiesDoc);
+      await workspace.engine.doc
+        .waitForSynced(propertiesDoc, AbortSignal.timeout(PROPERTIES_SYNC_WAIT_MS))
+        .catch(() => {}); // offline or slow: what is here will do
+      let found: { id: string; clippedAt: string } | null = null;
+      for (const record of workspace.scope.get(DocsService).list.docs$.value) {
+        if (record.trash$.value) continue;
+        const source = record.getProperties().clipSource;
+        if (!source || clipUrlKey(source.url) !== key) continue;
+        const clippedAt = source.clippedAt ?? '';
+        if (!found || clippedAt > found.clippedAt) {
+          found = { id: record.id, clippedAt };
+        }
+      }
+      return found?.id ?? null;
     } finally {
       dispose();
     }

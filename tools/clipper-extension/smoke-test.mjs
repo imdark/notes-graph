@@ -432,7 +432,8 @@ console.log('facebook title smoke test: PASS');
 
 // ---- popup-lib.js: the parent picker's search and the popup's status ----
 {
-  const { filterParents, clipStatus, filingStatus } = require('./popup-lib.js');
+  const { filterParents, clipStatus, filingStatus, noteUrl } =
+    require('./popup-lib.js');
   // Most recently edited first, as the app sends them.
   const parents = [
     { id: 'a', title: 'Home network' },
@@ -479,5 +480,25 @@ console.log('facebook title smoke test: PASS');
     filingStatus({ filing: 'failed', filingError: 'offline', docId: 'd' }),
     { text: 'Not saved: offline', cls: 'err' }
   );
+
+  // The link to the note, once the app has said which it is.
+  assert.strictEqual(
+    noteUrl({
+      appBase: 'https://app.test',
+      workspace: { id: 'ws 1', flavour: 'notesgraph-cloud' },
+      docId: 'doc1',
+    }),
+    'https://app.test/workspace/ws%201/doc1'
+  );
+  assert.strictEqual(
+    noteUrl({ appBase: 'https://app.test', workspace: null, docId: null }),
+    null,
+    'no link before the note exists'
+  );
+  assert.strictEqual(noteUrl(null), null);
+  assert.deepStrictEqual(clipStatus({ phase: 'existing' }), {
+    text: 'You clipped this page before.',
+    cls: 'ok',
+  });
   console.log('popup-lib smoke test: PASS');
 }

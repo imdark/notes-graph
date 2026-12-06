@@ -31,7 +31,7 @@ vi.mock('../../workspace', () => ({
 import { DocsService } from '../../doc';
 import { ProjectsService } from '../../projects';
 import { SpecialTagsService } from '../../special-tags';
-import { ImportClipperService } from './import';
+import { clipUrlKey, ImportClipperService } from './import';
 
 /** A workspace as `fillClippedDoc` uses it, opened with no notes listed. */
 function openedWorkspace(docId: string) {
@@ -255,6 +255,90 @@ describe('what the clipper offers to file a clip under', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('matching a page to an earlier clip of it', () => {
+  test('ignores the # part, a trailing slash and the host case', () => {
+    expect(clipUrlKey('https://Example.com/a/#top')).toBe(
+      clipUrlKey('https://example.com/a')
+    );
+    expect(clipUrlKey('https://example.com/a?x=1')).not.toBe(
+      clipUrlKey('https://example.com/a?x=2')
+    );
+    expect(clipUrlKey('not a url')).toBeNull();
+    expect(clipUrlKey(undefined)).toBeNull();
+  });
+
+  function clipRecord(
+    id: string,
+    clipSource: { url?: string; clippedAt?: string } | undefined,
+    trash = false
+  ): object {
+    return {
+      id,
+      trash$: { value: trash },
+      getProperties: () => ({ clipSource }),
+    };
+  }
+
+  test('finds the latest clip of the page, not one in the trash', async () => {
+    const { service, dispose } = workspaceWith({
+      docs: {
+        list: {
+          docs$: {
+            value: [
+              clipRecord('older', {
+                url: 'https://example.com/a',
+                clippedAt: '2026-11-01T00:00:00Z',
+              }),
+              clipRecord('other', { url: 'https://example.com/b' }),
+              clipRecord('mine', undefined),
+              clipRecord('newer', {
+                url: 'https://example.com/a/#x',
+                clippedAt: '2026-12-01T00:00:00Z',
+              }),
+              clipRecord(
+                'trashed',
+                {
+                  url: 'https://example.com/a',
+                  clippedAt: '2026-12-05T00:00:00Z',
+                },
+                true
+              ),
+            ],
+          },
+        },
+      },
+    });
+    expect(
+      await service.findClippedDoc(workspaceMetadata, 'https://example.com/a')
+    ).toBe('newer');
+    expect(
+      await service.findClippedDoc(workspaceMetadata, 'https://example.com/c')
+    ).toBeNull();
+    expect(dispose).toHaveBeenCalledTimes(2);
+  });
+
+  test('looks at what is here when the server is slow to answer', async () => {
+    const { service, waitForSynced } = workspaceWith({
+      docs: {
+        list: {
+          docs$: {
+            value: [clipRecord('clip', { url: 'https://example.com/a' })],
+          },
+        },
+      },
+    });
+    waitForSynced.mockRejectedValueOnce(new Error('TimeoutError'));
+    expect(
+      await service.findClippedDoc(workspaceMetadata, 'https://example.com/a')
+    ).toBe('clip');
+    // The cloud workspace's properties live in their rebuilt doc.
+    expect(waitForSynced).toHaveBeenCalledWith(
+      'db$docProperties2',
+      expect.anything()
+    );
   });
 });
 

@@ -152,6 +152,8 @@ export const Component = () => {
     workspace: WorkspaceMetadata;
     docId: string;
   } | null>(null);
+  // The page was clipped before; the clipper was told which note has it.
+  const [existingDoc, setExistingDoc] = useState(false);
   const fillStarted = useRef(false);
   const isMissingInput = !clipperInput;
   // A tab the clipper opened only to file a note that is already made.
@@ -252,6 +254,29 @@ export const Component = () => {
       localStorage.setItem('last_workspace_id', selectedWorkspace.id);
       setImporting(true);
       try {
+        if (
+          clipperInput.pending &&
+          clipperInput.reuseExisting &&
+          clipperInput.sourceUrl
+        ) {
+          const existingId = await importClipperService.findClippedDoc(
+            selectedWorkspace,
+            clipperInput.sourceUrl
+          );
+          if (existingId) {
+            // The clipper links to this note and stops; it sends no content.
+            reply(pendingPort$.value, 'notesgraph-clipper:import:created', {
+              workspace: {
+                id: selectedWorkspace.id,
+                flavour: selectedWorkspace.flavour,
+              },
+              docId: existingId,
+              existing: true,
+            });
+            setExistingDoc(true);
+            return;
+          }
+        }
         const docId = await importClipperService.importToWorkspace(
           selectedWorkspace,
           clipperInput
@@ -346,7 +371,8 @@ export const Component = () => {
   ]);
 
   // Once the note is made, importing again would make a second one.
-  const disabled = isMissingInput || importing || notLogin || !!pendingDoc;
+  const disabled =
+    isMissingInput || importing || notLogin || !!pendingDoc || existingDoc;
 
   if (notLogin) {
     // not login
@@ -383,7 +409,11 @@ export const Component = () => {
       <h6 className={styles.mainTitle}>
         {t['com.notesgraph.import-clipper.dialog.createDocFromClipper']()}
       </h6>
-      {waitingForContent ? (
+      {existingDoc ? (
+        <p className={styles.desc}>
+          This page was clipped before. The clipper links to that note.
+        </p>
+      ) : waitingForContent ? (
         <p className={styles.desc}>
           Note created. Adding the page’s text and images…
         </p>
