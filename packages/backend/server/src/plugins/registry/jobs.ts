@@ -145,6 +145,8 @@ export interface JobDto {
   leaseExpiresAt: number | null;
   /** "Allow all": every permission the run asks is allowed without asking. */
   allowAllTools: boolean;
+  /** The automation whose run queued this agent job; null otherwise. */
+  startedByAutomation: string | null;
   /**
    * Transcript text from absolute offset `logFrom` to `logEnd`. Omitted from
    * listings, which would otherwise ship every job's transcript at once.
@@ -313,6 +315,7 @@ export function toJobDto(
       ? job.leaseExpiresAt.getTime() / 1000
       : null,
     allowAllTools: job.allowAllTools,
+    startedByAutomation: job.startedByAutomation ?? null,
     ...(options.logFrom === undefined
       ? {}
       : { ...sliceLog(job, options.logFrom), changes: job.changes ?? null }),
@@ -665,6 +668,9 @@ const RUN_TOKEN_MARGIN_SECONDS = 120;
 /** The access token minted for an automation run, by name. */
 export const runTokenName = (automationId: string, runId: string) =>
   `automation:${automationId}:${runId}`;
+/** The automation a run token (by its name) was minted for, else null. */
+export const automationOfToken = (name: string | null | undefined) =>
+  /^automation:([^:]+):[^:]+$/.exec(name ?? '')?.[1] ?? null;
 
 /**
  * Dispatching agent work to registered devices.
@@ -730,7 +736,12 @@ export class RegistryJobService {
     workspaceId: string,
     userId: string,
     deviceKey: string,
-    body: Record<string, unknown>
+    body: Record<string, unknown>,
+    /**
+     * Who queued it, as the server knows it rather than as the body says:
+     * the automation whose run token made the request.
+     */
+    origin: { automationId?: string | null } = {}
   ): Promise<JobDto> {
     const device = await this.models.registryDevice.get(workspaceId, deviceKey);
     if (!device) {
@@ -806,6 +817,7 @@ export class RegistryJobService {
       maxCostUsd: parseUsd(body.maxCostUsd),
       access,
       continues,
+      startedByAutomation: origin.automationId ?? null,
     });
     // Full access is "Allow all" from the start. So is a follow-up of a run
     // that was given Allow all, when the same person asks for it: it builds
@@ -1195,23 +1207,30 @@ export class RegistryJobService {
     if (job.kind !== 'agent') {
       throw new BadRequest('Only agent runs can be run again from here.');
     }
-    return this.enqueue(workspaceId, userId, job.deviceKey, {
-      agentId: job.agentId,
-      agentName: job.agentName,
-      instructions: job.instructions,
-      context: job.context,
-      model: job.model,
-      tools: job.tools,
-      skills: job.skills,
-      maxSteps: job.maxSteps,
-      maxCostUsd: job.maxCostUsd,
-      access: job.access,
-      targetKind: job.targetKind,
-      docId: job.docId,
-      blockId: job.blockId,
-      title: job.title,
-      taskIds: job.taskIds,
-    });
+    return this.enqueue(
+      workspaceId,
+      userId,
+      job.deviceKey,
+      {
+        agentId: job.agentId,
+        agentName: job.agentName,
+        instructions: job.instructions,
+        context: job.context,
+        model: job.model,
+        tools: job.tools,
+        skills: job.skills,
+        maxSteps: job.maxSteps,
+        maxCostUsd: job.maxCostUsd,
+        access: job.access,
+        targetKind: job.targetKind,
+        docId: job.docId,
+        blockId: job.blockId,
+        title: job.title,
+        taskIds: job.taskIds,
+      },
+      // Still that automation's brief, so still listed though on no note.
+      { automationId: job.startedByAutomation }
+    );
   }
 
   /** How a device's job runner stands: when it last asked for work, its build, its load. */
@@ -2284,6 +2303,7 @@ export class RegistryJobService {
         maxCostUsd: remainingCap(job),
         access: job.access,
         movedFrom: job.id,
+        startedByAutomation: job.startedByAutomation,
         startedTaskIds: job.startedTaskIds,
       },
       toId => ({

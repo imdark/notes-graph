@@ -314,6 +314,11 @@ export interface RemoteJob {
   targetKind?: string | null;
   docId?: string | null;
   blockId?: string | null;
+  /**
+   * The automation whose run queued it; such a run may be on no note.
+   * Absent from older servers.
+   */
+  startedByAutomation?: string | null;
   /** Present on single-job reads. */
   questions?: RemoteQuestion[];
   /** What the starter sent the run while it worked. Single-job reads only. */

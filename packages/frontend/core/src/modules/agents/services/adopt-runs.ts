@@ -89,8 +89,10 @@ export function planAdoptions(
       continue;
     }
     if (known.has(job.id) || dismissed.has(job.id)) continue;
-    // Health checks and other jobs on no note aren't runs a person started.
-    if (!job.docId || !job.createdAt) continue;
+    // Health checks and other jobs on no note aren't runs a person started;
+    // one an automation queued is, as its creator's, note or not.
+    if (!job.docId && !job.startedByAutomation) continue;
+    if (!job.createdAt) continue;
     const queuedAt = job.createdAt * 1000;
     if (now - queuedAt > ADOPT_WITHIN_MS) continue;
     if (starting.some(run => sameStart(run, job, queuedAt))) continue;
@@ -101,7 +103,8 @@ export function planAdoptions(
     } else {
       plan.push({
         kind: 'adopt',
-        job: { ...job, docId: job.docId, createdAt: job.createdAt },
+        // '' for an automation's run on no note: its row links no note.
+        job: { ...job, docId: job.docId ?? '', createdAt: job.createdAt },
       });
     }
   }

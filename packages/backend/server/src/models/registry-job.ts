@@ -80,6 +80,8 @@ export interface CreateRegistryJobInput {
   continues?: string | null;
   /** The moved job this one goes on from, restored from its checkpoint. */
   movedFrom?: string | null;
+  /** The automation whose run queued this agent job. */
+  startedByAutomation?: string | null;
   /** Tasks a claim already moved to in progress (carried over by a move). */
   startedTaskIds?: string[];
 }
@@ -203,6 +205,7 @@ export class RegistryJobModel extends BaseModel {
         payload: input.payload ?? Prisma.DbNull,
         continues: input.continues ?? null,
         movedFrom: input.movedFrom ?? null,
+        startedByAutomation: input.startedByAutomation ?? null,
         startedTaskIds: input.startedTaskIds ?? [],
         status: input.status ?? 'queued',
       },
