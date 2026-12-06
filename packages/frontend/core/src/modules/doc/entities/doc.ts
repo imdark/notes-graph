@@ -7,6 +7,7 @@ import type { DocProperties } from '../../db';
 import type { WorkspaceService } from '../../workspace';
 import type { DocScope } from '../scopes/doc';
 import type { DocsStore } from '../stores/docs';
+import { isUserEdit } from '../utils/edit-origin';
 
 export class Doc extends Entity {
   constructor(
@@ -18,7 +19,7 @@ export class Doc extends Entity {
 
     const handleTransactionThrottled = throttle(
       (trx: Transaction) => {
-        if (trx.local) {
+        if (isUserEdit(trx)) {
           this.setUpdatedAt(Date.now());
         }
       },

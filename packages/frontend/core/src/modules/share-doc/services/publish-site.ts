@@ -27,6 +27,7 @@ import {
 import {
   clearSiteData,
   readSiteManifest,
+  sortSiteChildren,
   writeSiteManifest,
 } from '../site-manifest';
 import type { ShareStore } from '../stores/share';
@@ -86,9 +87,17 @@ export class PublishSiteService extends Service {
     rootId: string,
     settings: PublishSiteSettings
   ): Promise<{ published: number }> {
+    const { pages } = await this.enumerateSubtree(rootId);
+    return this.publishPages(rootId, settings, pages);
+  }
+
+  private async publishPages(
+    rootId: string,
+    settings: PublishSiteSettings,
+    pages: SiteManifestPage[]
+  ): Promise<{ published: number }> {
     const wsId = this.workspaceService.workspace.id;
     const resolved: PublishSiteSettings = { ...settings, enabled: true };
-    const pages = await this.enumerateSubtree(rootId);
     const manifest: SiteManifest = {
       version: 1,
       rootId,
@@ -186,15 +195,26 @@ export class PublishSiteService extends Service {
   /**
    * Re-publish the current subtree and revoke pages that dropped out of it.
    * Drives auto-publish when notes are added/removed under the folder.
+   *
+   * Throws, changing nothing, when the link index didn't answer for part of
+   * the subtree: the missing branch would otherwise be read as removed and
+   * its pages unpublished.
    */
   async resyncSite(rootId: string): Promise<void> {
     const settings = this.currentSettings(rootId);
     if (!settings?.enabled) return;
 
+    const { pages, complete } = await this.enumerateSubtree(rootId);
+    if (!complete) {
+      throw new Error(
+        'The link index did not answer for every page; try again later.'
+      );
+    }
+
     const prev = await this.withDoc(rootId, doc => readSiteManifest(doc.yDoc));
     const prevIds = new Set(prev?.pages.map(p => p.docId) ?? []);
 
-    await this.publishSite(rootId, settings);
+    await this.publishPages(rootId, settings, pages);
 
     const now = await this.withDoc(rootId, doc => readSiteManifest(doc.yDoc));
     const nowIds = new Set(now?.pages.map(p => p.docId) ?? []);
@@ -217,10 +237,13 @@ export class PublishSiteService extends Service {
 
   /**
    * BFS the outgoing-link subtree from `rootId`, capturing each page's title,
-   * nearest in-site parent, and sibling order. Skips trashed and `#draft`
-   * notes; cycle-guarded and bounded.
+   * nearest in-site parent, and sibling order (see {@link sortSiteChildren}).
+   * Skips trashed and `#draft` notes; cycle-guarded and bounded. `complete`
+   * is false when the link index failed or timed out for some page.
    */
-  async enumerateSubtree(rootId: string): Promise<SiteManifestPage[]> {
+  async enumerateSubtree(
+    rootId: string
+  ): Promise<{ pages: SiteManifestPage[]; complete: boolean }> {
     const rootRec = this.docsService.list.doc$(rootId).value;
     const pages: SiteManifestPage[] = [
       {
@@ -233,6 +256,7 @@ export class PublishSiteService extends Service {
     const visited = new Set<string>([rootId]);
     let frontier: string[] = [rootId];
     let depth = 0;
+    let complete = true;
 
     while (
       frontier.length > 0 &&
@@ -241,29 +265,37 @@ export class PublishSiteService extends Service {
     ) {
       const next: string[] = [];
       for (const parentId of frontier) {
-        let order = 0;
-        for (const childId of await this.refsOf(parentId)) {
+        const refs = await this.refsOf(parentId);
+        if (!refs) {
+          complete = false;
+          continue;
+        }
+        const children: { docId: string; title: string }[] = [];
+        for (const childId of refs) {
           if (visited.has(childId)) continue;
           visited.add(childId);
           const rec = this.docsService.list.doc$(childId).value;
           if (!rec || rec.trash$.value || this.isDraft(childId)) continue;
-          if (pages.length >= MAX_SITE_PAGES) break;
-          pages.push({
+          children.push({
             docId: childId,
             title: rec.title$.value || 'Untitled',
-            parentId,
-            order: order++,
           });
-          next.push(childId);
+        }
+        let order = 0;
+        for (const child of sortSiteChildren(children)) {
+          if (pages.length >= MAX_SITE_PAGES) break;
+          pages.push({ ...child, parentId, order: order++ });
+          next.push(child.docId);
         }
       }
       frontier = next;
     }
 
-    return pages;
+    return { pages, complete };
   }
 
-  private async refsOf(docId: string): Promise<string[]> {
+  /** Outgoing links of a doc, or null when the index failed or timed out. */
+  private async refsOf(docId: string): Promise<string[] | null> {
     try {
       const refs = await firstValueFrom(
         this.docsSearch
@@ -272,7 +304,7 @@ export class PublishSiteService extends Service {
       );
       return refs.map(r => r.docId);
     } catch {
-      return [];
+      return null;
     }
   }
 
