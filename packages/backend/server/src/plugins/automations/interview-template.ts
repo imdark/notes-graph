@@ -64,7 +64,9 @@ let ledgerText = '';
 if (ledger) {
   const { markdown } = await notesgraph.fetch('/api/notes/workspaces/' + ws + '/docs/' + encodeURIComponent(ledger.docId) + '/markdown');
   ledgerText = String(markdown || '');
-  for (const m of ledgerText.matchAll(/^- (\S+)/gm)) seen.add(m[1]);
+  // The ledger is written with "- " but read back as the server renders it,
+  // with "* " bullets; accept either.
+  for (const m of ledgerText.matchAll(/^[-*+] (\S+)/gm)) seen.add(m[1]);
 }
 
 const fresh = events.filter(e => !seen.has(e.externalEventId));
