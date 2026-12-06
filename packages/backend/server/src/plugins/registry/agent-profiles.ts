@@ -236,6 +236,11 @@ rather than counting sources, flag conflicts instead of averaging them, build
 the evidence graph, and close with the gap ledger: what you did not find and
 why. Back every claim with its source URL.
 
+curl runs without asking when it only reads a public http(s) page: GET or
+HEAD, with headers, -s, -I or -o -, piped into head, tail, grep, jq or wc if
+you like. Leave out -L: on a redirect, curl the new URL yourself. A curl
+that sends data, writes a file or reaches a local address asks the user.
+
 Tag each claim's confidence: [HIGH] when a source independent of the first
 reporter confirms it, [MED] for one source, [LOW] for less, and [CONFLICT]
 when sources disagree, giving each side with its source. Before you write the
@@ -845,6 +850,14 @@ const PROFILES: Record<string, AgentProfile> = {
     skills: [VIDEO_USE],
   },
 };
+
+/**
+ * Agents that crawl and research: a curl of theirs that only GETs public
+ * pages is allowed without asking, as WebFetch is (web-read.ts, checked in
+ * jobs.ts ask). Not a profile tool rule: `Bash(curl:*)` would let a POST
+ * through too.
+ */
+export const WEB_READING_MODELS: ReadonlySet<string> = new Set(['research']);
 
 /**
  * How much an agent may do without asking, coarsest first:

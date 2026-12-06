@@ -1,4 +1,4 @@
-/* global filterParents, clipStatus, filingStatus */
+/* global filterParents, clipStatus, filingStatus, noteUrl */
 
 // Opening the popup clips the page. The background worker keeps the clip in
 // chrome.storage.session; this page shows it and sends the worker the parent
@@ -7,6 +7,8 @@
 const statusEl = document.getElementById('status');
 const filingEl = document.getElementById('filing');
 const retryBtn = document.getElementById('retry');
+const openNoteLink = document.getElementById('open-note');
+const clipAgainBtn = document.getElementById('clip-again');
 const parentField = document.getElementById('parent-field');
 const parentInput = document.getElementById('parent');
 const parentOptions = document.getElementById('parent-options');
@@ -69,9 +71,17 @@ function render() {
     setLine(statusEl, clipStatus(clip));
   }
   retryBtn.hidden = !(startError || (clip && clip.phase === 'failed'));
+  const existing = !!clip && clip.phase === 'existing';
+  clipAgainBtn.hidden = !existing;
 
-  // The pickers need the note: one being made, or one the app told us of.
-  const canFile = !!clip && (!!clip.docId || clip.phase === 'starting');
+  const url = noteUrl(clip);
+  openNoteLink.hidden = !url;
+  if (url) openNoteLink.href = url;
+
+  // The pickers need the note: one being made, or one the app told us of. A
+  // note clipped before is filed already, as the user left it.
+  const canFile =
+    !!clip && !existing && (!!clip.docId || clip.phase === 'starting');
   const lists = targets();
   parentField.hidden = !(settings.showParent && canFile);
   projectField.hidden = !(settings.showProject && canFile);
@@ -202,7 +212,8 @@ projectSelect.addEventListener('change', () => {
 
 // ---- The clip ----
 
-function start() {
+/** `again` clips the page even if it was clipped before. */
+function start(again = false) {
   clipId = null;
   clip = null;
   startError = null;
@@ -216,7 +227,7 @@ function start() {
     render();
   }, START_MS);
   chrome.runtime.sendMessage(
-    { type: 'clip-active-tab', tabId: forcedTabId },
+    { type: 'clip-active-tab', tabId: forcedTabId, again },
     async res => {
       const failure = chrome.runtime.lastError;
       if (answered) return;
@@ -250,7 +261,14 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 
-retryBtn.addEventListener('click', start);
+retryBtn.addEventListener('click', () => start());
+clipAgainBtn.addEventListener('click', () => start(true));
+
+// A link in a popup opens nothing on its own in some browsers.
+openNoteLink.addEventListener('click', event => {
+  event.preventDefault();
+  if (openNoteLink.href) void chrome.tabs.create({ url: openNoteLink.href });
+});
 
 document.getElementById('opts').addEventListener('click', e => {
   e.preventDefault();
@@ -269,4 +287,4 @@ Promise.all([
     cache = local.targetsCache || null;
   })
   .catch(console.error)
-  .finally(start);
+  .finally(() => start());

@@ -39,6 +39,7 @@ import {
   alwaysAsks,
   parseAccess,
   profileFor,
+  WEB_READING_MODELS,
 } from './agent-profiles';
 import { AgentRules, withAgentRules } from './agent-rules';
 import { JobGates } from './job-gates';
@@ -47,6 +48,7 @@ import { AgentPushService } from './push';
 import { isSessionLimit, sessionLimitRunAfter } from './session-limit';
 import { SkillNoteService } from './skill-notes';
 import { JobTaskClaims } from './task-claims';
+import { readsPublicWeb } from './web-read';
 
 declare global {
   interface Events {
@@ -1642,19 +1644,26 @@ export class RegistryJobService {
       : null;
     const ownTool =
       kind === 'permission' && ALWAYS_ALLOWED_PERMISSIONS.has(text);
+    // A research run's curl that only GETs public pages reads the web, as
+    // its WebFetch does without asking: at every level, "read" included.
+    const webRead =
+      kind === 'permission' &&
+      !ownTool &&
+      WEB_READING_MODELS.has(job.model ?? '') &&
+      (await readsPublicWeb(text, detail));
     // A read-level agent is refused anything its tool list doesn't cover,
     // without asking anyone.
     const refused =
-      kind === 'permission' && !ownTool && job.access === 'read'
+      kind === 'permission' && !ownTool && !webRead && job.access === 'read'
         ? 'This agent can only read (its permission level is "read"); it may not use this tool.'
         : undefined;
     // After "Allow all" a permission is recorded as allowed by whoever
     // started the run, rather than waiting on them again, unless it deploys,
-    // spends or deletes. So is one of the run's own tools.
+    // spends or deletes. So is one of the run's own tools, or a web read.
     const allowAll =
       kind === 'permission' &&
       !refused &&
-      (ownTool || (job.allowAllTools && !alwaysAsks(text, detail)));
+      (ownTool || webRead || (job.allowAllTools && !alwaysAsks(text, detail)));
     // Only this job's own files can be shown with its question: a key the
     // job did not upload is dropped, so a run can't surface another's.
     const requested =
@@ -1673,11 +1682,13 @@ export class RegistryJobService {
     });
     this.logger.log(
       `job ${jobId} asked a ${kind}` +
-        (allowAll
-          ? ' (allowed: allow all)'
-          : refused
-            ? ' (refused: read only)'
-            : '')
+        (webRead
+          ? ' (allowed: reads a public page)'
+          : allowAll
+            ? ' (allowed: allow all)'
+            : refused
+              ? ' (refused: read only)'
+              : '')
     );
     if (!allowAll && !refused) {
       this.notify(push => push.questionAsked(job, question));

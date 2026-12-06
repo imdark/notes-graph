@@ -152,6 +152,131 @@ test('a markdown link becomes linked text', t => {
   ]);
 });
 
+/**
+ * A journal day as the app's scaffoldJournalSections lays one out: each h2
+ * holds its to-dos as children, the last one empty, and the section's
+ * "todos:" Task List follows the heading in the note.
+ */
+function scaffoldedJournal(sections: { name: string; todos: string[] }[]) {
+  const doc = new Y.Doc();
+  const blocks = doc.getMap<Y.Map<unknown>>('blocks');
+  let next = 0;
+  const add = (props: Record<string, unknown>, children: string[] = []) => {
+    const id = `b${next++}`;
+    const block = new Y.Map<unknown>();
+    const kids = new Y.Array<string>();
+    kids.push(children);
+    block.set('sys:id', id);
+    block.set('sys:children', kids);
+    for (const [key, value] of Object.entries(props)) {
+      if (key === 'prop:text' || key === 'prop:title') {
+        const text = new Y.Text();
+        text.insert(0, String(value));
+        block.set(key, text);
+      } else {
+        block.set(key, value);
+      }
+    }
+    blocks.set(id, block);
+    return id;
+  };
+  const noteChildren = sections.flatMap(section => [
+    add(
+      {
+        'sys:flavour': 'notesgraph:paragraph',
+        'prop:type': 'h2',
+        'prop:text': section.name,
+      },
+      [...section.todos, ''].map(text =>
+        add({
+          'sys:flavour': 'notesgraph:list',
+          'prop:type': 'todo',
+          'prop:text': text,
+          'prop:checked': false,
+        })
+      )
+    ),
+    add({ 'sys:flavour': 'notesgraph:database', 'prop:title': 'todos:' }),
+  ]);
+  add({ 'sys:flavour': 'notesgraph:note' }, noteChildren);
+  return Y.encodeStateAsUpdate(doc);
+}
+
+/** The note's blocks as indented "flavour/type: text" lines, children under their parent. */
+function tree(binary: Uint8Array, ...updates: Uint8Array[]) {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, binary);
+  for (const update of updates) Y.applyUpdate(doc, update);
+  const blocks = doc.getMap<Y.Map<unknown>>('blocks');
+  let note: Y.Map<unknown> | undefined;
+  blocks.forEach(block => {
+    if (block.get('sys:flavour') === 'notesgraph:note') note = block;
+  });
+  const lines: string[] = [];
+  const walk = (block: Y.Map<unknown>, depth: number) => {
+    for (const id of (block.get('sys:children') as Y.Array<string>).toArray()) {
+      const child = blocks.get(id)!;
+      const flavour = String(child.get('sys:flavour')).replace(
+        'notesgraph:',
+        ''
+      );
+      const text = child.get('prop:text') ?? child.get('prop:title');
+      lines.push(
+        `${'  '.repeat(depth)}${flavour}: ${text instanceof Y.Text ? text.toString() : ''}`
+      );
+      walk(child, depth + 1);
+    }
+  };
+  walk(note!, 0);
+  return lines;
+}
+
+test('in a journal day, adds under the heading above the todos: list, keeping the empty to-do last', t => {
+  const original = scaffoldedJournal([
+    { name: 'notes graph', todos: [] },
+    { name: 'workflow', todos: ['PERSONAL-1 Earlier'] },
+    { name: 'Inbox', todos: [] },
+  ]);
+
+  const delta = insertUnderHeading(original, docId, 'workflow', [
+    'PERSONAL-2 Next',
+    'PERSONAL-3 After',
+  ]);
+
+  t.deepEqual(tree(original, delta), [
+    'paragraph: notes graph',
+    '  list: ',
+    'database: todos:',
+    'paragraph: workflow',
+    '  list: PERSONAL-1 Earlier',
+    '  list: PERSONAL-2 Next',
+    '  list: PERSONAL-3 After',
+    '  list: ',
+    'database: todos:',
+    'paragraph: Inbox',
+    '  list: ',
+    'database: todos:',
+  ]);
+});
+
+test('in a journal day whose heading has no to-dos, adds under it above the todos: list', t => {
+  const original = scaffoldedJournal([{ name: 'workflow', todos: [] }]);
+  // The heading lost its empty to-do: only the Task List follows it.
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, original);
+  const heading = doc.getMap<Y.Map<unknown>>('blocks').get('b1')!;
+  (heading.get('sys:children') as Y.Array<string>).delete(0, 1);
+  const bare = Y.encodeStateAsUpdate(doc);
+
+  const delta = insertUnderHeading(bare, docId, 'workflow', ['PERSONAL-4']);
+
+  t.deepEqual(tree(bare, delta), [
+    'paragraph: workflow',
+    '  list: PERSONAL-4',
+    'database: todos:',
+  ]);
+});
+
 test('nothing to add changes nothing', t => {
   const original = journal();
 

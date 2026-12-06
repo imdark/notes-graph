@@ -38,6 +38,8 @@ function clipStatus(clip) {
       };
     case 'done':
       return { text: 'Clipped to NotesGraph.', cls: 'ok' };
+    case 'existing':
+      return { text: 'You clipped this page before.', cls: 'ok' };
     case 'failed':
       return {
         text: `The clip didn't reach NotesGraph: ${clip.error || 'unknown error'}`,
@@ -46,6 +48,17 @@ function clipStatus(clip) {
     default:
       return { text: 'Creating the note…', cls: '' };
   }
+}
+
+/**
+ * The address of a clip's note in the app, once the app has said which note
+ * it is; null before that.
+ */
+function noteUrl(clip) {
+  if (!clip || !clip.appBase || !clip.docId || !clip.workspace) return null;
+  const id = clip.workspace.id;
+  if (!id) return null;
+  return `${clip.appBase}/workspace/${encodeURIComponent(id)}/${encodeURIComponent(clip.docId)}`;
 }
 
 /** What the line under the pickers says about filing the note. */
@@ -70,5 +83,5 @@ function filingStatus(clip) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { filterParents, clipStatus, filingStatus };
+  module.exports = { filterParents, clipStatus, filingStatus, noteUrl };
 }

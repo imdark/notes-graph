@@ -11,7 +11,8 @@ async function run(
   events: any[],
   docs: any[] = [],
   device = 'cloud',
-  calendar = ''
+  calendar = '',
+  ledgerMarkdown = 'Calendar events the interview automation has handed to an agent.\n\n* e1'
 ) {
   const calls: Call[] = [];
   const code = INTERVIEW_EVENTS_TEMPLATE.replace(
@@ -51,7 +52,9 @@ async function run(
         if (path.includes('/devices/')) return { job: { id: 'job1' } };
         const eventNote = /\/calendar-events\/([^/]+)\/note$/.exec(path);
         if (eventNote) return { docId: 'note-' + eventNote[1], created: true };
-        if (path.endsWith('/markdown')) return { markdown: '- e1' };
+        // The ledger as the server's markdown renders it: bullets are "* ",
+        // whatever the template wrote ("- ").
+        if (path.endsWith('/markdown')) return { markdown: ledgerMarkdown };
         if (path.includes('/docs?q=')) return { docs };
         return {};
       },
@@ -128,6 +131,17 @@ test('an event already in the ledger is not queued twice', async t => {
   );
   t.deepEqual((output as any).queued, []);
   t.false(calls.some(c => c.path.includes('/devices/')));
+});
+
+test('a ledger line written with "- " counts as handed over too', async t => {
+  const { output } = await run(
+    [event('e1', 'Interview: Dana Cohen'), event('e2', 'Hiring: Sam Lee')],
+    [{ docId: 'led', title: 'Interview events handed to the agent' }],
+    'cloud',
+    'pantheon',
+    '- e1'
+  );
+  t.deepEqual((output as any).queued, ['e2']);
 });
 
 test('by default it watches every calendar, renamed or not, on the cloud runner', async t => {

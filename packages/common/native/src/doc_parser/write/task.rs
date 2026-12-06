@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use y_octo::{Any, Doc, Map, Text, TextDeltaOp, TextInsert, Value};
+use y_octo::{Any, Doc, Map, Text, TextAttributes, TextDeltaOp, TextInsert, Value};
 
 use super::{
   super::{
@@ -729,6 +729,28 @@ pub fn update_block_text(
   agent: Option<&str>,
   now_naive_iso: &str,
 ) -> Result<Vec<u8>, ParseError> {
+  update_block_text_with_links(existing_binary, doc_id, block_id, new_text, agent, now_naive_iso, &[])
+}
+
+/// A link shown after the attribution stamp: the agent run that made the
+/// edit, the block that run was started on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StampLink {
+  pub label: String,
+  pub url: String,
+}
+
+/// `update_block_text`, its stamp followed by `links` (" · <label>", each
+/// label linked to its url).
+pub fn update_block_text_with_links(
+  existing_binary: &[u8],
+  doc_id: &str,
+  block_id: &str,
+  new_text: &str,
+  agent: Option<&str>,
+  now_naive_iso: &str,
+  links: &[StampLink],
+) -> Result<Vec<u8>, ParseError> {
   let doc = load_doc(existing_binary, Some(doc_id))?;
   let state_before = doc.get_state_vector();
   let blocks_map = doc.get_map("blocks")?;
@@ -755,9 +777,28 @@ pub fn update_block_text(
     }
   }
 
-  stamp_attribution(&doc, &blocks_map, block_id, agent, now_naive_iso)?;
+  stamp_attribution(&doc, &blocks_map, block_id, agent, now_naive_iso, links)?;
 
   Ok(doc.encode_state_as_update_v1(&state_before)?)
+}
+
+/// The stamp's text as delta ops: plain, then " · " and each link's label
+/// carrying its url.
+fn stamp_ops(stamp: &str, links: &[StampLink]) -> Vec<TextDeltaOp> {
+  let mut ops = text_ops_from_plain(stamp);
+  for link in links {
+    ops.push(TextDeltaOp::Insert {
+      insert: TextInsert::Text(" · ".to_string()),
+      format: None,
+    });
+    let mut format = TextAttributes::new();
+    format.insert("link".into(), Any::String(link.url.clone()));
+    ops.push(TextDeltaOp::Insert {
+      insert: TextInsert::Text(link.label.clone()),
+      format: Some(format),
+    });
+  }
+  ops
 }
 
 /// Appends (or refreshes) the trailing "Edited via MCP by <agent> — <ts>"
@@ -769,6 +810,7 @@ fn stamp_attribution(
   edited_block_id: &str,
   agent: Option<&str>,
   now: &str,
+  links: &[StampLink],
 ) -> Result<(), ParseError> {
   let name = agent.map(str::trim).filter(|a| !a.is_empty()).unwrap_or("AI agent");
   let stamp = format!("Edited via MCP by {name} — {}", now.replace('T', " "));
@@ -805,7 +847,7 @@ fn stamp_attribution(
       if len > 0 {
         text.remove(0, len)?;
       }
-      text.insert(0, stamp)?;
+      text.apply_delta(&stamp_ops(&stamp, links))?;
       return Ok(());
     }
   }
@@ -815,7 +857,7 @@ fn stamp_attribution(
   let mut stamp_block = insert_block_map(doc, &mut blocks_map_mut, &stamp_id)?;
   insert_sys_fields(&mut stamp_block, &stamp_id, PARAGRAPH_FLAVOUR)?;
   stamp_block.insert("prop:type".to_string(), Any::String("quote".to_string()))?;
-  insert_text(doc, &mut stamp_block, PROP_TEXT, &text_ops_from_plain(&stamp))?;
+  insert_text(doc, &mut stamp_block, PROP_TEXT, &stamp_ops(&stamp, links))?;
   insert_children(doc, &mut stamp_block, &[])?;
 
   if let Some(mut note_block) = index.block_pool.get(&note_id).cloned() {
@@ -1520,6 +1562,90 @@ mod tests {
       .map(|t| t.to_string())
       .unwrap_or_default();
     assert!(stamp2.contains("15:05"), "stamp: {stamp2}");
+  }
+
+  /// The trailing stamp block's delta after an update_block_text.
+  fn stamp_delta(binary: &[u8], delta: Vec<u8>) -> Vec<TextDeltaOp> {
+    let mut doc = load_doc(binary, Some("doc-1")).expect("load");
+    doc.apply_update_from_binary_v1(delta).expect("apply");
+    let index = build_block_index(&doc.get_map("blocks").expect("blocks"));
+    let note = index
+      .block_pool
+      .values()
+      .find(|block| get_flavour(block).as_deref() == Some(NOTE_FLAVOUR))
+      .expect("note");
+    let last = collect_child_ids(note).last().cloned().expect("children");
+    let stamp = index.block_pool.get(&last).expect("stamp block");
+    stamp.get(PROP_TEXT).and_then(|v| v.to_text()).expect("text").to_delta()
+  }
+
+  #[test]
+  fn test_update_block_text_stamp_links_the_run() {
+    let binary = doc_with("First paragraph");
+    let doc = load_doc(&binary, Some("doc-1")).expect("load");
+    let index = build_block_index(&doc.get_map("blocks").expect("blocks"));
+    let block_id = index
+      .block_pool
+      .iter()
+      .find(|(_, block)| get_flavour(block).as_deref() == Some(PARAGRAPH_FLAVOUR))
+      .map(|(id, _)| id.clone())
+      .expect("paragraph");
+    let links = [
+      StampLink {
+        label: "agent run".into(),
+        url: "https://app.test/workspace/ws/agents?job=job-1".into(),
+      },
+      StampLink {
+        label: "started from".into(),
+        url: "https://app.test/workspace/ws/journal?mode=page&blockIds=b".into(),
+      },
+    ];
+
+    let delta = update_block_text_with_links(
+      &binary,
+      "doc-1",
+      &block_id,
+      "Rewritten",
+      Some("claude"),
+      "2026-12-06T05:59",
+      &links,
+    )
+    .expect("update");
+    let ops = stamp_delta(&binary, delta);
+    let text: String = ops
+      .iter()
+      .map(|op| match op {
+        TextDeltaOp::Insert {
+          insert: TextInsert::Text(text),
+          ..
+        } => text.as_str(),
+        _ => "",
+      })
+      .collect();
+    assert_eq!(
+      text,
+      "Edited via MCP by claude — 2026-12-06 05:59 · agent run · started from"
+    );
+    let linked: Vec<(String, String)> = ops
+      .into_iter()
+      .filter_map(|op| match op {
+        TextDeltaOp::Insert {
+          insert: TextInsert::Text(text),
+          format: Some(format),
+        } => match format.get("link") {
+          Some(Any::String(url)) => Some((text, url.clone())),
+          _ => None,
+        },
+        _ => None,
+      })
+      .collect();
+    assert_eq!(
+      linked,
+      links
+        .iter()
+        .map(|link| (link.label.clone(), link.url.clone()))
+        .collect::<Vec<_>>()
+    );
   }
 
   #[test]

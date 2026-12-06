@@ -487,7 +487,11 @@ describe('running a job', () => {
     expect(options.mcpServers!.notesgraph).toMatchObject({
       type: 'http',
       url: `${ng.url}/api/workspaces/ws-1/mcp`,
-      headers: { Authorization: 'Bearer pat' },
+      // The run names itself, so its edits' stamps link back to it.
+      headers: {
+        Authorization: 'Bearer pat',
+        'X-NotesGraph-Run': 'job-1234abcd-ffff',
+      },
     });
     expect(options.env!.ANTHROPIC_API_KEY).toBe('sk-test');
     expect(options.env!.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();

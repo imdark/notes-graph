@@ -17,7 +17,7 @@ pub use read::{
   parse_doc_from_binary, parse_doc_to_markdown, parse_page_doc, parse_workspace_doc,
 };
 pub use write::{
-  BoardScope, TaskUpdate, add_doc_to_root_doc, build_full_doc, build_public_root_doc, list_board_scopes,
-  update_block_text, update_doc, update_doc_properties, update_doc_title, update_root_doc_meta_title,
-  update_task_block,
+  BoardScope, StampLink, TaskUpdate, add_doc_to_root_doc, build_full_doc, build_public_root_doc, list_board_scopes,
+  update_block_text, update_block_text_with_links, update_doc, update_doc_properties, update_doc_title,
+  update_root_doc_meta_title, update_task_block,
 };
