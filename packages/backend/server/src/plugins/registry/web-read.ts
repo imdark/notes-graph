@@ -181,10 +181,7 @@ const METHOD_OVERRIDE = /^\s*x-(http-)?method(-override)?\s*:/i;
 // so a name like `__proto__` finds nothing.
 const CURL_OPTIONS = new Map<string, (value: string) => boolean>([
   // `@file` sends a file's lines as headers.
-  [
-    'header',
-    value => !value.startsWith('@') && !METHOD_OVERRIDE.test(value),
-  ],
+  ['header', value => !value.startsWith('@') && !METHOD_OVERRIDE.test(value)],
   ['user-agent', any],
   ['referer', any],
   ['max-time', seconds],
@@ -196,10 +193,7 @@ const CURL_OPTIONS = new Map<string, (value: string) => boolean>([
   ['retry-max-time', whole],
   ['range', value => /^[\d,-]+$/.test(value)],
   // `@file` reads the format from a file; `%output{file}` writes one.
-  [
-    'write-out',
-    value => !value.startsWith('@') && !value.includes('%output'),
-  ],
+  ['write-out', value => !value.startsWith('@') && !value.includes('%output')],
   ['request', value => value === 'GET' || value === 'HEAD'],
   // `-` is standard output; anything else is a file written.
   ['dump-header', value => value === '-'],
@@ -229,7 +223,7 @@ const SHORT_OPTIONS = new Map([
  * `[1-9]` globs in it, which expand to hosts this can't see.
  */
 function urlHost(value: string): string | null {
-  if (/[\s\x00-\x1f\x7f]/.test(value)) return null;
+  if ([...value].some(ch => ch <= ' ' || ch === '\x7f')) return null;
   const authority = /^https?:\/\/([^/?#]*)/i.exec(value)?.[1];
   if (authority === undefined || /[^\x21-\x7e]|[[\]{}\\]/.test(authority)) {
     return null;

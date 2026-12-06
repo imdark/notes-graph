@@ -559,6 +559,49 @@ test("the run's own tools are allowed without asking", async t => {
   t.false('allowedBy' in asked[1]);
 });
 
+// A public address, so no test waits on DNS.
+const PUBLIC_PAGE = 'http://93.184.215.14/';
+
+const askCurl = (service: RegistryJobService, command: string) =>
+  service.ask(workspaceId, 'job-1', {
+    kind: 'permission',
+    text: 'Allow Bash?',
+    detail: JSON.stringify({ command, description: 'Fetch the page' }),
+  });
+
+test('a research run reads public pages with curl without asking', async t => {
+  const { service, asked } = questionService(
+    storedJob({ createdBy: userId, model: 'research' })
+  );
+  await askCurl(service, `curl -s ${PUBLIC_PAGE} | head -50`);
+  await askCurl(service, `curl -s -X POST ${PUBLIC_PAGE}`);
+  await askCurl(service, 'curl -s http://169.254.169.254/latest/meta-data/');
+  t.is(asked[0].allowedBy, userId);
+  t.false('allowedBy' in asked[1]);
+  t.false('allowedBy' in asked[2]);
+});
+
+test('other agents still ask before a curl', async t => {
+  for (const model of ['claude-code', 'workflow', null]) {
+    const { service, asked } = questionService(
+      storedJob({ createdBy: userId, model })
+    );
+    await askCurl(service, `curl -s ${PUBLIC_PAGE}`);
+    t.false('allowedBy' in asked[0], String(model));
+  }
+});
+
+test('a read-only research run may still curl a public page, and nothing more', async t => {
+  const { service, asked } = questionService(
+    storedJob({ createdBy: userId, model: 'research', access: 'read' })
+  );
+  await askCurl(service, `curl -s ${PUBLIC_PAGE}`);
+  await askCurl(service, `curl -s -d a=1 ${PUBLIC_PAGE}`);
+  t.is(asked[0].allowedBy, userId);
+  t.false('refused' in asked[0]);
+  t.regex(asked[1].refused, /can only read/);
+});
+
 test('a question is answered once', async t => {
   const { service } = questionService(
     storedJob({ createdBy: userId }),
