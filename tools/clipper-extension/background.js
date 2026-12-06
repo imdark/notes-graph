@@ -140,6 +140,7 @@ function deliverToApp(payload) {
     attachments,
     workspace: payload.workspace,
     pending: !!payload.pending,
+    reuseExisting: !!payload.reuseExisting,
   };
   // Resolves with the page's answer (for a pending clip, the note it made),
   // or false if it hasn't answered in 20s.
@@ -730,9 +731,11 @@ async function fileClipNow(clipId, choice) {
  * Starts a clip and returns as soon as the NotesGraph tab is open, so the
  * popup isn't held while the page is read. The note is made first from the
  * tab's title and link; the text, images and video follow when they're read.
- * `tabId` clips that tab instead of the active one.
+ * A page clipped before isn't clipped again: the clip ends on the note it
+ * made (phase `existing`), unless `again` is set. `tabId` clips that tab
+ * instead of the active one.
  */
-async function clipActiveTab({ tabId } = {}) {
+async function clipActiveTab({ tabId, again = false } = {}) {
   const tab = tabId
     ? await chrome.tabs.get(tabId)
     : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
@@ -747,6 +750,7 @@ async function clipActiveTab({ tabId } = {}) {
   // being clipped, it shows that clip.
   const running = await storedClip();
   if (
+    !again &&
     running &&
     runningClips.has(running.id) &&
     running.tabId === tab.id &&
@@ -767,7 +771,8 @@ async function clipActiveTab({ tabId } = {}) {
     url: tab.url,
     appBase,
     appTabId: appTab.id,
-    // starting → reading (the note is made) → done, or failed with `error`.
+    // starting → reading (the note is made) → done, or failed with `error`,
+    // or existing: the page was clipped before and `docId` is that note.
     phase: 'starting',
     error: null,
     // The note, once the app has made it.
@@ -785,9 +790,10 @@ async function clipActiveTab({ tabId } = {}) {
   };
   await chrome.storage.session.set({ clip });
   runningClips.add(clip.id);
-  void finishClip(tab, appTab.id, clip.id)
+  void finishClip(tab, appTab.id, clip.id, again)
     .then(
-      () => updateClip(clip.id, { phase: 'done' }),
+      outcome =>
+        outcome === 'existing' || updateClip(clip.id, { phase: 'done' }),
       err => reportClipFailure(err, clip.id)
     )
     .finally(() => runningClips.delete(clip.id));
@@ -810,20 +816,27 @@ function reportClipFailure(err, clipId) {
   return updateClip(clipId, { phase: 'failed', error: reason });
 }
 
-function finishClip(tab, appTabId, clipId) {
+/**
+ * Resolves 'existing' when the page had been clipped before and that note is
+ * kept, 'clipped' when the page went to NotesGraph.
+ */
+function finishClip(tab, appTabId, clipId, again) {
   // The browser stops this worker after 30 seconds without an extension
   // call, and a slow video download or a page slow to answer is one long
   // wait. A stopped worker never sends the page's content: the note stays on
   // "Clipping the page…" with nothing to say why.
-  return whileAwake(() => finishClipWhileAwake(tab, appTabId, clipId));
+  return whileAwake(() => finishClipWhileAwake(tab, appTabId, clipId, again));
 }
 
-async function finishClipWhileAwake(tab, appTabId, clipId) {
+async function finishClipWhileAwake(tab, appTabId, clipId, again) {
   const title = tab.title || 'Clipped page';
+  // 'created', 'existing' (an earlier clip's note, which is kept as it is),
+  // or false when the app didn't answer.
   const noteMade = waitForTabComplete(appTabId)
     .then(() =>
       sendToAppTab(appTabId, {
         pending: true,
+        reuseExisting: !again,
         title,
         contentMarkdown: `# ${title}\n\n[Original](${tab.url})\n\n_Clipping the page…_`,
         sourceUrl: tab.url,
@@ -831,13 +844,21 @@ async function finishClipWhileAwake(tab, appTabId, clipId) {
       })
     )
     .then(async created => {
+      if (created && created.existing && created.docId && created.workspace) {
+        await updateClip(clipId, {
+          phase: 'existing',
+          workspace: created.workspace,
+          docId: created.docId,
+        });
+        return 'existing';
+      }
       // An app from before the popup's pickers answers without the note.
       if (created && created.docId && created.workspace) {
         await noteCreated(clipId, created);
       } else if (created) {
         await updateClip(clipId, { phase: 'reading' });
       }
-      return !!created;
+      return created ? 'created' : false;
     })
     // The app tab reloading under the script (an update, a sign-in redirect)
     // rejects this. The page content is still sent below, as one whole clip.
@@ -845,7 +866,10 @@ async function finishClipWhileAwake(tab, appTabId, clipId) {
       console.error(err);
       return false;
     });
-  const content = readClip(tab).catch(err => ({
+  // The page is read meanwhile; a video, which can take minutes, only once
+  // it's known the page wasn't clipped before.
+  const wanted = noteMade.then(made => made !== 'existing');
+  const content = readClip(tab, wanted).catch(err => ({
     title,
     contentMarkdown: `# ${title}\n\n[Original](${tab.url})\n\nCouldn't clip the page: ${
       err && err.message ? err.message : err
@@ -853,16 +877,25 @@ async function finishClipWhileAwake(tab, appTabId, clipId) {
     sourceUrl: tab.url,
     workspace: 'last-open-workspace',
   }));
-  if (!(await noteMade)) {
+  const made = await noteMade;
+  if (made === 'existing') {
+    chrome.tabs.remove(appTabId).catch(() => {});
+    return 'existing';
+  }
+  if (!made) {
     // Not signed in, or no workspace to pick by itself: show the tab so the
     // user can finish there. The content is sent to it all the same.
     await chrome.tabs.update(appTabId, { active: true });
   }
   await sendToAppTab(appTabId, await content);
+  return 'clipped';
 }
 
-/** Reads the page's text, images and any captured video into a payload. */
-async function readClip(tab) {
+/**
+ * Reads the page's text, images and any captured video into a payload. The
+ * video is looked for only if `wanted` resolves true; otherwise null.
+ */
+async function readClip(tab, wanted) {
   const [{ result: clip }] = await withTimeout(
     chrome.scripting
       .executeScript({ target: { tabId: tab.id }, files: ['extract-clip.js'] })
@@ -885,6 +918,7 @@ async function readClip(tab) {
     attachmentsData[key] = img.dataUrl;
     imageKeys.push(key);
   });
+  if (!(await wanted)) return null;
 
   // The page's own video file when it has one (the whole video, with audio);
   // otherwise the captured playback (LinkedIn/Facebook), with audio when the
@@ -937,7 +971,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true; // async response
   }
   if (msg && msg.type === 'clip-active-tab') {
-    clipActiveTab({ tabId: msg.tabId }).then(
+    clipActiveTab({ tabId: msg.tabId, again: !!msg.again }).then(
       r => sendResponse({ ok: true, ...r }),
       e =>
         sendResponse({
