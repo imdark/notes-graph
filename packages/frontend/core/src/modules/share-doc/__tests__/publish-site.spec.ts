@@ -1,12 +1,19 @@
 import { describe, expect, test } from 'vitest';
-import { applyUpdate, Doc as YDoc, encodeStateAsUpdate } from 'yjs';
+import {
+  applyUpdate,
+  Doc as YDoc,
+  encodeStateAsUpdate,
+  type Transaction,
+} from 'yjs';
 
 import { buildSiteTree } from '../../../desktop/pages/workspace/share/site/site-tree';
+import { isUserEdit } from '../../doc/utils/edit-origin';
 import { DEFAULT_SITE_THEME, type SiteManifest } from '../publish-site-types';
 import {
   clearSiteData,
   readSiteManifest,
   readSiteRootId,
+  sortSiteChildren,
   writeSiteManifest,
 } from '../site-manifest';
 
@@ -66,6 +73,20 @@ describe('site-manifest on a doc CRDT', () => {
     expect(readSiteRootId(yDoc)).toBeNull();
   });
 
+  test('manifest writes are not counted as user edits', () => {
+    const yDoc = new YDoc();
+    const transactions: Transaction[] = [];
+    yDoc.on('afterTransaction', t => transactions.push(t));
+
+    writeSiteManifest(yDoc, manifest('root'));
+    // A real change (e.g. another page of the site was renamed) still writes.
+    writeSiteManifest(yDoc, { ...manifest('root'), pages: [] });
+    clearSiteData(yDoc);
+
+    expect(transactions).toHaveLength(3);
+    expect(transactions.some(isUserEdit)).toBe(false);
+  });
+
   test('a malformed / future-version manifest reads as null', () => {
     const yDoc = new YDoc();
     yDoc.getMap<string>('notesgraph:site').set('manifest', '{not json');
@@ -76,6 +97,33 @@ describe('site-manifest on a doc CRDT', () => {
       .getMap<string>('notesgraph:site')
       .set('manifest', JSON.stringify({ version: 2, pages: [] }));
     expect(readSiteManifest(yDoc2)).toBeNull();
+  });
+});
+
+describe('sortSiteChildren', () => {
+  // The link index returns a doc's outgoing refs in arbitrary order, so the
+  // same subtree must still produce the same manifest on every re-sync.
+  test('gives the same order whatever order the index returned', () => {
+    const refs = [
+      { docId: 'c', title: 'Cherry' },
+      { docId: 'a', title: 'apple' },
+      { docId: 'b2', title: 'Banana' },
+      { docId: 'b1', title: 'Banana' },
+    ];
+    const expected = ['a', 'b1', 'b2', 'c'];
+    expect(sortSiteChildren(refs).map(r => r.docId)).toEqual(expected);
+    expect(sortSiteChildren([...refs].reverse()).map(r => r.docId)).toEqual(
+      expected
+    );
+  });
+
+  test('does not mutate its input', () => {
+    const refs = [
+      { docId: 'b', title: 'B' },
+      { docId: 'a', title: 'A' },
+    ];
+    sortSiteChildren(refs);
+    expect(refs.map(r => r.docId)).toEqual(['b', 'a']);
   });
 });
 

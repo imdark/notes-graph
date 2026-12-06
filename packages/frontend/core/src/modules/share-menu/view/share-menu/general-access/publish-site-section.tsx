@@ -90,8 +90,13 @@ export const PublishSiteSection = ({ disabled }: { disabled?: boolean }) => {
   }, [publishSite, rootId]);
 
   const onResync = useAsyncCallback(async () => {
-    await publishSite.resyncSite(rootId);
-    notify.success({ title: 'Site updated' });
+    try {
+      await publishSite.resyncSite(rootId);
+      notify.success({ title: 'Site updated' });
+    } catch (error) {
+      const err = UserFriendlyError.fromAny(error);
+      notify.error({ title: 'Could not re-sync pages', message: err.message });
+    }
   }, [publishSite, rootId]);
 
   const patch = useAsyncCallback(
