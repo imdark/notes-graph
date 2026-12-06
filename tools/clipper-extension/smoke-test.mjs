@@ -432,8 +432,12 @@ console.log('facebook title smoke test: PASS');
 
 // ---- popup-lib.js: the parent picker's search and the popup's status ----
 {
-  const { filterParents, clipStatus, filingStatus, noteUrl } =
-    require('./popup-lib.js');
+  const {
+    filterParents,
+    clipStatus,
+    filingStatus,
+    noteUrl,
+  } = require('./popup-lib.js');
   // Most recently edited first, as the app sends them.
   const parents = [
     { id: 'a', title: 'Home network' },

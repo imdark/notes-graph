@@ -160,7 +160,10 @@ export class ImportClipperService extends Service {
       )}`;
       await workspace.engine.doc.waitForDocReady(propertiesDoc);
       await workspace.engine.doc
-        .waitForSynced(propertiesDoc, AbortSignal.timeout(PROPERTIES_SYNC_WAIT_MS))
+        .waitForSynced(
+          propertiesDoc,
+          AbortSignal.timeout(PROPERTIES_SYNC_WAIT_MS)
+        )
         .catch(() => {}); // offline or slow: what is here will do
       let found: { id: string; clippedAt: string } | null = null;
       for (const record of workspace.scope.get(DocsService).list.docs$.value) {

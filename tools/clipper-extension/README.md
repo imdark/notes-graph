@@ -61,6 +61,20 @@ Opening the popup again while its page is still being clipped shows that clip
 instead of starting a second one. An app from before this feature answers
 without the note's id: the clip works and the dropdowns stay hidden.
 
+## The note's link, and pages clipped before
+
+Once the app has made the note, the popup links to it ("Open the note").
+
+A page clipped before isn't clipped again. The pending clip asks the app to
+reuse an earlier note (`reuseExisting`); the app looks for a note whose
+`clipSource.url` is the same address, ignoring the `#` part, a trailing slash
+and the host's case (`ImportClipperService.findClippedDoc`), and answers with
+that note and `existing: true` instead of making one. The clipper then closes
+the app tab, sends no content (and downloads no video), and the popup says
+"You clipped this page before." with the link and a **Clip again** button,
+which clips the page into a new note. An app from before this makes a new
+note as it always did.
+
 ## Load it (unpacked)
 
 1. `chrome://extensions` → enable **Developer mode**.

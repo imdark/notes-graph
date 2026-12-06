@@ -33,14 +33,22 @@ const APP_PAGE = `<!doctype html><title>stand-in app</title><script>
       if (answered.has(key)) return;
       answered.add(key);
       if (data.payload.pending) {
-        // The app takes a moment to make the note.
+        // The app takes a moment to make the note, or finds an earlier one.
         await new Promise(resolve => setTimeout(resolve, 1500));
+        const made = await fetch('/pending', {
+          method: 'POST',
+          body: JSON.stringify({
+            url: data.payload.sourceUrl,
+            reuseExisting: data.payload.reuseExisting,
+          }),
+        }).then(res => res.json());
         port.postMessage({
           type: 'notesgraph-clipper:import:created',
           workspace: { id: 'ws1', flavour: 'local' },
-          docId: 'clip1',
+          ...made,
         });
       } else {
+        await fetch('/full', { method: 'POST', body: '{}' });
         port.postMessage({ type: 'notesgraph-clipper:import:success' });
         setTimeout(() => window.close(), 300);
       }
@@ -73,13 +81,34 @@ const APP_PAGE = `<!doctype html><title>stand-in app</title><script>
 </script>`;
 
 const filed = [];
+// Notes made, one per clip; and the page's content each time it was sent.
+let notesMade = 0;
+let fullClips = 0;
+// Off at first, so the steps that clip the same page again each make a note.
+let rememberClips = false;
+const clippedNotes = new Map();
 const server = createServer((req, res) => {
-  if (req.url === '/filed') {
+  if (['/filed', '/pending', '/full'].includes(req.url)) {
     let body = '';
     req.on('data', chunk => (body += chunk));
     req.on('end', () => {
-      filed.push(JSON.parse(body));
-      res.end('ok');
+      const data = JSON.parse(body);
+      if (req.url === '/filed') {
+        filed.push(data);
+        res.end('ok');
+      } else if (req.url === '/full') {
+        fullClips++;
+        res.end('ok');
+      } else {
+        const earlier = clippedNotes.get(data.url);
+        if (rememberClips && data.reuseExisting && earlier) {
+          res.end(JSON.stringify({ docId: earlier, existing: true }));
+          return;
+        }
+        const docId = `clip${++notesMade}`;
+        clippedNotes.set(data.url, docId);
+        res.end(JSON.stringify({ docId }));
+      }
     });
     return;
   }
@@ -137,6 +166,14 @@ try {
     .locator('#status', { hasText: 'Clipped to NotesGraph.' })
     .waitFor({ timeout: 30000 });
   console.log('PASS opening the popup clipped the page');
+
+  // 1b. It links to the note.
+  assert.strictEqual(
+    await popup.locator('#open-note').getAttribute('href'),
+    `${base}/workspace/ws1/clip1`
+  );
+  assert.ok(await popup.locator('#open-note').isVisible());
+  console.log('PASS the popup links to the clipped note');
 
   // 2. The dropdowns list what the app offered.
   assert.deepStrictEqual(
@@ -237,6 +274,65 @@ try {
   await hidden.locator('#project-field').waitFor({ state: 'visible' });
   assert.strictEqual(await hidden.locator('#parent-field').isVisible(), false);
   console.log('PASS the settings hide each dropdown');
+  await hidden
+    .locator('#status', { hasText: 'Clipped to NotesGraph.' })
+    .waitFor({ timeout: 30000 });
+  await hidden.close();
+  await sw.evaluate(() =>
+    chrome.storage.sync.set({ showParentPicker: true, showProjectPicker: true })
+  );
+
+  // 8. A page clipped before isn't clipped again: the popup links to the
+  //    note it made, sends no content, and offers to clip it again.
+  rememberClips = true;
+  const lastNote = `clip${notesMade}`;
+  const notesBefore = notesMade;
+  const fullBefore = fullClips;
+  const again = await context.newPage();
+  await again.goto(popupUrl);
+  await again
+    .locator('#status', { hasText: 'You clipped this page before.' })
+    .waitFor({ timeout: 30000 });
+  assert.strictEqual(
+    await again.locator('#open-note').getAttribute('href'),
+    `${base}/workspace/ws1/${lastNote}`
+  );
+  assert.ok(await again.locator('#clip-again').isVisible());
+  assert.strictEqual(await again.locator('#parent-field').isVisible(), false);
+  assert.strictEqual(await again.locator('#project-field').isVisible(), false);
+  await shot(again, 'clipped-before');
+  // Its tab closes without the page's content being sent.
+  const deadline = Date.now() + 10000;
+  while (
+    context.pages().some(p => p.url().includes('/clipper/import')) &&
+    Date.now() < deadline
+  ) {
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  assert.strictEqual(
+    context.pages().some(p => p.url().includes('/clipper/import')),
+    false,
+    'the app tab closed'
+  );
+  assert.strictEqual(notesMade, notesBefore, 'no new note');
+  assert.strictEqual(fullClips, fullBefore, 'no content sent');
+  console.log('PASS a page clipped before links to that note');
+
+  // 9. "Clip again" makes a new note.
+  await again.locator('#clip-again').click();
+  await again
+    .locator('#status', { hasText: 'Clipped to NotesGraph.' })
+    .waitFor({ timeout: 30000 });
+  assert.strictEqual(notesMade, notesBefore + 1);
+  assert.strictEqual(fullClips, fullBefore + 1);
+  assert.strictEqual(
+    await again.locator('#open-note').getAttribute('href'),
+    `${base}/workspace/ws1/clip${notesMade}`
+  );
+  assert.ok(await again.locator('#parent-field').isVisible());
+  assert.strictEqual(await again.locator('#clip-again').isVisible(), false);
+  await shot(again, 'clipped-again');
+  console.log('PASS clip again makes a new note');
 } catch (err) {
   failed = true;
   console.error('FAIL', err);
