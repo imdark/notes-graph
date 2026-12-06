@@ -152,21 +152,27 @@ export class ImportClipperService extends Service {
     });
     try {
       await workspace.engine.doc.waitForDocReady(workspace.id);
-      // The notes' properties, `clipSource` among them, are a doc of their
-      // own: loaded from this device first, then brought up to date.
+      // Made first: through its properties store it connects the doc the
+      // notes' properties, `clipSource` among them, live in. A doc nothing
+      // has connected never becomes ready.
+      const docsService = workspace.scope.get(DocsService);
       const propertiesDoc = `db$${tableStorageName(
         'docProperties',
         workspaceMetadata.flavour !== 'local'
       )}`;
-      await workspace.engine.doc.waitForDocReady(propertiesDoc);
+      // Loaded from this device first, then brought up to date from the
+      // server; offline or slow, what is here will do.
+      const deadline = new AbortController();
+      const timer = setTimeout(() => deadline.abort(), PROPERTIES_SYNC_WAIT_MS);
       await workspace.engine.doc
-        .waitForSynced(
-          propertiesDoc,
-          AbortSignal.timeout(PROPERTIES_SYNC_WAIT_MS)
+        .waitForDocReady(propertiesDoc, deadline.signal)
+        .then(() =>
+          workspace.engine.doc.waitForSynced(propertiesDoc, deadline.signal)
         )
-        .catch(() => {}); // offline or slow: what is here will do
+        .catch(() => {})
+        .finally(() => clearTimeout(timer));
       let found: { id: string; clippedAt: string } | null = null;
-      for (const record of workspace.scope.get(DocsService).list.docs$.value) {
+      for (const record of docsService.list.docs$.value) {
         if (record.trash$.value) continue;
         const source = record.getProperties().clipSource;
         if (!source || clipUrlKey(source.url) !== key) continue;

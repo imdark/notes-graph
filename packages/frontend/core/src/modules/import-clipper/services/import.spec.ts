@@ -134,6 +134,9 @@ function workspaceWith(services: {
   specialTags?: object;
 }) {
   const waitForSynced = vi.fn(async () => {});
+  const waitForDocReady = vi.fn(
+    async (_docId: string, _abort?: AbortSignal) => {}
+  );
   const dispose = vi.fn();
   const docsService = {
     list: {
@@ -154,7 +157,7 @@ function workspaceWith(services: {
         scope: { get: (token: unknown) => byToken.get(token) },
         engine: {
           doc: {
-            waitForDocReady: async () => {},
+            waitForDocReady,
             addPriority: vi.fn(),
             waitForSynced,
           },
@@ -167,6 +170,7 @@ function workspaceWith(services: {
       workspacesService,
     }) as ImportClipperService,
     waitForSynced,
+    waitForDocReady,
     dispose,
   };
 }
@@ -339,6 +343,36 @@ describe('matching a page to an earlier clip of it', () => {
       'db$docProperties2',
       expect.anything()
     );
+  });
+
+  test('gives up waiting when the properties doc never gets ready', async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, waitForDocReady } = workspaceWith({
+        docs: {
+          list: {
+            docs$: {
+              value: [clipRecord('clip', { url: 'https://example.com/a' })],
+            },
+          },
+        },
+      });
+      // Ready only when told to stop, as nbstore's wait is.
+      waitForDocReady.mockImplementation(async (docId, abort) => {
+        if (docId === 'ws') return;
+        await new Promise((_, reject) =>
+          abort?.addEventListener('abort', () => reject(abort.reason))
+        );
+      });
+      const found = service.findClippedDoc(
+        workspaceMetadata,
+        'https://example.com/a'
+      );
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(await found).toBe('clip');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
