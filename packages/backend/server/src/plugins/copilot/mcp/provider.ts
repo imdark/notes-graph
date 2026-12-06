@@ -2244,7 +2244,7 @@ export class WorkspaceMcpProvider {
         title: 'Append To Section',
         description:
           'Add to-do items under a heading of a document without rewriting it: each line becomes a new unchecked to-do block (a `[label](url)` in it becomes a link), as a surgical CRDT insert that leaves every other block untouched, databases and images included, unlike update_document. ' +
-          "The heading is matched ignoring case, spaces and punctuation. The first line fills the section's empty to-do when it has one (as a daily journal's template leaves under each heading); the rest go after the section's last block, before any subheading. A missing heading is added, as an h2, before an \"Inbox\" heading or at the end. Use it to file a task in a journal or list note." +
+          "The heading is matched ignoring case, spaces and punctuation. In a journal day's section the lines go under the heading, above its empty to-do (which stays last) and so above the section's todos: Task List. On a plain page the first line fills the section's empty to-do when it has one; the rest go after the section's last block, before any subheading. A missing heading is added, as an h2, before an \"Inbox\" heading or at the end. Use it to file a task in a journal or list note." +
           firstPersonGuidance,
         parser: z.object({
           docId: z.string(),

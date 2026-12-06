@@ -217,8 +217,10 @@ function todoSpec(line: string, later: (() => void)[]): BlockSpec {
  * change as an update: every other block stays exactly as it was, which a
  * markdown rewrite of the doc can't promise (databases, images, embeds).
  *
- * The first line fills the section's empty to-do when it has one (a daily
- * note's template leaves one under each heading); the rest go after the
+ * In a journal day's section (to-dos nested under the heading, or a "todos:"
+ * Task List after it) the lines go under the heading, above its trailing
+ * empty to-do and so above the Task List. On a flat page the first line
+ * fills the section's empty to-do when it has one; the rest go after the
  * section's last block before its first subheading. A missing heading is
  * added, as an h2, before the "Inbox" heading or at the end.
  */
@@ -306,6 +308,20 @@ export function insertUnderHeading(
         break;
       }
     }
+
+    const headingBlock = at(start);
+    const nested = headingBlock?.get('sys:children');
+    const hasTaskList = ids
+      .slice(start + 1, end)
+      .some(id => blocks.get(id)?.get('sys:flavour') === 'notesgraph:database');
+    if (
+      headingBlock &&
+      ((nested instanceof Y.Array && nested.length) || hasTaskList)
+    ) {
+      insertNested(headingBlock);
+      return;
+    }
+
     let rest = lines;
     const empty = ids.findIndex(
       (_, i) => i > start && i < end && isEmptyTodo(at(i))
@@ -342,6 +358,25 @@ export function insertUnderHeading(
     if (rest.length) {
       children.insert(insertAt, rest.map(todo).map(addBlock));
     }
+  }
+
+  /**
+   * A journal day's section, as the app lays one out: its to-dos are the
+   * heading's children, so they sit above the section's "todos:" Task List,
+   * and the last one is empty, kept last to type into. The lines go in above
+   * it; with no empty to-do, at the end of the heading's children.
+   */
+  function insertNested(headingBlock: Y.Map<unknown>) {
+    let kids = headingBlock.get('sys:children');
+    if (!(kids instanceof Y.Array)) {
+      kids = new Y.Array<string>();
+      headingBlock.set('sys:children', kids);
+    }
+    const under = kids as Y.Array<string>;
+    const last = under.length ? under.get(under.length - 1) : undefined;
+    const insertAt =
+      last && isEmptyTodo(blocks.get(last)) ? under.length - 1 : under.length;
+    under.insert(insertAt, lines.map(todo).map(addBlock));
   }
 }
 
