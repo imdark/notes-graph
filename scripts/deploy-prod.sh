@@ -5,6 +5,7 @@
 #   ./scripts/deploy-prod.sh              # full deploy: sync + build + restart
 #   ./scripts/deploy-prod.sh --landing    # landing page only (seconds)
 #   ./scripts/deploy-prod.sh --download   # download page + built binaries (apk/dmg)
+#   ./scripts/deploy-prod.sh --download --no-apk   # same, keeping the published apk
 #
 # The first full deploy on a fresh box takes ~20-30 min (cold caches);
 # subsequent deploys reuse yarn/cargo/docker caches and are much faster.
@@ -180,7 +181,11 @@ deploy_download() {
   # atomic swap so a half-finished 150MB upload can't be served.
   local apk_channel="${BUILD_TYPE:-stable}"
   local apk="$REPO_ROOT/packages/frontend/apps/android/App/app/build/outputs/apk/$apk_channel/debug/app-$apk_channel-debug.apk"
-  if [[ -f "$apk" ]]; then
+  # CI (build-apk.yml) publishes the APK on every release. --no-apk keeps an
+  # older local build from replacing it when only the dmg is being published.
+  if [[ "$NO_APK" == "1" ]]; then
+    echo "==> android apk left as published (--no-apk)"
+  elif [[ -f "$apk" ]]; then
     local dl_apk="$DL_REMOTE/notesgraph-$VERSION-android.apk"
     echo "==> android apk [$apk_channel] ($(du -h "$apk" | cut -f1)) -> notesgraph-$VERSION-android.apk"
     scp -i "$SSH_KEY" "$apk" "ubuntu@$HOST:$dl_apk.new"
@@ -228,6 +233,15 @@ if [[ "${1:-}" == "--landing" ]]; then
 fi
 
 if [[ "${1:-}" == "--download" ]]; then
+  NO_APK=0
+  case "${2:-}" in
+    "") ;;
+    --no-apk) NO_APK=1 ;;
+    *)
+      echo "!! unknown option after --download: $2 (expected --no-apk)" >&2
+      exit 1
+      ;;
+  esac
   deploy_download
   exit 0
 fi
