@@ -39,7 +39,12 @@ Watch it with `gh run watch <id> --exit-status`; the run id is in
 ./scripts/deploy-prod.sh              # full: rsync tree + rebuild all bundles + docker image + roll stack
 ./scripts/deploy-prod.sh --landing    # landing page only (seconds)
 ./scripts/deploy-prod.sh --download    # download page + built binaries (apk/dmg)
+./scripts/deploy-prod.sh --download --no-apk   # same, but leave the published APK alone
 ```
+
+`--download` uploads whatever APK and dmg sit in the local build output. CI
+publishes the APK on every release, so pass `--no-apk` when publishing a dmg:
+without it an older local APK replaces the released one.
 
 It rsyncs the working tree, builds on the box, and rolls the stack, so it runs
 only from the main checkout on `main`, with no uncommitted changes and in step
