@@ -329,8 +329,9 @@ export default {
     appBundleId: fromBuildIdentifier(appIdMap),
     icon: icnsPath,
     // Signing needs the "Developer ID Application" cert (present in CI's
-    // keychain). Set SKIP_OSX_SIGN=1 to build an unsigned app locally
-    // (open it via right-click → Open to get past Gatekeeper).
+    // keychain). Set SKIP_OSX_SIGN=1 to build without it: the postPackage
+    // hook then signs the app ad hoc. A downloaded copy still needs "Open
+    // Anyway" in System Settings, since it isn't notarized.
     osxSign: process.env.SKIP_OSX_SIGN
       ? undefined
       : {
@@ -415,6 +416,26 @@ export default {
           path.join(__dirname, '..', '..', '..', 'node_modules'),
           path.join(__dirname, 'node_modules')
         );
+      }
+    },
+    // An unsigned build keeps Electron's stock ad-hoc signature, which
+    // packaging invalidates (it rewrites Info.plist and flips fuses). macOS
+    // then calls a downloaded copy "damaged", so sign the result ad hoc.
+    postPackage: async (_, { platform, outputPaths }) => {
+      if (platform !== 'darwin' || !process.env.SKIP_OSX_SIGN) {
+        return;
+      }
+      for (const outputPath of outputPaths) {
+        const app = path.join(outputPath, `${productName}.app`);
+        for (const args of [
+          ['--force', '--deep', '--sign', '-', app],
+          ['--verify', '--deep', '--strict', app],
+        ]) {
+          const result = cp.spawnSync('codesign', args, { stdio: 'inherit' });
+          if (result.status !== 0) {
+            throw new Error(`codesign ${args.join(' ')} failed`);
+          }
+        }
       }
     },
     generateAssets: async (_, platform, arch) => {

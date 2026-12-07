@@ -92,10 +92,10 @@ yarn install
 
 #### Mac & Linux
 
-Note: you need to comment out `osxSign` and `osxNotarize` in `forge.config.mjs` to skip signing and notarizing the app.
+Without the Developer ID certificate, set `SKIP_OSX_SIGN=1`: the app is then signed ad hoc. It runs, but it isn't notarized, so a downloaded copy needs "Open Anyway" in System Settings → Privacy & Security.
 
 ```shell
-BUILD_TYPE=canary SKIP_WEB_BUILD=1 HOIST_NODE_MODULES=1 yarn notesgraph @notesgraph/electron make
+BUILD_TYPE=canary SKIP_WEB_BUILD=1 HOIST_NODE_MODULES=1 SKIP_OSX_SIGN=1 yarn notesgraph @notesgraph/electron make
 ```
 
 #### Windows
