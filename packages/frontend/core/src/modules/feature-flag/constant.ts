@@ -527,6 +527,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_sidebar_sessions: {
+    commit: 'cdae45785c0fd97c42de1dd6029f8f12d65b98fa',
+    category: 'notesgraph',
+    displayName: 'Sessions in the sidebar',
+    description:
+      'A Sessions section in the sidebar, closed until opened, lists the agent runs and terminal sessions going now; each opens on the Agents page. Its + starts a new one: a terminal session or an agent run, in a project (a repo folder registered on a machine) and on the machine picked.',
+    configurable: true,
+    defaultState: true,
+  },
   enable_verify_buttons: {
     commit: 'ae10a4cf03ecbae78ca38c80755d73ab1155a5ec',
     category: 'notesgraph',

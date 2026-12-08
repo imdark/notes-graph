@@ -29,6 +29,13 @@ export interface TerminalSession {
   harness: TerminalHarness;
   /** A harness conversation to pick up again, when the device has one. */
   resume: string | null;
+  /**
+   * The folder device the session was opened in, and that folder's path on
+   * the machine, where the harness starts; null starts it in the device's
+   * own folder.
+   */
+  folderKey: string | null;
+  cwd: string | null;
   userId: string;
   cols: number;
   rows: number;
@@ -58,6 +65,31 @@ export const parseHarness = (value: unknown): TerminalHarness => {
   );
 };
 
+/**
+ * The folder a session asked to start in: a folder device registered on the
+ * machine the session opens on. The path comes from the registry, never from
+ * the viewer, so a browser can't point a harness at a folder of its choosing.
+ */
+export function terminalFolder(
+  folder: {
+    key: string;
+    kind: string;
+    parentKey: string | null;
+    path: string | null;
+  } | null,
+  deviceKey: string
+): { key: string; path: string } {
+  if (
+    !folder ||
+    folder.kind !== 'folder' ||
+    folder.parentKey !== deviceKey ||
+    !folder.path
+  ) {
+    throw new BadRequest('That folder is not registered on this device.');
+  }
+  return { key: folder.key, path: folder.path };
+}
+
 /** Opaque id a harness resumes by: kept to a shell-safe alphabet. */
 export const parseResume = (value: unknown): string | null => {
   if (value === undefined || value === null || value === '') return null;
@@ -85,6 +117,8 @@ export class TerminalSessionService {
     userId: string;
     harness: unknown;
     resume?: unknown;
+    /** A folder registered on the device; the gateway reads it from there. */
+    folder?: { key: string; path: string } | null;
     cols?: unknown;
     rows?: unknown;
   }): TerminalSession {
@@ -103,6 +137,8 @@ export class TerminalSessionService {
       deviceKey: input.deviceKey,
       harness: parseHarness(input.harness),
       resume: parseResume(input.resume),
+      folderKey: input.folder?.key ?? null,
+      cwd: input.folder?.path ?? null,
       userId: input.userId,
       cols: clampSize(input.cols, 120),
       rows: clampSize(input.rows, 32),

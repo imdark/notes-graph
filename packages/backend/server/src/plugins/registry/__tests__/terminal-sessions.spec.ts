@@ -4,6 +4,7 @@ import {
   parseHarness,
   parseResume,
   SCROLLBACK_LIMIT,
+  terminalFolder,
   TerminalSessionService,
 } from '../terminal-sessions';
 
@@ -19,6 +20,29 @@ test('resume ids stay shell-safe', t => {
   t.is(parseResume(undefined), null);
   t.is(parseResume('abc-123_x.y'), 'abc-123_x.y');
   t.throws(() => parseResume('a; b'));
+});
+
+test('a session starts in a folder registered on its device, or in none', t => {
+  const folder = { key: 'repo', kind: 'folder', parentKey: 'box', path: '/r' };
+  t.deepEqual(terminalFolder(folder, 'box'), { key: 'repo', path: '/r' });
+  t.throws(() => terminalFolder(null, 'box'));
+  t.throws(() => terminalFolder(folder, 'other-box'));
+  t.throws(() => terminalFolder({ ...folder, kind: 'machine' }, 'box'));
+  t.throws(() => terminalFolder({ ...folder, path: null }, 'box'));
+
+  const s = new TerminalSessionService();
+  const plain = open(s);
+  t.is(plain.cwd, null);
+  t.is(plain.folderKey, null);
+  const inFolder = s.open({
+    workspaceId: 'w',
+    deviceKey: 'box',
+    userId: 'u',
+    harness: 'claude',
+    folder: terminalFolder(folder, 'box'),
+  });
+  t.is(inFolder.cwd, '/r');
+  t.is(inFolder.folderKey, 'repo');
 });
 
 test('a session starts waiting and runs on first output', t => {

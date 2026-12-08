@@ -9,6 +9,7 @@ export {
 } from './sections/notes/doc-node-context';
 export { NavigationPanelOrganize } from './sections/organize';
 export { NavigationPanelProjects } from './sections/projects';
+export { NavigationPanelSessions } from './sections/sessions';
 export { NavigationPanelTags } from './sections/tags';
 export { NavigationPanelVirtualViews } from './sections/virtual-views';
 export { NavigationPanelTreeRoot } from './tree';
