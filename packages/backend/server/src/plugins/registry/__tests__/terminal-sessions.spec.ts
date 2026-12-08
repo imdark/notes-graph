@@ -139,3 +139,23 @@ test('a device holds a limited number of live sessions', t => {
   for (let i = 0; i < 8; i++) open(s);
   t.throws(() => open(s));
 });
+
+test('a session can be opened with a name and a model', t => {
+  const s = new TerminalSessionService();
+  const named = s.open({
+    workspaceId: 'w',
+    deviceKey: 'box',
+    userId: 'u',
+    harness: 'claude',
+    title: '  Release\tnotes  ',
+    model: 'haiku',
+  });
+  t.is(named.name, 'Release notes');
+  t.is(named.model, 'haiku');
+  const plain = open(s);
+  t.is(plain.name, null);
+  t.is(plain.model, null);
+  // A model is one command-line argument, and a shell takes none.
+  t.throws(() => s.open({ ...named, harness: 'claude', model: 'haiku; rm' }));
+  t.is(s.open({ ...named, harness: 'shell', model: 'haiku' }).model, null);
+});

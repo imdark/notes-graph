@@ -20,6 +20,7 @@ import { PermissionAccess } from '../../core/permission';
 import { Models } from '../../models';
 import { parseJobKinds } from '../../models/registry-job';
 import { PushPolicySchema } from '../../models/user-settings';
+import { AiSessionService } from './ai-sessions';
 import { RegistryHealthService } from './health';
 import { automationOfToken, RegistryJobService } from './jobs';
 import { type AgentSettings, MonitoringAgentService } from './monitoring-agent';
@@ -48,7 +49,8 @@ export class RegistryController {
     private readonly health: RegistryHealthService,
     private readonly monitoringAgent: MonitoringAgentService,
     private readonly config: Config,
-    private readonly skillNotes: SkillNoteService
+    private readonly skillNotes: SkillNoteService,
+    private readonly aiSessions: AiSessionService
   ) {}
 
   private assertEnabled() {
@@ -282,6 +284,40 @@ export class RegistryController {
       throw new NotFoundException(`No device '${key}' in this workspace`);
     }
     return { device };
+  }
+
+  // ── `wf ai` sessions ───────────────────────────────────────────────────
+  //
+  // Sessions people start in their own terminals. `wf` reports each while it
+  // runs, so the app's Sessions list shows them beside the ones it started.
+
+  @Get('/workspaces/:workspaceId/ai-sessions')
+  async listAiSessions(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string
+  ) {
+    this.assertEnabled();
+    await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
+    return { sessions: this.aiSessions.list(workspaceId) };
+  }
+
+  /**
+   * `wf ai` says a session is running (again every half minute) or, with
+   * `ended`, that it is over. Settings update, as for a device's status: it
+   * writes what the workspace sees on its machines.
+   */
+  @Post('/workspaces/:workspaceId/ai-sessions')
+  async reportAiSession(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Body() body: Record<string, unknown>
+  ) {
+    this.assertEnabled();
+    await this.ac
+      .user(user.id)
+      .workspace(workspaceId)
+      .assert('Workspace.Settings.Update');
+    return { session: this.aiSessions.report(workspaceId, body ?? {}) };
   }
 
   // ── health checks ──────────────────────────────────────────────────────

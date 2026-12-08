@@ -10,6 +10,7 @@ import { WorkspaceModule } from '../../core/workspaces';
 import { IndexerModule } from '../indexer';
 import { AgentMemoryService } from './agent-memory';
 import { AgentRules } from './agent-rules';
+import { AiSessionService } from './ai-sessions';
 import { CheckpointCronJobs } from './checkpoint-cron';
 import { RegistryController } from './controller';
 import { RegistryHealthService } from './health';
@@ -22,6 +23,7 @@ import { ReleaseController } from './releases/controller';
 import { ReleaseCronJobs } from './releases/cron';
 import { ReleaseService } from './releases/service';
 import { RegistryService } from './service';
+import { SessionNumbers } from './session-numbers';
 import { RegistryJobShareController, RegistryJobShareService } from './share';
 import { SkillNoteService } from './skill-notes';
 import { JobTaskClaims } from './task-claims';
@@ -55,6 +57,8 @@ import { TerminalSessionService } from './terminal-sessions';
     AgentRules,
     SkillNoteService,
     JobGates,
+    SessionNumbers,
+    AiSessionService,
     TerminalSessionService,
     TerminalGateway,
     ReleaseService,

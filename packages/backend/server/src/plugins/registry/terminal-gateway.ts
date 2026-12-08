@@ -134,6 +134,9 @@ export class TerminalGateway implements OnGatewayDisconnect {
       deviceKey: string;
       harness: string;
       resume?: string;
+      /** What to call the session, and the model to start the harness on. */
+      title?: string;
+      model?: string;
       /** A folder device on `deviceKey` to start the harness in. */
       folderKey?: string;
       cols?: number;

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 
 import { BadRequest } from '../../base';
+import { SessionNumbers } from './session-numbers';
 
 /** Harnesses a device is asked to run, each launched through `wf`. */
 export const TERMINAL_HARNESSES = [
@@ -42,6 +43,12 @@ export interface TerminalSession {
    * then.
    */
   title: string | null;
+  /** What whoever opened it called it; null leaves the naming to `title`. */
+  name: string | null;
+  /** The model the harness was asked to start on; null is its own default. */
+  model: string | null;
+  /** What it goes by until it has a title or a name; see SessionNumbers. */
+  number: number;
   userId: string;
   cols: number;
   rows: number;
@@ -67,7 +74,7 @@ const MAX_TITLE_PENDING = 1024;
 const TITLE_SEQUENCE = /\x1b\](?:0|2);([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
 
 /** A title as a line of a list: no control characters, spinner or padding. */
-const cleanTitle = (raw: string): string | null => {
+export const cleanTitle = (raw: string): string | null => {
   const title = raw
     // eslint-disable-next-line no-control-regex
     .replace(/[\x00-\x1f\x7f]/g, ' ')
@@ -149,6 +156,22 @@ export function terminalFolder(
   return { key: folder.key, path: folder.path };
 }
 
+/**
+ * A model as a harness takes it on its command line: an alias ("haiku") or
+ * a full id, kept to an alphabet that is one argument and nothing else.
+ */
+export const parseModel = (value: unknown): string | null => {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || !/^[A-Za-z0-9._[\]-]{1,64}$/.test(value)) {
+    throw new BadRequest('model must be a model name');
+  }
+  return value;
+};
+
+/** The name someone gave a session when opening it. */
+export const parseName = (value: unknown): string | null =>
+  typeof value === 'string' ? cleanTitle(value) : null;
+
 /** Opaque id a harness resumes by: kept to a shell-safe alphabet. */
 export const parseResume = (value: unknown): string | null => {
   if (value === undefined || value === null || value === '') return null;
@@ -170,12 +193,19 @@ export const parseResume = (value: unknown): string | null => {
 export class TerminalSessionService {
   private readonly sessions = new Map<string, Stored>();
 
+  constructor(
+    private readonly numbers: SessionNumbers = new SessionNumbers()
+  ) {}
+
   open(input: {
     workspaceId: string;
     deviceKey: string;
     userId: string;
     harness: unknown;
     resume?: unknown;
+    /** What to call it, and the model to start the harness on. */
+    title?: unknown;
+    model?: unknown;
     /** A folder registered on the device; the gateway reads it from there. */
     folder?: { key: string; path: string } | null;
     cols?: unknown;
@@ -190,15 +220,24 @@ export class TerminalSessionService {
       );
     }
     const now = Date.now();
+    const id = randomUUID();
+    const harness = parseHarness(input.harness);
+    const resume = parseResume(input.resume);
+    // A shell has no model to start on.
+    const model = harness === 'shell' ? null : parseModel(input.model);
     const session: Stored = {
-      id: randomUUID(),
+      id,
       workspaceId: input.workspaceId,
       deviceKey: input.deviceKey,
-      harness: parseHarness(input.harness),
-      resume: parseResume(input.resume),
+      harness,
+      resume,
       folderKey: input.folder?.key ?? null,
       cwd: input.folder?.path ?? null,
       title: null,
+      name: parseName(input.title),
+      model,
+      // Taken last: nothing above can throw and leave a number held.
+      number: this.numbers.take(input.workspaceId, harness, id),
       userId: input.userId,
       cols: clampSize(input.cols, 120),
       rows: clampSize(input.rows, 32),
@@ -273,6 +312,7 @@ export class TerminalSessionService {
     const s = this.find(workspaceId, id);
     if (!s) return null;
     s.status = 'exited';
+    this.numbers.release(s.workspaceId, s.harness, s.id);
     s.exitCode = Number.isFinite(Number(code)) ? Number(code) : null;
     s.updatedAt = Date.now();
     return this.view(s);
@@ -294,7 +334,9 @@ export class TerminalSessionService {
 
   remove(workspaceId: string, id: string) {
     const s = this.find(workspaceId, id);
-    return s ? this.sessions.delete(id) : false;
+    if (!s) return false;
+    this.numbers.release(s.workspaceId, s.harness, s.id);
+    return this.sessions.delete(id);
   }
 
   private find(workspaceId: string, id: string) {
