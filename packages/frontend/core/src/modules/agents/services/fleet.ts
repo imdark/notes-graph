@@ -39,6 +39,8 @@ export interface RegistryDevice {
   user: string;
   parentKey: string | null;
   path: string | null;
+  /** The repo a folder is a checkout of, when it was registered with one. */
+  repo?: string | null;
   recipe: string;
   channel: string;
   agentTarget: boolean;

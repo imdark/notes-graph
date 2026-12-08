@@ -18,6 +18,12 @@ export interface TerminalSessionInfo {
   deviceKey: string;
   harness: TerminalHarnessId;
   resume: string | null;
+  /**
+   * The folder device it was opened in and that folder's path; null or
+   * absent (an older server) when it started in the device's own folder.
+   */
+  folderKey?: string | null;
+  cwd?: string | null;
   status: 'starting' | 'running' | 'exited';
   exitCode: number | null;
   createdAt: number;
@@ -278,19 +284,78 @@ export class TerminalService extends Service {
     };
   }
 
-  async open(input: {
+  /**
+   * The workspace's sessions and the devices ready to start one, current
+   * while something {@link follow}s them.
+   */
+  readonly sessions$ = new LiveData<TerminalSessionInfo[]>([]);
+  readonly devices$ = new LiveData<string[]>([]);
+  private followers = 0;
+  private stopFollowing: (() => void) | null = null;
+
+  /**
+   * The session the terminal view should show: one started or picked
+   * somewhere without a screen of its own (the sidebar). The view attaches
+   * to it and clears this.
+   */
+  readonly wanted$ = new LiveData<TerminalSessionInfo | null>(null);
+
+  /** Keep {@link sessions$} and {@link devices$} current until called off. */
+  follow(): () => void {
+    if (this.followers++ === 0 && this.hasServer) {
+      const show = (res: {
+        sessions: TerminalSessionInfo[];
+        devices: string[];
+      }) => {
+        this.sessions$.setValue(res.sessions);
+        this.devices$.setValue(res.devices);
+      };
+      // Listing subscribes: the server pushes every change after that.
+      const relist = () => {
+        this.list()
+          .then(show)
+          .catch(() => {});
+      };
+      try {
+        this.stopFollowing = this.watch(show, relist);
+        relist();
+      } catch {
+        // No workspace open: nothing to list.
+      }
+    }
+    let stopped = false;
+    return () => {
+      if (stopped) return;
+      stopped = true;
+      if (--this.followers === 0) {
+        this.stopFollowing?.();
+        this.stopFollowing = null;
+      }
+    };
+  }
+
+  /**
+   * Start a session on a device, in one of its registered folders when
+   * `folderKey` names one, without watching it: see {@link attach}.
+   */
+  async start(input: {
     deviceKey: string;
     harness: TerminalHarnessId;
+    folderKey?: string;
     resume?: string;
     cols?: number;
     rows?: number;
-  }) {
+  }): Promise<TerminalSessionInfo> {
     const { session } = await emit<{ session: TerminalSessionInfo }>(
       this.getSocket(),
       'terminal:open',
       { workspaceId: this.workspaceId, ...input }
     );
-    return this.connect(session);
+    return session;
+  }
+
+  async open(input: Parameters<TerminalService['start']>[0]) {
+    return this.connect(await this.start(input));
   }
 
   /** Watch a session that is already running (a resume after a reload). */
@@ -314,6 +379,8 @@ export class TerminalService extends Service {
   override dispose() {
     this.connections.forEach(c => c.detach());
     this.connections.clear();
+    this.stopFollowing?.();
+    this.stopFollowing = null;
     this.socket?.disconnect();
     this.socket = null;
     super.dispose();

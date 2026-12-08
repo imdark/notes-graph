@@ -60,6 +60,7 @@ import {
   NavigationPanelMigrationFavorites,
   NavigationPanelNotes,
   NavigationPanelProjects,
+  NavigationPanelSessions,
   NavigationPanelTags,
   NavigationPanelVirtualViews,
 } from '../../desktop/components/navigation-panel';
@@ -428,6 +429,9 @@ export const RootAppSidebar = memo((): ReactElement => {
   const showProjects = useLiveData(appSidebar.showProjects$);
   const showOperations = useLiveData(appSidebar.showOperations$);
   const hiddenButtons = useLiveData(appSidebar.hiddenButtons$);
+  const showSessions = useLiveData(
+    useService(FeatureFlagService).flags.enable_sidebar_sessions.$
+  );
   const shown = (button: SidebarButton) => !hiddenButtons.includes(button);
   const operationsButtons = (
     <>
@@ -568,6 +572,7 @@ export const RootAppSidebar = memo((): ReactElement => {
         )}
       </SidebarContainer>
       <SidebarScrollableContainer>
+        {showSessions && shown('agents') && <NavigationPanelSessions />}
         {showNotes && <NavigationPanelNotes />}
         {showFavorites && <NavigationPanelFavorites />}
         {showFavorites && <NavigationPanelMigrationFavorites />}

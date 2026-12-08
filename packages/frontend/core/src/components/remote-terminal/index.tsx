@@ -22,7 +22,7 @@ const harnessName = (id: string) =>
   TERMINAL_HARNESSES.find(h => h.id === id)?.name ?? id;
 
 const sessionLabel = (s: TerminalSessionInfo) =>
-  `${harnessName(s.harness)} · ${s.deviceKey}${s.status === 'exited' ? ' (ended)' : ''}`;
+  `${harnessName(s.harness)} · ${s.folderKey ?? s.deviceKey}${s.status === 'exited' ? ' (ended)' : ''}`;
 
 /** The screen of one session; keys typed while it is focused go to it. */
 const TerminalScreenView = ({
@@ -313,6 +313,28 @@ export const RemoteTerminal = ({
   const resume = (session: TerminalSessionInfo) =>
     run(async () => setConnection(await terminals.attach(session)));
 
+  // A session started or picked in the sidebar: show it, and bring this
+  // view into sight, since it sits below the fold of its page.
+  const wanted = useLiveData(terminals.wanted$);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    if (fixedDevice && wanted.deviceKey !== fixedDevice) return;
+    terminals.wanted$.setValue(null);
+    setBusy(true);
+    terminals
+      .attach(wanted)
+      .then(
+        connection => {
+          setConnection(connection);
+          setError(null);
+        },
+        e => setError(e instanceof Error ? e.message : String(e))
+      )
+      .finally(() => setBusy(false));
+    root.current?.scrollIntoView({ block: 'start' });
+  }, [wanted, fixedDevice, terminals]);
+
   const session = useLiveData(connection?.session$ ?? EMPTY_SESSION$);
   const connected = useLiveData(connection?.connected$ ?? NOT_CONNECTED$);
 
@@ -325,7 +347,7 @@ export const RemoteTerminal = ({
   }
 
   return (
-    <div className={styles.root} data-testid="remote-terminal">
+    <div className={styles.root} data-testid="remote-terminal" ref={root}>
       <div className={styles.bar}>
         {fixedDevice ? (
           <span>{fixedDevice}</span>

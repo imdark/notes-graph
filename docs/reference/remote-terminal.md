@@ -30,10 +30,16 @@ device can offer the harness's own conversation again with `resume`.
 Acks are `{ data }` or `{ error: { message } }`.
 
 Viewer → server: `terminal:list {workspaceId, deviceKey?}`,
-`terminal:open {workspaceId, deviceKey, harness, resume?, cols?, rows?}`,
+`terminal:open {workspaceId, deviceKey, harness, folderKey?, resume?, cols?, rows?}`,
 `terminal:attach {workspaceId, sessionId, since?}` (returns
 `{session, data, from}`), `terminal:detach`, `terminal:input {…, data}`,
 `terminal:resize {…, cols, rows}`, `terminal:close`.
+
+`folderKey` names a folder device registered on `deviceKey`: the session
+carries that folder's registered path as `cwd` and the harness starts there
+(`wf` refuses a path that isn't on the machine). Without it the harness
+starts in the folder `wf terminal serve --cwd` was given. The sidebar's
+Sessions section opens sessions this way, one project folder per machine.
 
 Server → viewer: `terminal:output {sessionId, data, offset}`,
 `terminal:status {session}`, `terminal:exit {sessionId, code}`, and, to

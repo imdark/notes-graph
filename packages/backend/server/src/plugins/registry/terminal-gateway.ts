@@ -13,7 +13,8 @@ import type { Server, Socket } from 'socket.io';
 import { BadRequest, Config, GatewayErrorWrapper } from '../../base';
 import { CurrentUser } from '../../core/auth';
 import { PermissionAccess } from '../../core/permission';
-import { TerminalSessionService } from './terminal-sessions';
+import { RegistryService } from './service';
+import { terminalFolder, TerminalSessionService } from './terminal-sessions';
 
 const SubscribeMessage = (event: string) =>
   applyDecorators(GatewayErrorWrapper(event), RawSubscribeMessage(event));
@@ -60,6 +61,7 @@ export class TerminalGateway implements OnGatewayDisconnect {
 
   constructor(
     private readonly sessions: TerminalSessionService,
+    private readonly registry: RegistryService,
     private readonly ac: PermissionAccess,
     private readonly config: Config
   ) {}
@@ -132,6 +134,8 @@ export class TerminalGateway implements OnGatewayDisconnect {
       deviceKey: string;
       harness: string;
       resume?: string;
+      /** A folder device on `deviceKey` to start the harness in. */
+      folderKey?: string;
       cols?: number;
       rows?: number;
     }
@@ -145,7 +149,13 @@ export class TerminalGateway implements OnGatewayDisconnect {
         'That device is not connected. Run `wf terminal serve` on it.'
       );
     }
-    const session = this.sessions.open({ ...body, userId: user.id });
+    const folder = body.folderKey
+      ? terminalFolder(
+          await this.registry.get(body.workspaceId, String(body.folderKey)),
+          body.deviceKey
+        )
+      : null;
+    const session = this.sessions.open({ ...body, folder, userId: user.id });
     await client.join(viewerRoom(session.workspaceId, session.id));
     this.server
       .to(deviceRoom(session.workspaceId, session.deviceKey))

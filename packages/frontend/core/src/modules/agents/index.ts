@@ -284,6 +284,7 @@ export {
   configureTerminalSocketAuth,
   TERMINAL_HARNESSES,
   type TerminalConnection,
+  type TerminalHarnessId,
   TerminalService,
   type TerminalSessionInfo,
 } from './services/terminal';
@@ -338,6 +339,7 @@ import { AgentFileToolsService } from './services/file-tools';
 import { FixTaskService } from './services/fix-task';
 import { FleetService } from './services/fleet';
 import { MonitorsService } from './services/monitors';
+import { NewSessionService } from './services/new-session';
 import { RemoteAgentRunnerService } from './services/remote-runner';
 import { ResearchToolsService } from './services/research-tools';
 import { RunReviewService } from './services/run-review';
@@ -388,6 +390,11 @@ export function configureAgentsModule(framework: Framework) {
       AgentsService,
       AgentRunSessionService,
     ])
+    .service(NewSessionService, [
+      DocsService,
+      AgentsService,
+      AgentRunSessionService,
+    ])
     .service(RunReviewService, [
       DocsService,
       AgentsService,
@@ -432,6 +439,22 @@ export {
   type HealthFailure,
   type StartedFix,
 } from './services/fix-task';
+export {
+  currentSessions,
+  NewSessionService,
+  SESSION_AGENT_NAME,
+  sessionAgents,
+  sessionBlocker,
+  sessionDeviceKey,
+  type SessionFolder,
+  type SessionKind,
+  type SessionMachine,
+  sessionMachines,
+  type SessionProject,
+  sessionProjects,
+  type SessionRow,
+  SESSIONS_DOC_TITLE,
+} from './services/new-session';
 export {
   RUN_REVIEW_DAYS,
   RUN_REVIEW_TEMPLATE,
