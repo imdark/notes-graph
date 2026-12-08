@@ -62,7 +62,8 @@ interface ClipperRequest {
   filing?: ClipFiling;
 }
 type ClipperAnswer =
-  | { ok: true; targets?: ClipTargets }
+  // `parentId`: the note a `file` request asked for by title.
+  | { ok: true; targets?: ClipTargets; parentId?: string }
   | { ok: false; error: string };
 
 // The clipper repeats a request until it is answered, each time with a new
@@ -217,12 +218,12 @@ export const Component = () => {
         );
         return { ok: true, targets };
       }
-      await importClipperService.fileClippedDoc(
+      const { parentId } = await importClipperService.fileClippedDoc(
         request.workspace,
         request.docId,
         request.filing ?? {}
       );
-      return { ok: true };
+      return { ok: true, parentId };
     };
     for (const request of waitingRequests.splice(0)) startRequest(request);
     return () => {

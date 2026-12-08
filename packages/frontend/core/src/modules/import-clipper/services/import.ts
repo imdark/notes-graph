@@ -89,6 +89,11 @@ export interface ClipTargets {
  */
 export interface ClipFiling {
   parentId?: string | null;
+  /**
+   * In place of `parentId`: the title of a note to file the clip under, made
+   * if no note has it.
+   */
+  newParentTitle?: string;
   /** The parent an earlier choice for this clip linked it under. */
   previousParentId?: string | null;
   projectId?: string | null;
@@ -230,15 +235,42 @@ export class ImportClipperService extends Service {
     });
   }
 
-  /** Links a clipped note under a parent note and puts it in a project. */
+  /**
+   * Links a clipped note under a parent note and puts it in a project.
+   * Resolves with the parent's id when it was asked for by title.
+   */
   async fileClippedDoc(
     workspaceMetadata: WorkspaceMetadata,
     docId: string,
     filing: ClipFiling
-  ) {
-    await this.withClippedDoc(workspaceMetadata, docId, async workspace => {
+  ): Promise<{ parentId?: string }> {
+    return this.withClippedDoc(workspaceMetadata, docId, async workspace => {
       const docsService = workspace.scope.get(DocsService);
-      const { parentId, previousParentId, projectId } = filing;
+      const { previousParentId, projectId } = filing;
+      let parentId = filing.parentId;
+      const newParentTitle = filing.newParentTitle?.trim();
+      if (newParentTitle) {
+        // A note that has the title is used: the clipper asks again when an
+        // answer is lost, and the same choice must not make a second note.
+        const wanted = newParentTitle.toLowerCase();
+        const existing = docsService.list.docs$.value.find(
+          record =>
+            record.id !== docId &&
+            !record.trash$.value &&
+            record.title$.value.trim().toLowerCase() === wanted
+        );
+        if (existing) {
+          parentId = existing.id;
+        } else {
+          parentId = docsService.createDoc({
+            title: newParentTitle,
+            primaryMode: 'page',
+          }).id;
+          // The root doc lists the new note.
+          workspace.engine.doc.addPriority(workspace.id, 100);
+          await workspace.engine.doc.waitForSynced(workspace.id);
+        }
+      }
       if (parentId !== undefined) {
         const changed: string[] = [];
         if (previousParentId && previousParentId !== parentId) {
@@ -271,6 +303,7 @@ export class ImportClipperService extends Service {
           }
         }
       }
+      return newParentTitle && parentId ? { parentId } : {};
     });
   }
 

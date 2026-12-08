@@ -677,7 +677,8 @@ let filings = Promise.resolve();
 
 /**
  * Files a clip's note. `choice` holds `parentId` and/or `projectId`, each a
- * note or project id, or null for none.
+ * note or project id, or null for none. `newParentTitle` set means a parent
+ * of that title, which the app makes if no note has it.
  */
 function fileClip(clipId, choice) {
   const filed = filings.then(() => fileClipNow(clipId, choice));
@@ -696,7 +697,11 @@ async function fileClipNow(clipId, choice) {
   // "None" goes to the app as '': a null inside a script's arguments doesn't
   // arrive, and a field left out means "keep what the note has".
   const filing = {};
-  if ('parentId' in choice && choice.parentId !== clip.parentId) {
+  if (choice.newParentTitle) {
+    // The app makes the note and answers with its id.
+    filing.newParentTitle = choice.newParentTitle;
+    if (clip.parentId) filing.previousParentId = clip.parentId;
+  } else if ('parentId' in choice && choice.parentId !== clip.parentId) {
     filing.parentId = choice.parentId || '';
     if (clip.parentId) filing.previousParentId = clip.parentId;
   }
@@ -714,11 +719,44 @@ async function fileClipNow(clipId, choice) {
       error: String(err && err.message ? err.message : err),
     };
   }
+  if (answer && answer.ok && filing.newParentTitle && !answer.parentId) {
+    // An app from before it could make the parent answers without one.
+    answer = {
+      ok: false,
+      error: 'Update NotesGraph to create a parent note from here.',
+    };
+  }
   if (answer && answer.ok) {
     const saved = { filing: 'saved' };
     if ('parentId' in filing) saved.parentId = filing.parentId || null;
     if ('projectId' in filing) saved.projectId = filing.projectId || null;
-    await updateClip(clipId, saved);
+    if (!filing.newParentTitle) {
+      await updateClip(clipId, saved);
+      return;
+    }
+    // The new note joins the lists, where the popup finds its title.
+    const made = { id: answer.parentId, title: filing.newParentTitle };
+    const withMade = parents => [
+      made,
+      ...parents.filter(parent => parent.id !== made.id),
+    ];
+    saved.parentId = made.id;
+    await updateClip(clipId, c => ({
+      ...saved,
+      targets: c.targets && {
+        ...c.targets,
+        parents: withMade(c.targets.parents),
+      },
+    }));
+    const { targetsCache } = await chrome.storage.local.get('targetsCache');
+    if (targetsCache && targetsCache.appBase === clip.appBase) {
+      await chrome.storage.local.set({
+        targetsCache: {
+          ...targetsCache,
+          parents: withMade(targetsCache.parents),
+        },
+      });
+    }
   } else {
     await updateClip(clipId, {
       filing: 'failed',

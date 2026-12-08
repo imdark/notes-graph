@@ -434,6 +434,7 @@ console.log('facebook title smoke test: PASS');
 {
   const {
     filterParents,
+    newParentTitle,
     clipStatus,
     filingStatus,
     noteUrl,
@@ -458,6 +459,19 @@ console.log('facebook title smoke test: PASS');
   assert.deepStrictEqual(ids('NETWORK sec'), ['b'], 'every word, any case');
   assert.deepStrictEqual(ids('ecip'), ['c'], 'inside a word');
   assert.deepStrictEqual(ids('zzz'), [], 'no match');
+
+  // The note the picker offers to make.
+  assert.strictEqual(
+    newParentTitle(parents, '  Travel   plans '),
+    'Travel plans'
+  );
+  assert.strictEqual(
+    newParentTitle(parents, 'net'),
+    'net',
+    'only part of a title'
+  );
+  assert.strictEqual(newParentTitle(parents, 'recipes'), '', 'a note has it');
+  assert.strictEqual(newParentTitle(parents, '  '), '', 'nothing typed');
 
   assert.match(clipStatus(null).text, /Creating the note/);
   assert.match(clipStatus({ phase: 'reading' }).text, /Note created/);

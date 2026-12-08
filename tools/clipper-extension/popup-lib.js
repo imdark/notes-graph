@@ -27,6 +27,25 @@ function filterParents(parents, query, limit) {
   return groups.flat().slice(0, limit);
 }
 
+/**
+ * The title of the note the picker offers to make for what was typed, or ''
+ * when nothing was typed or a note has that title already (in any case).
+ */
+function newParentTitle(parents, query) {
+  const title = String(query || '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (!title) return '';
+  const wanted = title.toLowerCase();
+  const taken = parents.some(
+    parent =>
+      String(parent.title || '')
+        .trim()
+        .toLowerCase() === wanted
+  );
+  return taken ? '' : title;
+}
+
 /** The status line for a clip: `{ text, cls }`, cls being '', 'ok' or 'err'. */
 function clipStatus(clip) {
   if (!clip) return { text: 'Creating the note…', cls: '' };
@@ -83,5 +102,11 @@ function filingStatus(clip) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { filterParents, clipStatus, filingStatus, noteUrl };
+  module.exports = {
+    filterParents,
+    newParentTitle,
+    clipStatus,
+    filingStatus,
+    noteUrl,
+  };
 }
