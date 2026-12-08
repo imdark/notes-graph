@@ -135,15 +135,26 @@ describe('what the Sessions section lists', () => {
         run('r3', { startedAt: 30 }),
       ],
       [
-        terminal('t1', { folderKey: 'mac-notes', createdAt: 20 }),
+        terminal('t1', {
+          folderKey: 'mac-notes',
+          title: 'Fix the flaky test',
+          createdAt: 20,
+        }),
         terminal('t2', { status: 'exited', createdAt: 60 }),
-        terminal('t3', { harness: 'shell', status: 'starting', createdAt: 40 }),
+        // Idle, a harness names its window after itself: not a title.
+        terminal('t3', {
+          harness: 'shell',
+          title: 'Shell',
+          status: 'starting',
+          createdAt: 40,
+        }),
       ]
     );
     expect(rows.map(row => [row.id, row.title, row.detail])).toEqual([
       ['terminal:t3', 'Shell', 'mac'],
       ['run:r3', 'Fix it', ''],
-      ['terminal:t1', 'Claude Code', 'mac-notes · mac'],
+      // Titled by its harness once it is on a task.
+      ['terminal:t1', 'Fix the flaky test', 'Claude Code · mac-notes'],
       ['run:r1', 'Fix the build', 'Fix it · mac'],
     ]);
   });

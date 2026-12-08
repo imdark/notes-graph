@@ -4,6 +4,7 @@ import {
   parseHarness,
   parseResume,
   SCROLLBACK_LIMIT,
+  takeTitle,
   terminalFolder,
   TerminalSessionService,
 } from '../terminal-sessions';
@@ -43,6 +44,43 @@ test('a session starts in a folder registered on its device, or in none', t => {
   });
   t.is(inFolder.cwd, '/r');
   t.is(inFolder.folderKey, 'repo');
+});
+
+test('a session is titled by what its harness calls the window', t => {
+  const ESC = '\x1b';
+  const BEL = '\x07';
+  t.deepEqual(takeTitle('', `hi${ESC}]0;✳ Fix the flaky test${BEL}more`), {
+    title: 'Fix the flaky test',
+    pending: '',
+  });
+  // OSC 2, ended by ESC \\; the last title in a piece wins.
+  t.is(takeTitle('', `${ESC}]2;one${ESC}\\${ESC}]0;two${BEL}`).title, 'two');
+  // Colour and cursor sequences are not titles.
+  t.deepEqual(takeTitle('', `${ESC}[31mred${ESC}[0m`), {
+    title: null,
+    pending: '',
+  });
+  // Cut anywhere, a title is read once the rest arrives.
+  const whole = `a${ESC}]0;Review the  release\tplan${ESC}\\b`;
+  for (let cut = 1; cut < whole.length; cut++) {
+    const first = takeTitle('', whole.slice(0, cut));
+    const second = takeTitle(first.pending, whole.slice(cut));
+    t.is(first.title ?? second.title, 'Review the release plan', `cut ${cut}`);
+  }
+  t.is(takeTitle('', `${ESC}]0;${'x'.repeat(300)}${BEL}`).title?.length, 80);
+  // Nothing but decoration keeps the title it had.
+  t.is(takeTitle('', `${ESC}]0; ⠂ ${BEL}`).title, null);
+
+  const s = new TerminalSessionService();
+  const { id } = open(s);
+  t.is(s.get('w', id)?.title, null);
+  s.append('w', id, `${ESC}]0;Claude`);
+  t.is(s.get('w', id)?.title, null);
+  s.append('w', id, ` Code${BEL}`);
+  t.is(s.get('w', id)?.title, 'Claude Code');
+  s.append('w', id, 'plain output');
+  t.is(s.get('w', id)?.title, 'Claude Code');
+  t.false('titlePending' in (s.get('w', id) ?? {}));
 });
 
 test('a session starts waiting and runs on first output', t => {

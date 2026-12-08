@@ -36,6 +36,12 @@ export interface TerminalSession {
    */
   folderKey: string | null;
   cwd: string | null;
+  /**
+   * What the harness last called its window (see takeTitle): Claude Code
+   * and the like name it after the task once they are on one. Null until
+   * then.
+   */
+  title: string | null;
   userId: string;
   cols: number;
   rows: number;
@@ -49,6 +55,59 @@ export interface TerminalSession {
 
 interface Stored extends TerminalSession {
   scrollback: string;
+  /** The start of a title the last output ended in the middle of. */
+  titlePending: string;
+}
+
+const MAX_TITLE = 80;
+/** Longer than any title worth keeping; an unfinished one past it is dropped. */
+const MAX_TITLE_PENDING = 1024;
+// OSC 0 (icon and title) and OSC 2 (title), ended by BEL or ESC \.
+// eslint-disable-next-line no-control-regex
+const TITLE_SEQUENCE = /\x1b\](?:0|2);([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
+
+/** A title as a line of a list: no control characters, spinner or padding. */
+const cleanTitle = (raw: string): string | null => {
+  const title = raw
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x1f\x7f]/g, ' ')
+    // Harnesses lead with a status glyph that changes as they work.
+    .replace(/^[^\p{L}\p{N}]+/u, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return title ? title.slice(0, MAX_TITLE) : null;
+};
+
+/**
+ * The window title in a session's output, the way a terminal reads it: the
+ * last "set title" escape sequence. Output arrives in pieces, so a sequence
+ * cut off at the end of one is carried in `pending` to the next. `title` is
+ * null when this piece set none.
+ */
+export function takeTitle(
+  pending: string,
+  data: string
+): { title: string | null; pending: string } {
+  const text = pending + data;
+  let title: string | null = null;
+  let end = 0;
+  for (const match of text.matchAll(TITLE_SEQUENCE)) {
+    title = cleanTitle(match[1]) ?? title;
+    end = match.index + match[0].length;
+  }
+  // A sequence begun and not ended yet (its ESC \\ may itself be cut in
+  // two), or a last ESC that may begin one.
+  const rest = text.slice(end);
+  const open = rest.lastIndexOf('\x1b]');
+  const tail = open === -1 ? '' : rest.slice(open);
+  if (
+    // eslint-disable-next-line no-control-regex
+    /^\x1b\](?:0|2)?;?[^\x07\x1b]*\x1b?$/.test(tail) &&
+    tail.length <= MAX_TITLE_PENDING
+  ) {
+    return { title, pending: tail };
+  }
+  return { title, pending: rest.endsWith('\x1b') ? '\x1b' : '' };
 }
 
 const clampSize = (value: unknown, fallback: number) => {
@@ -139,6 +198,7 @@ export class TerminalSessionService {
       resume: parseResume(input.resume),
       folderKey: input.folder?.key ?? null,
       cwd: input.folder?.path ?? null,
+      title: null,
       userId: input.userId,
       cols: clampSize(input.cols, 120),
       rows: clampSize(input.rows, 32),
@@ -148,6 +208,7 @@ export class TerminalSessionService {
       updatedAt: now,
       length: 0,
       scrollback: '',
+      titlePending: '',
     };
     this.sessions.set(session.id, session);
     return this.view(session);
@@ -192,6 +253,9 @@ export class TerminalSessionService {
     if (s.scrollback.length > SCROLLBACK_LIMIT) {
       s.scrollback = s.scrollback.slice(-SCROLLBACK_LIMIT);
     }
+    const taken = takeTitle(s.titlePending, data);
+    s.titlePending = taken.pending;
+    if (taken.title) s.title = taken.title;
     s.status = s.status === 'starting' ? 'running' : s.status;
     s.updatedAt = Date.now();
     return this.view(s);
@@ -238,7 +302,11 @@ export class TerminalSessionService {
     return s && s.workspaceId === workspaceId ? s : undefined;
   }
 
-  private view({ scrollback: _, ...session }: Stored): TerminalSession {
+  private view({
+    scrollback: _,
+    titlePending: __,
+    ...session
+  }: Stored): TerminalSession {
     return { ...session };
   }
 }

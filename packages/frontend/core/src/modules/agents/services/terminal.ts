@@ -24,6 +24,11 @@ export interface TerminalSessionInfo {
    */
   folderKey?: string | null;
   cwd?: string | null;
+  /**
+   * What the harness last called its window: Claude Code and the like name
+   * it after the task once they are on one. Null or absent until then.
+   */
+  title?: string | null;
   status: 'starting' | 'running' | 'exited';
   exitCode: number | null;
   createdAt: number;

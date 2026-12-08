@@ -4,6 +4,7 @@ import {
   type TerminalConnection,
   TerminalService,
   type TerminalSessionInfo,
+  terminalTitle,
 } from '@notesgraph/core/modules/agents';
 import { LiveData, useLiveData, useService } from '@notesgraph/infra';
 import {
@@ -22,7 +23,7 @@ const harnessName = (id: string) =>
   TERMINAL_HARNESSES.find(h => h.id === id)?.name ?? id;
 
 const sessionLabel = (s: TerminalSessionInfo) =>
-  `${harnessName(s.harness)} · ${s.folderKey ?? s.deviceKey}${s.status === 'exited' ? ' (ended)' : ''}`;
+  `${terminalTitle(s) ?? harnessName(s.harness)} · ${s.folderKey ?? s.deviceKey}${s.status === 'exited' ? ' (ended)' : ''}`;
 
 /** The screen of one session; keys typed while it is focused go to it. */
 const TerminalScreenView = ({

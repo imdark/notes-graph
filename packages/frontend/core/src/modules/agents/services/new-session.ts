@@ -241,6 +241,22 @@ const harnessName = (id: string) =>
   TERMINAL_HARNESSES.find(harness => harness.id === id)?.name ?? id;
 
 /**
+ * What a terminal session is on, as its harness names its window once it
+ * has a task. Null before that: an idle harness calls the window by its
+ * own name ("Claude Code"), which says nothing the row doesn't already.
+ */
+export function terminalTitle(
+  session: Pick<TerminalSessionInfo, 'title' | 'harness'>
+): string | null {
+  const title = session.title?.trim();
+  if (!title) return null;
+  const own = [session.harness, harnessName(session.harness)].map(name =>
+    name.toLowerCase()
+  );
+  return own.includes(title.toLowerCase()) ? null : title;
+}
+
+/**
  * What is going now, newest first: agent runs still running (waiting on an
  * answer included) and terminal sessions that haven't ended.
  */
@@ -267,10 +283,13 @@ export function currentSessions(
     rows.push({
       kind: 'terminal',
       id: `terminal:${session.id}`,
-      title: harnessName(session.harness),
-      detail: session.folderKey
-        ? `${session.folderKey} · ${session.deviceKey}`
-        : session.deviceKey,
+      title: terminalTitle(session) ?? harnessName(session.harness),
+      detail: [
+        terminalTitle(session) ? harnessName(session.harness) : '',
+        session.folderKey ?? session.deviceKey,
+      ]
+        .filter(Boolean)
+        .join(' · '),
       startedAt: session.createdAt,
       session,
     });

@@ -454,6 +454,7 @@ export {
   sessionProjects,
   type SessionRow,
   SESSIONS_DOC_TITLE,
+  terminalTitle,
 } from './services/new-session';
 export {
   RUN_REVIEW_DAYS,
