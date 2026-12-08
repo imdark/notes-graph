@@ -4,11 +4,14 @@ import {
   FleetService,
   NewSessionService,
   SESSION_AGENT_NAME,
+  SESSION_MODELS,
   sessionAgents,
   sessionBlocker,
   sessionDeviceKey,
   type SessionKind,
   sessionMachines,
+  type SessionModelId,
+  sessionPlaceholder,
   sessionProjects,
   TERMINAL_HARNESSES,
   type TerminalHarnessId,
@@ -20,6 +23,7 @@ import { cssVarV2 } from '@toeverything/theme/v2';
 import { useEffect, useMemo, useState } from 'react';
 
 import * as styles from '../../../../dialogs/setting/workspace-setting/agents/styles.css';
+import * as sessionStyles from './styles.css';
 
 const KINDS: { value: SessionKind; label: string; note: string }[] = [
   {
@@ -36,11 +40,14 @@ const KINDS: { value: SessionKind; label: string; note: string }[] = [
 
 /** The built-in agent, offered first; made the first time it is used. */
 const DEFAULT_AGENT = '';
+/** No model picked: the harness's own default, or the server's router. */
+const DEFAULT_MODEL = '';
 
 /**
  * "+ Start new session": what kind, the project (a repo with a folder
  * registered on a machine) and where it runs (one of those machines), then
- * the harness or the agent and its request. Starting lands on the Agents
+ * the harness or the agent and its request, and optionally a title and the
+ * model to run on. Starting lands on the Agents
  * page, on the new terminal or the new run's log.
  */
 export const NewSessionDialog = ({ onClose }: { onClose: () => void }) => {
@@ -77,6 +84,10 @@ export const NewSessionDialog = ({ onClose }: { onClose: () => void }) => {
   const [harness, setHarness] = useState<TerminalHarnessId>('claude');
   const [agentId, setAgentId] = useState(DEFAULT_AGENT);
   const [request, setRequest] = useState('');
+  const [title, setTitle] = useState('');
+  const [model, setModel] = useState<SessionModelId | typeof DEFAULT_MODEL>(
+    DEFAULT_MODEL
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,6 +106,9 @@ export const NewSessionDialog = ({ onClose }: { onClose: () => void }) => {
     place => place.machine.key === machine?.key
   )?.folder;
 
+  // The models are Claude's; another harness starts on its own.
+  const takesModel = kind === 'agent' || harness === 'claude';
+
   const blocker = sessionBlocker(kind, machine, folder);
   const canStart =
     !busy && !blocker && (kind === 'terminal' || !!request.trim());
@@ -109,6 +123,8 @@ export const NewSessionDialog = ({ onClose }: { onClose: () => void }) => {
           deviceKey: machine.key,
           harness,
           folderKey: folder?.key,
+          title: title.trim() || undefined,
+          model: (takesModel && model) || undefined,
         });
         // The terminal on the Agents page picks it up from here.
         terminals.wanted$.setValue(session);
@@ -118,6 +134,8 @@ export const NewSessionDialog = ({ onClose }: { onClose: () => void }) => {
           agent: runAs.find(agent => agent.id === agentId),
           deviceKey: sessionDeviceKey(machine, folder),
           request,
+          title: title.trim() || undefined,
+          model: model || undefined,
         });
         workbench.open(
           runId ? `/agents?job=${encodeURIComponent(runId)}` : '/agents'
@@ -290,6 +308,55 @@ export const NewSessionDialog = ({ onClose }: { onClose: () => void }) => {
             </div>
           </>
         )}
+
+        {takesModel ? (
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="new-session-model">
+              Model
+            </label>
+            <select
+              id="new-session-model"
+              className={styles.select}
+              value={model}
+              onChange={e =>
+                setModel(
+                  e.target.value as SessionModelId | typeof DEFAULT_MODEL
+                )
+              }
+              data-testid="new-session-model"
+            >
+              <option value={DEFAULT_MODEL}>
+                {kind === 'agent'
+                  ? 'Picked for the request'
+                  : 'Claude Code’s default'}
+              </option>
+              {SESSION_MODELS.map(m => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor="new-session-title">
+            Title
+          </label>
+          <input
+            id="new-session-title"
+            className={sessionStyles.input}
+            value={title}
+            onChange={e => setTitle(e.target.value)}
+            maxLength={80}
+            placeholder={
+              kind === 'agent'
+                ? 'Optional. Otherwise the agent names its run.'
+                : `Optional. Otherwise “${sessionPlaceholder(harness)} (n)”, then what it works on.`
+            }
+            data-testid="new-session-title"
+          />
+        </div>
 
         {error ? (
           <span

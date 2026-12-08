@@ -1,5 +1,6 @@
 import { Button } from '@notesgraph/component';
 import {
+  sessionLabel as sessionName,
   TERMINAL_HARNESSES,
   type TerminalConnection,
   TerminalService,
@@ -22,7 +23,7 @@ const harnessName = (id: string) =>
   TERMINAL_HARNESSES.find(h => h.id === id)?.name ?? id;
 
 const sessionLabel = (s: TerminalSessionInfo) =>
-  `${harnessName(s.harness)} · ${s.folderKey ?? s.deviceKey}${s.status === 'exited' ? ' (ended)' : ''}`;
+  `${sessionName(s)} · ${s.folderKey ?? s.deviceKey}${s.status === 'exited' ? ' (ended)' : ''}`;
 
 /** The screen of one session; keys typed while it is focused go to it. */
 const TerminalScreenView = ({

@@ -24,6 +24,17 @@ export interface TerminalSessionInfo {
    */
   folderKey?: string | null;
   cwd?: string | null;
+  /**
+   * What the harness last called its window: Claude Code and the like name
+   * it after the task once they are on one. Null or absent until then.
+   */
+  title?: string | null;
+  /** What whoever opened it called it, when they gave it a name. */
+  name?: string | null;
+  /** The model the harness was started on; null or absent is its default. */
+  model?: string | null;
+  /** What it goes by until it has a title: "Claude Session (2)". */
+  number?: number;
   status: 'starting' | 'running' | 'exited';
   exitCode: number | null;
   createdAt: number;
@@ -343,6 +354,10 @@ export class TerminalService extends Service {
     harness: TerminalHarnessId;
     folderKey?: string;
     resume?: string;
+    /** What to call it; unset leaves that to the harness. */
+    title?: string;
+    /** The model to start the harness on; unset is its default. */
+    model?: string;
     cols?: number;
     rows?: number;
   }): Promise<TerminalSessionInfo> {

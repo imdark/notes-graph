@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 
 import { BadRequest } from '../../base';
+import { SessionNumbers } from './session-numbers';
 
 /** Harnesses a device is asked to run, each launched through `wf`. */
 export const TERMINAL_HARNESSES = [
@@ -36,6 +37,18 @@ export interface TerminalSession {
    */
   folderKey: string | null;
   cwd: string | null;
+  /**
+   * What the harness last called its window (see takeTitle): Claude Code
+   * and the like name it after the task once they are on one. Null until
+   * then.
+   */
+  title: string | null;
+  /** What whoever opened it called it; null leaves the naming to `title`. */
+  name: string | null;
+  /** The model the harness was asked to start on; null is its own default. */
+  model: string | null;
+  /** What it goes by until it has a title or a name; see SessionNumbers. */
+  number: number;
   userId: string;
   cols: number;
   rows: number;
@@ -49,6 +62,59 @@ export interface TerminalSession {
 
 interface Stored extends TerminalSession {
   scrollback: string;
+  /** The start of a title the last output ended in the middle of. */
+  titlePending: string;
+}
+
+const MAX_TITLE = 80;
+/** Longer than any title worth keeping; an unfinished one past it is dropped. */
+const MAX_TITLE_PENDING = 1024;
+// OSC 0 (icon and title) and OSC 2 (title), ended by BEL or ESC \.
+// eslint-disable-next-line no-control-regex
+const TITLE_SEQUENCE = /\x1b\](?:0|2);([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
+
+/** A title as a line of a list: no control characters, spinner or padding. */
+export const cleanTitle = (raw: string): string | null => {
+  const title = raw
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x1f\x7f]/g, ' ')
+    // Harnesses lead with a status glyph that changes as they work.
+    .replace(/^[^\p{L}\p{N}]+/u, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return title ? title.slice(0, MAX_TITLE) : null;
+};
+
+/**
+ * The window title in a session's output, the way a terminal reads it: the
+ * last "set title" escape sequence. Output arrives in pieces, so a sequence
+ * cut off at the end of one is carried in `pending` to the next. `title` is
+ * null when this piece set none.
+ */
+export function takeTitle(
+  pending: string,
+  data: string
+): { title: string | null; pending: string } {
+  const text = pending + data;
+  let title: string | null = null;
+  let end = 0;
+  for (const match of text.matchAll(TITLE_SEQUENCE)) {
+    title = cleanTitle(match[1]) ?? title;
+    end = match.index + match[0].length;
+  }
+  // A sequence begun and not ended yet (its ESC \\ may itself be cut in
+  // two), or a last ESC that may begin one.
+  const rest = text.slice(end);
+  const open = rest.lastIndexOf('\x1b]');
+  const tail = open === -1 ? '' : rest.slice(open);
+  if (
+    // eslint-disable-next-line no-control-regex
+    /^\x1b\](?:0|2)?;?[^\x07\x1b]*\x1b?$/.test(tail) &&
+    tail.length <= MAX_TITLE_PENDING
+  ) {
+    return { title, pending: tail };
+  }
+  return { title, pending: rest.endsWith('\x1b') ? '\x1b' : '' };
 }
 
 const clampSize = (value: unknown, fallback: number) => {
@@ -90,6 +156,22 @@ export function terminalFolder(
   return { key: folder.key, path: folder.path };
 }
 
+/**
+ * A model as a harness takes it on its command line: an alias ("haiku") or
+ * a full id, kept to an alphabet that is one argument and nothing else.
+ */
+export const parseModel = (value: unknown): string | null => {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || !/^[A-Za-z0-9._[\]-]{1,64}$/.test(value)) {
+    throw new BadRequest('model must be a model name');
+  }
+  return value;
+};
+
+/** The name someone gave a session when opening it. */
+export const parseName = (value: unknown): string | null =>
+  typeof value === 'string' ? cleanTitle(value) : null;
+
 /** Opaque id a harness resumes by: kept to a shell-safe alphabet. */
 export const parseResume = (value: unknown): string | null => {
   if (value === undefined || value === null || value === '') return null;
@@ -111,12 +193,19 @@ export const parseResume = (value: unknown): string | null => {
 export class TerminalSessionService {
   private readonly sessions = new Map<string, Stored>();
 
+  constructor(
+    private readonly numbers: SessionNumbers = new SessionNumbers()
+  ) {}
+
   open(input: {
     workspaceId: string;
     deviceKey: string;
     userId: string;
     harness: unknown;
     resume?: unknown;
+    /** What to call it, and the model to start the harness on. */
+    title?: unknown;
+    model?: unknown;
     /** A folder registered on the device; the gateway reads it from there. */
     folder?: { key: string; path: string } | null;
     cols?: unknown;
@@ -131,14 +220,24 @@ export class TerminalSessionService {
       );
     }
     const now = Date.now();
+    const id = randomUUID();
+    const harness = parseHarness(input.harness);
+    const resume = parseResume(input.resume);
+    // A shell has no model to start on.
+    const model = harness === 'shell' ? null : parseModel(input.model);
     const session: Stored = {
-      id: randomUUID(),
+      id,
       workspaceId: input.workspaceId,
       deviceKey: input.deviceKey,
-      harness: parseHarness(input.harness),
-      resume: parseResume(input.resume),
+      harness,
+      resume,
       folderKey: input.folder?.key ?? null,
       cwd: input.folder?.path ?? null,
+      title: null,
+      name: parseName(input.title),
+      model,
+      // Taken last: nothing above can throw and leave a number held.
+      number: this.numbers.take(input.workspaceId, harness, id),
       userId: input.userId,
       cols: clampSize(input.cols, 120),
       rows: clampSize(input.rows, 32),
@@ -148,6 +247,7 @@ export class TerminalSessionService {
       updatedAt: now,
       length: 0,
       scrollback: '',
+      titlePending: '',
     };
     this.sessions.set(session.id, session);
     return this.view(session);
@@ -192,6 +292,9 @@ export class TerminalSessionService {
     if (s.scrollback.length > SCROLLBACK_LIMIT) {
       s.scrollback = s.scrollback.slice(-SCROLLBACK_LIMIT);
     }
+    const taken = takeTitle(s.titlePending, data);
+    s.titlePending = taken.pending;
+    if (taken.title) s.title = taken.title;
     s.status = s.status === 'starting' ? 'running' : s.status;
     s.updatedAt = Date.now();
     return this.view(s);
@@ -209,6 +312,7 @@ export class TerminalSessionService {
     const s = this.find(workspaceId, id);
     if (!s) return null;
     s.status = 'exited';
+    this.numbers.release(s.workspaceId, s.harness, s.id);
     s.exitCode = Number.isFinite(Number(code)) ? Number(code) : null;
     s.updatedAt = Date.now();
     return this.view(s);
@@ -230,7 +334,9 @@ export class TerminalSessionService {
 
   remove(workspaceId: string, id: string) {
     const s = this.find(workspaceId, id);
-    return s ? this.sessions.delete(id) : false;
+    if (!s) return false;
+    this.numbers.release(s.workspaceId, s.harness, s.id);
+    return this.sessions.delete(id);
   }
 
   private find(workspaceId: string, id: string) {
@@ -238,7 +344,11 @@ export class TerminalSessionService {
     return s && s.workspaceId === workspaceId ? s : undefined;
   }
 
-  private view({ scrollback: _, ...session }: Stored): TerminalSession {
+  private view({
+    scrollback: _,
+    titlePending: __,
+    ...session
+  }: Stored): TerminalSession {
     return { ...session };
   }
 }

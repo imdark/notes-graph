@@ -56,3 +56,32 @@ Server → device: `terminal:spawn {session}` (harness, resume, cols, rows),
 `terminal:stdin {sessionId, data}`, `terminal:resize`, `terminal:kill`.
 
 Harness values: `claude`, `codex`, `gemini`, `shell`.
+
+## What a session is called, and its model
+
+`terminal:open` also takes `title` (a name for the session) and `model` (an
+alias such as `haiku` or a full model id; ignored for a shell). The device
+adds `--model <model>` to wf's own command for the harness; a harness the
+device owner overrode runs as written.
+
+A session's label is, in order: the name it was opened with, what its
+harness calls its window once it is on a task (`title`, read from the OSC
+0/2 sequences in its output), and until then a numbered placeholder such as
+"Claude Session (2)". The server gives each live session of a harness the
+lowest number no other holds (`session-numbers.ts`) and frees it when the
+session ends.
+
+## `wf ai` sessions
+
+A session started in someone's own terminal with `wf ai` is listed too. `wf`
+posts to `/api/registry/workspaces/:id/ai-sessions` when the session starts,
+every 30 seconds while it runs (with the window title read from its
+transcript) and, with `ended`, when it is over; one that stops reporting
+drops off after 100 seconds. `GET` on the same path lists them. They are kept
+in memory, hold numbers from the same pool as terminal sessions, and have no
+screen to attach to. `ai.report_sessions: false` in the wf config turns the
+reporting off; a `claude` inside a terminal session started from the app
+(`WF_TERMINAL_SESSION` is set) does not report itself a second time.
+
+The sidebar's Sessions section groups its rows by the machine each runs on;
+a run or terminal on a folder device is under the folder's machine.

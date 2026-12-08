@@ -2,7 +2,10 @@ import { CodeBlockIcon, PlusIcon, ToolIcon } from '@blocksuite/icons/rc';
 import { IconButton } from '@notesgraph/component';
 import {
   AgentRunsStore,
+  AiSessionsService,
   currentSessions,
+  FleetService,
+  groupSessions,
   type SessionRow,
   TerminalService,
 } from '@notesgraph/core/modules/agents';
@@ -17,17 +20,33 @@ import { NavigationPanelEmptySection } from '../../layouts/empty-section';
 import { NewSessionDialog } from './new-session-dialog';
 import * as styles from './styles.css';
 
+/** A row's tooltip: all of what it shows, and what a click can't do. */
+const rowTip = (row: SessionRow) =>
+  [
+    row.title,
+    row.detail,
+    row.kind === 'ai'
+      ? `running in a terminal${row.session.cwd ? ` in ${row.session.cwd}` : ''}; nothing to open here`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
 /**
- * What is going on the workspace's machines now: agent runs and terminal
- * sessions, each a click from its log or its screen on the Agents page, and
- * "+" to start another. A new sidebar section starts collapsed (see
+ * What is going on the workspace's machines now, under the machine each is
+ * on: agent runs and terminal sessions, each a click from its log or its
+ * screen on the Agents page, the `wf ai` sessions running in people's own
+ * terminals (listed, with nothing here to open), and "+" to start another.
+ * A new sidebar section starts collapsed (see
  * NavigationPanelService.collapsed$), which is what this one wants: the
- * terminal list is only asked for while it is open.
+ * lists are only asked for while it is open.
  */
 export const NavigationPanelSessions = () => {
   const navigationPanelService = useService(NavigationPanelService);
   const agentRunsStore = useService(AgentRunsStore);
   const terminalService = useService(TerminalService);
+  const aiSessionsService = useService(AiSessionsService);
+  const fleet = useService(FleetService);
   const workbench = useService(WorkbenchService).workbench;
   const path = useMemo(() => ['sessions'], []);
   const collapsed = useLiveData(navigationPanelService.collapsed$(path));
@@ -37,20 +56,25 @@ export const NavigationPanelSessions = () => {
     useMemo(() => agentRunsStore.watchRuns(), [agentRunsStore])
   );
   const terminals = useLiveData(terminalService.sessions$);
-  useEffect(
-    () => (collapsed ? undefined : terminalService.follow()),
-    [collapsed, terminalService]
-  );
-  const rows = useMemo(
-    () => currentSessions(runs, terminals),
-    [runs, terminals]
+  const aiSessions = useLiveData(aiSessionsService.sessions$);
+  const devices = useLiveData(fleet.devices$);
+  useEffect(() => {
+    if (collapsed) return;
+    // The machines' names, for the groups.
+    fleet.ensureLoaded().catch(() => {});
+    const stops = [terminalService.follow(), aiSessionsService.follow()];
+    return () => stops.forEach(stop => stop());
+  }, [aiSessionsService, collapsed, fleet, terminalService]);
+  const groups = useMemo(
+    () => groupSessions(currentSessions(runs, terminals, aiSessions), devices),
+    [aiSessions, devices, runs, terminals]
   );
 
   const open = useCallback(
     (row: SessionRow) => {
       if (row.kind === 'run') {
         workbench.open(`/agents?job=${encodeURIComponent(row.run.id)}`);
-      } else {
+      } else if (row.kind === 'terminal') {
         // The terminal on the Agents page attaches to it.
         terminalService.wanted$.setValue(row.session);
         workbench.open('/agents');
@@ -83,7 +107,7 @@ export const NavigationPanelSessions = () => {
       }
       contentStyle={{ padding: '6px 8px 0 8px' }}
     >
-      {rows.length === 0 ? (
+      {groups.length === 0 ? (
         <NavigationPanelEmptySection
           icon={ToolIcon}
           message="No sessions are running"
@@ -92,21 +116,31 @@ export const NavigationPanelSessions = () => {
           onActionClick={() => setStarting(true)}
         />
       ) : (
-        rows.map(row => (
-          <MenuItem
-            key={row.id}
-            icon={row.kind === 'run' ? <ToolIcon /> : <CodeBlockIcon />}
-            onClick={() => open(row)}
-            data-testid={`navigation-panel-session-${row.kind}`}
-            title={row.detail ? `${row.title} · ${row.detail}` : row.title}
+        groups.map(group => (
+          <div
+            key={group.key}
+            role="group"
+            aria-label={group.name}
+            data-testid="navigation-panel-session-group"
           >
-            <span className={styles.row}>
-              <span className={styles.title}>{row.title}</span>
-              {row.detail ? (
-                <span className={styles.detail}>{row.detail}</span>
-              ) : null}
-            </span>
-          </MenuItem>
+            <div className={styles.group}>{group.name}</div>
+            {group.rows.map(row => (
+              <MenuItem
+                key={row.id}
+                icon={row.kind === 'run' ? <ToolIcon /> : <CodeBlockIcon />}
+                onClick={() => open(row)}
+                data-testid={`navigation-panel-session-${row.kind}`}
+                title={rowTip(row)}
+              >
+                <span className={styles.row}>
+                  <span className={styles.title}>{row.title}</span>
+                  {row.detail ? (
+                    <span className={styles.detail}>{row.detail}</span>
+                  ) : null}
+                </span>
+              </MenuItem>
+            ))}
+          </div>
         ))
       )}
     </CollapsibleSection>

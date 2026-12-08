@@ -329,6 +329,7 @@ import { WorkspaceScope, WorkspaceService } from '../workspace';
 import { Agents } from './entities/agents';
 import { AgentRulesService } from './services/agent-rules';
 import { AgentsService } from './services/agents';
+import { AiSessionsService } from './services/ai-sessions';
 import { AskTurnsService } from './services/ask-turns';
 import { AutomationsService } from './services/automations';
 import { CloudAgentRunnerService } from './services/cloud-runner';
@@ -394,7 +395,9 @@ export function configureAgentsModule(framework: Framework) {
       DocsService,
       AgentsService,
       AgentRunSessionService,
+      AgentContextService,
     ])
+    .service(AiSessionsService, [WorkspaceServerService, WorkspaceService])
     .service(RunReviewService, [
       DocsService,
       AgentsService,
@@ -424,6 +427,7 @@ export {
   COMPILE_SOURCE_TEMPLATE,
   DEAL_MONITOR_TEMPLATE,
 } from './services/agent-templates';
+export { type AiSessionInfo, AiSessionsService } from './services/ai-sessions';
 export {
   COMPILE_AGENT_NAME,
   compileBrief,
@@ -441,19 +445,26 @@ export {
 } from './services/fix-task';
 export {
   currentSessions,
+  groupSessions,
   NewSessionService,
   SESSION_AGENT_NAME,
+  SESSION_MODELS,
   sessionAgents,
   sessionBlocker,
   sessionDeviceKey,
   type SessionFolder,
+  type SessionGroup,
   type SessionKind,
+  sessionLabel,
   type SessionMachine,
   sessionMachines,
+  type SessionModelId,
+  sessionPlaceholder,
   type SessionProject,
   sessionProjects,
   type SessionRow,
   SESSIONS_DOC_TITLE,
+  terminalTitle,
 } from './services/new-session';
 export {
   RUN_REVIEW_DAYS,

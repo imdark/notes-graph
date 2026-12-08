@@ -134,6 +134,9 @@ export class TerminalGateway implements OnGatewayDisconnect {
       deviceKey: string;
       harness: string;
       resume?: string;
+      /** What to call the session, and the model to start the harness on. */
+      title?: string;
+      model?: string;
       /** A folder device on `deviceKey` to start the harness in. */
       folderKey?: string;
       cols?: number;
@@ -303,9 +306,16 @@ export class TerminalGateway implements OnGatewayDisconnect {
     }
     const session = this.session(body);
     const before = session.length;
-    this.sessions.append(session.workspaceId, session.id, body.data);
-    // The first output also marks it running.
-    if (session.status === 'starting') this.announce(session.workspaceId);
+    const after = this.sessions.append(
+      session.workspaceId,
+      session.id,
+      body.data
+    );
+    // The first output also marks it running, and the harness may have
+    // named its window: both show in the viewers' lists.
+    if (session.status === 'starting' || after?.title !== session.title) {
+      this.announce(session.workspaceId);
+    }
     this.server
       .to(viewerRoom(session.workspaceId, session.id))
       .emit('terminal:output', {
