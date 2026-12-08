@@ -1,4 +1,4 @@
-/* global filterParents, clipStatus, filingStatus, noteUrl */
+/* global filterParents, newParentTitle, clipStatus, filingStatus, noteUrl */
 
 // Opening the popup clips the page. The background worker keeps the clip in
 // chrome.storage.session; this page shows it and sends the worker the parent
@@ -58,7 +58,8 @@ function current(key) {
 
 function parentTitle() {
   const id = current('parentId');
-  if (!id) return '';
+  // A note this clip asked the app to make has no id until it is saved.
+  if (!id) return current('newParentTitle') || '';
   const lists = targets();
   const found = lists && lists.parents.find(parent => parent.id === id);
   return found ? found.title : picked.parentTitle || '';
@@ -122,8 +123,8 @@ function drawParentOptions() {
       li.textContent = row.title;
       li.id = `parent-option-${i}`;
       li.setAttribute('role', 'option');
-      if (row.id === null) li.className = row.none ? 'none' : 'empty';
-      if (i === active && !row.empty) {
+      if (row.none) li.className = 'none';
+      if (i === active) {
         li.classList.add('active');
         li.setAttribute('aria-selected', 'true');
         parentInput.setAttribute('aria-activedescendant', li.id);
@@ -143,13 +144,15 @@ function openParentOptions(query) {
   const lists = targets();
   if (!lists) return;
   const matches = filterParents(lists.parents, query, PARENTS_SHOWN);
-  const typed = query.trim();
-  if (!typed) {
+  // Under the matches, as in the app's quick search: Enter on a title a note
+  // has picks that note, and makes one only when nothing matches.
+  const create = newParentTitle(lists.parents, query);
+  if (!query.trim()) {
     shown = [{ id: null, title: 'No parent', none: true }, ...matches];
-  } else if (matches.length) {
-    shown = matches;
+  } else if (create) {
+    shown = [...matches, { id: null, title: `Create “${create}”`, create }];
   } else {
-    shown = [{ id: null, title: 'No notes match.', empty: true }];
+    shown = matches;
   }
   active = 0;
   parentOptions.hidden = false;
@@ -166,11 +169,11 @@ function closeParentOptions() {
 }
 
 function chooseParent(row) {
-  if (row.empty) return;
   picked.parentId = row.id;
   picked.parentTitle = row.id ? row.title : '';
+  picked.newParentTitle = row.create || null;
   closeParentOptions();
-  file({ parentId: row.id });
+  file({ parentId: row.id, newParentTitle: picked.newParentTitle });
   render();
 }
 

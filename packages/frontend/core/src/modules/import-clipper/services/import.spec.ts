@@ -377,9 +377,20 @@ describe('matching a page to an earlier clip of it', () => {
 });
 
 describe('filing a clipped note', () => {
-  function filingWorkspace(currentProject?: { id: string }) {
+  function filingWorkspace(
+    currentProject?: { id: string },
+    records: object[] = []
+  ) {
     const calls: string[] = [];
     const docs = {
+      list: {
+        doc$: () => new LiveData<object | undefined>({}),
+        docs$: { value: records },
+      },
+      createDoc: vi.fn(({ title }: { title: string }) => {
+        calls.push(`create ${title}`);
+        return { id: 'made' };
+      }),
       removeLinkedDoc: vi.fn(async (parent: string, child: string) => {
         calls.push(`unlink ${parent} ${child}`);
       }),
@@ -425,11 +436,42 @@ describe('filing a clipped note', () => {
     expect(calls).toEqual(['unlink earlier clip', 'unassign pr1 clip']);
   });
 
+  test('a parent asked for by title is made and the clip linked under it', async () => {
+    const { service, calls, waitForSynced } = filingWorkspace();
+    const filed = await service.fileClippedDoc(workspaceMetadata, 'clip', {
+      newParentTitle: ' Reading list ',
+      previousParentId: 'earlier',
+    });
+    expect(filed).toEqual({ parentId: 'made' });
+    expect(calls).toEqual([
+      'create Reading list',
+      'unlink earlier clip',
+      'unlink made clip',
+      'link made clip',
+    ]);
+    // The root doc, which lists the new note, then the notes changed.
+    expect(waitForSynced.mock.calls).toEqual([['ws'], ['earlier'], ['made']]);
+  });
+
+  test('a note that has the title is used, not made again', async () => {
+    const { service, calls } = filingWorkspace(undefined, [
+      record('clip', 'Reading list', 3),
+      record('binned', 'Reading list', 2, true),
+      record('topic', 'reading LIST', 1),
+    ]);
+    const filed = await service.fileClippedDoc(workspaceMetadata, 'clip', {
+      newParentTitle: 'Reading list',
+    });
+    expect(filed).toEqual({ parentId: 'topic' });
+    expect(calls).toEqual(['unlink topic clip', 'link topic clip']);
+  });
+
   test('a project is set and the parent left alone when only it is sent', async () => {
     const { service, calls, dispose } = filingWorkspace();
-    await service.fileClippedDoc(workspaceMetadata, 'clip', {
+    const filed = await service.fileClippedDoc(workspaceMetadata, 'clip', {
       projectId: 'pr2',
     });
+    expect(filed).toEqual({});
     expect(calls).toEqual(['assign clip pr2']);
     expect(dispose).toHaveBeenCalledTimes(1);
   });

@@ -74,7 +74,11 @@ const APP_PAGE = `<!doctype html><title>stand-in app</title><script>
         });
       } else {
         await fetch('/filed', { method: 'POST', body: JSON.stringify(request) });
-        port.postMessage({ type: 'notesgraph-clipper:answer', ok: true });
+        port.postMessage({
+          type: 'notesgraph-clipper:answer',
+          ok: true,
+          parentId: request.filing.newParentTitle ? 'made1' : undefined,
+        });
       }
     }
   });
@@ -192,7 +196,7 @@ try {
   await popup.locator('#parent').fill('sec');
   assert.deepStrictEqual(
     await popup.locator('#parent-options li').allTextContents(),
-    ['Security notes']
+    ['Security notes', 'Create “sec”']
   );
   await popup.locator('#parent').press('Enter');
   await saved(popup);
@@ -232,6 +236,47 @@ try {
     previousParentId: 'p3',
   });
   console.log('PASS changing and clearing the parent');
+
+  // 5b. A name no note has offers to make that note, under the matches.
+  await popup.locator('#parent').fill('rec');
+  assert.deepStrictEqual(
+    await popup.locator('#parent-options li').allTextContents(),
+    ['Recipes', 'Create “rec”']
+  );
+  await popup.locator('#parent').fill('recipes');
+  assert.deepStrictEqual(
+    await popup.locator('#parent-options li').allTextContents(),
+    ['Recipes']
+  );
+  await popup.locator('#parent').fill('Travel plans');
+  assert.deepStrictEqual(
+    await popup.locator('#parent-options li').allTextContents(),
+    ['Create “Travel plans”']
+  );
+  await shot(popup, 'parent-create');
+  await popup.locator('#parent').press('Enter');
+  await expectFiled(5);
+  assert.deepStrictEqual(lastFiling(), { newParentTitle: 'Travel plans' });
+  await saved(popup);
+  assert.strictEqual(
+    await popup.locator('#parent').inputValue(),
+    'Travel plans'
+  );
+  // The note the app made is in the list now, and is the clip's parent.
+  await popup.locator('#parent').fill('travel plans');
+  assert.deepStrictEqual(
+    await popup.locator('#parent-options li').allTextContents(),
+    ['Travel plans']
+  );
+  await popup.locator('#parent').press('Escape');
+  await popup.locator('#parent').click();
+  await popup.locator('#parent-options li', { hasText: 'Recipes' }).click();
+  await expectFiled(6);
+  assert.deepStrictEqual(lastFiling(), {
+    parentId: 'p3',
+    previousParentId: 'made1',
+  });
+  console.log('PASS a parent that did not exist is made');
   await popup.close();
 
   // 6. A pick made before the note exists (from the lists the last clip
@@ -247,7 +292,7 @@ try {
   await early
     .locator('#filing', { hasText: 'Will be set once the note is made.' })
     .waitFor();
-  await expectFiled(5);
+  await expectFiled(7);
   assert.deepStrictEqual(lastFiling(), { projectId: 'pr1' });
   await saved(early);
   console.log('PASS a pick made before the note exists is filed');

@@ -41,7 +41,9 @@ press. While the page is clipped, and after, the popup has two dropdowns:
 - **Parent note** searches the workspace's notes by title (most recently
   edited first; journal pages and agent conversations are left out). Picking
   one links the clip under it; picking another moves it; "No parent" takes it
-  out.
+  out. A name no note has adds "Create “name”" under the matches, as the
+  app's quick search does: picking it makes that note and files the clip
+  under it (the app needs to be from after this was added).
 - **Project** puts the clip in one of the workspace's projects, or in none.
 
 Either can be hidden in the extension's **Settings** ("Show the parent note
