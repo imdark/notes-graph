@@ -528,7 +528,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_sidebar_sessions: {
-    commit: '',
+    commit: 'cdae45785c0fd97c42de1dd6029f8f12d65b98fa',
     category: 'notesgraph',
     displayName: 'Sessions in the sidebar',
     description:
