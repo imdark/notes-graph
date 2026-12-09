@@ -109,9 +109,12 @@ export class NotesGraphKeyboardToolbarWidget extends WidgetComponent<RootBlockMo
 
     if (!this.block?.rootComponent) return nothing;
 
+    const inDialog = !!this.std.host.closest('[role="dialog"]');
+
     return html`<blocksuite-portal
       .shadowDom=${false}
       .template=${html`<notesgraph-keyboard-toolbar
+        ?data-in-dialog=${inDialog}
         .keyboard=${this.keyboard}
         .config=${this.config}
         .rootComponent=${this.block.rootComponent}
