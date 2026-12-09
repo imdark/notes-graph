@@ -116,14 +116,24 @@ export class BlockModel<Props extends object = object> {
   constructor() {
     this._onCreated = {
       dispose: this.created.pipe(take(1)).subscribe(() => {
-        this._children.value = this.yBlock.get('sys:children').toArray();
-        this.yBlock.get('sys:children').observe(event => {
-          this._children.value = event.target.toArray();
-        });
+        // Another client (the server's markdown writer does this) can replace
+        // `sys:children` with a new Y.Array. Follow it to the new array, or
+        // later inserts never reach `children` and Enter adds blocks at stale
+        // indices.
+        let yChildren = this.yBlock.get('sys:children');
+        const onChildrenChange = () => {
+          this._children.value = yChildren.toArray();
+        };
+        const follow = () => {
+          yChildren.unobserve(onChildrenChange);
+          yChildren = this.yBlock.get('sys:children');
+          yChildren.observe(onChildrenChange);
+          onChildrenChange();
+        };
+        yChildren.observe(onChildrenChange);
+        onChildrenChange();
         this.yBlock.observe(event => {
-          if (event.keysChanged.has('sys:children')) {
-            this._children.value = this.yBlock.get('sys:children').toArray();
-          }
+          if (event.keysChanged.has('sys:children')) follow();
         });
       }).unsubscribe,
     };
