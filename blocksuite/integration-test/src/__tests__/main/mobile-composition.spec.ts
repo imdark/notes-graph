@@ -1,14 +1,16 @@
 import type { ListBlockModel } from '@blocksuite/notesgraph/model';
 import { TextSelection } from '@blocksuite/std';
-import type { InlineEditor } from '@blocksuite/std/inline';
 import { type BlockModel, Text } from '@blocksuite/store';
-import { signal } from '@preact/signals-core';
 import { beforeEach, describe, expect, test } from 'vitest';
 
-import { defaultKeyboardToolbarConfig } from '../../../../notesgraph/widgets/keyboard-toolbar/src/config.js';
-import type { NotesGraphKeyboardToolbar } from '../../../../notesgraph/widgets/keyboard-toolbar/src/keyboard-toolbar.js';
 import { wait } from '../utils/common.js';
 import { addNote } from '../utils/edgeless.js';
+import {
+  caretIn,
+  inlineEditorOf,
+  mountKeyboardToolbar,
+  toolbarButton,
+} from '../utils/mobile.js';
 import { setupEditor } from '../utils/setup.js';
 
 beforeEach(async () => {
@@ -33,24 +35,6 @@ async function listItems(...texts: string[]) {
   );
   await wait();
   return { note, ids };
-}
-
-function inlineEditorOf(blockId: string) {
-  const block = editor.host!.view.getBlock(blockId)!;
-  const richText = block.querySelector('rich-text') as HTMLElement & {
-    inlineEditor: InlineEditor;
-  };
-  return richText.inlineEditor;
-}
-
-/** Put the DOM caret in a block the way a tap does; the editor follows. */
-async function caretIn(blockId: string, index: number) {
-  const inline = inlineEditorOf(blockId);
-  inline.eventSource!.focus();
-  const native = document.getSelection()!;
-  native.removeAllRanges();
-  native.addRange(inline.toDomRange({ index, length: 0 })!);
-  await wait();
 }
 
 function compose(blockId: string, type: string, data: string) {
@@ -101,34 +85,6 @@ describe('Enter typed into a composition', () => {
 });
 
 describe('keyboard toolbar while a word is composing', () => {
-  async function mountToolbar() {
-    const rootComponent = editor.host!.view.getBlock(doc.root!.id)!;
-    const toolbar = document.createElement(
-      'notesgraph-keyboard-toolbar'
-    ) as NotesGraphKeyboardToolbar;
-    toolbar.keyboard = {
-      visible$: signal(true),
-      height$: signal(300),
-      staticHeight$: signal(300),
-      appTabSafeArea$: signal('0px'),
-      show: () => {},
-      hide: () => {},
-    };
-    toolbar.config = defaultKeyboardToolbarConfig;
-    toolbar.rootComponent = rootComponent;
-    document.body.append(toolbar);
-    await toolbar.updateComplete;
-    return toolbar;
-  }
-
-  function button(toolbar: HTMLElement, name: string) {
-    const found = toolbar.querySelector<HTMLElement>(
-      `icon-button[aria-label="${name}"]`
-    );
-    if (!found) throw new Error(`No toolbar button ${name}`);
-    return found;
-  }
-
   /**
    * A word typed but not yet committed lives only in the DOM. Indent moves
    * the block, its DOM is rebuilt from the model, and Chrome drops the
@@ -139,13 +95,13 @@ describe('keyboard toolbar while a word is composing', () => {
     const { note, ids } = await listItems('alpha', '');
     const [alphaId, itemId] = ids;
     await caretIn(itemId, 0);
-    const toolbar = await mountToolbar();
+    const toolbar = await mountKeyboardToolbar();
 
     compose(itemId, 'compositionstart', '');
     compose(itemId, 'compositionupdate', 'Cat');
     await wait();
 
-    const indent = button(toolbar, 'RightTab');
+    const indent = toolbarButton(toolbar, 'RightTab');
     expect(indent.hasAttribute('disabled')).toBe(false);
     indent.click();
     await wait(100);

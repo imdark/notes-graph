@@ -121,6 +121,17 @@ export const indentListCommand: Command<{
   correctNumberedListsOrderToPrev(store, model);
   if (nextSibling) correctNumberedListsOrderToPrev(store, nextSibling);
 
+  // A collapsed item hides its children: open it, or the indented item
+  // disappears into it with the caret.
+  if (
+    matchModels(previousSibling, [ListBlockModel]) &&
+    previousSibling.props.collapsed
+  ) {
+    store.updateBlock(previousSibling, {
+      collapsed: false,
+    });
+  }
+
   // 123
   //   > # 456
   // 789
