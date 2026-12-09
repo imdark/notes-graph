@@ -34,7 +34,7 @@ async function appendToSection(docs: Record<string, string>) {
       lines: string[]
     ) => {
       writes.push({ op: 'insert', docId, heading, lines });
-      return { success: true };
+      return { success: true, blockIds: lines.map((_, i) => `new${i}`) };
     },
   };
   const provider = new WorkspaceMcpProvider(
@@ -72,6 +72,9 @@ test('append_to_section inserts the lines and never rewrites the doc', async t =
       lines: ['[PERSONAL-1](https://x/1) Fix it'],
     },
   ]);
+  // The caller keeps the id to move the task's status on later.
+  const text = (result.content[0] as { text: string }).text;
+  t.deepEqual(JSON.parse(text).blockIds, ['new0']);
 });
 
 test('append_to_section refuses unknown docs and secrets without writing', async t => {

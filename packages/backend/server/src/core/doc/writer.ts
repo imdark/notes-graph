@@ -20,7 +20,7 @@ import {
   appendFlashcards,
   appendLinkedDocReference,
   type Flashcard,
-  insertUnderHeading,
+  insertTodosUnderHeading,
 } from './blocksuite-headless';
 import {
   calendarEventPropertyUpdate,
@@ -506,7 +506,8 @@ export class DocWriter {
 
   /**
    * Adds to-do items under a heading as new blocks, leaving every other
-   * block as it was (see insertUnderHeading).
+   * block as it was (see insertUnderHeading). Returns the to-do each line
+   * went into, in line order.
    */
   async insertUnderHeading(
     workspaceId: string,
@@ -514,13 +515,14 @@ export class DocWriter {
     heading: string,
     lines: string[],
     editorId?: string
-  ): Promise<UpdateDocResult> {
-    return await this.appendBlock(
+  ): Promise<UpdateDocResult & { blockIds: string[] }> {
+    const { blockIds } = await this.editDoc(
       workspaceId,
       docId,
-      binary => insertUnderHeading(binary, docId, heading, lines),
+      binary => insertTodosUnderHeading(binary, docId, heading, lines),
       editorId
     );
+    return { success: true, blockIds };
   }
 
   private async appendBlock(

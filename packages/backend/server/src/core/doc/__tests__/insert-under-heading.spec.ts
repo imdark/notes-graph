@@ -2,7 +2,10 @@ import test from 'ava';
 import * as Y from 'yjs';
 
 import { createDocWithMarkdown } from '../../../native';
-import { insertUnderHeading } from '../blocksuite-headless';
+import {
+  insertTodosUnderHeading,
+  insertUnderHeading,
+} from '../blocksuite-headless';
 
 const docId = 'journal';
 
@@ -275,6 +278,64 @@ test('in a journal day whose heading has no to-dos, adds under it above the todo
     '  list: PERSONAL-4',
     'database: todos:',
   ]);
+});
+
+/** The text of each of `ids`, read from the doc after `update`. */
+function textsOf(binary: Uint8Array, update: Uint8Array, ids: string[]) {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, binary);
+  Y.applyUpdate(doc, update);
+  const blocks = doc.getMap<Y.Map<unknown>>('blocks');
+  return ids.map(id => String(blocks.get(id)?.get('prop:text') ?? ''));
+}
+
+test('names the to-do each line went into, in a journal day', t => {
+  const original = scaffoldedJournal([
+    { name: 'workflow', todos: ['PERSONAL-1 Earlier'] },
+  ]);
+
+  const { update, blockIds } = insertTodosUnderHeading(
+    original,
+    docId,
+    'workflow',
+    ['PERSONAL-2 Next', 'PERSONAL-3 After']
+  );
+
+  t.deepEqual(textsOf(original, update, blockIds), [
+    'PERSONAL-2 Next',
+    'PERSONAL-3 After',
+  ]);
+});
+
+test('names the empty to-do a line filled on a flat page, then the added ones', t => {
+  const original = journal();
+  const emptyTodo = outline(original)[1].id;
+
+  const { update, blockIds } = insertTodosUnderHeading(
+    original,
+    docId,
+    'notes-graph',
+    ['PERSONAL-1 First', 'PERSONAL-2 Second']
+  );
+
+  t.is(blockIds[0], emptyTodo);
+  t.deepEqual(textsOf(original, update, blockIds), [
+    'PERSONAL-1 First',
+    'PERSONAL-2 Second',
+  ]);
+});
+
+test('names the to-dos under a heading it had to add, not the heading', t => {
+  const original = journal();
+
+  const { update, blockIds } = insertTodosUnderHeading(
+    original,
+    docId,
+    'docs',
+    ['A task']
+  );
+
+  t.deepEqual(textsOf(original, update, blockIds), ['A task']);
 });
 
 test('nothing to add changes nothing', t => {
