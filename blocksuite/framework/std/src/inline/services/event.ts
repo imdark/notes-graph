@@ -500,6 +500,39 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
     return insertIndex + Math.min(caret - composedIndex, insertLength);
   };
 
+  /**
+   * Where in the committed text an Enter was typed, or null if none was.
+   * Gboard's Enter right after a word it is still composing is no Enter key:
+   * it appends "\n" to the composition ("Cat\n") and ends it. Committed as
+   * is, the "\n" is a line break inside the block, and the line the user
+   * takes for a new list item is the old item's second line (indent then
+   * moves the old item, or is grayed out because the old item can't move).
+   * A single "\n" is an Enter; more than one is text, left as it is.
+   */
+  private readonly _enterTypedIntoComposition = (
+    data: string
+  ): number | null => {
+    const at = data.indexOf('\n');
+    return at !== -1 && at === data.lastIndexOf('\n') ? at : null;
+  };
+
+  /**
+   * Hand an Enter typed into a composition to the block's keymap: the same
+   * keydown Gboard sends for Enter when no word is composing, so the block
+   * splits (a new list item) or does whatever Enter does there.
+   */
+  private readonly _pressEnter = () => {
+    (this.editor.eventSource ?? this.editor.rootElement)?.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        code: 'Enter',
+        keyCode: 13,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+  };
+
   private readonly _onCompositionEnd = async (
     event: CompositionEvent,
     composition: {
@@ -573,6 +606,17 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
         newInlineRange.index,
         this.editor.yTextLength
       );
+      const enterAt = this._enterTypedIntoComposition(newData);
+      if (enterAt !== null && !movedAway()) {
+        this.editor.insertText(
+          { index: insertIndex, length: newInlineRange.length },
+          newData.slice(0, enterAt) + newData.slice(enterAt + 1),
+          ctx.attributes
+        );
+        this.editor.setInlineRange({ index: insertIndex + enterAt, length: 0 });
+        this._pressEnter();
+        return;
+      }
       this.editor.insertText(
         { index: insertIndex, length: newInlineRange.length },
         newData,
@@ -679,7 +723,7 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
         this._compositionData !== null &&
         this._isNativeSelectionInAnotherLiveRoot()
       ) {
-        this._handOffComposition();
+        this._handOffComposition(true);
       }
       return;
     }
@@ -689,21 +733,24 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
   };
 
   /**
-   * A tap right after a word in another block makes Gboard move its
-   * composing region onto that word without ending the composition: the next
-   * compositionupdate already carries the tapped word. Commit what was typed
-   * here now, where it was typed. The composition's own end then belongs to
-   * the tapped block, and committing it here as well would put the tapped
-   * word in place of this one.
+   * Commit what was composed here now, where it was typed, without waiting
+   * for the composition to end. Its own end then commits nothing here.
+   *
+   * - A tap right after a word in another block makes Gboard move its
+   *   composing region onto that word without ending the composition: the
+   *   next compositionupdate already carries the tapped word, and committing
+   *   it here as well would put the tapped word in place of this one. The
+   *   caret stays in the tapped block (`movedAway`).
+   * - `flushComposition`: the caret goes after the committed word.
    */
-  private readonly _handOffComposition = () => {
+  private readonly _handOffComposition = (movedAway: boolean) => {
     const data = this._compositionData;
     const composition = {
       inlineRange: this._compositionInlineRange,
       textInserted: this._compositionTextInserted,
       embedTrim: this._compositionEmbedTrim,
       caret: null,
-      pressedAnotherRoot: true,
+      pressedAnotherRoot: movedAway,
     };
     this._compositionData = null;
     this._compositionInlineRange = null;
@@ -894,6 +941,21 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
   get isComposing() {
     return this._isComposing;
   }
+
+  /**
+   * Put the word being composed here into the model now. Until the IME ends
+   * the composition, a word being typed is only in the DOM. A keyboard
+   * toolbar action (indent, say) that rebuilds the block from the model
+   * makes Chrome drop the composition without a compositionend, and the word
+   * was lost. Resolves once the commit, and any input queued before it, is
+   * applied.
+   */
+  flushComposition = (): Promise<void> => {
+    if (this._isComposing && this._compositionData !== null) {
+      this._handOffComposition(false);
+    }
+    return this._inputQueue;
+  };
 
   constructor(readonly editor: InlineEditor<TextAttributes>) {}
 }

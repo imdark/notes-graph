@@ -99,6 +99,7 @@ export class InlineEditor<
 
   readonly eventService: EventService<TextAttributes> =
     new EventService<TextAttributes>(this);
+  flushComposition = this.eventService.flushComposition;
   get isComposing() {
     return this.eventService.isComposing;
   }
