@@ -45,16 +45,16 @@ async function caretAt(blockId: string, index: number) {
 
 /** Ctrl+V of a copied link: a paste event on the focused editor. */
 async function pasteText(text: string) {
-  const data = new DataTransfer();
-  data.setData('text/plain', text);
-  document.activeElement!.dispatchEvent(
-    new ClipboardEvent('paste', {
-      clipboardData: data,
-      bubbles: true,
-      cancelable: true,
-      composed: true,
-    })
-  );
+  const event = new ClipboardEvent('paste', {
+    clipboardData: new DataTransfer(),
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+  });
+  // Firefox ignores the clipboardData passed in and gives the event its own,
+  // so the text goes on the event's.
+  event.clipboardData!.setData('text/plain', text);
+  document.activeElement!.dispatchEvent(event);
   await wait(100);
 }
 
