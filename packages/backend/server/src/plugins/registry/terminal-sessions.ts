@@ -284,9 +284,26 @@ export class TerminalSessionService {
     return this.view(s);
   }
 
-  append(workspaceId: string, id: string, data: string) {
+  /**
+   * Add output. `offset` is where the device says it starts: the device
+   * numbers its output itself, since it also sends it straight to viewers
+   * over a direct channel and both copies must agree. Ahead of what is held
+   * here means output never arrived (the device dropped it while this
+   * server was unreachable): what is kept no longer leads up to it, so it
+   * goes, and viewers start over from there.
+   */
+  append(workspaceId: string, id: string, data: string, offset?: unknown) {
     const s = this.find(workspaceId, id);
     if (!s) return null;
+    if (
+      typeof offset === 'number' &&
+      Number.isSafeInteger(offset) &&
+      offset > s.length
+    ) {
+      s.scrollback = '';
+      s.length = offset;
+      s.titlePending = '';
+    }
     s.scrollback += data;
     s.length += data.length;
     if (s.scrollback.length > SCROLLBACK_LIMIT) {

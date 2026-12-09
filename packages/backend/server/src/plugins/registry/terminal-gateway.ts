@@ -22,6 +22,8 @@ const SubscribeMessage = (event: string) =>
 /** Keystrokes and pastes are small; refuse anything that is not. */
 const MAX_INPUT = 64 * 1024;
 const MAX_OUTPUT = 256 * 1024;
+/** A WebRTC offer or answer with its candidates is a few KB. */
+const MAX_SIGNAL = 64 * 1024;
 
 const viewerRoom = (workspaceId: string, sessionId: string) =>
   `terminal:view:${workspaceId}:${sessionId}`;
@@ -52,6 +54,11 @@ interface SessionRef {
  *
  * A viewer that lists sessions is sent `terminal:sessions` with the new list
  * whenever a session or device comes or goes, so it never has to poll.
+ *
+ * A viewer and the device may also set up a WebRTC data channel between
+ * themselves, so keystrokes and their echo skip the trip through here. This
+ * only passes their handshake along (`terminal:signal`); output still comes
+ * here too, for the replay on attach and for viewers without a channel.
  */
 @WebSocketGateway()
 @UseInterceptors(ClsInterceptor)
@@ -298,19 +305,21 @@ export class TerminalGateway implements OnGatewayDisconnect {
   @SubscribeMessage('terminal:device:output')
   async deviceOutput(
     @CurrentUser() user: CurrentUser,
-    @MessageBody() body: SessionRef & { data: string }
+    @MessageBody() body: SessionRef & { data: string; offset?: number }
   ) {
     await this.assertAllowed(user, body?.workspaceId);
     if (typeof body.data !== 'string' || body.data.length > MAX_OUTPUT) {
       throw new BadRequest('output must be a string under 256 KB');
     }
     const session = this.session(body);
-    const before = session.length;
     const after = this.sessions.append(
       session.workspaceId,
       session.id,
-      body.data
+      body.data,
+      body.offset
     );
+    // Where it starts: the device's own count when it is ahead of ours.
+    const before = (after?.length ?? session.length) - body.data.length;
     // The first output also marks it running, and the harness may have
     // named its window: both show in the viewers' lists.
     if (session.status === 'starting' || after?.title !== session.title) {
@@ -324,6 +333,80 @@ export class TerminalGateway implements OnGatewayDisconnect {
         offset: before,
       });
     return { data: { ok: true } };
+  }
+
+  /**
+   * A viewer's part of the handshake for a direct channel to the device
+   * running its session: passed on with the socket to answer.
+   */
+  @SubscribeMessage('terminal:signal')
+  async signal(
+    @CurrentUser() user: CurrentUser,
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: SessionRef & { data: unknown }
+  ) {
+    await this.assertAllowed(user, body?.workspaceId);
+    const session = this.session(body);
+    this.assertSignal(body.data);
+    if (session.status === 'exited') throw new BadRequest('Session has ended');
+    // The answer comes back to this socket as a viewer of the session.
+    if (!client.rooms.has(viewerRoom(session.workspaceId, session.id))) {
+      throw new BadRequest('Attach to the session first');
+    }
+    this.server
+      .to(deviceRoom(session.workspaceId, session.deviceKey))
+      .emit('terminal:signal', {
+        sessionId: session.id,
+        viewer: client.id,
+        data: body.data,
+      });
+    return { data: { ok: true } };
+  }
+
+  /**
+   * The device's part, for one viewer. It says where that viewer's
+   * keystrokes will go, so it is taken only from the device the session
+   * runs on, and given only to a socket watching that session.
+   */
+  @SubscribeMessage('terminal:device:signal')
+  async deviceSignal(
+    @CurrentUser() user: CurrentUser,
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: SessionRef & { viewer: string; data: unknown }
+  ) {
+    await this.assertAllowed(user, body?.workspaceId);
+    const session = this.session(body);
+    this.assertSignal(body.data);
+    const device = client.data?.terminalDevice as
+      | { workspaceId: string; deviceKey: string }
+      | undefined;
+    if (
+      device?.workspaceId !== session.workspaceId ||
+      device.deviceKey !== session.deviceKey
+    ) {
+      throw new BadRequest('That session runs on another device');
+    }
+    const viewers = await this.server
+      .in(viewerRoom(session.workspaceId, session.id))
+      .fetchSockets();
+    // A viewer that left meanwhile: nothing to tell it.
+    if (!viewers.some(s => s.id === body.viewer)) {
+      return { data: { ok: false } };
+    }
+    this.server
+      .to(body.viewer)
+      .emit('terminal:signal', { sessionId: session.id, data: body.data });
+    return { data: { ok: true } };
+  }
+
+  private assertSignal(data: unknown) {
+    if (
+      !data ||
+      typeof data !== 'object' ||
+      JSON.stringify(data).length > MAX_SIGNAL
+    ) {
+      throw new BadRequest('signal must be an object under 64 KB');
+    }
   }
 
   @SubscribeMessage('terminal:device:started')
