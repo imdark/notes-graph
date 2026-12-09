@@ -104,6 +104,30 @@ test('a viewer that comes back gets only what it missed', t => {
   t.is(rest?.from, 6);
 });
 
+test('output follows the offsets the device gives it', t => {
+  const s = new TerminalSessionService();
+  const { id } = open(s);
+  s.append('w', id, 'hello ', 0);
+  t.is(s.append('w', id, 'world', 6)?.length, 11);
+  t.is(s.snapshot('w', id)?.data, 'hello world');
+
+  // Ahead of what is held: some never arrived. What is kept no longer
+  // leads up to it, so a viewer is started over from there.
+  t.is(s.append('w', id, 'later', 100)?.length, 105);
+  t.deepEqual(
+    {
+      data: s.snapshot('w', id, 11)?.data,
+      from: s.snapshot('w', id, 11)?.from,
+    },
+    { data: 'later', from: 100 }
+  );
+
+  // Not ahead (an older device sends none): it follows what is held.
+  t.is(s.append('w', id, '!', 3)?.length, 106);
+  t.is(s.append('w', id, '?')?.length, 107);
+  t.is(s.snapshot('w', id, 100)?.data, 'later!?');
+});
+
 test('scrollback is capped and offsets stay absolute', t => {
   const s = new TerminalSessionService();
   const { id } = open(s);

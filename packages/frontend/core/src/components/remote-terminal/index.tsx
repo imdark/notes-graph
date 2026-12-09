@@ -338,6 +338,7 @@ export const RemoteTerminal = ({
 
   const session = useLiveData(connection?.session$ ?? EMPTY_SESSION$);
   const connected = useLiveData(connection?.connected$ ?? NOT_CONNECTED$);
+  const direct = useLiveData(connection?.direct$ ?? NOT_CONNECTED$);
 
   if (!terminals.hasServer) {
     return (
@@ -396,9 +397,11 @@ export const RemoteTerminal = ({
             <span>
               {session.status === 'exited'
                 ? `Ended${session.exitCode !== null ? ` (${session.exitCode})` : ''}`
-                : connected
-                  ? 'Live'
-                  : 'Reconnecting…'}
+                : direct
+                  ? 'Live, direct'
+                  : connected
+                    ? 'Live'
+                    : 'Reconnecting…'}
             </span>
             <Button onClick={() => setConnection(null)}>Detach</Button>
             <Button

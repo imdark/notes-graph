@@ -50,12 +50,62 @@ is removed, or a device connects or leaves. A viewer applies output by
 
 Device → server: `terminal:device:attach {workspaceId, deviceKey}` (returns
 `{pending, live}`), `terminal:device:started {workspaceId, sessionId}`,
-`terminal:device:output {…, data}`, `terminal:device:exit {…, code}`.
+`terminal:device:output {…, data, offset?}`, `terminal:device:exit {…, code}`.
 
 Server → device: `terminal:spawn {session}` (harness, resume, cols, rows),
 `terminal:stdin {sessionId, data}`, `terminal:resize`, `terminal:kill`.
 
 Harness values: `claude`, `codex`, `gemini`, `shell`.
+
+## Direct channel
+
+Through the server a keystroke and its echo each cross the internet twice.
+A viewer and the device can instead open a WebRTC data channel between
+themselves; on the same machine or network that is about a millisecond. The
+socket above stays as it is: it carries the handshake, still receives all
+output (for the replay on attach and for viewers without a channel), and is
+what a viewer uses whenever no channel is open. Nothing changes for a device
+or a viewer that doesn't take part.
+
+Handshake, relayed here: viewer → server `terminal:signal {workspaceId,
+sessionId, data}`, which the device gets as `terminal:signal {sessionId,
+viewer, data}`; device → server `terminal:device:signal {workspaceId,
+sessionId, viewer, data}`, which that viewer gets as `terminal:signal
+{sessionId, data}`. A viewer must have attached to the session; a device
+may only signal for sessions it runs, to sockets watching them. `data` is:
+
+- viewer: `{type: "want"}`, then `{type: "answer", sdp}`; `{type: "bye"}`
+  when it is done with the channel.
+- device: `{type: "offer", sdp, iceServers}`. The device creates the
+  connection and the channel, and names the STUN/TURN servers both ends use
+  (`terminal.ice_servers` in its `~/.wf/config.yaml`; by default Google's
+  public STUN server, which sees each end's address and nothing of the
+  session; an empty list keeps it to the same machine or network). Offer and answer
+  carry all their candidates: nothing trickles.
+
+On the channel, text messages whose first character says what they are:
+viewer → device `s<since>` (I have output up to `since`; send what follows)
+and `i<data>` (keystrokes); device → viewer `o<offset>\n<data>` and `r`
+(caught up to `since`: keystrokes are taken from now on).
+
+A viewer on the device itself needs neither the handshake nor WebRTC: `wf
+terminal serve` takes it at a Unix socket only its owner can open
+(`~/.wf/terminal.sock`). The same messages go over it as frames, each a
+length in bytes (four, big-endian) then the message in UTF-8. The viewer's
+first frame names the session, `a<session id>`; a session that isn't
+running there is answered `x` and the connection closed, as it is when the
+session ends. The desktop editor tries this for every session it attaches
+to, and uses it when the session turns out to be on its own machine.
+
+Offsets are the same on both paths, so a viewer applies whichever copy of a
+piece of output arrives first and skips the other. For that the device
+numbers its own output (`offset` in `terminal:device:output`, in UTF-16
+units like `string.length`) and the server follows it: an offset ahead of
+what the server holds means output was lost on the way, and the server
+drops its scrollback and continues from there.
+
+Access is checked when the channel is set up, not for each keystroke on it:
+a viewer who loses access keeps an open channel until it closes.
 
 ## What a session is called, and its model
 

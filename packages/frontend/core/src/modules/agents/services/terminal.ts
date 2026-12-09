@@ -3,6 +3,11 @@ import { io, type Socket } from 'socket.io-client';
 
 import type { WorkspaceServerService } from '../../cloud';
 import type { WorkspaceService } from '../../workspace';
+import {
+  browserPeer,
+  DirectChannel,
+  type PeerFactory,
+} from './terminal-direct';
 import { TerminalScreen } from './terminal-screen';
 
 export const TERMINAL_HARNESSES = [
@@ -56,6 +61,18 @@ export function configureTerminalSocketAuth(
   readSocketToken = read;
 }
 
+/**
+ * Output that arrived on the direct channel ahead of what is shown is held
+ * up to this much while the piece before it is fetched.
+ */
+const MAX_AHEAD = 512 * 1024;
+/**
+ * The direct channel is given up when the server delivers new output and
+ * the channel has delivered nothing for this long: it has stalled, and
+ * keystrokes sent on it would be going nowhere.
+ */
+const DIRECT_STALL_MS = 2_000;
+
 interface Ack<T> {
   data?: T;
   error?: { message: string };
@@ -66,6 +83,10 @@ interface Ack<T> {
  * a harness running under `wf` on a device. The screen is rebuilt from the
  * server's recent output on every attach, so leaving and coming back (or
  * reloading the page) lands on the same conversation.
+ *
+ * Once the session runs it also asks the device for a direct channel
+ * ({@link DirectChannel}); while one is open keystrokes go over it and
+ * output is shown from whichever path brings it first.
  */
 export class TerminalConnection {
   readonly screen = new TerminalScreen();
@@ -73,6 +94,12 @@ export class TerminalConnection {
   /** Bumped whenever the screen changed. */
   readonly tick$ = new LiveData(0);
   readonly connected$ = new LiveData(false);
+  /** Whether keystrokes go straight to the device, not through the server. */
+  readonly direct$ = new LiveData(false);
+  private readonly direct: DirectChannel | null;
+  private directHeardAt = 0;
+  /** Direct output that starts past what is shown, until the gap is filled. */
+  private ahead: { offset: number; data: string }[] = [];
   private received = 0;
   private syncing: Promise<void> | null = null;
   private syncAgain = false;
@@ -81,9 +108,26 @@ export class TerminalConnection {
   constructor(
     private readonly socket: Socket,
     private readonly workspaceId: string,
-    session: TerminalSessionInfo
+    session: TerminalSessionInfo,
+    peer: PeerFactory | null = browserPeer
   ) {
     this.session$ = new LiveData(session);
+    this.direct = peer
+      ? new DirectChannel(
+          socket,
+          { workspaceId, sessionId: session.id },
+          peer,
+          {
+            received: () => this.received,
+            output: (offset, data) => this.takeDirect(offset, data),
+            changed: open => {
+              this.directHeardAt = Date.now();
+              if (!open) this.ahead = [];
+              this.direct$.setValue(open);
+            },
+          }
+        )
+      : null;
     const on = (event: string, fn: (...args: any[]) => void) => {
       socket.on(event, fn);
       this.listeners.push(() => socket.off(event, fn));
@@ -92,13 +136,25 @@ export class TerminalConnection {
       'terminal:output',
       (m: { sessionId: string; data: string; offset: number }) => {
         if (m.sessionId !== session.id) return;
+        const before = this.received;
         // A gap means output was missed (a reconnect, or output that came
         // in while catching up): fetch it again.
         if (!this.take(m.offset, m.data)) this.sync().catch(() => {});
+        // The channel should have brought this first. New from here while
+        // the channel says nothing: it has stalled.
+        if (
+          this.direct?.open &&
+          this.received > before &&
+          Date.now() - this.directHeardAt > DIRECT_STALL_MS
+        ) {
+          this.direct.stalled();
+        }
       }
     );
     on('terminal:status', (m: { session: TerminalSessionInfo }) => {
-      if (m.session.id === session.id) this.session$.setValue(m.session);
+      if (m.session.id !== session.id) return;
+      this.session$.setValue(m.session);
+      this.wantDirect();
     });
     on('terminal:exit', (m: { sessionId: string; code: number | null }) => {
       if (m.sessionId !== session.id) return;
@@ -127,8 +183,36 @@ export class TerminalConnection {
     if (!fresh) return true;
     this.received += fresh.length;
     this.screen.write(fresh);
+    // What the channel brought early may follow on from here now.
+    while (this.ahead.length) {
+      const next = this.ahead.findIndex(a => a.offset <= this.received);
+      if (next === -1) break;
+      const [{ offset: at, data: held }] = this.ahead.splice(next, 1);
+      const rest = held.slice(this.received - at);
+      this.received += rest.length;
+      if (rest) this.screen.write(rest);
+    }
     this.tick$.setValue(this.tick$.value + 1);
     return true;
+  }
+
+  /**
+   * Output from the direct channel. It normally follows on from what is
+   * shown. When it starts further on (the device no longer had the piece in
+   * between), it is kept while the server is asked for that piece.
+   */
+  private takeDirect(offset: number, data: string) {
+    this.directHeardAt = Date.now();
+    if (this.take(offset, data)) return;
+    const held = this.ahead.reduce((n, a) => n + a.data.length, 0);
+    if (held + data.length > MAX_AHEAD) this.ahead = [];
+    else this.ahead.push({ offset, data });
+    this.sync().catch(() => {});
+  }
+
+  /** Ask for a direct channel once there is a running harness to reach. */
+  private wantDirect() {
+    if (this.session$.value.status === 'running') this.direct?.want();
   }
 
   /**
@@ -168,9 +252,12 @@ export class TerminalConnection {
       this.received = res.from;
     }
     this.take(res.from, res.data);
+    // Attached, so the device's answer can find this socket.
+    this.wantDirect();
   }
 
   send(data: string) {
+    if (this.direct?.send(data)) return;
     emit(this.socket, 'terminal:input', {
       workspaceId: this.workspaceId,
       sessionId: this.session$.value.id,
@@ -201,6 +288,7 @@ export class TerminalConnection {
   detach() {
     this.listeners.forEach(off => off());
     this.listeners = [];
+    this.direct?.close();
     emit(this.socket, 'terminal:detach', {
       workspaceId: this.workspaceId,
       sessionId: this.session$.value.id,
