@@ -230,10 +230,26 @@ export function insertUnderHeading(
   heading: string,
   lines: string[]
 ): Uint8Array {
+  return insertTodosUnderHeading(existingBinary, docId, heading, lines).update;
+}
+
+/**
+ * {@link insertUnderHeading}, also naming the to-do each line went into, in
+ * line order, so a caller filing a task can move its status on later.
+ */
+export function insertTodosUnderHeading(
+  existingBinary: Uint8Array,
+  docId: string,
+  heading: string,
+  lines: string[]
+): { update: Uint8Array; blockIds: string[] } {
   const doc = new Y.Doc();
   Y.applyUpdate(doc, existingBinary);
   const beforeState = Y.encodeStateVector(doc);
-  if (lines.length === 0) return Y.encodeStateAsUpdate(doc, beforeState);
+  const blockIds: string[] = [];
+  if (lines.length === 0) {
+    return { update: Y.encodeStateAsUpdate(doc, beforeState), blockIds };
+  }
 
   const blocks = doc.getMap<Y.Map<unknown>>('blocks');
   if (blocks.size === 0) {
@@ -274,13 +290,18 @@ export function insertUnderHeading(
   // Texts to fill once their blocks are in the doc.
   const later: (() => void)[] = [];
   const todo = (line: string) => todoSpec(line, later);
+  const addTodos = (texts: string[]) => {
+    const added = texts.map(todo).map(addBlock);
+    blockIds.push(...added);
+    return added;
+  };
 
   doc.transact(() => {
     insert();
     for (const fill of later) fill();
   });
 
-  return Y.encodeStateAsUpdate(doc, beforeState);
+  return { update: Y.encodeStateAsUpdate(doc, beforeState), blockIds };
 
   function insert() {
     if (start === -1) {
@@ -296,7 +317,7 @@ export function insertUnderHeading(
           block.set('prop:collapsed', false);
         },
       };
-      const added = [headingSpec, ...lines.map(todo)].map(addBlock);
+      const added = [addBlock(headingSpec), ...addTodos(lines)];
       children.insert(inbox === -1 ? ids.length : inbox, added);
       return;
     }
@@ -338,6 +359,7 @@ export function insertUnderHeading(
         emptyBlock.set('prop:text', text);
       }
       (text as Y.Text).applyDelta(linkDelta(rest[0]));
+      blockIds.push(ids[empty]);
       rest = rest.slice(1);
       insertAt = empty + 1;
     } else {
@@ -356,7 +378,7 @@ export function insertUnderHeading(
       }
     }
     if (rest.length) {
-      children.insert(insertAt, rest.map(todo).map(addBlock));
+      children.insert(insertAt, addTodos(rest));
     }
   }
 
@@ -376,7 +398,7 @@ export function insertUnderHeading(
     const last = under.length ? under.get(under.length - 1) : undefined;
     const insertAt =
       last && isEmptyTodo(blocks.get(last)) ? under.length - 1 : under.length;
-    under.insert(insertAt, lines.map(todo).map(addBlock));
+    under.insert(insertAt, addTodos(lines));
   }
 }
 
