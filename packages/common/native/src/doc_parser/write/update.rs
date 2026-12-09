@@ -11,7 +11,7 @@ use super::{
     blocksuite::{collect_child_ids, find_child_id_by_flavour},
     markdown::{DeltaToMdOptions, MAX_BLOCKS, parse_markdown_blocks},
     read::database_markdown,
-    schema::SYS_FLAVOUR,
+    schema::{SYS_CHILDREN, SYS_FLAVOUR},
   },
   builder::{ApplyBlockOptions, apply_block_spec, insert_block_tree, insert_children},
   *,
@@ -352,8 +352,35 @@ fn sync_children(doc: &Doc, blocks_map: &mut Map, block_id: &str, children: &[St
   };
 
   let current_children = collect_child_ids(&block);
-  if current_children != children {
-    insert_children(doc, &mut block, children)?;
+  if current_children == children {
+    return Ok(());
+  }
+
+  // Edit the existing array rather than swap in a new one: editors observe
+  // the array they loaded, and a block another client inserts into a
+  // replaced array is lost.
+  match block.get(SYS_CHILDREN).and_then(|value| value.to_array()) {
+    Some(mut array) if array.len() == current_children.len() as u64 => {
+      let prefix = current_children
+        .iter()
+        .zip(children)
+        .take_while(|(old, new)| old == new)
+        .count();
+      let suffix = current_children[prefix..]
+        .iter()
+        .rev()
+        .zip(children[prefix..].iter().rev())
+        .take_while(|(old, new)| old == new)
+        .count();
+      let removed = current_children.len() - prefix - suffix;
+      if removed > 0 {
+        array.remove(prefix as u64, removed as u64)?;
+      }
+      for (offset, id) in children[prefix..children.len() - suffix].iter().enumerate() {
+        array.insert((prefix + offset) as u64, id.to_string())?;
+      }
+    }
+    _ => insert_children(doc, &mut block, children)?,
   }
 
   Ok(())
@@ -854,6 +881,60 @@ mod tests {
     assert!(
       updated_count > initial_count,
       "Expected more blocks after insert, got {updated_count} vs {initial_count}"
+    );
+  }
+
+  fn note_child_ids(doc: &Doc) -> Vec<String> {
+    let blocks = doc.get_map("blocks").expect("blocks map exists");
+    let note = blocks
+      .iter()
+      .filter_map(|(_, value)| value.to_map())
+      .find(|block| block.get(SYS_FLAVOUR).and_then(|v| v.to_any()) == Some(Any::String("notesgraph:note".into())))
+      .expect("note block");
+    collect_child_ids(&note)
+  }
+
+  #[test]
+  fn test_update_keeps_a_block_another_client_adds_meanwhile() {
+    let doc_id = "concurrent-children";
+    let base_bin = build_full_doc("Children", "# Children\n\nFirst.\n\nSecond.", doc_id).expect("base doc");
+
+    // An editor presses Enter after "First." while the agent's write is in
+    // flight: it inserts into the note's existing children array.
+    let mut editor = DocOptions::new().with_guid(doc_id.to_string()).build();
+    editor.apply_update_from_binary_v1(&base_bin).expect("apply base");
+    let before = editor.get_state_vector();
+    let note = editor
+      .get_map("blocks")
+      .expect("blocks")
+      .iter()
+      .filter_map(|(_, value)| value.to_map())
+      .find(|block| block.get(SYS_FLAVOUR).and_then(|v| v.to_any()) == Some(Any::String("notesgraph:note".into())))
+      .expect("note");
+    note
+      .get(SYS_CHILDREN)
+      .and_then(|value| value.to_array())
+      .expect("children")
+      .insert(2, "typed-by-editor")
+      .expect("insert child");
+    let editor_delta = editor.encode_state_as_update_v1(&before).expect("editor delta");
+
+    let agent_delta = update_doc(&base_bin, "# Children\n\nFirst.\n\nSecond.\n\nThird.", doc_id).expect("agent delta");
+
+    let mut merged = DocOptions::new().with_guid(doc_id.to_string()).build();
+    merged.apply_update_from_binary_v1(&base_bin).expect("apply base");
+    merged.apply_update_from_binary_v1(&editor_delta).expect("apply editor");
+    merged.apply_update_from_binary_v1(&agent_delta).expect("apply agent");
+
+    let children = note_child_ids(&merged);
+    assert!(
+      children.iter().any(|id| id == "typed-by-editor"),
+      "the editor's block was dropped: {children:?}"
+    );
+    assert_eq!(
+      children.len(),
+      5,
+      "heading, First, editor's block, Second, Third: {children:?}"
     );
   }
 

@@ -285,6 +285,42 @@ test('local readonly', () => {
   expect(store3.readonly).toBeFalsy();
 });
 
+test('children follow sys:children after another client replaces the array', () => {
+  const options = createTestOptions();
+  const collection = new TestWorkspace(options);
+  collection.meta.initialize();
+  const doc = collection.createDoc('home');
+  doc.load();
+  const store = doc.getStore({ extensions });
+  const page = store.addBlock('notesgraph:page');
+  const note = store.addBlock('notesgraph:note', {}, page);
+  const first = store.addBlock('notesgraph:paragraph', {}, note);
+  const second = store.addBlock('notesgraph:paragraph', {}, note);
+  const noteModel = store.getBlock(note)!.model;
+  const childIds = () => noteModel.children.map(({ id }) => id);
+
+  // The server's markdown writer swaps in a new Y.Array instead of editing
+  // the existing one.
+  const remote = new Y.Doc();
+  Y.applyUpdate(remote, Y.encodeStateAsUpdate(doc.spaceDoc));
+  const before = Y.encodeStateVector(doc.spaceDoc);
+  const remoteNote = remote.getMap('blocks').get(note) as Y.Map<unknown>;
+  remote.transact(() => {
+    const children = new Y.Array<string>();
+    remoteNote.set('sys:children', children);
+    children.push([first, second]);
+  });
+  Y.applyUpdate(doc.spaceDoc, Y.encodeStateAsUpdate(remote, before));
+  expect(childIds()).toEqual([first, second]);
+
+  // Enter inserts next to the caret's block; the model must see it.
+  const inserted = store.addBlock('notesgraph:paragraph', {}, note, 1);
+  expect(childIds()).toEqual([first, inserted, second]);
+
+  store.deleteBlock(store.getBlock(first)!.model);
+  expect(childIds()).toEqual([inserted, second]);
+});
+
 describe('move blocks', () => {
   type Context = { doc: Store; page: BlockModel; notes: BlockModel[] };
   beforeEach((context: Context) => {
