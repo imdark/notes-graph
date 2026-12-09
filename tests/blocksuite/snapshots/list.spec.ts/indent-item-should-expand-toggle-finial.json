@@ -75,7 +75,7 @@
           "id": "4",
           "props": {
             "checked": false,
-            "collapsed": true,
+            "collapsed": false,
             "order": null,
             "text": {
               "$blocksuite:internal:text$": true,
