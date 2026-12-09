@@ -5,6 +5,7 @@ import {
   ListBlockModel,
   ParagraphBlockModel,
 } from '@blocksuite/notesgraph-model';
+import { focusTextModel } from '@blocksuite/notesgraph-rich-text';
 import {
   pasteMiddleware,
   replaceIdMiddleware,
@@ -238,20 +239,32 @@ export class PageClipboard extends ReadOnlyClipboard {
     this.std.store.captureSync();
     const embedProvider = this.std.get(EmbedOptionProvider);
     const baseIndex = parent.children.indexOf(model);
-    // Insert each card right after the empty paragraph, in order.
-    urls.forEach((url, i) => {
+    // With a caret, the cards go above the empty line and the caret stays on
+    // it, so typing carries on below them. A block-selected line (no caret)
+    // is replaced by the cards.
+    const keepLine = !!textSelection;
+    const cardIds = urls.map((url, i) => {
       const flavour =
         embedProvider.getEmbedBlockOptions(url)?.flavour ??
         'notesgraph:bookmark';
-      this.std.store.addBlock(
+      return this.std.store.addBlock(
         flavour as never,
         { url },
         parent,
-        baseIndex + 1 + i
+        baseIndex + (keepLine ? 0 : 1) + i
       );
     });
-    // Replace the empty line with the card(s).
-    this.std.store.deleteBlock(model);
+    if (keepLine) {
+      focusTextModel(this.std, model.id, 0);
+    } else {
+      this.std.store.deleteBlock(model);
+      const lastCard = cardIds.at(-1);
+      if (lastCard) {
+        this.std.selection.setGroup('note', [
+          this.std.selection.create(BlockSelection, { blockId: lastCard }),
+        ]);
+      }
+    }
     return true;
   }
 
@@ -279,10 +292,15 @@ export class PageClipboard extends ReadOnlyClipboard {
     }
     const { index, length } = textSelection.from;
     this.std.store.captureSync();
+    // The text changes under the caret without the selection changing, so
+    // the browser's range is lost on re-render: set the caret again, after
+    // the link, or the editor stops taking keys.
     if (length > 0) {
       model.text.format(index, length, { link: url });
+      focusTextModel(this.std, model.id, index + length);
     } else {
       model.text.insert(url, index, { link: url });
+      focusTextModel(this.std, model.id, index + url.length);
     }
     return true;
   }
