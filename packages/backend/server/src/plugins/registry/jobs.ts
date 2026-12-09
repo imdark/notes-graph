@@ -28,6 +28,7 @@ import { Models } from '../../models';
 import {
   JOB_TERMINAL,
   type JobKind,
+  leaseLapseMarker,
   QUESTION_KINDS,
   type QuestionKind,
   STEER_KIND,
@@ -506,18 +507,22 @@ function unclaimedNote(
  * part of it so the note is written once per lapsed lease.
  */
 function leaseLapsedNote(job: RegistryJob, lease: Date) {
-  const marker = `lease ran out at ${lease.toISOString()}`;
+  const marker = leaseLapseMarker(lease);
   const runner = job.claimedBy ? `The runner (${job.claimedBy})` : 'The runner';
   const resume = job.checkpointSeq
     ? `from its last checkpoint (#${job.checkpointSeq})`
     : 'from the beginning';
+  // Most often a laptop that went to sleep (a Mac can claim a run in a
+  // Power Nap wake and sleep again before its first report): the run is
+  // paused, not lost, and goes on when the machine wakes.
   const note =
     `⚠ Lost contact with ${job.deviceKey}. ${runner} stopped reporting ` +
-    `and its ${marker}, so it most likely crashed, was stopped, or the ` +
-    `machine went to sleep or offline. Nothing is working on this run now. ` +
-    `If a runner on ${job.deviceKey} comes back it carries the run on ` +
-    `${resume}. To go on without it, move the run to the cloud ` +
-    `(Continue in the cloud on its log), or stop it.`;
+    `and its ${marker}: the machine is most likely asleep or offline, or ` +
+    `the runner crashed or was stopped. If that runner reports again, the ` +
+    `run goes on where it was and this log says so; if another runner on ` +
+    `${job.deviceKey} picks it up, it carries the run on ${resume}. To go ` +
+    `on without it, move the run to the cloud (Continue in the cloud on its ` +
+    `log), or stop it.`;
   return { marker, note };
 }
 

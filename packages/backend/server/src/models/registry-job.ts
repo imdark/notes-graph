@@ -134,6 +134,42 @@ export const logStamp = (at: Date) => `[${at.toISOString()}] `;
 export const stampInnerLines = (text: string, stamp: string) =>
   text.replace(/\n(?=[^\n])/g, `\n${stamp}`);
 
+/**
+ * What a lost-contact note carries for one lapsed lease, so the note is
+ * written once per lapse and a later report can tell it was written.
+ */
+export const leaseLapseMarker = (lease: Date) =>
+  `lease ran out at ${lease.toISOString()}`;
+
+/** What a back-in-contact line carries, so it is written once per lapse. */
+const backInContactMarker = (deviceKey: string, lease: Date) =>
+  `Back in contact with ${deviceKey} (${leaseLapseMarker(lease)})`;
+
+/**
+ * The transcript line for a runner reporting again on a running job whose
+ * log said it had lost contact: a Mac that claimed the run in a Power Nap
+ * wake and slept, or a network that came back. Null when the log never said
+ * it was lost for this lease, or already says it is back.
+ */
+export function backInContactNote(
+  job: Pick<RegistryJob, 'status' | 'deviceKey' | 'leaseExpiresAt' | 'log'>,
+  now = new Date()
+): string | null {
+  const lease = job.leaseExpiresAt;
+  if (job.status !== 'running' || !lease || lease > now) return null;
+  if (!job.log.includes(leaseLapseMarker(lease))) return null;
+  const marker = backInContactMarker(job.deviceKey, lease);
+  if (job.log.includes(marker)) return null;
+  const minutes = Math.max(
+    1,
+    Math.round((now.getTime() - lease.getTime()) / 60_000)
+  );
+  return (
+    `✓ ${marker}: its runner reported again ${minutes} min after its ` +
+    `lease ran out, and the run goes on.\n`
+  );
+}
+
 export interface ReportRegistryJobInput {
   status?: string;
   result?: string | null;
@@ -346,6 +382,20 @@ export class RegistryJobModel extends BaseModel {
     // stops, and nothing it reports is taken.
     if (job.status === 'cancelled' || job.status === 'moved') {
       return job;
+    }
+
+    // Its log said contact was lost; this report is the runner back, so say
+    // so before what it sent. Guarded on the lapsed lease, so two reports
+    // landing together write it once.
+    const back = backInContactNote(job);
+    if (back && job.leaseExpiresAt) {
+      await this.appendLog(
+        id,
+        back,
+        Prisma.sql`AND "lease_expires_at" = ${job.leaseExpiresAt}
+          AND POSITION(${backInContactMarker(job.deviceKey, job.leaseExpiresAt)}::text IN "log") = 0`,
+        true
+      );
     }
 
     if (input.logAppend) {
