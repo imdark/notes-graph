@@ -17,6 +17,13 @@ import { type GateQuery, JobGates, RegistryJobService } from '../registry';
 import { runTokenName } from '../registry/jobs';
 import { endActions, hookJob, prestartVerdict } from './hooks';
 import {
+  checkCode,
+  checksRequires,
+  installCode,
+  preflightPrefix,
+  storedRequires,
+} from './requires';
+import {
   type AgentHook,
   type AutomationEvent,
   type EventFilter,
@@ -28,8 +35,12 @@ import {
 
 /** What started a run, as kept on the run. */
 export interface RunTrigger {
-  /** 'call': another automation's run started this one. */
-  type: Trigger['type'] | 'call';
+  /**
+   * 'call': another automation's run started this one. 'check' and
+   * 'install': not a run of its code at all, but of the check for the tools
+   * it needs, or their install (see requires.ts).
+   */
+  type: Trigger['type'] | 'call' | ToolsRunKind;
   event?: AutomationEvent;
   hook?: AgentHook;
   /** Who clicked Run, for a manual run. */
@@ -43,6 +54,14 @@ export interface RunTrigger {
    */
   chain?: string[];
 }
+
+/** A run that checks for, or installs, the tools an automation needs. */
+export type ToolsRunKind = 'check' | 'install';
+const isToolsRun = (trigger: RunTrigger | null) =>
+  trigger?.type === 'check' || trigger?.type === 'install';
+/** A check is a few `command -v`; an install may download and build. */
+const CHECK_TIMEOUT_SECONDS = 60;
+const INSTALL_TIMEOUT_SECONDS = 30 * 60;
 
 /** Most automations one chain of calls may hold, the first caller included. */
 export const MAX_CALL_DEPTH = 5;
@@ -164,12 +183,15 @@ export class AutomationService implements OnModuleInit {
       attempt = 1,
       hook,
       hookJobId,
+      tools,
     }: {
       target?: string;
       attempt?: number;
       /** For a hook run: which hook, and the agent job it wraps. */
       hook?: AgentHook;
       hookJobId?: string;
+      /** For a check or install run: the code to run in place of its own. */
+      tools?: { code: string; timeoutSeconds: number };
     } = {}
   ): Promise<AutomationRun> {
     const deployments = await this.models.automation.listDeployments(
@@ -211,10 +233,18 @@ export class AutomationService implements OnModuleInit {
           automationId: automation.id,
           runId: run.id,
           versionId: version.id,
-          code: version.code,
+          // Its own code, behind the check for the tools it needs: a run
+          // on a device missing one stops there and names it.
+          code:
+            tools?.code ??
+            preflightPrefix(
+              checksRequires(automation.runtime)
+                ? storedRequires(automation.requires)
+                : []
+            ) + version.code,
           input: capInput(input),
           timeoutSeconds: Math.min(
-            automation.timeoutSeconds,
+            tools?.timeoutSeconds ?? automation.timeoutSeconds,
             maxTimeoutSeconds(automation.runtime)
           ),
           secrets: automation.secrets,
@@ -223,9 +253,11 @@ export class AutomationService implements OnModuleInit {
           shell: runsCommands(automation.runtime),
         }
       );
-      await this.models.automation.update(automation.id, {
-        lastRunAt: new Date(),
-      });
+      if (!tools) {
+        await this.models.automation.update(automation.id, {
+          lastRunAt: new Date(),
+        });
+      }
       return await this.models.automation.updateRun(run.id, { jobId: job.id });
     } catch (err) {
       // The run exists but never reached a runner: say why on the run.
@@ -236,6 +268,38 @@ export class AutomationService implements OnModuleInit {
       });
       throw err;
     }
+  }
+
+  /**
+   * Check the device for the tools the automation needs, or install the
+   * missing ones. A run like any other on its Runs list, whose output says
+   * what was found (CheckOutput, InstallOutput).
+   */
+  async startToolsRun(
+    automation: Automation,
+    kind: ToolsRunKind,
+    userId: string,
+    target?: string
+  ): Promise<AutomationRun> {
+    if (!checksRequires(automation.runtime)) {
+      throw new BadRequest(
+        'Only an automation written in JavaScript with sh has tools to check'
+      );
+    }
+    const requires = storedRequires(automation.requires);
+    if (!requires.length) {
+      throw new BadRequest(`"${automation.name}" lists no tools it needs`);
+    }
+    return await this.start(automation, { type: kind, by: userId }, null, {
+      target,
+      tools:
+        kind === 'check'
+          ? { code: checkCode(requires), timeoutSeconds: CHECK_TIMEOUT_SECONDS }
+          : {
+              code: installCode(requires),
+              timeoutSeconds: INSTALL_TIMEOUT_SECONDS,
+            },
+    });
   }
 
   /** The cron's tick: book the next run first, then start this one. */
@@ -375,7 +439,10 @@ export class AutomationService implements OnModuleInit {
     });
 
     let retried = false;
-    if (status === 'failed' || status === 'timed_out') {
+    // A check or an install is never retried: a retry runs the automation's
+    // own code.
+    const toolsRun = isToolsRun(run.trigger as unknown as RunTrigger | null);
+    if (!toolsRun && (status === 'failed' || status === 'timed_out')) {
       const automation = await this.models.automation.get(
         event.workspaceId,
         run.automationId

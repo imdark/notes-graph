@@ -48,6 +48,8 @@ export interface Automation {
   docId: string | null;
   blockId: string | null;
   runtime: AutomationRuntime;
+  /** Commands it needs on its device; absent from an older server. */
+  requires?: AutomationRequirement[];
   triggers: AutomationTrigger[];
   secrets: string[];
   timeoutSeconds: number;
@@ -67,9 +69,19 @@ export interface Automation {
  */
 export type AutomationRuntime = 'node' | 'shell' | 'actions';
 
+/**
+ * A command a `shell` automation needs on its device (yt-dlp, ffmpeg...),
+ * and the shell command that installs it. Each run checks for them first.
+ */
+export interface AutomationRequirement {
+  command: string;
+  install?: string;
+}
+
 export interface AutomationDraft {
   name: string;
   runtime?: AutomationRuntime;
+  requires?: AutomationRequirement[];
   triggers: AutomationTrigger[];
   secrets: string[];
   timeoutSeconds: number;
@@ -97,8 +109,11 @@ export interface AutomationRun {
   versionId: string;
   target: string;
   trigger: {
-    /** 'call': another automation's run started this one. */
-    type: AutomationTriggerType | 'call';
+    /**
+     * 'call': another automation's run started this one. 'check' and
+     * 'install': a check for the tools it needs, or their install.
+     */
+    type: AutomationTriggerType | 'call' | 'check' | 'install';
     event?: string;
     hook?: string;
     callerAutomationId?: string;
@@ -124,6 +139,8 @@ export interface AutomationTemplate {
   code: string;
   /** Set for a template that runs commands on a device (`shell`). */
   runtime?: AutomationRuntime;
+  /** The commands its code runs, and how to install each. */
+  requires?: AutomationRequirement[];
   /** Longer than the default for a template that works through many notes. */
   timeoutSeconds?: number;
 }
@@ -347,6 +364,26 @@ export class AutomationsService extends Service {
       body: JSON.stringify({ input: input ?? null, target }),
     });
     return run;
+  }
+
+  /**
+   * Check `target` for the tools the automation needs, or with `install`
+   * run the install command of each missing one. Resolves with the ended
+   * run; read it with toolsCheck or toolsInstall.
+   */
+  async runTools(
+    id: string,
+    target: string,
+    {
+      install = false,
+      signal,
+    }: { install?: boolean; signal?: AbortSignal } = {}
+  ): Promise<AutomationRun> {
+    const { run } = await this.json<{ run: AutomationRun }>(`/${id}/tools`, {
+      method: 'POST',
+      body: JSON.stringify({ target, install }),
+    });
+    return this.waitForRun(id, run.id, { signal });
   }
 
   /**

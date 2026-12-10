@@ -13,9 +13,16 @@ import {
   type AutomationTemplate,
   BLANK_AUTOMATION_CODE,
   FleetService,
+  hasTools,
+  installQuestion,
+  installSummary,
+  toolsCheck,
+  toolsInstall,
+  toolsRunError,
   webhookUrl,
 } from '@notesgraph/core/modules/agents';
 import { GraphQLService } from '@notesgraph/core/modules/cloud';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { WorkspacePermissionService } from '@notesgraph/core/modules/permissions';
 import { WorkspaceService } from '@notesgraph/core/modules/workspace';
 import { workspaceSecretsQuery } from '@notesgraph/graphql';
@@ -181,6 +188,9 @@ export const AutomationsView = () => {
   const agents = useLiveData(agentsService.agents$);
   const { openConfirmModal } = useConfirmModal();
   const isLocal = workspace.flavour === 'local';
+  const toolsEnabled = useLiveData(
+    useService(FeatureFlagService).flags.enable_automation_tools.$
+  );
 
   const [secretNames, setSecretNames] = useState<string[]>([]);
   const [templates, setTemplates] = useState<AutomationTemplate[]>([]);
@@ -244,6 +254,7 @@ export const AutomationsView = () => {
         triggers: template?.triggers ?? [{ type: 'manual' }],
         code: template?.code ?? BLANK_AUTOMATION_CODE,
         ...(template?.runtime ? { runtime: template.runtime } : {}),
+        ...(template?.requires ? { requires: template.requires } : {}),
         ...(template?.timeoutSeconds
           ? { timeoutSeconds: template.timeoutSeconds }
           : {}),
@@ -272,10 +283,90 @@ export const AutomationsView = () => {
       );
   };
 
+  /**
+   * Check a device for the tools the automation needs and, when some are
+   * missing, ask before installing them. `quiet` says nothing when all are
+   * there (the check after a save).
+   */
+  const checkTools = (
+    automation: Automation,
+    target: string,
+    quiet = false
+  ) => {
+    const device = deviceName(target);
+    const install = () => {
+      notify({
+        title: `Installing on ${device}…`,
+        message: 'This can take a few minutes. You will be told how it went.',
+      });
+      service
+        .runTools(automation.id, target, { install: true })
+        .then(run => {
+          const failure = toolsRunError(run);
+          if (failure) throw new Error(failure);
+          const summary = installSummary(device, toolsInstall(run));
+          (summary.ok ? notify.success : notify.error)({
+            title: summary.title,
+            message: summary.message,
+          });
+        })
+        .catch(err =>
+          notify.error({
+            title: `Couldn't install on ${device}`,
+            message: errorMessage(err),
+          })
+        )
+        .finally(() => setRunsRefresh(n => n + 1));
+    };
+    service
+      .runTools(automation.id, target)
+      .then(run => {
+        setRunsRefresh(n => n + 1);
+        const failure = toolsRunError(run);
+        if (failure) throw new Error(failure);
+        const { missing } = toolsCheck(run);
+        if (!missing.length) {
+          if (!quiet) {
+            notify.success({
+              title: `${device} has everything ${automation.name} needs`,
+            });
+          }
+          return;
+        }
+        const question = installQuestion(automation.name, device, missing);
+        if (!question.canInstall) {
+          notify.error({
+            title: question.title,
+            message: question.description,
+          });
+          return;
+        }
+        openConfirmModal({
+          title: question.title,
+          description: question.description,
+          confirmText: 'Install',
+          cancelText: 'Not now',
+          onConfirm: install,
+        });
+      })
+      .catch(err =>
+        notify.error({
+          title: `Couldn't check ${device} for what ${automation.name} needs`,
+          message: errorMessage(err),
+        })
+      );
+  };
+
   const saved = (automation: Automation, webhookToken?: string) => {
     setEditing(null);
     if (webhookToken) setToken({ name: automation.name, token: webhookToken });
     notify.success({ title: `Saved ${automation.name}` });
+    // A device it was just put on may lack what it runs: find out now, not
+    // at its first scheduled run.
+    const target = automation.deployments[0]?.target;
+    if (toolsEnabled && target && hasTools(automation)) {
+      checkTools(automation, target, true);
+    }
   };
 
   const runNow = (automation: Automation) => {
@@ -358,6 +449,7 @@ export const AutomationsView = () => {
       start={start}
       choices={choices}
       service={service}
+      toolsEnabled={toolsEnabled}
       onSaved={saved}
       onCancel={() => setEditing(null)}
     />
@@ -488,6 +580,11 @@ export const AutomationsView = () => {
                           .map(d => deviceName(d.target))
                           .join(', ')}`
                       : 'not deployed'}
+                    {toolsEnabled && hasTools(automation)
+                      ? ` · needs ${automation.requires
+                          ?.map(r => r.command)
+                          .join(', ')}`
+                      : ''}
                     {automation.lastRunAt
                       ? ` · ran ${ago(automation.lastRunAt)}`
                       : ''}
@@ -522,6 +619,19 @@ export const AutomationsView = () => {
                             <MenuItem onClick={() => toggle(automation)}>
                               {automation.enabled ? 'Turn off' : 'Turn on'}
                             </MenuItem>
+                            {toolsEnabled && hasTools(automation)
+                              ? automation.deployments.map(d => (
+                                  <MenuItem
+                                    key={d.target}
+                                    onClick={() =>
+                                      checkTools(automation, d.target)
+                                    }
+                                    data-testid="automation-check-tools"
+                                  >
+                                    Check tools on {deviceName(d.target)}
+                                  </MenuItem>
+                                ))
+                              : null}
                             {automation.hasWebhook ? (
                               <MenuItem onClick={() => rotate(automation)}>
                                 New webhook URL

@@ -13,12 +13,23 @@ export {
   blockTextWithLinks,
 } from './services/automation-hand-off';
 export {
+  hasTools,
+  installQuestion,
+  installSummary,
+  requiresFromText,
+  requiresToText,
+  toolsCheck,
+  toolsInstall,
+  toolsRunError,
+} from './services/automation-tools';
+export {
   type Automation,
   AUTOMATION_EVENTS,
   AUTOMATION_RUNTIME_LABELS,
   type AutomationDetails,
   type AutomationDraft,
   type AutomationEvent,
+  type AutomationRequirement,
   type AutomationRun,
   type AutomationRunStatus,
   type AutomationRuntime,

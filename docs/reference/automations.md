@@ -20,6 +20,39 @@ run's output.
 - `fetch`, `Headers`, `URL`, `TextEncoder`, `crypto`, timers, `atob`/`btoa`.
 - `notesgraph`: the workspace API as the automation's creator (below).
 
+## Tools a shell automation needs (`requires`)
+
+A `shell` automation can list the commands its code runs and how to install
+each: `requires: [{command: 'yt-dlp', install: 'brew install yt-dlp'}]`
+(`plugins/automations/requires.ts`). In the editor it is the "Tools it needs
+on the device" box, one `command: install command` a line; a template can
+carry the list. A name is letters, digits and `. _ + -`; an install command
+is one line.
+
+- **Every run checks first.** The server puts a one-line check in front of
+  the code it sends (`preflightPrefix`): `command -v` for each, with
+  Homebrew's folders on `PATH`. A run on a device missing one fails at once
+  with "Missing on this device: yt-dlp (brew install yt-dlp), ...". The
+  code's own line numbers are unchanged.
+- **Check tools.** `POST .../automations/:id/tools {target}` runs the check
+  alone on the device, as a run with trigger `check` whose output is
+  `{missing: [{command, install?}], found: [names]}`. The app does this
+  after saving a deployed automation and from "Check tools on <device>" in
+  its More menu.
+- **Install, once the person says yes.** With something missing the app
+  shows the exact install commands and asks. `POST .../tools {target,
+install: true}` then runs the install command of each missing one (30
+  minutes at most) and checks again: a run with trigger `install` and output
+  `{installed, missing, failed: [{command, error}]}`. A tool with no install
+  command is only reported.
+
+Check and install runs are on the automation's Runs list, are never
+retried, and leave its last-run time alone. Only `shell` has the `sh` the
+checks are run with, so a list on a `node` or `actions` automation does
+nothing. The app's side is behind the `enable_automation_tools` flag; the
+install commands are written by a workspace admin, who can already run any
+command on the device through the automation's own code.
+
 ## `notesgraph`: the workspace API as the creator
 
 When the server hands a run to a runner, it mints an access token for the
@@ -174,7 +207,8 @@ the YouTube links in the "YouTube videos to transcribe" note. For each one it
 asks the link-card sidecar for captions first (`/clip/transcript`); with none
 (or no answer) it downloads the audio with `yt-dlp`, converts it with
 `ffmpeg` and transcribes it with `whisper-cli` and the Whisper small.en model
-(`brew install yt-dlp ffmpeg whisper-cpp`; the 466 MB model is fetched into
+(the three are its `requires`, so the app checks for them and offers to
+install them with Homebrew; the 466 MB model is fetched into
 `~/.cache/whisper` on first use). Each transcript is a note under
 `transcripts`; finished video ids are listed in the "YouTube transcripts made"
 note, and a run does at most three videos. A shell template carries its

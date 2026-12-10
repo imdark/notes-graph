@@ -184,6 +184,94 @@ test('a failed run is retried while attempts remain', async t => {
   t.is(runs[0].attempt, 2);
 });
 
+const REQUIRES = [{ command: 'yt-dlp', install: 'brew install yt-dlp' }];
+
+test('a shell automation with tools it needs is sent behind their check', async t => {
+  const { service, queued } = setup();
+  await service.start(automationRow({ runtime: 'shell', requires: REQUIRES }), {
+    type: 'manual',
+  });
+  const code: string = queued[0][4].code;
+  t.true(code.endsWith('return 1'));
+  t.true(code.includes('command -v'));
+  // One line in front, so the code's own line numbers stay as written.
+  t.is(code.split('\n').length, 1);
+});
+
+test('tools are not checked where there is no sh to check them with', async t => {
+  const { service, queued } = setup();
+  await service.start(automationRow({ runtime: 'node', requires: REQUIRES }), {
+    type: 'manual',
+  });
+  t.is(queued[0][4].code, 'return 1');
+});
+
+test('a check run sends the check alone and leaves lastRunAt', async t => {
+  const { service, queued, runs, automationUpdates } = setup();
+  await service.startToolsRun(
+    automationRow({ runtime: 'shell', requires: REQUIRES }),
+    'check',
+    'u2',
+    'mac'
+  );
+  t.deepEqual(runs[0].trigger, { type: 'check', by: 'u2' });
+  t.false(queued[0][4].code.includes('return 1'));
+  t.is(queued[0][4].timeoutSeconds, 60);
+  t.deepEqual(automationUpdates, []);
+});
+
+test('an install run gets time to install', async t => {
+  const { service, queued } = setup();
+  await service.startToolsRun(
+    automationRow({ runtime: 'shell', requires: REQUIRES }),
+    'install',
+    'u2'
+  );
+  t.true(queued[0][4].code.includes('r.install'));
+  t.is(queued[0][4].timeoutSeconds, 30 * 60);
+});
+
+test('a tools run is refused with nothing to check', async t => {
+  const { service } = setup();
+  await t.throwsAsync(
+    service.startToolsRun(automationRow({ runtime: 'shell' }), 'check', 'u2'),
+    { message: /lists no tools/ }
+  );
+  await t.throwsAsync(
+    service.startToolsRun(
+      automationRow({ runtime: 'node', requires: REQUIRES }),
+      'check',
+      'u2'
+    ),
+    { message: /JavaScript with sh/ }
+  );
+});
+
+test('a failed install is not retried as a run of the code', async t => {
+  const { service, queued } = setup({
+    automation: automationRow({ maxRetries: 2 }),
+    run: {
+      id: 'r9',
+      attempt: 1,
+      automationId: 'a1',
+      target: 'mac',
+      trigger: { type: 'install', by: 'u2' },
+      input: null,
+    },
+  });
+  await service.onJobFinished({
+    workspaceId: 'ws',
+    jobId: 'job-1',
+    agentId: 'a1',
+    deviceKey: 'mac',
+    kind: 'automation',
+    status: 'error',
+    result: null,
+    error: 'boom',
+  });
+  t.is(queued.length, 0);
+});
+
 test('an agent job finishing starts the automations listening for it', async t => {
   const { service, queued, runs } = setup({
     automation: automationRow({
