@@ -33,6 +33,8 @@ export interface CreateAutomationInput {
   docId?: string | null;
   blockId?: string | null;
   triggers: Prisma.InputJsonValue;
+  /** Commands it needs on its device: [{command, install?}]. */
+  requires?: Prisma.InputJsonValue;
   secrets?: string[];
   timeoutSeconds?: number;
   maxRetries?: number;

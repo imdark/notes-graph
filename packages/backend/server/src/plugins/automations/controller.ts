@@ -24,6 +24,12 @@ import { PermissionAccess } from '../../core/permission';
 import { Models, sha256 } from '../../models';
 import { AUTOMATION_TEMPLATES } from './hooks';
 import {
+  parseRequires,
+  type Requirement,
+  RequiresError,
+  storedRequires,
+} from './requires';
+import {
   AUTOMATION_RUNTIMES,
   type AutomationRuntime,
   AutomationService,
@@ -52,6 +58,7 @@ export const toAutomationDto = (
   docId: automation.docId,
   blockId: automation.blockId,
   runtime: automation.runtime,
+  requires: storedRequires(automation.requires),
   triggers: automation.triggers as unknown as Trigger[],
   secrets: automation.secrets,
   timeoutSeconds: automation.timeoutSeconds,
@@ -90,6 +97,7 @@ export function parseDefinition(body: Record<string, any>, partial: boolean) {
     docId?: string | null;
     blockId?: string | null;
     runtime?: AutomationRuntime;
+    requires?: Requirement[];
     triggers?: Trigger[];
     secrets?: string[];
     timeoutSeconds?: number;
@@ -115,6 +123,14 @@ export function parseDefinition(body: Record<string, any>, partial: boolean) {
       );
     }
     out.runtime = body.runtime;
+  }
+  if (body.requires !== undefined) {
+    try {
+      out.requires = parseRequires(body.requires);
+    } catch (err) {
+      if (err instanceof RequiresError) throw new BadRequest(err.message);
+      throw err;
+    }
   }
   if (body.triggers !== undefined || !partial) {
     try {
@@ -229,6 +245,9 @@ export class AutomationController {
       workspaceId,
       createdBy: user.id,
       ...definition,
+      requires: definition.requires as unknown as
+        | Prisma.InputJsonValue
+        | undefined,
       name: definition.name ?? '',
       triggers: triggers as unknown as Prisma.InputJsonValue,
       nextRunAt: nextRunAt(triggers, new Date()),
@@ -309,6 +328,9 @@ export class AutomationController {
         : null;
     const automation = await this.models.automation.update(id, {
       ...changes,
+      requires: changes.requires as unknown as
+        | Prisma.InputJsonValue
+        | undefined,
       triggers: triggers as unknown as Prisma.InputJsonValue,
       nextRunAt: enabled ? nextRunAt(triggers, new Date()) : null,
       ...(token
@@ -472,6 +494,29 @@ export class AutomationController {
       trigger,
       body?.input ?? null,
       { target: body?.target ? String(body.target) : undefined }
+    );
+    return { run: toRunDto(run) };
+  }
+
+  /**
+   * Check a device for the tools the automation needs (`requires`), or with
+   * `install` run the install command of each missing one. The answer is a
+   * run to follow; its output says what is there and what is missing.
+   */
+  @Post('/:id/tools')
+  async tools(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('id') id: string,
+    @Body() body: { target?: unknown; install?: unknown }
+  ) {
+    await this.assertManage(user, workspaceId);
+    const automation = await this.automations.getOwned(workspaceId, id);
+    const run = await this.automations.startToolsRun(
+      automation,
+      body?.install === true ? 'install' : 'check',
+      user.id,
+      body?.target ? String(body.target) : undefined
     );
     return { run: toRunDto(run) };
   }

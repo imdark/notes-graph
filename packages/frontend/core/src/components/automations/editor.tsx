@@ -4,12 +4,15 @@ import {
   AUTOMATION_EVENTS,
   AUTOMATION_RUNTIME_LABELS,
   type AutomationEvent,
+  type AutomationRequirement,
   type AutomationRuntime,
   type AutomationsService,
   type AutomationTrigger,
   type AutomationTriggerType,
   BLANK_ACTIONS_CODE,
   BLANK_AUTOMATION_CODE,
+  requiresFromText,
+  requiresToText,
 } from '@notesgraph/core/modules/agents';
 import { useCallback, useMemo, useState } from 'react';
 
@@ -28,6 +31,8 @@ export interface EditorStart {
   code: string;
   /** A template that needs `sh` starts as a shell automation. */
   runtime?: AutomationRuntime;
+  /** A template's commands its code runs, and how to install each. */
+  requires?: AutomationRequirement[];
   timeoutSeconds?: number;
 }
 
@@ -253,12 +258,15 @@ export const AutomationEditor = ({
   start,
   choices,
   service,
+  toolsEnabled = false,
   onSaved,
   onCancel,
 }: {
   start: EditorStart;
   choices: Choices;
   service: AutomationsService;
+  /** Whether the tools a shell automation needs can be listed. */
+  toolsEnabled?: boolean;
   onSaved: (automation: Automation, webhookToken?: string) => void;
   onCancel: () => void;
 }) => {
@@ -297,10 +305,20 @@ export const AutomationEditor = ({
       ''
   );
   const [saving, setSaving] = useState(false);
+  const [requiresText, setRequiresText] = useState(() =>
+    requiresToText(existing?.requires ?? start.requires)
+  );
+  // Only `sh` can check for a command, so only a shell automation lists any.
+  const listsTools = toolsEnabled && runtime === 'shell';
+  const tools = useMemo(() => requiresFromText(requiresText), [requiresText]);
 
   const problems = useMemo(() => triggers.map(triggerProblem), [triggers]);
   const canSave =
-    !!name.trim() && !!code.trim() && problems.every(p => !p) && !saving;
+    !!name.trim() &&
+    !!code.trim() &&
+    problems.every(p => !p) &&
+    !(listsTools && tools.problem) &&
+    !saving;
 
   const setTrigger = (index: number, next: AutomationTrigger) =>
     setTriggers(list => list.map((t, i) => (i === index ? next : t)));
@@ -311,6 +329,7 @@ export const AutomationEditor = ({
     const draft = {
       name: name.trim(),
       runtime,
+      ...(listsTools ? { requires: tools.requires } : {}),
       triggers,
       secrets,
       timeoutSeconds: Number(timeout) || 60,
@@ -356,10 +375,12 @@ export const AutomationEditor = ({
     deployedTo,
     enabled,
     existing,
+    listsTools,
     name,
     onSaved,
     retries,
     runtime,
+    tools.requires,
     secrets,
     service,
     target,
@@ -467,6 +488,32 @@ export const AutomationEditor = ({
           </span>
         ) : null}
       </label>
+
+      {listsTools ? (
+        <label className={styles.field}>
+          Tools it needs on the device
+          <textarea
+            className={styles.code}
+            style={{ minHeight: 72, height: 72 }}
+            value={requiresText}
+            onChange={e => setRequiresText(e.target.value)}
+            placeholder={
+              'yt-dlp: brew install yt-dlp\nffmpeg: brew install ffmpeg'
+            }
+            spellCheck={false}
+            data-testid="automation-requires"
+          />
+          {tools.problem ? (
+            <span className={styles.fieldError}>{tools.problem}</span>
+          ) : (
+            <span className={styles.hint}>
+              One command a line, then how to install it. Each run checks for
+              them first and stops if one is missing; saving checks the device
+              and asks before installing anything.
+            </span>
+          )}
+        </label>
+      ) : null}
 
       <label className={styles.field}>
         {runtime === 'actions' ? 'Actions (YAML)' : 'Code (JavaScript)'}

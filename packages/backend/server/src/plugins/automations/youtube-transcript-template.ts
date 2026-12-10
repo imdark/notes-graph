@@ -273,8 +273,15 @@ export const YOUTUBE_TRANSCRIPT_TEMPLATES = [
     id: 'youtube-transcripts',
     name: 'Turn YouTube links into transcript notes',
     description:
-      'Checks every 15 minutes for YouTube links in a "YouTube videos to transcribe" note, or take one from a webhook ({"url": "..."}). A video with captions gets them; a video without is downloaded as audio and transcribed on the device with Whisper small.en. Each transcript becomes a note under "transcripts". Deploy it to a wf device with yt-dlp, ffmpeg and whisper-cpp installed (brew install yt-dlp ffmpeg whisper-cpp); the Whisper model downloads on the first use.',
+      'Checks every 15 minutes for YouTube links in a "YouTube videos to transcribe" note, or take one from a webhook ({"url": "..."}). A video with captions gets them; a video without is downloaded as audio and transcribed on the device with Whisper small.en. Each transcript becomes a note under "transcripts". Deploy it to a wf device: it needs yt-dlp, ffmpeg and whisper-cpp there, which the app checks for and offers to install with Homebrew; the Whisper model downloads on the first use.',
     runtime: 'shell',
+    // Checked on the device before each run; the app offers to install
+    // the missing ones.
+    requires: [
+      { command: 'yt-dlp', install: 'brew install yt-dlp' },
+      { command: 'ffmpeg', install: 'brew install ffmpeg' },
+      { command: 'whisper-cli', install: 'brew install whisper-cpp' },
+    ],
     triggers: [{ type: 'interval', minutes: 15 }, { type: 'webhook' }],
     code: YOUTUBE_TRANSCRIPT_TEMPLATE,
     timeoutSeconds: 60 * 60,

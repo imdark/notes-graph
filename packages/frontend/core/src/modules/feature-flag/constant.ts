@@ -536,6 +536,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_automation_tools: {
+    commit: '9f29450c2ef7064dca12dfc8fa379020162e1cd0',
+    category: 'notesgraph',
+    displayName: 'Tools an automation needs',
+    description:
+      'An automation written in JavaScript with sh lists the commands it needs on its device (yt-dlp, ffmpeg...) and how to install each. Saving it, or "Check tools" in its menu, checks the device and asks before installing what is missing; a run on a device missing one stops at once and names it.',
+    configurable: true,
+    defaultState: true,
+  },
   enable_automation_hand_off: {
     commit: '15ea880d66d1285914149cf2c293bb226c23529f',
     category: 'notesgraph',
