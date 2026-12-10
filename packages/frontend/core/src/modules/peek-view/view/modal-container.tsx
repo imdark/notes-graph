@@ -20,15 +20,28 @@ import * as styles from './modal-container.css';
 
 type WAAPIAnimationParams = Parameters<typeof waapi.animate>[1];
 
+// Parts of the peek view's editor that live outside the dialog: the slash
+// menu and the mobile keyboard toolbar are portaled to <body>. A tap on them
+// is not a tap outside the peek view.
+const PEEK_VIEW_PARTS =
+  '[data-peek-view-wrapper], notesgraph-slash-menu, notesgraph-keyboard-toolbar';
+
+// For touch, radix reports the outside pointerdown only at the following
+// click, by when the tapped node may have been re-rendered away (the keyboard
+// toolbar swaps a button's icon when it opens a panel) and `closest` on it
+// finds nothing. So decide at pointerdown, while the node is still attached.
+let pointerDownOnPeekViewPart = false;
+const trackPointerDown = (e: PointerEvent) => {
+  pointerDownOnPeekViewPart = e
+    .composedPath()
+    .some(node => node instanceof Element && node.matches(PEEK_VIEW_PARTS));
+};
+
 const contentOptions: Dialog.DialogContentProps = {
   ['data-testid' as string]: 'peek-view-modal',
   onPointerDownOutside: e => {
-    const el = e.target as HTMLElement;
-    if (
-      el.closest('[data-peek-view-wrapper]') ||
-      // workaround for slash menu click outside issue
-      el.closest('notesgraph-slash-menu')
-    ) {
+    const el = e.target as Element;
+    if (pointerDownOnPeekViewPart || el.closest(PEEK_VIEW_PARTS)) {
       e.preventDefault();
     }
   },
@@ -341,6 +354,15 @@ export const PeekViewModalContainer = forwardRef<
     },
     [onAnimationEnd]
   );
+
+  useEffect(() => {
+    if (!vtOpen) return;
+    document.addEventListener('pointerdown', trackPointerDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', trackPointerDown, true);
+      pointerDownOnPeekViewPart = false;
+    };
+  }, [vtOpen]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

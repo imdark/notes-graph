@@ -10,6 +10,15 @@ export const keyboardToolbarStyles = css`
     bottom: 0;
   }
 
+  /* For an editor inside a dialog (the app's peek view), the toolbar has to
+     stack above the dialog, which is portaled to <body> as the toolbar is.
+     Elsewhere it stays under the app's bottom tabs, which cover its empty
+     panel area. A modal dialog also sets pointer-events: none on <body>. */
+  notesgraph-keyboard-toolbar[data-in-dialog] {
+    z-index: var(--notesgraph-z-index-popover);
+    pointer-events: auto;
+  }
+
   .keyboard-toolbar {
     width: 100%;
     height: 46px;
