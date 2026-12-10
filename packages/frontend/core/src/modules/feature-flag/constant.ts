@@ -537,7 +537,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_automation_hand_off: {
-    commit: '',
+    commit: '15ea880d66d1285914149cf2c293bb226c23529f',
     category: 'notesgraph',
     displayName: 'Run automations from Ctrl+K and capture',
     description:
