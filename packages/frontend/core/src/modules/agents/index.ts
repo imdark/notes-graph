@@ -7,6 +7,12 @@ export {
   LiveAskTurn,
 } from './services/ask-turns';
 export {
+  type AutomationHandOffInput,
+  automationHandOffInput,
+  automationRunsByHand,
+  blockTextWithLinks,
+} from './services/automation-hand-off';
+export {
   type Automation,
   AUTOMATION_EVENTS,
   AUTOMATION_RUNTIME_LABELS,

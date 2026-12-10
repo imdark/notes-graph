@@ -169,6 +169,21 @@ test('a video with captions gets them and Whisper is never run', async t => {
   t.regex(note.body.markdown, /1:01:40/);
 });
 
+test('run from Ctrl+K or a capture, it takes every link in the text handed over', async t => {
+  const { output, clip } = await run({
+    input: {
+      source: 'palette',
+      docId: 'd9',
+      blockIds: ['b1', 'b2'],
+      text: `watch ${WATCH(ID)}\nand ${WATCH(ID2)}`,
+      url: WATCH(ID),
+    },
+    captions: [ID, ID2],
+  });
+  t.deepEqual(clip, [WATCH(ID), WATCH(ID2)]);
+  t.is(output.made.length, 2);
+});
+
 test('a video without captions is downloaded and transcribed by Whisper', async t => {
   const { output, shCalls, api, auth } = await run({
     input: { url: WATCH(ID) },
