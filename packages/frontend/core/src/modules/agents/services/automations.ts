@@ -122,6 +122,8 @@ export interface AutomationTemplate {
   description: string;
   triggers: AutomationTrigger[];
   code: string;
+  /** Set for a template that runs commands on a device (`shell`). */
+  runtime?: AutomationRuntime;
   /** Longer than the default for a template that works through many notes. */
   timeoutSeconds?: number;
 }

@@ -4,6 +4,7 @@ import { isTaskStatus } from '../registry/task-status';
 import { DISCOVER_TEMPLATES } from './discover-template';
 import { INTERVIEW_TEMPLATES } from './interview-template';
 import { NIGHTLY_TEMPLATES } from './nightly-templates';
+import { YOUTUBE_TRANSCRIPT_TEMPLATES } from './youtube-transcript-template';
 
 /**
  * Hooks around agent runs: what an automation's code is given, and what its
@@ -131,6 +132,7 @@ export const AUTOMATION_TEMPLATES = [
   ...NIGHTLY_TEMPLATES,
   ...INTERVIEW_TEMPLATES,
   ...DISCOVER_TEMPLATES,
+  ...YOUTUBE_TRANSCRIPT_TEMPLATES,
   {
     id: 'fail-tasks-on-error',
     name: 'Mark tasks FAILED when a run fails',

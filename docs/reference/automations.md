@@ -140,3 +140,18 @@ candidate's CV and LinkedIn link from the Slack-synced notes. Set
 `AGENT_DEVICE` (and `CALENDAR`, default `pantheon`) at the top of the code.
 Events already handed over are listed in the "Interview events handed to the
 agent" note. Tested in `__tests__/interview-template.spec.ts`.
+
+The **Turn YouTube links into transcript notes** template
+(`youtube-transcript-template.ts`) is a `shell` automation, so it runs on a
+wf device, not the cloud runner: YouTube refuses audio downloads from the
+prod box. Every 15 minutes, and on a webhook with `{"url": "..."}`, it takes
+the YouTube links in the "YouTube videos to transcribe" note. For each one it
+asks the link-card sidecar for captions first (`/clip/transcript`); with none
+(or no answer) it downloads the audio with `yt-dlp`, converts it with
+`ffmpeg` and transcribes it with `whisper-cli` and the Whisper small.en model
+(`brew install yt-dlp ffmpeg whisper-cpp`; the 466 MB model is fetched into
+`~/.cache/whisper` on first use). Each transcript is a note under
+`transcripts`; finished video ids are listed in the "YouTube transcripts made"
+note, and a run does at most three videos. A shell template carries its
+`runtime` and the editor opens it as one. Tested in
+`__tests__/youtube-transcript-template.spec.ts` against a fake `sh`.

@@ -243,6 +243,7 @@ export const AutomationsView = () => {
         name: template?.name ?? '',
         triggers: template?.triggers ?? [{ type: 'manual' }],
         code: template?.code ?? BLANK_AUTOMATION_CODE,
+        ...(template?.runtime ? { runtime: template.runtime } : {}),
         ...(template?.timeoutSeconds
           ? { timeoutSeconds: template.timeoutSeconds }
           : {}),
