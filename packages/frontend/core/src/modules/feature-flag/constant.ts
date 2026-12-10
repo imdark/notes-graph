@@ -537,7 +537,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_automation_tools: {
-    commit: '',
+    commit: '9f29450c2ef7064dca12dfc8fa379020162e1cd0',
     category: 'notesgraph',
     displayName: 'Tools an automation needs',
     description:
