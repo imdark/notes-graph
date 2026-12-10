@@ -60,6 +60,20 @@ export class RangeManager extends LifeCycleWatcher {
     return block;
   }
 
+  /**
+   * Commit the word an IME is composing at the caret, see
+   * `InlineEditor.flushComposition`. Run it before acting on the text from
+   * outside the editor (a keyboard toolbar button), or the action can lose
+   * the word.
+   */
+  flushComposition(): Promise<void> {
+    const range = this.value;
+    const inlineEditor = range
+      ? this.getClosestInlineEditor(range.startContainer)
+      : null;
+    return inlineEditor?.flushComposition() ?? Promise.resolve();
+  }
+
   getClosestInlineEditor(node: Node) {
     const el = node instanceof Element ? node : node.parentElement;
     if (!el) return null;

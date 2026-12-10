@@ -139,6 +139,14 @@ export const dedentListCommand: Command<{
    */
   const nextSibling = nextSiblings.at(0);
   if (nextSibling) correctNumberedListsOrderToPrev(store, nextSibling);
+  // A collapsed ccc would hide eee: open it.
+  if (
+    nextSibling &&
+    matchModels(model, [ListBlockModel]) &&
+    model.props.collapsed
+  ) {
+    store.updateBlock(model, { collapsed: false });
+  }
 
   /**
    * step 2:

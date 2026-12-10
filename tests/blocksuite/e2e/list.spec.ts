@@ -758,7 +758,7 @@ test.describe('toggle list', () => {
     await focusRichText(page, 3);
     await pressTab(page);
     await waitNextFrame(page, 200);
-    await expect(listChildren).not.toBeVisible();
+    await expect(listChildren).toBeVisible();
 
     expect(await getPageSnapshot(page, true)).toMatchSnapshot(
       `${testInfo.title}_finial.json`

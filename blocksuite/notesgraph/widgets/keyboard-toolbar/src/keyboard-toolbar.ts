@@ -165,8 +165,12 @@ export class NotesGraphKeyboardToolbar extends SignalWatcher(
     index: number
   ) => {
     if (isKeyboardToolBarActionItem(item)) {
-      item.action &&
-        Promise.resolve(item.action(this._context)).catch(console.error);
+      // A word the keyboard is still composing is only in the DOM. Commit it
+      // first, or an action that rebuilds its block (indent) loses it.
+      this.std.range
+        .flushComposition()
+        .then(() => item.action?.(this._context))
+        .catch(console.error);
     } else if (isKeyboardSubToolBarConfig(item)) {
       this._closeToolPanel();
       this._path$.value = [...this._path$.value, index];

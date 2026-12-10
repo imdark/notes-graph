@@ -1,4 +1,7 @@
-import { ParagraphBlockModel } from '@blocksuite/notesgraph-model';
+import {
+  ListBlockModel,
+  ParagraphBlockModel,
+} from '@blocksuite/notesgraph-model';
 import {
   calculateCollapsedSiblings,
   matchModels,
@@ -59,6 +62,14 @@ export const dedentBlock: Command<{
     const nextSiblings = store.getNexts(model);
     store.moveBlocks(nextSiblings, model);
     store.moveBlocks([model], grandParent, parent, false);
+    // The blocks below become its children: a collapsed list would hide them.
+    if (
+      nextSiblings.length > 0 &&
+      matchModels(model, [ListBlockModel]) &&
+      model.props.collapsed
+    ) {
+      store.updateBlock(model, { collapsed: false });
+    }
   } catch {
     return;
   }
