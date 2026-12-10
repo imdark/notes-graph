@@ -18,9 +18,9 @@
 export const YOUTUBE_TRANSCRIPT_TEMPLATE = String.raw`// Turns YouTube links into transcript notes. Captions first; a video with no
 // captions is transcribed from its audio on this device (yt-dlp, ffmpeg and
 // whisper-cli from whisper.cpp: brew install yt-dlp ffmpeg whisper-cpp).
-// Links come from, in order: the input (a webhook body {"url": "..."} or a
-// manual run), then every YouTube link in a note titled "YouTube videos to
-// transcribe". Videos already done are listed in the note "YouTube
+// Links come from, in order: the input (a webhook body {"url": "..."}, or
+// the "text" of the blocks it was run on from Ctrl+K or a capture), then
+// every YouTube link in a note titled "YouTube videos to transcribe". Videos already done are listed in the note "YouTube
 // transcripts made" and are skipped.
 // APP_URL is where this device reaches the app (the /clip/* sidecar and the
 // notes API, with the run's own token).
@@ -103,7 +103,10 @@ function want(link) {
   }
 }
 if (typeof input === 'string') linksIn(input).forEach(want);
-else if (input && typeof input.url === 'string') linksIn(input.url).forEach(want);
+else if (input) {
+  if (typeof input.url === 'string') linksIn(input.url).forEach(want);
+  if (typeof input.text === 'string') linksIn(input.text).forEach(want);
+}
 const source = await findDoc(SOURCE_NOTE);
 if (source) linksIn(await readDoc(source)).forEach(want);
 

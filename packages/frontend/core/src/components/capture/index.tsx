@@ -19,7 +19,7 @@ import { useLiveData, useService } from '@notesgraph/infra';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import * as styles from './capture.css';
-import { CaptureHandOff } from './hand-off';
+import { CaptureHandOff, type HandOffTaker } from './hand-off';
 import { OnDeviceModelOffer } from './on-device-model';
 import { useDictationVocabulary } from './use-dictation-vocabulary';
 
@@ -87,8 +87,8 @@ export const CaptureView = ({
   const [error, setError] = useState<SpeechToTextError | null>(null);
   const [docId, setDocId] = useState<string | null>(null);
   const [handingOff, setHandingOff] = useState(false);
-  /** Names of the agents this capture was last handed to. */
-  const [handedTo, setHandedTo] = useState<string[]>([]);
+  /** The agents and automations this capture was last handed to. */
+  const [handedTo, setHandedTo] = useState<HandOffTaker[]>([]);
 
   const sessionRef = useRef<SpeechToTextSession | null>(null);
   // Bumped per session and when the capture is left, so late callbacks can't
@@ -285,13 +285,21 @@ export const CaptureView = ({
     return note ? note.children.map(block => block.id) : [];
   }, []);
 
-  const handedOff = useCallback((agents: { name: string }[]) => {
+  const getText = useCallback(() => contentRef.current, []);
+
+  const handedOff = useCallback((takers: HandOffTaker[]) => {
     setHandingOff(false);
-    setHandedTo(agents.map(agent => agent.name));
+    setHandedTo(takers);
   }, []);
 
+  const followIn = [
+    handedTo.some(taker => taker.kind === 'agent') ? 'Agents' : null,
+    handedTo.some(taker => taker.kind === 'automation') ? 'Automations' : null,
+  ]
+    .filter(Boolean)
+    .join(' and ');
   const status = handedTo.length
-    ? `Handed to ${handedTo.join(', ')}. Follow it in Agents.`
+    ? `Handed to ${handedTo.map(taker => taker.name).join(', ')}. Follow it in ${followIn}.`
     : docId
       ? 'Saving to your Inbox as you go.'
       : 'A note is saved to your Inbox once you start.';
@@ -362,6 +370,7 @@ export const CaptureView = ({
         <CaptureHandOff
           docId={docId}
           getBlockIds={getBlockIds}
+          getText={getText}
           onBeforeHandOff={flush}
           onHandedOff={handedOff}
           onCancel={() => setHandingOff(false)}

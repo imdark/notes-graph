@@ -1,22 +1,28 @@
-import { ToolIcon } from '@blocksuite/icons/rc';
+import { FlashPanelIcon, ToolIcon } from '@blocksuite/icons/rc';
 import { getSelectedModelsCommand } from '@blocksuite/notesgraph/shared/commands';
 import {
   BlockSelection,
   type BlockStdScope,
   TextSelection,
 } from '@blocksuite/notesgraph/std';
+import { notify } from '@notesgraph/component';
 import { registerNotesGraphCommand } from '@notesgraph/core/commands';
 import {
   AgentRunSessionService,
   AgentsService,
   type AgentTarget,
+  automationHandOffInput,
+  automationRunsByHand,
+  AutomationsService,
+  blockTextWithLinks,
   useAgentsDownLast,
 } from '@notesgraph/core/modules/agents';
 import { WorkspaceDialogService } from '@notesgraph/core/modules/dialogs';
 import type { Editor } from '@notesgraph/core/modules/editor';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { QuickSearchService } from '@notesgraph/core/modules/quicksearch';
 import { WorkbenchService } from '@notesgraph/core/modules/workbench';
-import { useService } from '@notesgraph/infra';
+import { useLiveData, useService } from '@notesgraph/infra';
 import { useEffect, useMemo } from 'react';
 
 /**
@@ -125,4 +131,96 @@ export function useRegisterAgentCommands(editor: Editor, active: boolean) {
       for (const unsub of unsubs) unsub();
     };
   }, [editor, active, agents, quickSearch, sessions, workbench, dialogs]);
+
+  useRegisterAutomationCommands(editor, active);
+}
+
+/**
+ * Every automation that can be run by hand, offered in the palette under
+ * the agents ("Run automation: …") while a note is open. It needs no block:
+ * its input is the note, plus the blocks under the caret or selection and
+ * their text when there are any.
+ */
+function useRegisterAutomationCommands(editor: Editor, active: boolean) {
+  const quickSearch = useService(QuickSearchService).quickSearch;
+  const automationsService = useService(AutomationsService);
+  const workbench = useService(WorkbenchService).workbench;
+  const enabled = useLiveData(
+    useService(FeatureFlagService).flags.enable_automation_hand_off.$
+  );
+  const all = useLiveData(automationsService.automations$);
+  const automations = useMemo(() => all.filter(automationRunsByHand), [all]);
+
+  // Read when the note opens, and again each time the palette does, so one
+  // just deployed is there. A local workspace or a member who can't manage
+  // automations gets none.
+  useEffect(() => {
+    if (!active || !enabled) return;
+    automationsService.revalidate().catch(() => {});
+    const subscription = quickSearch.show$.subscribe(show => {
+      if (show) automationsService.revalidate().catch(() => {});
+    });
+    return () => subscription.unsubscribe();
+  }, [active, enabled, automationsService, quickSearch]);
+
+  useEffect(() => {
+    if (!active || !enabled) return;
+    const unsubs = automations.map(automation =>
+      registerNotesGraphCommand({
+        id: `editor:run-automation-${automation.id}`,
+        category: 'editor:selection',
+        icon: <FlashPanelIcon />,
+        label: `Run automation: ${automation.name}`,
+        run: () => {
+          const store = editor.editorContainer$.value?.host?.std.store;
+          const blockIds = paletteTarget.blockIds;
+          const text = blockIds
+            .map(id => {
+              const model = store?.getBlock(id)?.model;
+              if (!model) return '';
+              const props = model.props as { url?: unknown };
+              return blockTextWithLinks({
+                text: model.text?.toString(),
+                linkTargets: [
+                  ...(model.text?.toDelta() ?? []).map(op => {
+                    const link = (op.attributes as { link?: unknown })?.link;
+                    return typeof link === 'string' ? link : null;
+                  }),
+                  typeof props?.url === 'string' ? props.url : null,
+                ],
+              });
+            })
+            .filter(Boolean)
+            .join('\n');
+          automationsService
+            .runNow(
+              automation.id,
+              automationHandOffInput('palette', editor.doc.id, blockIds, text)
+            )
+            .then(() => {
+              notify.success({
+                title: `Started ${automation.name}`,
+                actions: [
+                  {
+                    key: 'open',
+                    label: 'Open Automations',
+                    onClick: () => workbench.open('/automations'),
+                  },
+                ],
+              });
+            })
+            .catch(err => {
+              console.error(err);
+              notify.error({
+                title: "Couldn't start the automation",
+                message: err instanceof Error ? err.message : String(err),
+              });
+            });
+        },
+      })
+    );
+    return () => {
+      for (const unsub of unsubs) unsub();
+    };
+  }, [editor, active, enabled, automations, automationsService, workbench]);
 }
