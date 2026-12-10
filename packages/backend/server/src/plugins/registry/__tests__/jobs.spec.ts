@@ -1,6 +1,6 @@
 import test from 'ava';
 
-import { logStamp, stampInnerLines } from '../../../models';
+import { backInContactNote, logStamp, stampInnerLines } from '../../../models';
 import { profileFor } from '../agent-profiles';
 import {
   capChanges,
@@ -1357,6 +1357,64 @@ test('a runner only just late, or a job not running, gets no note', async t => {
     await service.get(workspaceId, 'job-1', 0);
     t.is(notes.length, 0);
   }
+});
+
+test('a runner reporting again after the lost-contact note says it is back', async t => {
+  // A Mac claims a run in a Power Nap wake and sleeps again; someone looking
+  // from the phone gets the lost-contact note; the Mac wakes 43 min later.
+  const lease = new Date('2026-12-04T11:58:35.331Z');
+  const { service } = lostRunnerService(
+    storedJob({ claimedBy: 'mac-1', leaseExpiresAt: lease })
+  );
+  const lapsed = await service.get(workspaceId, 'job-1', 0);
+  const job = storedJob({
+    claimedBy: 'mac-1',
+    leaseExpiresAt: lease,
+    log: lapsed!.log,
+  });
+
+  const back = backInContactNote(job, new Date('2026-12-04T12:36:29Z'));
+
+  t.truthy(back);
+  t.regex(back!, /^✓ Back in contact with laptop/);
+  t.regex(back!, /38 min after its lease ran out/);
+  t.true(back!.includes(lease.toISOString()));
+  t.true(back!.endsWith('\n'));
+  // Written once: the log that already carries it gets no second one.
+  t.is(
+    backInContactNote(
+      { ...job, log: job.log + back },
+      new Date('2026-12-04T12:37:29Z')
+    ),
+    null
+  );
+});
+
+test('a report with no lost-contact note to answer adds no back line', t => {
+  const lease = new Date('2026-12-04T11:58:35.331Z');
+  const at = new Date('2026-12-04T12:36:29Z');
+  for (const job of [
+    // Lapsed, but nobody looked, so the log never said it was lost.
+    storedJob({ leaseExpiresAt: lease, log: 'step 1\n' }),
+    // The note is about an earlier lease; this one was renewed since.
+    storedJob({
+      leaseExpiresAt: new Date(at.getTime() + 60_000),
+      log: `⚠ Lost contact with laptop. … lease ran out at ${lease.toISOString()}\n`,
+    }),
+    storedJob({ status: 'done', leaseExpiresAt: null }),
+  ]) {
+    t.is(backInContactNote(job, at), null);
+  }
+});
+
+test('the lost-contact note names sleep and says the run goes on if it returns', async t => {
+  const { service } = lostRunnerService(
+    storedJob({ leaseExpiresAt: new Date(Date.now() - 10 * 60_000) })
+  );
+  const job = await service.get(workspaceId, 'job-1', 0);
+  t.regex(job!.log!, /asleep/);
+  t.regex(job!.log!, /goes on where it was/);
+  t.notRegex(job!.log!, /Nothing is working on this run now/);
 });
 
 /** A service over one queued job and its device, recording unclaimed notes. */
