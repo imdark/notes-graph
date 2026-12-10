@@ -103,9 +103,7 @@ async function run(opts: Options = {}) {
     t_auth.push(init.headers?.Authorization);
     if (u.pathname.endsWith('/markdown')) {
       return reply(200, {
-        markdown: u.pathname.includes('/led1/')
-          ? opts.ledger
-          : opts.sourceNote,
+        markdown: u.pathname.includes('/led1/') ? opts.ledger : opts.sourceNote,
       });
     }
     if (u.search.startsWith('?q=')) {
@@ -184,10 +182,16 @@ test('a video without captions is downloaded and transcribed by Whisper', async 
   ];
   const at = order.map(s => shCalls.findIndex(c => c.includes(s)));
   t.true(at.every(i => i >= 0));
-  t.deepEqual(at, [...at].sort((a, b) => a - b));
+  t.deepEqual(
+    at,
+    [...at].sort((a, b) => a - b)
+  );
   t.true(shCalls.some(c => c.startsWith('rm -rf "/tmp/yt1"')));
   const note = created(api).find(c => c.body.title === 'A Talk About Notes')!;
-  t.regex(note.body.markdown, /Some Channel · 2:05 · transcribed on this device/);
+  t.regex(
+    note.body.markdown,
+    /Some Channel · 2:05 · transcribed on this device/
+  );
   t.regex(note.body.markdown, /\[0:00\] Hello and welcome\. Today we talk/);
   t.regex(note.body.markdown, /notes\. Goodbye\./);
   t.true(auth.every(a => a === 'Bearer tok'));
@@ -242,7 +246,10 @@ test('an existing ledger gets the new line appended', async t => {
   });
   const put = api.find(c => c.method === 'PUT')!;
   t.is(put.path, '/api/notes/workspaces/ws1/docs/led1');
-  t.regex(put.body.markdown, new RegExp(`\\* ${ID} captions d1\\n- ${ID2} captions`));
+  t.regex(
+    put.body.markdown,
+    new RegExp(`\\* ${ID} captions d1\\n- ${ID2} captions`)
+  );
 });
 
 test('a missing tool is named with how to install it', async t => {

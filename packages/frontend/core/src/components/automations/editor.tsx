@@ -26,6 +26,9 @@ export interface EditorStart {
   name: string;
   triggers: AutomationTrigger[];
   code: string;
+  /** A template that needs `sh` starts as a shell automation. */
+  runtime?: AutomationRuntime;
+  timeoutSeconds?: number;
 }
 
 export interface Choices {
@@ -266,7 +269,7 @@ export const AutomationEditor = ({
   const [triggers, setTriggers] = useState<AutomationTrigger[]>(start.triggers);
   const [code, setCode] = useState(start.code);
   const [runtime, setRuntime] = useState<AutomationRuntime>(
-    existing?.runtime ?? 'node'
+    existing?.runtime ?? start.runtime ?? 'node'
   );
   // Switching between JavaScript and YAML swaps an untouched starter for
   // the other's.
@@ -282,11 +285,16 @@ export const AutomationEditor = ({
   };
   const [secrets, setSecrets] = useState<string[]>(existing?.secrets ?? []);
   const [timeout, setTimeoutSeconds] = useState(
-    String(existing?.timeoutSeconds ?? 60)
+    String(existing?.timeoutSeconds ?? start.timeoutSeconds ?? 60)
   );
   const [retries, setRetries] = useState(String(existing?.maxRetries ?? 0));
   const [target, setTarget] = useState(
-    deployedTo || choices.devices.find(d => d.key === 'cloud')?.key || ''
+    deployedTo ||
+      // `sh` runs on a wf device, never on the cloud runner.
+      (runtime === 'node'
+        ? choices.devices.find(d => d.key === 'cloud')?.key
+        : choices.devices.find(d => d.key !== 'cloud')?.key) ||
+      ''
   );
   const [saving, setSaving] = useState(false);
 
