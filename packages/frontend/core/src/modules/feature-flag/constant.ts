@@ -536,6 +536,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_plans: {
+    commit: '500da688a4ee57216b268a53625001c1ccfcdfb4',
+    category: 'notesgraph',
+    displayName: 'Plans: several agents on one task',
+    description:
+      'A plan has several agents work one task, each in a role (researcher, story writer, planner, builders, verifier, validator), and stops at its gates for you. A line\'s "Assign to agent" menu starts one on the line; the Agents page lists plan runs with their steps, and their gates and questions sit under Needs you.',
+    configurable: true,
+    defaultState: true,
+  },
   enable_automation_tools: {
     commit: '9f29450c2ef7064dca12dfc8fa379020162e1cd0',
     category: 'notesgraph',

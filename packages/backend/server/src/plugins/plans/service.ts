@@ -42,6 +42,8 @@ export interface PlanStepDto {
   id: string;
   kind: 'agent' | 'gate';
   role: string | null;
+  /** The name of an agent step's document, as gates and prompts call it. */
+  produces?: string;
   needs: string[];
   status: string;
   attempt: number;
@@ -126,6 +128,7 @@ export function toPlanRunDto(run: PlanRunWithSteps): PlanRunDto {
         id: step.id,
         kind: step.kind,
         role: step.kind === 'agent' ? step.role : null,
+        ...(step.kind === 'agent' ? { produces: step.produces } : {}),
         needs: step.needs,
         status: row?.status ?? 'pending',
         attempt: row?.attempt ?? 0,
@@ -302,9 +305,12 @@ export class PlanService {
   }
 
   /** Runs stopped at a gate: what the person has to answer. */
-  async waiting(workspaceId: string): Promise<PlanRunDto[]> {
+  async waiting(workspaceId: string, by?: string): Promise<PlanRunDto[]> {
     const runs = await this.models.planRun.listWaiting(workspaceId);
-    return runs.filter(run => ACTIVE.includes(run.status)).map(toPlanRunDto);
+    return runs
+      .filter(run => ACTIVE.includes(run.status))
+      .filter(run => !by || run.createdBy === by)
+      .map(toPlanRunDto);
   }
 
   /**
@@ -618,6 +624,11 @@ export class PlanService {
             this.logger.warn(`couldn't cancel job ${row.jobId}: ${err}`)
           );
       }
+      // The step that failed has its own error; these ended with the run.
+      await this.models.planRun.closeOpenSteps(
+        run.id,
+        status === 'stopped' ? 'Stopped with the run' : 'The run failed'
+      );
     }
     // Stopping it was the person's own doing.
     if (status === 'stopped') return;

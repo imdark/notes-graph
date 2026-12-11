@@ -319,6 +319,8 @@ export interface RemoteJob {
    * Absent from older servers.
    */
   startedByAutomation?: string | null;
+  /** For a plan's step: the plan run it belongs to (plans.ts). */
+  planRunId?: string | null;
   /** Present on single-job reads. */
   questions?: RemoteQuestion[];
   /** What the starter sent the run while it worked. Single-job reads only. */

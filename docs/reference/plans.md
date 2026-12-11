@@ -141,9 +141,10 @@ steps:
 A step sent back, by a gate or a check, has its `retries` to use again.
 
 Known gap in the lane check: it reads the changes the runner reports, which
-name at most a few hundred paths. The cloud runner follows `work` today;
-wf's device runner does not yet, so run code-changing roles on `cloud`
-until it does.
+name at most a few hundred paths. The cloud runner follows `work`, and so
+does wf's device runner once it has the wf change that adds it
+(`workflow/deploy/plan_work.py`); a device on an older wf runs the step
+with no branch and no lane, so its code never reaches the next step.
 
 ## Allocation: how many agents, and where
 
@@ -204,7 +205,7 @@ All under `/api/plans/workspaces/:workspaceId`:
 | ----------------------------------- | --------------------------------------------------------------------------------------- |
 | `POST /runs`                        | Start: `{goal, deviceKey, docId?, blockId?}` and one of `template`, `planDocId`, `plan` |
 | `GET /runs`, `GET /runs/:id`        | Runs with each step's status, job and document                                          |
-| `GET /runs/waiting`                 | Runs stopped at a gate                                                                  |
+| `GET /runs/waiting`                 | Runs stopped at a gate; `?mine=1` for those the caller started                          |
 | `POST /runs/:id/steps/:step/answer` | Answer a gate: `{option, text?}`. Only the run's starter may                            |
 | `POST /runs/:id/stop`               | Stop: cancels the steps going, starts nothing more                                      |
 
@@ -217,3 +218,23 @@ Each step's job carries `planRunId`, `planStepId` and `parentJobId` (the job
 of the step it follows).
 
 The starter's phone gets a push when a run stops at a gate and when it ends.
+
+## In the app and from a terminal
+
+Behind the `enable_plans` flag:
+
+- A line's "Assign to agent" menu lists the server's plans. Picking one
+  starts it with the line's text and links as the task, on the `cloud`
+  runner when it is up and else on the first machine that is. The run
+  shows under the line.
+- The Agents page lists plan runs, each open to its steps. A gate sits
+  under Needs you with its question, the documents it shows and a button
+  per option; the text box carries words to the step sent back. A question
+  a step's agent asks sits there too.
+
+A step's run is started by the server, so it is not among the runs a
+device keeps: the plan run's row is where it shows.
+
+From a terminal, `wf plan start / status / answer / stop` do the same
+(the workflow repo's `docs/PLANS.md`), and send the repo's own lanes from
+its `.wf/lanes.yml`.
