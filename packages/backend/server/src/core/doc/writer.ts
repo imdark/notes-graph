@@ -21,6 +21,8 @@ import {
   appendLinkedDocReference,
   type Flashcard,
   insertTodosUnderHeading,
+  insertUnderBlock,
+  type UnderBlockItem,
 } from './blocksuite-headless';
 import {
   calendarEventPropertyUpdate,
@@ -520,6 +522,26 @@ export class DocWriter {
       workspaceId,
       docId,
       binary => insertTodosUnderHeading(binary, docId, heading, lines),
+      editorId
+    );
+    return { success: true, blockIds };
+  }
+
+  /**
+   * Adds lines under one block as new blocks, leaving every other block as
+   * it was (see insertUnderBlock). Returns the block each item went into.
+   */
+  async insertUnderBlock(
+    workspaceId: string,
+    docId: string,
+    blockId: string,
+    items: UnderBlockItem[],
+    editorId?: string
+  ): Promise<UpdateDocResult & { blockIds: string[] }> {
+    const { blockIds } = await this.editDoc(
+      workspaceId,
+      docId,
+      binary => insertUnderBlock(binary, docId, blockId, items),
       editorId
     );
     return { success: true, blockIds };

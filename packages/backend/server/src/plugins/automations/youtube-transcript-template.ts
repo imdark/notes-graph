@@ -1,10 +1,13 @@
 /**
  * YouTube transcripts, as an automation for a wf device (a Mac). For each
  * video link it first asks whether the video has captions, through the
- * link-card sidecar the "Import transcript" button uses. A video with none
- * is downloaded as audio (yt-dlp) and transcribed on the device with
+ * link-card sidecar the "Import transcript" button uses, then, since
+ * YouTube often refuses the server, asks again from the device with yt-dlp.
+ * A video with none is downloaded as audio (yt-dlp) and transcribed on the
+ * device with
  * whisper.cpp, the Whisper small.en model the app's own dictation uses. Each
- * transcript becomes its own note.
+ * transcript becomes its own note; run from a line in a note, the result is
+ * also written under that line (POST .../blocks/:blockId/children).
  *
  * It has to run on a device, not on the server: YouTube refuses audio
  * downloads from the prod box's datacenter address, and Whisper needs the
@@ -107,16 +110,37 @@ else if (input) {
   if (typeof input.url === 'string') linksIn(input.url).forEach(want);
   if (typeof input.text === 'string') linksIn(input.text).forEach(want);
 }
+// The videos asked for by hand, and the block they were asked from (a line
+// in a note: Ctrl+K, the line's Assign menu, a capture). Their results are
+// also written under that block.
+const asked = new Set(wanted);
+const origin =
+  input && typeof input === 'object' && typeof input.docId === 'string' && Array.isArray(input.blockIds) && typeof input.blockIds[0] === 'string'
+    ? { docId: input.docId, blockId: input.blockIds[0] }
+    : null;
+async function showUnderBlock(id, item) {
+  if (!origin || !asked.has(id)) return;
+  try {
+    await api('/api/notes/workspaces/' + ws + '/docs/' + encodeURIComponent(origin.docId) + '/blocks/' + encodeURIComponent(origin.blockId) + '/children', { method: 'POST', body: { items: [item] } });
+  } catch (err) {
+    console.log(id + ': could not write under the line it was run from, ' + err.message);
+  }
+}
 const source = await findDoc(SOURCE_NOTE);
 if (source) linksIn(await readDoc(source)).forEach(want);
 
 const ledgerDoc = await findDoc(LEDGER_TITLE);
 const ledgerText = ledgerDoc ? await readDoc(ledgerDoc) : '';
 // Written with "- ", read back as the server renders it, with "* ".
-const done = new Set();
-for (const m of ledgerText.matchAll(/^[-*+] (\S+)/gm)) done.add(m[1]);
+// A line is: video id, how, the transcript's note.
+const done = new Map();
+for (const m of ledgerText.matchAll(/^[-*+] (\S+)(?: +\S+(?: +(\S+))?)?/gm)) done.set(m[1], m[2] || '');
 
 const todo = wanted.filter(id => !done.has(id));
+// One asked for again: point at the transcript it already has.
+for (const id of wanted) {
+  if (done.get(id)) await showUnderBlock(id, { text: 'Transcript (made earlier):', docId: done.get(id) });
+}
 console.log(wanted.length + ' videos found, ' + (wanted.length - todo.length) + ' already done, ' + Math.min(todo.length, MAX_PER_RUN) + ' to do now');
 
 const stamp = seconds => {
@@ -149,7 +173,7 @@ function paragraphs(segments) {
 }
 
 // Step 1: the captions, through the sidecar. Any answer but a transcript
-// (no captions, the sidecar down or blocked) falls through to Whisper.
+// (no captions, the sidecar down or blocked) falls through to step 2.
 async function fromCaptions(id) {
   const watch = 'https://www.youtube.com/watch?v=' + id;
   let res;
@@ -177,7 +201,78 @@ async function fromCaptions(id) {
   };
 }
 
-// Step 2: the audio, transcribed here.
+// A captions file (WebVTT) as segments. YouTube's automatic captions repeat
+// each line in the next cue as it scrolls up: a line the same as the one
+// before it is dropped. "state" carries over from one reading to the next.
+function vttSegments(lines, state, segments) {
+  for (const raw of lines) {
+    const time = /^(?:(\d+):)?(\d\d):(\d\d)[.,]\d+\s+-->/.exec(raw);
+    if (time) {
+      state.start = Number(time[1] || 0) * 3600 + Number(time[2]) * 60 + Number(time[3]);
+      continue;
+    }
+    if (state.start === null) continue;
+    const text = raw
+      .replace(/<[^>]*>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!text || text === state.last) continue;
+    state.last = text;
+    segments.push({ start: state.start, text });
+  }
+}
+
+// Step 2: the captions again, asked for from this device with yt-dlp. The
+// sidecar asks from the server, which YouTube often refuses ("Sign in to
+// confirm you're not a bot") for a video that does have captions.
+async function fromDeviceCaptions(id) {
+  const watch = 'https://www.youtube.com/watch?v=' + id;
+  const has = await sh(PATH_FIX + 'command -v yt-dlp', { check: false });
+  if (has.code !== 0) return null;
+  const tmp = (await sh('mktemp -d')).output.trim();
+  try {
+    const got = await sh(
+      PATH_FIX + 'yt-dlp --no-warnings --no-playlist --skip-download --no-simulate --write-subs --write-auto-subs --sub-langs "en.*" --sub-format vtt --print title --print channel --print duration -o "' + tmp + '/subs.%(ext)s" ' + watch,
+      { check: false }
+    );
+    if (got.code !== 0) {
+      console.log(id + ': yt-dlp could not get captions either');
+      return null;
+    }
+    const meta = got.output.trim().split('\n');
+    const file = (await sh('ls "' + tmp + '/subs.en.vtt" "' + tmp + '"/subs.*.vtt 2>/dev/null | head -1', { check: false })).output.trim();
+    if (!file) {
+      console.log(id + ': the video has no English captions');
+      return null;
+    }
+    const lines = parseInt((await sh('wc -l < "' + file + '"')).output.trim(), 10) || 0;
+    const segments = [];
+    const state = { start: null, last: '' };
+    for (let from = 1; from <= lines; from += READ_LINES) {
+      const chunk = (await sh('sed -n "' + from + ',' + (from + READ_LINES - 1) + 'p" "' + file + '"')).output;
+      vttSegments(chunk.split('\n'), state, segments);
+    }
+    if (!segments.length) return null;
+    return {
+      method: 'captions',
+      title: meta[0] || 'YouTube video ' + id,
+      channel: meta[1] || '',
+      duration: Number(meta[2]) || undefined,
+      detail: 'English captions, fetched on this device with yt-dlp',
+      segments,
+    };
+  } finally {
+    await sh('rm -rf "' + tmp + '"', { check: false });
+  }
+}
+
+// Step 3: the audio, transcribed here.
 async function need(tool, how) {
   const r = await sh(PATH_FIX + 'command -v ' + tool, { check: false });
   if (r.code !== 0) throw new Error(tool + ' is not installed on this device (' + how + ')');
@@ -247,16 +342,21 @@ const made = [];
 const failed = [];
 for (const id of todo.slice(0, MAX_PER_RUN)) {
   try {
-    const transcript = (await fromCaptions(id)) || (await fromWhisper(id));
+    const transcript = (await fromCaptions(id)) || (await fromDeviceCaptions(id)) || (await fromWhisper(id));
     const meta = [transcript.channel, transcript.duration ? stamp(transcript.duration) : '', transcript.detail].filter(Boolean).join(' · ');
-    const markdown = 'https://www.youtube.com/watch?v=' + id + '\n\n' + meta + '\n\n## Transcript\n\n' + paragraphs(transcript.segments).join('\n\n');
+    const text = paragraphs(transcript.segments);
+    const markdown = 'https://www.youtube.com/watch?v=' + id + '\n\n' + meta + '\n\n## Transcript\n\n' + text.join('\n\n');
     const doc = await api('/api/notes/workspaces/' + ws + '/docs', { method: 'POST', body: { title: transcript.title, markdown, folder: TRANSCRIPT_FOLDER } });
     await addToLedger(id, transcript.method, doc && doc.docId);
+    // Under the line it was asked from: the note, and the transcript folded
+    // under it.
+    await showUnderBlock(id, { text: 'Transcript of "' + transcript.title + '" (' + meta + '):', docId: (doc && doc.docId) || undefined, children: text });
     made.push({ id, method: transcript.method, title: transcript.title });
     console.log(id + ': "' + transcript.title + '" saved from ' + transcript.method);
   } catch (err) {
     console.log(id + ': failed, ' + err.message);
     failed.push({ id, error: err.message });
+    await showUnderBlock(id, { text: 'Transcript failed: ' + String(err.message).slice(0, 300) });
   }
 }
 
@@ -284,7 +384,7 @@ export const YOUTUBE_TRANSCRIPT_TEMPLATES = [
     id: 'youtube-transcripts',
     name: 'Turn YouTube links into transcript notes',
     description:
-      'Checks every 15 minutes for YouTube links in a "YouTube videos to transcribe" note, or take one from a webhook ({"url": "..."}). A video with captions gets them; a video without is downloaded as audio and transcribed on the device with Whisper small.en. Each transcript becomes a note under "transcripts". Deploy it to a wf device: it needs yt-dlp, ffmpeg and whisper-cpp there, which the app checks for and offers to install (Homebrew on a Mac, pipx and apt elsewhere; whisper-cpp off a Mac is built by hand), and it can update yt-dlp when YouTube starts refusing an old one; the Whisper model downloads on the first use.',
+      'Checks every 15 minutes for YouTube links in a "YouTube videos to transcribe" note, or take one from a webhook ({"url": "..."}). A video with captions gets them (asked for from the server, then from the device with yt-dlp); a video without is downloaded as audio and transcribed on the device with Whisper small.en. Each transcript becomes a note under "transcripts"; run from a line in a note (Ctrl+K, the Assign menu of a line), the transcript is also put under that line, folded. Deploy it to a wf device: it needs yt-dlp, ffmpeg and whisper-cpp there, which the app checks for and offers to install (Homebrew on a Mac, pipx and apt elsewhere; whisper-cpp off a Mac is built by hand), and it can update yt-dlp when YouTube starts refusing an old one; the Whisper model downloads on the first use.',
     runtime: 'shell',
     // Checked on the device before each run; the app offers to install
     // the missing ones.

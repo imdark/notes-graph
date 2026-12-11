@@ -31,6 +31,8 @@ interface Options {
   /** What whisper-cli prints on stdout. */
   whisperOut?: string;
   whisperExit?: number;
+  /** The captions file yt-dlp writes on the device, if the video has one. */
+  subs?: string;
 }
 
 const WHISPER_OUT = [
@@ -61,6 +63,14 @@ async function run(opts: Options = {}) {
     const tool = /command -v (\S+)/.exec(command)?.[1];
     if (tool) return respond(missing.has(tool) ? 1 : 0);
     if (command.startsWith('mktemp')) return respond(0, '/tmp/yt1\n');
+    if (command.startsWith('ls ')) {
+      return respond(0, opts.subs ? '/tmp/yt1/subs.en.vtt\n' : '');
+    }
+    if (opts.subs && command.includes('subs.en.vtt')) {
+      return command.startsWith('wc -l')
+        ? respond(0, '   ' + (opts.subs.split('\n').length - 1) + '\n')
+        : respond(0, opts.subs);
+    }
     if (command.includes('--print title')) {
       return respond(0, 'A Talk About Notes\nSome Channel\n125\n');
     }
@@ -390,4 +400,115 @@ test("the template's tools are a list the server takes, yt-dlp with an update", 
     requires.filter(r => r.update).map(r => r.command),
     ['yt-dlp']
   );
+});
+
+// YouTube's automatic captions: each line shows again in the next cue.
+const VTT = [
+  'WEBVTT',
+  'Kind: captions',
+  'Language: en',
+  '',
+  '00:00:00.000 --> 00:00:01.110 align:start position:0%',
+  ' ',
+  'Most<00:00:00.240><c> people</c><00:00:00.400><c> don&#39;t</c>',
+  '',
+  '00:00:01.110 --> 00:00:01.120 align:start position:0%',
+  "Most people don't",
+  ' ',
+  '',
+  '00:00:01.120 --> 00:00:02.590 align:start position:0%',
+  "Most people don't",
+  'realize<00:00:01.280><c> Q&amp;A</c>',
+  '',
+  '01:00:02.590 --> 01:00:02.600 align:start position:0%',
+  'realize Q&A',
+  'the end',
+  '',
+].join('\n');
+
+test('captions the server is refused are fetched on the device, before any audio', async t => {
+  const { output, shCalls, api, clip } = await run({
+    input: { url: WATCH(ID) },
+    subs: VTT,
+  });
+  t.deepEqual(clip, [WATCH(ID)]);
+  t.is(output.made[0].method, 'captions');
+  t.true(
+    shCalls.some(
+      c => c.includes('--skip-download') && c.includes('--write-auto-subs')
+    )
+  );
+  t.false(shCalls.some(c => c.includes('-f bestaudio')));
+  t.false(shCalls.some(c => c.includes('whisper-cli')));
+  t.true(shCalls.some(c => c.startsWith('rm -rf "/tmp/yt1"')));
+  const note = created(api).find(c => c.body.title === 'A Talk About Notes')!;
+  t.regex(note.body.markdown, /Some Channel · 2:05 · English captions/);
+  // Each line once, tags and entities gone, the hour kept.
+  t.regex(note.body.markdown, /\[0:00\] Most people don't realize Q&A the end/);
+});
+
+const under = (api: { method: string; path: string; body: any }[]) =>
+  api.filter(c => c.path.endsWith('/children'));
+
+test('run from a line, the result goes under that line: the note, and the transcript folded under it', async t => {
+  const { api } = await run({
+    input: {
+      source: 'line',
+      docId: 'd9',
+      blockIds: ['b1'],
+      text: WATCH(ID),
+      url: WATCH(ID),
+    },
+    captions: [ID],
+  });
+  const [call] = under(api);
+  t.is(call.method, 'POST');
+  t.is(call.path, '/api/notes/workspaces/ws1/docs/d9/blocks/b1/children');
+  const [item] = call.body.items;
+  t.regex(
+    item.text,
+    /^Transcript of "Captioned Video" \(Chan · 1:01:40 · en captions/
+  );
+  t.regex(item.docId, /^new-/);
+  t.deepEqual(item.children, ['[0:00] First line. Second line.']);
+});
+
+test('a video from the list note, or a run with no line, writes under nothing', async t => {
+  const fromList = await run({
+    input: { source: 'line', docId: 'd9', blockIds: ['b1'], text: 'no link' },
+    sourceNote: WATCH(ID),
+    captions: [ID],
+  });
+  t.is(fromList.output.made.length, 1);
+  t.deepEqual(under(fromList.api), []);
+  const webhook = await run({ input: { url: WATCH(ID) }, captions: [ID] });
+  t.deepEqual(under(webhook.api), []);
+});
+
+test('asked again from a line, a video already done gets a link to its transcript', async t => {
+  const { output, api } = await run({
+    input: { source: 'line', docId: 'd9', blockIds: ['b1'], text: WATCH(ID) },
+    ledger: '* ' + ID + ' captions doc77',
+  });
+  t.is(output.made.length, 0);
+  t.deepEqual(under(api)[0].body.items, [
+    { text: 'Transcript (made earlier):', docId: 'doc77' },
+  ]);
+});
+
+test('a failure is said under the line too', async t => {
+  const { api } = await run({
+    input: {
+      source: 'line',
+      docId: 'd9',
+      blockIds: ['b1'],
+      text: WATCH(ID) + ' ' + WATCH(ID2),
+    },
+    captions: [ID2],
+    whisperExit: 3,
+  });
+  const items = under(api).map(c => c.body.items[0].text);
+  t.is(items.length, 2);
+  t.regex(items[0], /^Transcript failed: whisper-cli exited 3/);
+  t.regex(items[1], /^Transcript of /);
 });

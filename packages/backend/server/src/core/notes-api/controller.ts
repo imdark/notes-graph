@@ -23,7 +23,58 @@ import {
   DocWriter,
   PgWorkspaceDocStorageAdapter,
 } from '../doc';
+import {
+  BlockNotFoundError,
+  type UnderBlockItem,
+} from '../doc/blocksuite-headless';
 import { PermissionAccess } from '../permission';
+
+const MAX_UNDER_BLOCK_ITEMS = 50;
+const MAX_UNDER_BLOCK_CHILDREN = 2000;
+const MAX_UNDER_BLOCK_CHARS = 20_000;
+
+/** What to put under a block, as the API takes it. */
+export const underBlockItems = (value: unknown): UnderBlockItem[] => {
+  const bad = () =>
+    new BadRequestException(
+      `items must be 1-${MAX_UNDER_BLOCK_ITEMS} of {text, docId?, children?: string[]}, each text at most ${MAX_UNDER_BLOCK_CHARS} characters`
+    );
+  const line = (text: unknown): string => {
+    if (typeof text !== 'string' || text.length > MAX_UNDER_BLOCK_CHARS) {
+      throw bad();
+    }
+    // One block is one line.
+    return text.replace(/\s*\n\s*/g, ' ').trim();
+  };
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    value.length > MAX_UNDER_BLOCK_ITEMS
+  ) {
+    throw bad();
+  }
+  return value.map(raw => {
+    const entry = (
+      typeof raw === 'string' ? { text: raw } : (raw ?? {})
+    ) as Record<string, unknown>;
+    const item: UnderBlockItem = { text: line(entry.text ?? '') };
+    if (entry.docId !== undefined && entry.docId !== null) {
+      if (typeof entry.docId !== 'string' || !entry.docId.trim()) throw bad();
+      item.linkDocId = entry.docId.trim();
+    }
+    if (entry.children !== undefined && entry.children !== null) {
+      if (
+        !Array.isArray(entry.children) ||
+        entry.children.length > MAX_UNDER_BLOCK_CHILDREN
+      ) {
+        throw bad();
+      }
+      item.children = entry.children.map(line).filter(Boolean);
+    }
+    if (!item.text && !item.linkDocId) throw bad();
+    return item;
+  });
+};
 
 /** A folder path, outermost first, as the API takes it. */
 const folderPath = (value: unknown): string[] | null => {
@@ -358,6 +409,47 @@ export class NotesApiController {
     await this.docWriter.linkDoc(workspaceId, docId, childDocId, user.id);
     this.logger.log(`linked ${childDocId} under ${workspaceId}/${docId}`);
     return { ok: true };
+  }
+
+  /**
+   * Put lines under one block of a doc, as new blocks: every other block is
+   * left as it was, which a markdown rewrite (PUT .../docs/:docId) can't
+   * promise. An item is `{text, docId?, children?}`: `docId` links that note
+   * at the end of the line, and `children` are paragraphs folded under it.
+   * How an automation run from a line shows its result there.
+   */
+  @Post('/workspaces/:workspaceId/docs/:docId/blocks/:blockId/children')
+  async addUnderBlock(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('docId') docId: string,
+    @Param('blockId') blockId: string,
+    @Body() body: { items?: unknown }
+  ) {
+    const items = underBlockItems(body?.items);
+    await this.ac.user(user.id).doc(workspaceId, docId).assert('Doc.Update');
+    for (const linked of new Set(items.map(i => i.linkDocId))) {
+      if (!linked) continue;
+      await this.ac.user(user.id).doc(workspaceId, linked).assert('Doc.Read');
+    }
+    try {
+      const { blockIds } = await this.docWriter.insertUnderBlock(
+        workspaceId,
+        docId,
+        blockId,
+        items,
+        user.id
+      );
+      this.logger.log(
+        `added ${blockIds.length} blocks under ${workspaceId}/${docId}#${blockId}`
+      );
+      return { ok: true, blockIds };
+    } catch (err) {
+      if (err instanceof BlockNotFoundError) {
+        throw new NotFound(`Block ${blockId} is not in this note`);
+      }
+      throw err;
+    }
   }
 
   /**
