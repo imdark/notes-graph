@@ -200,6 +200,15 @@ export {
   WEEK_MINUTES,
 } from './services/notes-health';
 export {
+  layoutPlan,
+  NODE_HEIGHT as PLAN_NODE_HEIGHT,
+  NODE_WIDTH as PLAN_NODE_WIDTH,
+  type PlanGraphEdge,
+  type PlanGraphLayout,
+  type PlanGraphNode,
+  type PlanGraphStep,
+} from './services/plan-graph';
+export {
   planDevice,
   planProgress,
   type PlanRun,
@@ -207,6 +216,7 @@ export {
   type PlanRunStatus,
   PlansService,
   type PlanStep,
+  type PlanStepShape,
   type PlanStepStatus,
   type PlanTemplate,
   type StartPlanInput,

@@ -14,6 +14,17 @@ export const run = style({
   },
 });
 
+/** A plan drawn before it is run. */
+export const planDrawn = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 8,
+  padding: 12,
+  borderRadius: 12,
+  border: `1px solid ${cssVarV2('layer/insideBorder/border')}`,
+  background: cssVarV2('layer/background/primary'),
+});
+
 export const runHead = style({
   display: 'flex',
   alignItems: 'center',

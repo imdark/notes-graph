@@ -38,6 +38,58 @@ const MAX_NOTE_LINES = 400;
 
 const seconds = (date: Date | null) => (date ? date.getTime() / 1000 : null);
 
+/**
+ * A step as a plan draws it: what it waits on and where it can send the
+ * work back to. The same for a plan nobody has run and for a run's steps.
+ */
+export interface PlanStepShape {
+  id: string;
+  kind: 'agent' | 'gate';
+  role: string | null;
+  /** The name of an agent step's document, as gates and prompts call it. */
+  produces?: string;
+  needs: string[];
+  /** The lanes its role may change files in; empty when it changes none. */
+  writes?: string[];
+  /** For a check: the steps it may send back, and how many times. */
+  sendsBack?: string[];
+  maxRounds?: number;
+  /** For a gate: what it asks, its options, and the steps they can redo. */
+  question?: string;
+  options?: string[];
+  shows?: string[];
+  redoes?: string[];
+}
+
+export function planShape(plan: Plan): PlanStepShape[] {
+  return plan.steps.map(step =>
+    step.kind === 'agent'
+      ? {
+          id: step.id,
+          kind: step.kind,
+          role: step.role,
+          produces: step.produces,
+          needs: step.needs,
+          writes: plan.roles[step.role]?.writes ?? [],
+          ...(step.check
+            ? { sendsBack: step.check.sendsBack, maxRounds: step.check.rounds }
+            : {}),
+        }
+      : {
+          id: step.id,
+          kind: step.kind,
+          role: null,
+          needs: step.needs,
+          question: step.question,
+          options: step.options.map(option => option.label),
+          shows: step.shows,
+          redoes: step.options.flatMap(option =>
+            option.action.does === 'redo' ? [option.action.step] : []
+          ),
+        }
+  );
+}
+
 export interface PlanStepDto {
   id: string;
   kind: 'agent' | 'gate';
@@ -51,7 +103,10 @@ export interface PlanStepDto {
   /** An agent step's document; a gate's answer. */
   output: string | null;
   error: string | null;
-  /** For a check: how many times it has sent work back, and may. */
+  /** The lanes its role may change files in; empty when it changes none. */
+  writes?: string[];
+  /** For a check: the steps it may send back; how often it has, and may. */
+  sendsBack?: string[];
   rounds?: number;
   maxRounds?: number;
   /** The branch an accepted step's code is on. */
@@ -60,6 +115,8 @@ export interface PlanStepDto {
   question?: string;
   options?: string[];
   shows?: string[];
+  /** For a gate: the steps its options can send back. */
+  redoes?: string[];
   startedAt: number | null;
   finishedAt: number | null;
 }
@@ -122,30 +179,17 @@ export function toPlanRunDto(run: PlanRunWithSteps): PlanRunDto {
     createdAt: seconds(run.createdAt),
     finishedAt: seconds(run.finishedAt),
     // In the plan's order, which is the order they run in.
-    steps: plan.steps.map(step => {
-      const row = rows.get(step.id);
+    steps: planShape(plan).map(shape => {
+      const row = rows.get(shape.id);
       return {
-        id: step.id,
-        kind: step.kind,
-        role: step.kind === 'agent' ? step.role : null,
-        ...(step.kind === 'agent' ? { produces: step.produces } : {}),
-        needs: step.needs,
+        ...shape,
         status: row?.status ?? 'pending',
         attempt: row?.attempt ?? 0,
         jobId: row?.jobId ?? null,
         output: row?.output ? row.output.slice(0, MAX_SHOWN) : null,
         error: row?.error ?? null,
         branch: row?.branch ?? null,
-        ...(step.kind === 'agent' && step.check
-          ? { rounds: row?.rounds ?? 0, maxRounds: step.check.rounds }
-          : {}),
-        ...(step.kind === 'gate'
-          ? {
-              question: step.question,
-              options: step.options.map(option => option.label),
-              shows: step.shows,
-            }
-          : {}),
+        ...(shape.sendsBack ? { rounds: row?.rounds ?? 0 } : {}),
         startedAt: seconds(row?.startedAt ?? null),
         finishedAt: seconds(row?.finishedAt ?? null),
       };

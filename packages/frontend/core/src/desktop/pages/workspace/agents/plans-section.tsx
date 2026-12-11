@@ -20,6 +20,7 @@ import { AgentQuestionCard } from '../detail-page/tabs/agent-question';
 import { relativeTime } from '../detail-page/tabs/agent-run-row';
 import * as questionStyles from '../detail-page/tabs/agents.css';
 import * as pageStyles from './agents-page.css';
+import { PlanGraph } from './plan-graph';
 import * as styles from './plans-section.css';
 
 /**
@@ -272,6 +273,7 @@ const PlanRunRow = ({ run, now }: { run: PlanRun; now: number }) => {
         ) : null}
       </div>
       {run.error ? <span className={styles.stepError}>{run.error}</span> : null}
+      {open ? <PlanGraph steps={run.steps} skipped={run.skipped} /> : null}
       {open ? (
         <ul className={styles.steps} data-testid="plan-run-steps">
           {run.steps.map(step => (
@@ -302,31 +304,75 @@ const PlanRunRow = ({ run, now }: { run: PlanRun; now: number }) => {
 /** Ended runs listed before "Show more". */
 const ENDED_SHOWN = 3;
 
-/** The plan runs: those going, then the newest ended. Nothing with none. */
+/**
+ * The plans the server ships, each drawn on demand, and the plan runs:
+ * those going, then the newest ended. Nothing with neither.
+ */
 export const PlansSection = ({ now }: { now: number }) => {
   const on = useLiveData(useService(FeatureFlagService).flags.enable_plans.$);
   const plans = useService(PlansService);
   const runs = useLiveData(plans.runs$);
+  const templates = useLiveData(plans.templates$);
   const [all, setAll] = useState(false);
+  // The plan whose graph is open.
+  const [drawn, setDrawn] = useState<string | null>(null);
 
   useEffect(() => (on ? plans.watch() : undefined), [on, plans]);
+  useEffect(() => {
+    // A local workspace or an older server has none: the section stays away.
+    if (on) plans.loadTemplates().catch(() => {});
+  }, [on, plans]);
 
   const active = useMemo(() => runs.filter(planRunActive), [runs]);
   const ended = useMemo(() => runs.filter(run => !planRunActive(run)), [runs]);
-  if (!on || runs.length === 0) return null;
+  const drawable = templates.filter(template => template.steps?.length);
+  if (!on || (runs.length === 0 && drawable.length === 0)) return null;
   const shown = [...active, ...(all ? ended : ended.slice(0, ENDED_SHOWN))];
+  const drawnPlan = drawable.find(template => template.id === drawn);
 
   return (
     <section className={pageStyles.section} data-testid="agents-page-plans">
       <div className={pageStyles.sectionTitle}>
-        Plan runs
-        <span className={pageStyles.sectionCount}>{runs.length}</span>
+        Plans
+        <span className={pageStyles.sectionCount}>
+          {runs.length} {runs.length === 1 ? 'run' : 'runs'}
+        </span>
       </div>
-      <div className={pageStyles.runs}>
-        {shown.map(run => (
-          <PlanRunRow key={run.id} run={run} now={now} />
-        ))}
-      </div>
+      {drawable.length > 0 ? (
+        <div className={pageStyles.filters} data-testid="plan-templates">
+          {drawable.map(template => (
+            <button
+              key={template.id}
+              className={pageStyles.chip}
+              data-active={drawn === template.id || undefined}
+              aria-expanded={drawn === template.id}
+              title={template.description}
+              onClick={() =>
+                setDrawn(drawn === template.id ? null : template.id)
+              }
+              data-testid="plan-template"
+            >
+              {template.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {drawnPlan ? (
+        <div className={styles.planDrawn} data-testid="plan-template-graph">
+          <span className={styles.runGoal}>{drawnPlan.description}</span>
+          <PlanGraph steps={drawnPlan.steps ?? []} />
+          <span className={styles.runMeta}>
+            Start it from a line&apos;s &quot;Assign to agent&quot; menu.
+          </span>
+        </div>
+      ) : null}
+      {shown.length > 0 ? (
+        <div className={pageStyles.runs}>
+          {shown.map(run => (
+            <PlanRunRow key={run.id} run={run} now={now} />
+          ))}
+        </div>
+      ) : null}
       {!all && ended.length > ENDED_SHOWN ? (
         <Button
           className={pageStyles.showMore}

@@ -231,6 +231,13 @@ Behind the `enable_plans` flag:
   under Needs you with its question, the documents it shows and a button
   per option; the text box carries words to the step sent back. A question
   a step's agent asks sits there too.
+- A plan is drawn as a graph: a box per step, an arrow from each step it
+  waits on, a dashed arrow back to each step a check or a gate can send
+  back. The Plans section draws each shipped plan from its name, and an
+  open run draws its own, each box in its step's state, following the step
+  going now. Picking a box shows the step: role, lanes, branch, error and
+  its document. `GET /templates` and a run's steps carry the shape
+  (`needs`, `sendsBack`, `redoes`, `writes`).
 
 A step's run is started by the server, so it is not among the runs a
 device keeps: the plan run's row is where it shows.
