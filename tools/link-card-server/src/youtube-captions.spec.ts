@@ -103,6 +103,31 @@ describe('asking yt-dlp', () => {
     expect(existsSync(dir)).toBe(false);
   });
 
+  test('a track YouTube rate-limits does not lose the one that came', async () => {
+    const got = await fetchYoutubeCaptions(
+      'https://youtu.be/dQw4w9WgXcQ',
+      cookies,
+      async (_cmd, args) => {
+        writeFileSync(join(outDir(args), 'subs.en.vtt'), VTT);
+        return {
+          stdout: 'A Talk\nSome Channel\n125\n',
+          stderr:
+            "ERROR: Unable to download video subtitles for 'en-de': HTTP Error 429: Too Many Requests",
+          code: 1,
+        };
+      }
+    );
+    expect(got.title).toBe('A Talk');
+    expect(got.segments).toEqual(parseVtt(VTT));
+  });
+
+  test('only plain English tracks are asked for, not translations', () => {
+    const args = captionsArgs('dQw4w9WgXcQ', '/tmp/d');
+    expect(args[args.indexOf('--sub-langs') + 1]).toBe(
+      'en,en-orig,en-US,en-GB'
+    );
+  });
+
   test('a video with no captions says so', async () => {
     await expect(
       fetchYoutubeCaptions(

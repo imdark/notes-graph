@@ -64,7 +64,7 @@ export function captionsArgs(
     '--write-subs',
     '--write-auto-subs',
     '--sub-langs',
-    'en.*',
+    'en,en-orig,en-US,en-GB',
     '--sub-format',
     'vtt',
     '--no-simulate',
@@ -154,7 +154,13 @@ export async function fetchYoutubeCaptions(
       YT_DLP,
       captionsArgs(videoId, dir, cookiePath)
     );
-    if (code !== 0) {
+    // yt-dlp fails when any one track does (YouTube rate-limits them one by
+    // one): a captions file it did write is used all the same.
+    const file = pickCaptionsFile(await readdir(dir));
+    const segments = file
+      ? parseVtt(await readFile(join(dir, file), 'utf8'))
+      : [];
+    if (code !== 0 && segments.length === 0) {
       const reason =
         stderr
           .split('\n')
@@ -165,10 +171,6 @@ export async function fetchYoutubeCaptions(
           : `yt-dlp exited with ${code}`);
       throw new VideoDownloadError(downloadFailure(reason), 422);
     }
-    const file = pickCaptionsFile(await readdir(dir));
-    const segments = file
-      ? parseVtt(await readFile(join(dir, file), 'utf8'))
-      : [];
     if (!file || segments.length === 0) {
       throw new VideoDownloadError('The video has no English captions', 422);
     }
