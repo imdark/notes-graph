@@ -537,7 +537,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_plans: {
-    commit: '',
+    commit: '500da688a4ee57216b268a53625001c1ccfcdfb4',
     category: 'notesgraph',
     displayName: 'Plans: several agents on one task',
     description:
