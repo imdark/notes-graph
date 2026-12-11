@@ -150,6 +150,14 @@ function setup({
         return true;
       },
       updateStep: async (id: string, data: any) => apply(stepById(id), data),
+      closeOpenSteps: async (planRunId: string, error: string) => {
+        const run = runs.find(r => r.id === planRunId);
+        for (const row of run.steps) {
+          if (row.status === 'running' || row.status === 'waiting') {
+            apply(row, { status: 'failed', error });
+          }
+        }
+      },
       resetSteps: async (
         planRunId: string,
         stepIds: string[],
@@ -513,6 +521,11 @@ test('a step whose run is cancelled stops the plan run and its other steps', asy
   t.regex(stopped.error!, /Step backend was cancelled/);
   // The frontend's job was still going.
   t.deepEqual(cancelled, ['job4']);
+  // No step of an ended run reads as still going.
+  t.like(
+    stopped.steps.find(s => s.id === 'frontend'),
+    { status: 'failed', error: 'Stopped with the run' }
+  );
 });
 
 test('stopping a run by hand cancels what is going', async t => {
@@ -521,6 +534,7 @@ test('stopping a run by hand cancels what is going', async t => {
   const stopped = await service.stop('ws', run.id, 'u1');
   t.is(stopped.status, 'stopped');
   t.deepEqual(cancelled, ['job1']);
+  t.like(stopped.steps[0], { status: 'failed', error: 'Stopped with the run' });
   // A job that ends after the stop starts nothing.
   await ends('story');
   t.is(queued.length, 1);

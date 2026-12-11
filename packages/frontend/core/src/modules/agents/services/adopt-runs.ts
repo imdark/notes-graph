@@ -89,6 +89,9 @@ export function planAdoptions(
       continue;
     }
     if (known.has(job.id) || dismissed.has(job.id)) continue;
+    // A plan's step is shown under its plan run, which is also where the
+    // person passes on its work: at the plan's gates, not run by run.
+    if (job.planRunId) continue;
     // Health checks and other jobs on no note aren't runs a person started;
     // one an automation queued is, as its creator's, note or not.
     if (!job.docId && !job.startedByAutomation) continue;

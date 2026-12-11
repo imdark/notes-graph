@@ -624,6 +624,11 @@ export class PlanService {
             this.logger.warn(`couldn't cancel job ${row.jobId}: ${err}`)
           );
       }
+      // The step that failed has its own error; these ended with the run.
+      await this.models.planRun.closeOpenSteps(
+        run.id,
+        status === 'stopped' ? 'Stopped with the run' : 'The run failed'
+      );
     }
     // Stopping it was the person's own doing.
     if (status === 'stopped') return;

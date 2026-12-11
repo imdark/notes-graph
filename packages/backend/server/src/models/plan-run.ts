@@ -95,6 +95,17 @@ export class PlanRunModel extends BaseModel {
     return count === 1;
   }
 
+  /**
+   * A run that ended early leaves no step going or waiting: each is closed
+   * with why, so the run does not read as still at work.
+   */
+  async closeOpenSteps(planRunId: string, error: string) {
+    await this.db.planStepRun.updateMany({
+      where: { planRunId, status: { in: ['running', 'waiting'] } },
+      data: { status: 'failed', error, finishedAt: new Date() },
+    });
+  }
+
   async updateStep(id: string, data: Prisma.PlanStepRunUpdateInput) {
     return await this.db.planStepRun.update({ where: { id }, data });
   }

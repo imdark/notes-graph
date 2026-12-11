@@ -78,6 +78,11 @@ describe('taking on runs this browser has no record of', () => {
     ]);
   });
 
+  test("a plan's step is not taken on: its plan run shows it", () => {
+    const step = job({ id: 'step', planRunId: 'plan-run-1' });
+    expect(planAdoptions([step], [], NOW)).toEqual([]);
+  });
+
   test('a run that timed out starting gets its job back instead of a copy', () => {
     const lost = run({
       id: 'lost',
