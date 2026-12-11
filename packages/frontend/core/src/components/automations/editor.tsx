@@ -498,7 +498,7 @@ export const AutomationEditor = ({
             value={requiresText}
             onChange={e => setRequiresText(e.target.value)}
             placeholder={
-              'yt-dlp: brew install yt-dlp\nffmpeg: brew install ffmpeg'
+              'yt-dlp: brew install yt-dlp; update: brew upgrade yt-dlp\nffmpeg: brew install ffmpeg'
             }
             spellCheck={false}
             data-testid="automation-requires"
@@ -507,9 +507,13 @@ export const AutomationEditor = ({
             <span className={styles.fieldError}>{tools.problem}</span>
           ) : (
             <span className={styles.hint}>
-              One command a line, then how to install it. Each run checks for
-              them first and stops if one is missing; saving checks the device
-              and asks before installing anything.
+              One command a line, then how to install it and, after{' '}
+              <code>; update:</code>, how to bring it up to date. They run in
+              the shell of the device, so write them for its system: brew is
+              only on a Mac, and has to be installed there first. Each run
+              checks for the commands first and stops if one is missing; saving
+              checks the device and asks before installing anything. Update
+              tools, in the More menu, runs the updates.
             </span>
           )}
         </label>

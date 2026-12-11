@@ -1,9 +1,15 @@
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 
 import test from 'ava';
 
 import { AUTOMATION_TEMPLATES } from '../hooks';
+import { parseRequires } from '../requires';
 import {
+  withBrew,
   YOUTUBE_TRANSCRIPT_TEMPLATE,
   YOUTUBE_TRANSCRIPT_TEMPLATES,
 } from '../youtube-transcript-template';
@@ -321,4 +327,67 @@ test('the template runs on a device with sh and is offered in the app', t => {
     { type: 'webhook' },
   ]);
   t.true(AUTOMATION_TEMPLATES.some(a => a.id === 'youtube-transcripts'));
+});
+
+/** Run a line in sh on a device that has only these commands (fakes that echo their name and arguments). */
+function onDevice(line: string, commands: Record<string, string>) {
+  const bin = mkdtempSync(join(tmpdir(), 'with-brew-'));
+  for (const [name, body] of Object.entries(commands)) {
+    writeFileSync(join(bin, name), '#!/bin/sh\n' + body + '\n');
+    chmodSync(join(bin, name), 0o755);
+  }
+  const done = spawnSync('/bin/sh', ['-c', line], {
+    env: { PATH: bin },
+    encoding: 'utf8',
+  });
+  return {
+    code: done.status,
+    out: done.stdout.trim(),
+    err: done.stderr.trim(),
+  };
+}
+
+const says = (name: string) => 'echo ' + name + ' "$@"';
+
+test('a tool is installed with Homebrew where there is one', t => {
+  const line = withBrew('brew install yt-dlp', 'pipx install yt-dlp');
+  t.deepEqual(onDevice(line, { brew: says('brew'), uname: 'echo Darwin' }), {
+    code: 0,
+    out: 'brew install yt-dlp',
+    err: '',
+  });
+});
+
+test('a Mac without Homebrew is told to install it, not sent to pipx', t => {
+  const line = withBrew('brew install yt-dlp', 'pipx install yt-dlp');
+  const done = onDevice(line, { uname: 'echo Darwin', pipx: says('pipx') });
+  t.is(done.code, 1);
+  t.is(done.out, '');
+  t.regex(
+    done.err,
+    /Homebrew is not on this Mac: install it from https:\/\/brew\.sh/
+  );
+});
+
+test('a device that is not a Mac uses the other command', t => {
+  const line = withBrew('brew upgrade yt-dlp', 'pipx upgrade yt-dlp');
+  t.deepEqual(onDevice(line, { uname: 'echo Linux', pipx: says('pipx') }), {
+    code: 0,
+    out: 'pipx upgrade yt-dlp',
+    err: '',
+  });
+});
+
+test("the template's tools are a list the server takes, yt-dlp with an update", t => {
+  const [template] = YOUTUBE_TRANSCRIPT_TEMPLATES;
+  const requires = parseRequires(template.requires);
+  t.deepEqual(
+    requires.map(r => r.command),
+    ['yt-dlp', 'ffmpeg', 'whisper-cli']
+  );
+  t.true(requires.every(r => r.install));
+  t.deepEqual(
+    requires.filter(r => r.update).map(r => r.command),
+    ['yt-dlp']
+  );
 });

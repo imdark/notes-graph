@@ -268,19 +268,47 @@ console.log(summary);
 return { summary, made, failed };
 `;
 
+/**
+ * One line that installs or updates with Homebrew where there is one and
+ * with `otherwise` on a system that isn't a Mac. Homebrew is itself needed
+ * on a Mac and its installer asks for the admin password, which a run can't
+ * type: a Mac without it is told to install it, not sent to `otherwise`.
+ */
+export const withBrew = (brew: string, otherwise: string) =>
+  `if command -v brew >/dev/null; then ${brew}; ` +
+  `elif [ "$(uname -s)" = Darwin ]; then echo "Homebrew is not on this Mac: install it from https://brew.sh, then try again" >&2; exit 1; ` +
+  `else ${otherwise}; fi`;
+
 export const YOUTUBE_TRANSCRIPT_TEMPLATES = [
   {
     id: 'youtube-transcripts',
     name: 'Turn YouTube links into transcript notes',
     description:
-      'Checks every 15 minutes for YouTube links in a "YouTube videos to transcribe" note, or take one from a webhook ({"url": "..."}). A video with captions gets them; a video without is downloaded as audio and transcribed on the device with Whisper small.en. Each transcript becomes a note under "transcripts". Deploy it to a wf device: it needs yt-dlp, ffmpeg and whisper-cpp there, which the app checks for and offers to install with Homebrew; the Whisper model downloads on the first use.',
+      'Checks every 15 minutes for YouTube links in a "YouTube videos to transcribe" note, or take one from a webhook ({"url": "..."}). A video with captions gets them; a video without is downloaded as audio and transcribed on the device with Whisper small.en. Each transcript becomes a note under "transcripts". Deploy it to a wf device: it needs yt-dlp, ffmpeg and whisper-cpp there, which the app checks for and offers to install (Homebrew on a Mac, pipx and apt elsewhere; whisper-cpp off a Mac is built by hand), and it can update yt-dlp when YouTube starts refusing an old one; the Whisper model downloads on the first use.',
     runtime: 'shell',
     // Checked on the device before each run; the app offers to install
     // the missing ones.
     requires: [
-      { command: 'yt-dlp', install: 'brew install yt-dlp' },
-      { command: 'ffmpeg', install: 'brew install ffmpeg' },
-      { command: 'whisper-cli', install: 'brew install whisper-cpp' },
+      // YouTube changes often: a yt-dlp months old gets HTTP 403.
+      {
+        command: 'yt-dlp',
+        install: withBrew('brew install yt-dlp', 'pipx install yt-dlp'),
+        update: withBrew('brew upgrade yt-dlp', 'pipx upgrade yt-dlp'),
+      },
+      {
+        command: 'ffmpeg',
+        install: withBrew(
+          'brew install ffmpeg',
+          'sudo -n apt-get install -y ffmpeg'
+        ),
+      },
+      {
+        command: 'whisper-cli',
+        install: withBrew(
+          'brew install whisper-cpp',
+          'echo "No package for whisper-cli here: build whisper.cpp from source and put whisper-cli on PATH" >&2; exit 1'
+        ),
+      },
     ],
     triggers: [{ type: 'interval', minutes: 15 }, { type: 'webhook' }],
     code: YOUTUBE_TRANSCRIPT_TEMPLATE,

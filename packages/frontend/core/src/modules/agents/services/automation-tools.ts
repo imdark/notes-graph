@@ -14,17 +14,32 @@ import type {
 export const hasTools = (automation: Automation) =>
   automation.runtime === 'shell' && !!automation.requires?.length;
 
-/** The list as the editor shows it: one "command: install command" a line. */
+/** Whether any of its tools says how to bring itself up to date. */
+export const hasUpdates = (automation: Automation) =>
+  hasTools(automation) && !!automation.requires?.some(r => r.update);
+
+/**
+ * The list as the editor shows it, one tool a line:
+ * "command: install command; update: update command", either part optional.
+ */
 export const requiresToText = (requires: AutomationRequirement[] = []) =>
   requires
-    .map(r => (r.install ? `${r.command}: ${r.install}` : r.command))
+    .map(r => {
+      const how = [r.install, r.update ? `update: ${r.update}` : '']
+        .filter(Boolean)
+        .join('; ');
+      return how ? `${r.command}: ${how}` : r.command;
+    })
     .join('\n');
 
 const COMMAND_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
+/** What sets the update command off from the install command on a line. */
+const UPDATE_MARK = /(?:^|;)\s*update:\s*/;
 
 /**
  * The editor's text as a list. `problem` names the first line that isn't a
- * command name, optionally followed by ": " and how to install it.
+ * command name, optionally followed by ": ", how to install it and
+ * "; update: " with how to update it.
  */
 export function requiresFromText(text: string): {
   requires: AutomationRequirement[];
@@ -37,13 +52,20 @@ export function requiresFromText(text: string): {
     if (!line) continue;
     const colon = line.indexOf(':');
     const command = (colon < 0 ? line : line.slice(0, colon)).trim();
-    const install = colon < 0 ? '' : line.slice(colon + 1).trim();
+    const how = colon < 0 ? '' : line.slice(colon + 1).trim();
+    const mark = UPDATE_MARK.exec(how);
+    const install = (mark ? how.slice(0, mark.index) : how).trim();
+    const update = mark ? how.slice(mark.index + mark[0].length).trim() : '';
     if (!COMMAND_NAME.test(command)) {
-      problem ??= `"${command}" is not a command name. Write one a line, like "yt-dlp: brew install yt-dlp".`;
+      problem ??= `"${command}" is not a command name. Write one a line, like "yt-dlp: brew install yt-dlp; update: brew upgrade yt-dlp".`;
       continue;
     }
     if (requires.some(r => r.command === command)) continue;
-    requires.push(install ? { command, install } : { command });
+    requires.push({
+      command,
+      ...(install ? { install } : {}),
+      ...(update ? { update } : {}),
+    });
   }
   return { requires, problem };
 }
@@ -95,6 +117,83 @@ export function toolsInstall(run: AutomationRun): ToolsInstall {
             typeof f?.command === 'string'
         )
       : [],
+  };
+}
+
+export interface ToolsUpdate {
+  updated: string[];
+  failed: { command: string; error: string }[];
+  /** Not on the device, so not updated. */
+  missing: AutomationRequirement[];
+}
+
+export function toolsUpdate(run: AutomationRun): ToolsUpdate {
+  const output = (run.output ?? {}) as Record<string, unknown>;
+  return {
+    updated: names(output.updated),
+    missing: requirements(output.missing),
+    failed: Array.isArray(output.failed)
+      ? output.failed.filter(
+          (f): f is { command: string; error: string } =>
+            typeof f?.command === 'string'
+        )
+      : [],
+  };
+}
+
+/**
+ * What the person is asked before anything is updated: the exact commands
+ * that would run on the device.
+ */
+export function updateQuestion(
+  automationName: string,
+  deviceName: string,
+  requires: AutomationRequirement[] = []
+): { title: string; description: string } {
+  const updatable = requires.filter(r => r.update);
+  const rest = requires.filter(r => !r.update);
+  return {
+    title: `Update ${updatable.map(r => r.command).join(', ')} on ${deviceName}?`,
+    description: [
+      `Runs on ${deviceName}: ${updatable.map(r => r.update).join('; ')}.`,
+      rest.length
+        ? `${rest.map(r => r.command).join(', ')} ${rest.length > 1 ? 'have' : 'has'} no update command and ${rest.length > 1 ? 'are' : 'is'} left as ${rest.length > 1 ? 'they are' : 'it is'}.`
+        : '',
+      `Do this when ${automationName} fails in a tool that has gone out of date.`,
+    ]
+      .filter(Boolean)
+      .join(' '),
+  };
+}
+
+/** How an update went, in a sentence. `ok` is false when any failed. */
+export function updateSummary(
+  deviceName: string,
+  result: ToolsUpdate
+): { ok: boolean; title: string; message: string } {
+  const updated = result.updated.join(', ');
+  const notThere = result.missing.length
+    ? `Not on ${deviceName}, so not updated: ${result.missing.map(r => r.command).join(', ')}. Check tools installs them.`
+    : '';
+  if (result.failed.length) {
+    return {
+      ok: false,
+      title: `Couldn't update ${result.failed.map(f => f.command).join(', ')} on ${deviceName}`,
+      message: [
+        updated ? `Updated ${updated}.` : '',
+        ...result.failed.map(f => `${f.command}: ${f.error}`),
+        notThere,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    };
+  }
+  return {
+    ok: true,
+    title: updated
+      ? `Updated ${updated} on ${deviceName}`
+      : `Nothing to update on ${deviceName}`,
+    message: notThere,
   };
 }
 

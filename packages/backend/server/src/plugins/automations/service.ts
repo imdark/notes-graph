@@ -22,6 +22,8 @@ import {
   installCode,
   preflightPrefix,
   storedRequires,
+  updatable,
+  updateCode,
 } from './requires';
 import {
   type AgentHook,
@@ -55,10 +57,12 @@ export interface RunTrigger {
   chain?: string[];
 }
 
-/** A run that checks for, or installs, the tools an automation needs. */
-export type ToolsRunKind = 'check' | 'install';
+/** A run that checks for, installs or updates the tools an automation needs. */
+export type ToolsRunKind = 'check' | 'install' | 'update';
 const isToolsRun = (trigger: RunTrigger | null) =>
-  trigger?.type === 'check' || trigger?.type === 'install';
+  trigger?.type === 'check' ||
+  trigger?.type === 'install' ||
+  trigger?.type === 'update';
 /** A check is a few `command -v`; an install may download and build. */
 const CHECK_TIMEOUT_SECONDS = 60;
 const INSTALL_TIMEOUT_SECONDS = 30 * 60;
@@ -290,13 +294,21 @@ export class AutomationService implements OnModuleInit {
     if (!requires.length) {
       throw new BadRequest(`"${automation.name}" lists no tools it needs`);
     }
+    if (kind === 'update' && !updatable(requires).length) {
+      throw new BadRequest(
+        `None of the tools "${automation.name}" needs has an update command`
+      );
+    }
     return await this.start(automation, { type: kind, by: userId }, null, {
       target,
       tools:
         kind === 'check'
           ? { code: checkCode(requires), timeoutSeconds: CHECK_TIMEOUT_SECONDS }
           : {
-              code: installCode(requires),
+              code:
+                kind === 'update'
+                  ? updateCode(requires)
+                  : installCode(requires),
               timeoutSeconds: INSTALL_TIMEOUT_SECONDS,
             },
     });

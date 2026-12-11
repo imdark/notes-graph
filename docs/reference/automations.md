@@ -45,8 +45,21 @@ install: true}` then runs the install command of each missing one (30
   minutes at most) and checks again: a run with trigger `install` and output
   `{installed, missing, failed: [{command, error}]}`. A tool with no install
   command is only reported.
+- **Update, when asked.** A tool can also say how to bring itself up to
+  date: `{command: 'yt-dlp', update: 'brew upgrade yt-dlp'}`, in the editor
+  `yt-dlp: brew install yt-dlp; update: brew upgrade yt-dlp`. "Update tools
+  on <device>" in the More menu shows the commands and asks; `POST .../tools
+{target, update: true}` then runs the update of each tool that has one and
+  is on the device: a run with trigger `update` and output `{updated,
+failed: [{command, error}], missing}`. Nothing updates by itself. Use it
+  when a run fails in a stale tool (an old yt-dlp gets HTTP 403).
 
-Check and install runs are on the automation's Runs list, are never
+Install and update commands run in the device's shell, so they are written
+for its system: `brew` exists only on a Mac. One line can pick, as the
+YouTube template's do: `if command -v brew >/dev/null; then brew install
+yt-dlp; else pipx install yt-dlp; fi`.
+
+Check, install and update runs are on the automation's Runs list, are never
 retried, and leave its last-run time alone. Only `shell` has the `sh` the
 checks are run with, so a list on a `node` or `actions` automation does
 nothing. The app's side is behind the `enable_automation_tools` flag; the

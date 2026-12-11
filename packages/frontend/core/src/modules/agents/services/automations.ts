@@ -71,11 +71,13 @@ export type AutomationRuntime = 'node' | 'shell' | 'actions';
 
 /**
  * A command a `shell` automation needs on its device (yt-dlp, ffmpeg...),
- * and the shell command that installs it. Each run checks for them first.
+ * the shell command that installs it and the one that brings it up to date.
+ * Each run checks for them first; an update runs only when asked for.
  */
 export interface AutomationRequirement {
   command: string;
   install?: string;
+  update?: string;
 }
 
 export interface AutomationDraft {
@@ -113,7 +115,7 @@ export interface AutomationRun {
      * 'call': another automation's run started this one. 'check' and
      * 'install': a check for the tools it needs, or their install.
      */
-    type: AutomationTriggerType | 'call' | 'check' | 'install';
+    type: AutomationTriggerType | 'call' | 'check' | 'install' | 'update';
     event?: string;
     hook?: string;
     callerAutomationId?: string;
@@ -368,20 +370,22 @@ export class AutomationsService extends Service {
 
   /**
    * Check `target` for the tools the automation needs, or with `install`
-   * run the install command of each missing one. Resolves with the ended
-   * run; read it with toolsCheck or toolsInstall.
+   * run the install command of each missing one, or with `update` the
+   * update command of each one that is there. Resolves with the ended run;
+   * read it with toolsCheck, toolsInstall or toolsUpdate.
    */
   async runTools(
     id: string,
     target: string,
     {
       install = false,
+      update = false,
       signal,
-    }: { install?: boolean; signal?: AbortSignal } = {}
+    }: { install?: boolean; update?: boolean; signal?: AbortSignal } = {}
   ): Promise<AutomationRun> {
     const { run } = await this.json<{ run: AutomationRun }>(`/${id}/tools`, {
       method: 'POST',
-      body: JSON.stringify({ target, install }),
+      body: JSON.stringify({ target, install, update }),
     });
     return this.waitForRun(id, run.id, { signal });
   }

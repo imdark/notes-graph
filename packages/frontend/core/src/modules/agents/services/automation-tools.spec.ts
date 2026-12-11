@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import {
   hasTools,
+  hasUpdates,
   installQuestion,
   installSummary,
   requiresFromText,
@@ -9,6 +10,9 @@ import {
   toolsCheck,
   toolsInstall,
   toolsRunError,
+  toolsUpdate,
+  updateQuestion,
+  updateSummary,
 } from './automation-tools';
 import type { Automation, AutomationRun } from './automations';
 
@@ -184,5 +188,87 @@ describe('how an install went', () => {
       message:
         'Installed ffmpeg. yt-dlp: brew: command not found whisper-cli: installed, but the command is still not found jq: no install command',
     });
+  });
+});
+
+describe('update commands', () => {
+  const requires = [
+    {
+      command: 'yt-dlp',
+      install: 'brew install yt-dlp',
+      update: 'brew upgrade yt-dlp',
+    },
+    { command: 'ffmpeg', update: 'brew upgrade ffmpeg' },
+    {
+      command: 'whisper-cli',
+      install: 'curl -L https://example.com/w.sh | sh',
+    },
+    { command: 'jq' },
+  ];
+  const text =
+    'yt-dlp: brew install yt-dlp; update: brew upgrade yt-dlp\nffmpeg: update: brew upgrade ffmpeg\nwhisper-cli: curl -L https://example.com/w.sh | sh\njq';
+
+  test('the editor writes and reads them after "; update:"', () => {
+    expect(requiresToText(requires)).toBe(text);
+    expect(requiresFromText(text)).toEqual({ requires, problem: null });
+  });
+
+  test('an install command that picks by system keeps its semicolons', () => {
+    const install =
+      'if command -v brew >/dev/null; then brew install yt-dlp; else pipx install yt-dlp; fi';
+    const update =
+      'if command -v brew >/dev/null; then brew upgrade yt-dlp; else pipx upgrade yt-dlp; fi';
+    const line = requiresToText([{ command: 'yt-dlp', install, update }]);
+    expect(requiresFromText(line).requires).toEqual([
+      { command: 'yt-dlp', install, update },
+    ]);
+  });
+
+  test('only an automation with an update command offers the update', () => {
+    const automation = (r: typeof requires) =>
+      ({ runtime: 'shell', requires: r }) as unknown as Automation;
+    expect(hasUpdates(automation(requires))).toBe(true);
+    expect(hasUpdates(automation([{ command: 'jq' }]))).toBe(false);
+    expect(
+      hasUpdates({ runtime: 'node', requires } as unknown as Automation)
+    ).toBe(false);
+  });
+
+  test('the question shows the exact commands and what is left alone', () => {
+    const question = updateQuestion('Transcripts', 'Laptop', requires);
+    expect(question.title).toBe('Update yt-dlp, ffmpeg on Laptop?');
+    expect(question.description).toContain(
+      'Runs on Laptop: brew upgrade yt-dlp; brew upgrade ffmpeg.'
+    );
+    expect(question.description).toContain(
+      'whisper-cli, jq have no update command and are left as they are.'
+    );
+  });
+
+  test('a run is read and summed up', () => {
+    const done = toolsUpdate(
+      run({ trigger: { type: 'update' }, output: { updated: ['yt-dlp'] } })
+    );
+    expect(done).toEqual({ updated: ['yt-dlp'], failed: [], missing: [] });
+    expect(updateSummary('Laptop', done)).toEqual({
+      ok: true,
+      title: 'Updated yt-dlp on Laptop',
+      message: '',
+    });
+
+    const mixed = updateSummary('Laptop', {
+      updated: ['ffmpeg'],
+      failed: [{ command: 'yt-dlp', error: 'no network' }],
+      missing: [{ command: 'jq' }],
+    });
+    expect(mixed.ok).toBe(false);
+    expect(mixed.title).toBe("Couldn't update yt-dlp on Laptop");
+    expect(mixed.message).toBe(
+      'Updated ffmpeg. yt-dlp: no network Not on Laptop, so not updated: jq. Check tools installs them.'
+    );
+
+    expect(
+      updateSummary('Laptop', { updated: [], failed: [], missing: [] }).title
+    ).toBe('Nothing to update on Laptop');
   });
 });

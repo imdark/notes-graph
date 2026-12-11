@@ -7,6 +7,8 @@ import {
   preflightPrefix,
   type Requirement,
   storedRequires,
+  updatable,
+  updateCode,
 } from '../requires';
 
 /**
@@ -123,6 +125,61 @@ test('one failing install does not stop the next', async t => {
   t.deepEqual(
     out.missing.map((r: Requirement) => r.command),
     ['yt-dlp', 'whisper-cli']
+  );
+});
+
+const UPDATABLE: Requirement[] = [
+  {
+    command: 'yt-dlp',
+    install: 'brew install yt-dlp',
+    update: 'brew upgrade yt-dlp',
+  },
+  { command: 'ffmpeg', update: 'brew upgrade ffmpeg' },
+  { command: 'whisper-cli', install: 'brew install whisper-cpp' },
+];
+
+test('an update runs the update of each tool that is there and has one', async t => {
+  const { run, calls } = device(['yt-dlp', 'whisper-cli']);
+  t.deepEqual(await run(updateCode(UPDATABLE)), {
+    updated: ['yt-dlp'],
+    failed: [],
+    // Not there, so not updated; installing it is the install's job.
+    missing: [{ command: 'ffmpeg', update: 'brew upgrade ffmpeg' }],
+  });
+  t.true(calls.some(c => c.endsWith('brew upgrade yt-dlp')));
+  t.true(calls.some(c => c.includes('/opt/homebrew/bin')));
+  t.false(calls.some(c => c.includes('brew upgrade ffmpeg')));
+  t.false(calls.some(c => c.includes('brew install')));
+});
+
+test('one failing update does not stop the next', async t => {
+  const { run } = device(['yt-dlp', 'ffmpeg', 'whisper-cli'], {
+    installs: { 'brew upgrade yt-dlp': new Error('brew: no network') },
+  });
+  t.deepEqual(await run(updateCode(UPDATABLE)), {
+    updated: ['ffmpeg'],
+    failed: [{ command: 'yt-dlp', error: 'brew: no network' }],
+    missing: [],
+  });
+});
+
+test('an update command is read like an install command', t => {
+  t.deepEqual(
+    parseRequires([
+      { command: 'yt-dlp', update: ' brew upgrade yt-dlp ' },
+      { command: 'ffmpeg', install: 'brew install ffmpeg', update: '' },
+    ]),
+    [
+      { command: 'yt-dlp', update: 'brew upgrade yt-dlp' },
+      { command: 'ffmpeg', install: 'brew install ffmpeg' },
+    ]
+  );
+  t.throws(() => parseRequires([{ command: 'x', update: 'one\ntwo' }]), {
+    message: /the update command for x must be one line/,
+  });
+  t.deepEqual(
+    updatable(UPDATABLE).map(r => r.command),
+    ['yt-dlp', 'ffmpeg']
   );
 });
 

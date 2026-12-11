@@ -15,6 +15,12 @@ export interface Requirement {
   command: string;
   /** A shell command that installs it, e.g. `brew install yt-dlp`. */
   install?: string;
+  /**
+   * A shell command that brings it up to date, e.g. `brew upgrade yt-dlp`.
+   * Run only when a person asks: a tool that talks to a site that keeps
+   * changing (yt-dlp) stops working when it is months old.
+   */
+  update?: string;
 }
 
 export class RequiresError extends Error {}
@@ -28,7 +34,9 @@ const COMMAND_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
 export function parseRequires(raw: unknown): Requirement[] {
   if (raw === null || raw === undefined) return [];
   if (!Array.isArray(raw)) {
-    throw new RequiresError('requires must be a list of {command, install?}');
+    throw new RequiresError(
+      'requires must be a list of {command, install?, update?}'
+    );
   }
   if (raw.length > MAX_REQUIREMENTS) {
     throw new RequiresError(
@@ -45,13 +53,17 @@ export function parseRequires(raw: unknown): Requirement[] {
       );
     }
     if (out.some(r => r.command === command)) continue;
-    const install = String((entry as Requirement).install ?? '').trim();
-    if (install.length > MAX_INSTALL_CHARS || /[\r\n]/.test(install)) {
-      throw new RequiresError(
-        `the install command for ${command} must be one line of at most ${MAX_INSTALL_CHARS} characters`
-      );
+    const requirement: Requirement = { command };
+    for (const kind of ['install', 'update'] as const) {
+      const line = String((entry as Requirement)[kind] ?? '').trim();
+      if (line.length > MAX_INSTALL_CHARS || /[\r\n]/.test(line)) {
+        throw new RequiresError(
+          `the ${kind} command for ${command} must be one line of at most ${MAX_INSTALL_CHARS} characters`
+        );
+      }
+      if (line) requirement[kind] = line;
     }
-    out.push(install ? { command, install } : { command });
+    out.push(requirement);
   }
   return out;
 }
@@ -133,5 +145,35 @@ export function installCode(requires: Requirement[]): string {
     `const missing = await ${missingExpr(requires)};\n` +
     `const installed = before.map(r => r.command).filter(c => !missing.some(r => r.command === c));\n` +
     `return { installed, missing, failed };\n`
+  );
+}
+
+export interface UpdateOutput {
+  updated: string[];
+  failed: { command: string; error: string }[];
+  /** Not on the device, so not updated: installing is the install run's job. */
+  missing: Requirement[];
+}
+
+/** The requirements that say how to bring themselves up to date. */
+export const updatable = (requires: Requirement[]) =>
+  requires.filter(r => r.update);
+
+/**
+ * Code that runs the update command of each tool that has one and is on the
+ * device, one at a time. Its output is an UpdateOutput.
+ */
+export function updateCode(requires: Requirement[]): string {
+  return (
+    `const missing = await ${missingExpr(requires)};\n` +
+    `const updated = [];\n` +
+    `const failed = [];\n` +
+    `for (const r of ${JSON.stringify(updatable(requires))}) {\n` +
+    `  if (missing.some(m => m.command === r.command)) continue;\n` +
+    `  console.log('updating ' + r.command + ': ' + r.update);\n` +
+    `  try { await sh(${JSON.stringify(PATH_FIX)} + r.update); updated.push(r.command); }\n` +
+    `  catch (err) { failed.push({ command: r.command, error: String(err && err.message || err).slice(-500) }); }\n` +
+    `}\n` +
+    `return { updated, failed, missing };\n`
   );
 }

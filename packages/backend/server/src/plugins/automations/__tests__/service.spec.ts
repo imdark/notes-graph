@@ -231,6 +231,36 @@ test('an install run gets time to install', async t => {
   t.is(queued[0][4].timeoutSeconds, 30 * 60);
 });
 
+test('an update run sends the updates alone, with time to download', async t => {
+  const { service, queued, runs, automationUpdates } = setup();
+  await service.startToolsRun(
+    automationRow({
+      runtime: 'shell',
+      requires: [{ command: 'yt-dlp', update: 'brew upgrade yt-dlp' }],
+    }),
+    'update',
+    'u2',
+    'mac'
+  );
+  t.deepEqual(runs[0].trigger, { type: 'update', by: 'u2' });
+  t.true(queued[0][4].code.includes('r.update'));
+  t.false(queued[0][4].code.includes('return 1'));
+  t.is(queued[0][4].timeoutSeconds, 30 * 60);
+  t.deepEqual(automationUpdates, []);
+});
+
+test('an update run is refused when no tool says how to update', async t => {
+  const { service } = setup();
+  await t.throwsAsync(
+    service.startToolsRun(
+      automationRow({ runtime: 'shell', requires: REQUIRES }),
+      'update',
+      'u2'
+    ),
+    { message: /has an update command/ }
+  );
+});
+
 test('a tools run is refused with nothing to check', async t => {
   const { service } = setup();
   await t.throwsAsync(
