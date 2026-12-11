@@ -12,14 +12,28 @@ export interface PlanTemplate {
 }
 
 /**
- * The planning half of a software factory: three agents that cannot change
- * a file turn a rough idea into a story and a technical spec, and the
- * person approves both before anything is built.
+ * A software factory. Three agents that cannot change a file turn a rough
+ * idea into a story and a technical spec; the person approves both; then
+ * two builders work at once, each on its own branch and only in its own
+ * part of the repo.
+ *
+ * The lanes are this repo's. Another repo sends its own when it starts a
+ * run (`lanes`, from its .wf/lanes.yml).
  */
 const SOFTWARE_FACTORY = `name: Software factory
 description: >-
   A researcher maps the code, a story writer and a planner turn the idea into
-  a story and a spec, and you approve them before anything is built.
+  a story and a spec, and you approve them. Then a backend and a frontend
+  builder work at once, each in its own part of the repo.
+
+lanes:
+  backend:
+    - packages/backend/**
+    - tools/**
+  frontend:
+    - packages/frontend/**
+    - packages/common/**
+    - blocksuite/**
 
 roles:
   researcher:
@@ -47,6 +61,28 @@ roles:
       Every pattern you pick cites one from the research. The API contract
       has to be exact (request and response types, errors, who may call it):
       the frontend is built against it before the backend exists.
+  backend-builder:
+    # Edits and runs commands without asking; its lane is the limit.
+    access: full
+    writes: [backend]
+    instructions: |
+      Build the backend half of the spec: the data model, the migrations and
+      the API, exactly as the API contract gives them, with their unit tests.
+      Build nothing the spec does not ask for. Where the spec is wrong or
+      cannot be built as written, stop and say so in your document instead of
+      choosing for yourself.
+      Run the tests and the typecheck for what you changed before you finish.
+  frontend-builder:
+    access: full
+    writes: [frontend]
+    instructions: |
+      Build the frontend half of the spec against the API contract as it is
+      written: the backend is being built at the same time and is not in
+      your checkout. Call the API through one module, typed from the
+      contract, so the two halves meet there.
+      Build nothing the spec does not ask for. Cover every acceptance
+      criterion and edge case of the story that shows on screen.
+      Run the tests and the typecheck for what you changed before you finish.
 
 steps:
   - id: research
@@ -129,6 +165,44 @@ steps:
       Change the story: redo story
       Change the spec: redo spec
       Stop: stop
+
+  - id: build-backend
+    role: backend-builder
+    needs: [approve]
+    reads: [story, spec]
+    produces: backend-report
+    retries: 1
+    sections:
+      - What was built
+      - Checks run
+      - Not done
+    instructions: |
+      Build the files the spec tags backend. Then write, under these headings:
+      ## What was built
+      Each file and what it now does.
+      ## Checks run
+      Each command you ran and how it ended.
+      ## Not done
+      Anything in the spec you left out and why, or "nothing".
+
+  - id: build-frontend
+    role: frontend-builder
+    needs: [approve]
+    reads: [story, spec]
+    produces: frontend-report
+    retries: 1
+    sections:
+      - What was built
+      - Checks run
+      - Not done
+    instructions: |
+      Build the files the spec tags frontend. Then write, under these headings:
+      ## What was built
+      Each file and what it now does.
+      ## Checks run
+      Each command you ran and how it ended.
+      ## Not done
+      Anything in the spec you left out and why, or "nothing".
 `;
 
 export const PLAN_TEMPLATES: PlanTemplate[] = [
@@ -136,7 +210,7 @@ export const PLAN_TEMPLATES: PlanTemplate[] = [
     id: 'software-factory',
     name: 'Software factory',
     description:
-      'Researcher, story writer and planner, then your approval of the story and spec.',
+      'Researcher, story writer and planner; your approval; then a backend and a frontend builder at once.',
     source: SOFTWARE_FACTORY,
   },
 ];

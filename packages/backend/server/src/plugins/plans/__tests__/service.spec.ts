@@ -51,6 +51,8 @@ function setup({ devices = ['laptop', 'cloud'] } = {}) {
   const cancelled: string[] = [];
   const pushes: any[] = [];
   const written: any[] = [];
+  /** What each job's runner said it changed in the repo. */
+  const changes = new Map<string, unknown>();
   let ids = 0;
   const withSteps = (run: any) => run && { ...run, steps: run.steps };
   const stepById = (id: string) =>
@@ -69,7 +71,11 @@ function setup({ devices = ['laptop', 'cloud'] } = {}) {
         devices.includes(key) ? { key, agentTarget: true } : null,
     },
     registryJob: {
-      get: async () => ({ movedTo: 'job-moved' }),
+      get: async (_: string, id: string) => ({
+        movedTo: 'job-moved',
+        work: queued.find(job => job.id === id)?.origin.plan.work ?? null,
+        changes: changes.get(id) ?? null,
+      }),
     },
     planRun: {
       create: async (input: any) => {
@@ -91,6 +97,8 @@ function setup({ devices = ['laptop', 'cloud'] } = {}) {
           output: null,
           feedback: null,
           error: null,
+          branch: null,
+          discard: false,
           startedAt: null,
           finishedAt: null,
           ...step,
@@ -180,6 +188,17 @@ function setup({ devices = ['laptop', 'cloud'] } = {}) {
     const job = [...queued]
       .reverse()
       .find(j => j.origin.plan.stepId === stepId);
+    const { changed, commits = changed ? 1 : 0, ...event } = over;
+    if (changed) {
+      changes.set(job.id, {
+        git: {
+          commits: Array.from({ length: commits }, (_, i) => ({
+            sha: `c${i}`,
+          })),
+          stat: changed.map((path: string) => ({ path, added: 1, removed: 0 })),
+        },
+      });
+    }
     await service.onJobFinished({
       workspaceId: 'ws',
       jobId: job.id,
@@ -189,7 +208,7 @@ function setup({ devices = ['laptop', 'cloud'] } = {}) {
       status: 'done',
       result: `## Story\n\n${stepId} document`,
       error: null,
-      ...over,
+      ...event,
     });
   };
   const start = (over: any = {}) =>
@@ -251,7 +270,7 @@ test('a run starts its first step as a job with the role and the task', async t 
   t.regex(job.body.instructions, /You are the writer/);
   t.regex(job.body.context, /# The task\n\nInvoice reminders\nwith details/);
   t.deepEqual(job.origin, {
-    plan: { runId: run.id, stepId: 'story', parentJobId: null },
+    plan: { runId: run.id, stepId: 'story', parentJobId: null, work: null },
   });
 });
 
@@ -527,4 +546,156 @@ test('checking a plan says what is wrong without running it', t => {
     error: 'The plan has no roles',
   });
   t.true(service.check(PLAN).ok);
+});
+
+const LANES = `
+name: Lanes
+lanes:
+  backend: [packages/backend/**]
+  frontend: [packages/frontend/**, "*.md"]
+roles:
+  planner:
+    instructions: Write the spec.
+  backend-builder:
+    access: write
+    writes: [backend]
+    instructions: Build the backend.
+  frontend-builder:
+    access: write
+    writes: [frontend]
+    instructions: Build the frontend.
+  reviewer:
+    instructions: Review the code.
+steps:
+  - id: spec
+    role: planner
+  - id: backend
+    role: backend-builder
+    needs: [spec]
+    reads: [spec]
+    retries: 1
+  - id: frontend
+    role: frontend-builder
+    needs: [spec]
+    reads: [spec]
+  - id: review
+    role: reviewer
+    needs: [backend, frontend]
+    reads: [spec]
+`;
+
+const workOf = (queued: any[], stepId: string) =>
+  [...queued].reverse().find(j => j.origin.plan.stepId === stepId).origin.plan
+    .work;
+
+test('builders start together, each on its own branch with its own paths', async t => {
+  const { start, queued, ends } = setup();
+  const run = await start({ plan: LANES });
+  t.is(workOf(queued, 'spec'), null);
+  await ends('spec');
+  t.deepEqual(
+    queued.slice(1).map(j => j.origin.plan.stepId),
+    ['backend', 'frontend']
+  );
+  t.deepEqual(workOf(queued, 'backend'), {
+    branch: `plan/${run.id.slice(0, 8)}/backend`,
+    merge: [],
+    writablePaths: ['packages/backend/**'],
+    fresh: false,
+  });
+  t.deepEqual(workOf(queued, 'frontend').writablePaths, [
+    'packages/frontend/**',
+    '*.md',
+  ]);
+  t.regex(
+    queued[1].body.instructions,
+    /only files under these paths: packages\/backend\/\*\*/
+  );
+});
+
+test('a step after the builders is given their branches, and changes nothing', async t => {
+  const { start, queued, ends, service } = setup();
+  const run = await start({ plan: LANES });
+  await ends('spec');
+  await ends('backend', { changed: ['packages/backend/server/src/a.ts'] });
+  // It wrote nothing: there is no branch of its to merge.
+  await ends('frontend');
+  t.deepEqual(workOf(queued, 'review'), {
+    branch: null,
+    merge: [`plan/${run.id.slice(0, 8)}/backend`],
+    writablePaths: [],
+    fresh: false,
+  });
+  const dto = await service.get('ws', run.id);
+  t.is(
+    dto.steps.find(s => s.id === 'backend')?.branch,
+    workOf(queued, 'review').merge[0]
+  );
+  t.is(dto.steps.find(s => s.id === 'frontend')?.branch, null);
+});
+
+test('work outside the lane sends the step back with a fresh branch', async t => {
+  const { start, queued, ends, status } = setup();
+  const run = await start({ plan: LANES });
+  await ends('spec');
+  await ends('backend', {
+    changed: [
+      'packages/backend/server/src/a.ts',
+      'packages/frontend/core/src/b.ts',
+    ],
+  });
+  t.is((await status(run.id)).backend, 'running');
+  const again = [...queued]
+    .reverse()
+    .find(j => j.origin.plan.stepId === 'backend');
+  t.true(again.origin.plan.work.fresh);
+  t.regex(again.body.context, /outside the paths you may change/);
+  t.regex(again.body.context, /packages\/frontend\/core\/src\/b\.ts/);
+  t.notRegex(again.body.context, /src\/a\.ts/);
+
+  // Out of its lane again, with no retries left: the run fails.
+  await ends('backend', { changed: ['README.md'] });
+  t.is((await status(run.id)).backend, 'failed');
+});
+
+test('a rename out of the lane counts, whichever end is outside', async t => {
+  const { start, ends, status } = setup();
+  const run = await start({ plan: LANES });
+  await ends('spec');
+  await ends('frontend', {
+    changed: ['packages/{frontend => backend}/core/x.ts'],
+  });
+  t.is((await status(run.id)).frontend, 'failed');
+});
+
+test('a reading step that changed files is sent back', async t => {
+  const { start, ends, status, service } = setup();
+  const run = await start({ plan: LANES });
+  await ends('spec');
+  await ends('backend', { changed: ['packages/backend/a.ts'] });
+  await ends('frontend', { changed: ['packages/frontend/b.ts', 'NOTES.md'] });
+  await ends('review', { changed: ['packages/backend/a.ts'], commits: 0 });
+  t.is((await status(run.id)).review, 'failed');
+  const dto = await service.get('ws', run.id);
+  t.regex(dto.steps.find(s => s.id === 'review')?.error ?? '', /only reads/);
+});
+
+test("a run's own lanes replace the plan's", async t => {
+  const { start, queued, ends, service } = setup();
+  await start({ plan: LANES, lanes: { backend: ['server/**'] } });
+  await ends('spec');
+  t.deepEqual(workOf(queued, 'backend').writablePaths, ['server/**']);
+  t.deepEqual(workOf(queued, 'frontend').writablePaths, [
+    'packages/frontend/**',
+    '*.md',
+  ]);
+  await t.throwsAsync(
+    service.start('ws', 'u1', {
+      plan: LANES,
+      goal: 'x',
+      deviceKey: 'laptop',
+      lanes: { backend: ['../elsewhere/**'] },
+    }),
+    { message: /path inside the repo/ }
+  );
 });

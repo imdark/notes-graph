@@ -76,6 +76,11 @@ export interface Job {
    * checkpoint is restored before the agent starts (moved.ts).
    */
   movedFrom?: string | null;
+  /**
+   * For a plan step that works on code: its branch, the branches to merge
+   * first and the paths it may change (plan-work.ts).
+   */
+  work?: unknown;
   /** On a moved job: the job it goes on as. */
   movedTo?: string | null;
   /** Transcript text, on single-job reads. */

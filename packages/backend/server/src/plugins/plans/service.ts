@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import type { PlanStepRun } from '@prisma/client';
+import type { PlanStepRun, Prisma } from '@prisma/client';
 
 import { ActionForbidden, BadRequest, NotFound, OnEvent } from '../../base';
 import { DocReader, DocWriter } from '../../core/doc';
@@ -19,8 +19,10 @@ import {
   stepContext,
   stepInstructions,
   type StepStatus,
+  withLanes,
 } from './spec';
 import { PLAN_TEMPLATES } from './templates';
+import { type StepWork, stepWork, workDone, workProblem } from './work';
 
 /** A plan run that can still move. */
 const ACTIVE = ['running', 'waiting'];
@@ -43,6 +45,8 @@ export interface PlanStepDto {
   /** An agent step's document; a gate's answer. */
   output: string | null;
   error: string | null;
+  /** The branch an accepted step's code is on. */
+  branch: string | null;
   /** For a gate: what it asks, its options and the documents to read. */
   question?: string;
   options?: string[];
@@ -96,6 +100,7 @@ export function toPlanRunDto(run: PlanRunWithSteps): PlanRunDto {
         jobId: row?.jobId ?? null,
         output: row?.output ? row.output.slice(0, MAX_SHOWN) : null,
         error: row?.error ?? null,
+        branch: row?.branch ?? null,
         ...(step.kind === 'gate'
           ? {
               question: step.question,
@@ -191,7 +196,18 @@ export class PlanService {
     }
     const deviceKey = String(body.deviceKey ?? '').trim();
     if (!deviceKey) throw new BadRequest('deviceKey is required');
-    const { plan, planDocId } = await this.planOf(workspaceId, body);
+    const named = await this.planOf(workspaceId, body);
+    const { planDocId } = named;
+    let plan = named.plan;
+    if (body.lanes !== undefined && body.lanes !== null) {
+      // The repo's own path lists, sent by whoever starts the run there.
+      try {
+        plan = withLanes(plan, body.lanes);
+      } catch (err) {
+        if (err instanceof PlanError) throw new BadRequest(err.message);
+        throw err;
+      }
+    }
 
     // Every device the plan names has to be one agents may run on, before
     // any step starts: better no run than one that fails at its fourth step.
@@ -331,6 +347,8 @@ export class PlanService {
       step.needs
         .map(need => run.steps.find(other => other.stepId === need)?.jobId)
         .find(Boolean) ?? null;
+    // Code passes on as branches: this step's own, and those it builds on.
+    const work = stepWork(plan, step, run.id, run.steps);
     try {
       const job = await this.jobs.enqueue(
         run.workspaceId,
@@ -358,7 +376,14 @@ export class PlanService {
           docId: run.docId ?? undefined,
           blockId: run.blockId ?? undefined,
         },
-        { plan: { runId: run.id, stepId: step.id, parentJobId } }
+        {
+          plan: {
+            runId: run.id,
+            stepId: step.id,
+            parentJobId,
+            work: work as unknown as Prisma.InputJsonValue | null,
+          },
+        }
       );
       await this.models.planRun.updateStep(row.id, { jobId: job.id });
       this.logger.log(
@@ -519,7 +544,16 @@ export class PlanService {
 
     const document = (event.result ?? '').trim();
     let problem: string | null = null;
-    if (event.status !== 'done') {
+    // What it did to the repo is checked first, and whatever else happened:
+    // work outside its lane is never handed on.
+    const job = await this.models.registryJob.get(run.workspaceId, event.jobId);
+    const work = (job?.work ?? null) as StepWork | null;
+    const done = workDone(job?.changes);
+    const rejected = work ? workProblem(work, done) : null;
+    const branch = work?.branch && done.commits > 0 ? work.branch : null;
+    if (rejected) {
+      problem = rejected;
+    } else if (event.status !== 'done') {
       problem = `Its run failed: ${event.error ?? 'no reason given'}`;
     } else if (!document) {
       problem = `Your run ended without the document "${step.produces}". Write it as your final message.`;
@@ -536,6 +570,8 @@ export class PlanService {
         output: document,
         feedback: null,
         error: null,
+        branch,
+        discard: false,
         finishedAt: new Date(),
       });
     } else if (row.attempt <= step.retries) {
@@ -543,6 +579,9 @@ export class PlanService {
       await this.models.planRun.moveStep(row.id, 'running', {
         status: 'pending',
         error: problem,
+        // Its branch is kept only when the run ended normally and its changes
+        // passed: a run that died may have left work nobody checked.
+        discard: !!rejected || event.status !== 'done',
         ...(document ? { output: document } : {}),
       });
     } else {
