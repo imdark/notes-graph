@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 
 export class DocNotFoundInBinaryError extends Error {}
 export class NoteBlockNotFoundError extends Error {}
+export class BlockNotFoundError extends Error {}
 
 // Block CRDT shape reverse-engineered from a real `Store.addBlock(...)` call
 // (via `@blocksuite/store`, verified once, then hand-replicated here) rather
@@ -270,17 +271,7 @@ export function insertTodosUnderHeading(
   const ids = children.toArray();
   const at = (i: number) => blocks.get(ids[i]);
 
-  const addBlock = (spec: BlockSpec): string => {
-    const newId = nanoid(10);
-    const kids = new Y.Array<string>();
-    kids.push((spec.children ?? []).map(addBlock));
-    const block = new Y.Map<unknown>();
-    block.set('sys:id', newId);
-    block.set('sys:children', kids);
-    spec.fill(block);
-    blocks.set(newId, block);
-    return newId;
-  };
+  const addBlock = blockAdder(blocks);
 
   const key = nameKey(heading);
   const start = ids.findIndex(
@@ -402,6 +393,22 @@ export function insertTodosUnderHeading(
   }
 }
 
+/** Adds a block and its children to `blocks`, answering the block's id. */
+function blockAdder(blocks: Y.Map<Y.Map<unknown>>) {
+  const addBlock = (spec: BlockSpec): string => {
+    const newId = nanoid(10);
+    const kids = new Y.Array<string>();
+    kids.push((spec.children ?? []).map(addBlock));
+    const block = new Y.Map<unknown>();
+    block.set('sys:id', newId);
+    block.set('sys:children', kids);
+    spec.fill(block);
+    blocks.set(newId, block);
+    return newId;
+  };
+  return addBlock;
+}
+
 interface BlockSpec {
   fill: (block: Y.Map<unknown>) => void;
   children?: BlockSpec[];
@@ -458,4 +465,125 @@ function appendToNote(
   });
 
   return Y.encodeStateAsUpdate(doc, beforeState);
+}
+
+/** One thing to put under a block: a line, a note it links to, lines under it. */
+export interface UnderBlockItem {
+  /** The line; its [label](url) links become linked labels. */
+  text: string;
+  /** A note linked at the end of the line, as a real reference. */
+  linkDocId?: string;
+  /**
+   * Paragraphs under the line. With any, the line is a collapsed bullet, so
+   * a long result (a transcript) is there but folded away.
+   */
+  children?: string[];
+}
+
+/** Blocks that show what is nested under them. */
+const NESTING_FLAVOURS = new Set(['notesgraph:paragraph', 'notesgraph:list']);
+
+/**
+ * Adds `items` under the block `blockId`, as its last children, and
+ * returns only that change as an update with the ids of the blocks added for
+ * the items, in order. A block that shows no children (a bookmark, an embed,
+ * an image) gets them right after it instead, at its own level.
+ */
+export function insertUnderBlock(
+  existingBinary: Uint8Array,
+  docId: string,
+  blockId: string,
+  items: UnderBlockItem[]
+): { update: Uint8Array; blockIds: string[] } {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, existingBinary);
+  const beforeState = Y.encodeStateVector(doc);
+  const blocks = doc.getMap<Y.Map<unknown>>('blocks');
+  if (blocks.size === 0) {
+    throw new DocNotFoundInBinaryError(
+      `Binary for doc ${docId} did not decode into any blocks.`
+    );
+  }
+  const target = blocks.get(blockId);
+  if (!target) {
+    throw new BlockNotFoundError(`Doc ${docId} has no block ${blockId}.`);
+  }
+
+  // Texts to fill once their blocks are in the doc.
+  const later: (() => void)[] = [];
+  const addBlock = blockAdder(blocks);
+  const paragraph = (value: string): BlockSpec => ({
+    fill: block => {
+      block.set('sys:flavour', 'notesgraph:paragraph');
+      block.set('sys:version', 1);
+      block.set('prop:type', 'text');
+      block.set('prop:text', plainText(value));
+      block.set('prop:collapsed', false);
+    },
+  });
+  const spec = (item: UnderBlockItem): BlockSpec => ({
+    fill: block => {
+      const text = new Y.Text();
+      if (item.children?.length) {
+        block.set('sys:flavour', 'notesgraph:list');
+        block.set('sys:version', 1);
+        block.set('prop:type', 'bulleted');
+        block.set('prop:text', text);
+        block.set('prop:checked', false);
+        block.set('prop:collapsed', true);
+        block.set('prop:order', null);
+      } else {
+        block.set('sys:flavour', 'notesgraph:paragraph');
+        block.set('sys:version', 1);
+        block.set('prop:type', 'text');
+        block.set('prop:text', text);
+        block.set('prop:collapsed', false);
+      }
+      later.push(() =>
+        text.applyDelta([
+          ...linkDelta(item.text),
+          ...(item.linkDocId
+            ? [
+                {
+                  insert: ' ',
+                  attributes: {
+                    reference: { type: 'LinkedPage', pageId: item.linkDocId },
+                  },
+                },
+              ]
+            : []),
+        ])
+      );
+    },
+    children: (item.children ?? []).map(paragraph),
+  });
+
+  const blockIds: string[] = [];
+  doc.transact(() => {
+    const added = items.map(spec).map(addBlock);
+    blockIds.push(...added);
+    if (NESTING_FLAVOURS.has(String(target.get('sys:flavour')))) {
+      const children = target.get('sys:children') as Y.Array<string>;
+      children.insert(children.length, added);
+    } else {
+      let placed = false;
+      blocks.forEach(block => {
+        if (placed) return;
+        const children = block.get('sys:children');
+        if (!(children instanceof Y.Array)) return;
+        const at = (children.toArray() as string[]).indexOf(blockId);
+        if (at === -1) return;
+        children.insert(at + 1, added);
+        placed = true;
+      });
+      if (!placed) {
+        throw new BlockNotFoundError(
+          `Block ${blockId} of doc ${docId} is in no block's children.`
+        );
+      }
+    }
+    for (const fill of later) fill();
+  });
+
+  return { update: Y.encodeStateAsUpdate(doc, beforeState), blockIds };
 }

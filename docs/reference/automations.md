@@ -184,6 +184,15 @@ device can call the same endpoint with `NOTESGRAPH_TOKEN`, but without
 - `DELETE /api/notes/workspaces/:id/docs/:docId`: moves the doc to the trash
   (restorable).
 - `POST /api/notes/workspaces/:id/docs` with `{title, markdown, folder?: string[]}`.
+- `POST /api/notes/workspaces/:id/docs/:docId/blocks/:blockId/children` with
+  `{items: [{text, docId?, children?: string[]}]}`: adds each item as a line
+  under that block and answers `{blockIds}`. Nothing else in the note is
+  touched (a `PUT` of the note's markdown rewrites all of it). `docId` links
+  that note at the end of the line; with `children` the line is a folded
+  bullet with those paragraphs under it. A block that shows no children (a
+  bookmark, an embed) gets the lines right after it. This is how an
+  automation run from a line (`input.docId`, `input.blockIds`) shows its
+  result there.
 - `GET /api/registry/workspaces/:id/jobs?kind=agent&since=<iso>&limit=200`:
   runs, newest first; `GET .../jobs/:jobId?logFrom=0` for one run with its
   transcript and questions.
@@ -233,13 +242,20 @@ The **Turn YouTube links into transcript notes** template
 wf device, not the cloud runner: YouTube refuses audio downloads from the
 prod box. Every 15 minutes, and on a webhook with `{"url": "..."}`, it takes
 the YouTube links in the "YouTube videos to transcribe" note. For each one it
-asks the link-card sidecar for captions first (`/clip/transcript`); with none
-(or no answer) it downloads the audio with `yt-dlp`, converts it with
+asks the link-card sidecar for captions first (`/clip/transcript`). YouTube
+often refuses that request, which comes from the server ("Sign in to confirm
+you're not a bot"), so with none it asks again from the device (`yt-dlp
+--skip-download --write-subs --write-auto-subs`, English). Only a video with
+no captions either way has its audio downloaded with `yt-dlp`, converted with
 `ffmpeg` and transcribes it with `whisper-cli` and the Whisper small.en model
 (the three are its `requires`, so the app checks for them and offers to
 install them with Homebrew; the 466 MB model is fetched into
 `~/.cache/whisper` on first use). Each transcript is a note under
 `transcripts`; finished video ids are listed in the "YouTube transcripts made"
-note, and a run does at most three videos. A shell template carries its
+note, and a run does at most three videos. Run from a line in a note (the
+palette, the line's Assign menu, a capture), it also writes under that line:
+the transcript's note, with the transcript folded under it, a link to the
+note for a video done earlier, or why it failed. With several blocks handed
+over, all of it goes under the first. A shell template carries its
 `runtime` and the editor opens it as one. Tested in
 `__tests__/youtube-transcript-template.spec.ts` against a fake `sh`.
