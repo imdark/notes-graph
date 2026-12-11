@@ -172,6 +172,19 @@ device can call the same endpoint with `NOTESGRAPH_TOKEN`, but without
   runs, newest first; `GET .../jobs/:jobId?logFrom=0` for one run with its
   transcript and questions.
 
+## Fix it on a failed run
+
+A run that failed or timed out has a "Fix it" button in the automation's
+Runs list, for workspace owners and admins (flag
+`enable_automation_run_fix`). It is Monitoring's Fix it
+(`FixTaskService`): the failure becomes a to-do in the Fix-ups note and the
+Fix it agent starts on it, on the device the run was on, with "Show agent"
+beside the button to watch it. What the agent is given
+(`components/automations/run-failure.ts`) is the run's error, its input,
+the last 40 lines of its log and the automation's code, read on the click.
+The agent can fix the device (a missing or outdated tool, a login); a fix
+to the code it describes, for the person to make on the Automations page.
+
 ## Templates
 
 `AUTOMATION_TEMPLATES` (`plugins/automations/hooks.ts`, with

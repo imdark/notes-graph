@@ -29,6 +29,7 @@ import { workspaceSecretsQuery } from '@notesgraph/graphql';
 import { useLiveData, useService } from '@notesgraph/infra';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { FixItButton } from '../monitoring/fix-it';
 import {
   ago,
   describeTrigger,
@@ -36,6 +37,7 @@ import {
   showOutput,
 } from './describe';
 import { AutomationEditor, type Choices, type EditorStart } from './editor';
+import { automationRunFailure, runFailed } from './run-failure';
 import * as styles from './styles.css';
 
 const errorMessage = (err: unknown) =>
@@ -93,9 +95,14 @@ const Runs = ({
   service,
   automation,
   refresh,
+  canFix,
+  deviceName,
 }: {
   service: AutomationsService;
   automation: Automation;
+  /** Whether a failed run offers "Fix it" (the flag, and an admin). */
+  canFix: boolean;
+  deviceName: (key: string) => string;
   /** Changes when a run was just started, to look again at once. */
   refresh: number;
 }) => {
@@ -155,6 +162,28 @@ const Runs = ({
                 {run.error}
               </span>
             ) : null}
+            {canFix && runFailed(run) ? (
+              <FixItButton
+                failure={automationRunFailure(
+                  automation,
+                  run,
+                  deviceName(run.target)
+                )}
+                // The log, the input and the code are read on the click.
+                prepare={async () => {
+                  const [full, details] = await Promise.all([
+                    service.run(automation.id, run.id),
+                    service.get(automation.id).catch(() => null),
+                  ]);
+                  return automationRunFailure(
+                    automation,
+                    full,
+                    deviceName(run.target),
+                    details?.code
+                  );
+                }}
+              />
+            ) : null}
           </div>
           {open === run.id ? (
             <RunDetail
@@ -188,9 +217,9 @@ export const AutomationsView = () => {
   const agents = useLiveData(agentsService.agents$);
   const { openConfirmModal } = useConfirmModal();
   const isLocal = workspace.flavour === 'local';
-  const toolsEnabled = useLiveData(
-    useService(FeatureFlagService).flags.enable_automation_tools.$
-  );
+  const flags = useService(FeatureFlagService).flags;
+  const toolsEnabled = useLiveData(flags.enable_automation_tools.$);
+  const fixEnabled = useLiveData(flags.enable_automation_run_fix.$);
 
   const [secretNames, setSecretNames] = useState<string[]>([]);
   const [templates, setTemplates] = useState<AutomationTemplate[]>([]);
@@ -658,6 +687,8 @@ export const AutomationsView = () => {
                     service={service}
                     automation={automation}
                     refresh={runsRefresh}
+                    canFix={fixEnabled && canEdit === true}
+                    deviceName={deviceName}
                   />
                 </div>
               ) : null}

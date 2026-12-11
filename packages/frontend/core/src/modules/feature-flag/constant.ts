@@ -545,6 +545,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_automation_run_fix: {
+    commit: '',
+    category: 'notesgraph',
+    displayName: 'Fix it on a failed automation run',
+    description:
+      'A failed or timed-out run in an automation\'s Runs list gets a "Fix it" button: its error, log, input and the automation\'s code become a to-do in Fix-ups, and the Fix it agent starts on it on the device the run was on. It asks before anything risky.',
+    configurable: true,
+    defaultState: true,
+  },
   enable_automation_hand_off: {
     commit: '15ea880d66d1285914149cf2c293bb226c23529f',
     category: 'notesgraph',
