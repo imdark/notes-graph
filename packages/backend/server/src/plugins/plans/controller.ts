@@ -1,0 +1,134 @@
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+
+import type { CurrentUser as CurrentUserType } from '../../core/auth';
+import { CurrentUser } from '../../core/auth';
+import { PermissionAccess } from '../../core/permission';
+import { PlanService } from './service';
+import { PLAN_TEMPLATES } from './templates';
+
+/**
+ * Plans: start one on a task, watch its steps, answer its gates. Starting
+ * and stopping a run needs what queueing an agent run needs; reading needs
+ * the workspace.
+ */
+@Controller('/api/plans/workspaces/:workspaceId')
+export class PlanController {
+  constructor(
+    private readonly ac: PermissionAccess,
+    private readonly plans: PlanService
+  ) {}
+
+  private async assertRead(user: CurrentUserType, workspaceId: string) {
+    await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
+  }
+
+  private async assertManage(user: CurrentUserType, workspaceId: string) {
+    await this.ac
+      .user(user.id)
+      .workspace(workspaceId)
+      .assert('Workspace.Settings.Update');
+  }
+
+  /** Plans that ship with the server. */
+  @Get('/templates')
+  async templates(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string
+  ) {
+    await this.assertRead(user, workspaceId);
+    return { templates: PLAN_TEMPLATES };
+  }
+
+  /** Is this YAML a plan? The parsed plan, or what is wrong with it. */
+  @Post('/check')
+  async check(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Body() body: { plan?: unknown }
+  ) {
+    await this.assertRead(user, workspaceId);
+    return this.plans.check(body?.plan);
+  }
+
+  /**
+   * Start a plan: `{goal, deviceKey, docId?, blockId?}` and one of
+   * `template` (a shipped plan's id), `planDocId` (a plan note) or `plan`
+   * (the YAML itself).
+   */
+  @Post('/runs')
+  async start(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Body() body: Record<string, unknown>
+  ) {
+    await this.assertManage(user, workspaceId);
+    return { run: await this.plans.start(workspaceId, user.id, body ?? {}) };
+  }
+
+  @Get('/runs')
+  async list(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Query('docId') docId?: string,
+    @Query('limit') limit?: string
+  ) {
+    await this.assertRead(user, workspaceId);
+    return {
+      runs: await this.plans.list(workspaceId, {
+        docId: docId || undefined,
+        limit: limit ? Number(limit) || undefined : undefined,
+      }),
+    };
+  }
+
+  /** Runs stopped at a gate. Before `/runs/:id`, which would take it. */
+  @Get('/runs/waiting')
+  async waiting(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string
+  ) {
+    await this.assertRead(user, workspaceId);
+    return { runs: await this.plans.waiting(workspaceId) };
+  }
+
+  @Get('/runs/:id')
+  async get(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('id') id: string
+  ) {
+    await this.assertRead(user, workspaceId);
+    return { run: await this.plans.get(workspaceId, id) };
+  }
+
+  /** Answer a gate: `{option, text?}`. */
+  @Post('/runs/:id/steps/:stepId/answer')
+  async answer(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('id') id: string,
+    @Param('stepId') stepId: string,
+    @Body() body: Record<string, unknown>
+  ) {
+    await this.assertRead(user, workspaceId);
+    return {
+      run: await this.plans.answer(
+        workspaceId,
+        id,
+        stepId,
+        user.id,
+        body ?? {}
+      ),
+    };
+  }
+
+  @Post('/runs/:id/stop')
+  async stop(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('id') id: string
+  ) {
+    await this.assertManage(user, workspaceId);
+    return { run: await this.plans.stop(workspaceId, id, user.id) };
+  }
+}

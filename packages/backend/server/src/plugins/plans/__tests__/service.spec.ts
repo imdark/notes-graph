@@ -1,0 +1,530 @@
+import test from 'ava';
+
+import { PlanService } from '../service';
+
+/**
+ * The conductor end to end against an in-memory store: steps are queued as
+ * jobs in the plan's order, a job's result is the next step's reading, and
+ * a gate waits for the person who started the run.
+ */
+
+const PLAN = `
+name: Mini factory
+roles:
+  writer:
+    instructions: Write the story.
+  planner:
+    instructions: Write the spec.
+    device: cloud
+  builder:
+    access: write
+    instructions: Build your part.
+steps:
+  - id: story
+    role: writer
+    retries: 1
+    sections: [Story]
+  - id: spec
+    role: planner
+    reads: [story]
+  - id: approve
+    gate: user
+    shows: [story, spec]
+    question: Build it?
+    options:
+      Approve: continue
+      Change the story: redo story
+      Stop: stop
+  - id: backend
+    role: builder
+    needs: [approve]
+    reads: [spec]
+  - id: frontend
+    role: builder
+    needs: [approve]
+    reads: [spec]
+`;
+
+function setup({ devices = ['laptop', 'cloud'] } = {}) {
+  const runs: any[] = [];
+  const queued: any[] = [];
+  const cancelled: string[] = [];
+  const pushes: any[] = [];
+  const written: any[] = [];
+  let ids = 0;
+  const withSteps = (run: any) => run && { ...run, steps: run.steps };
+  const stepById = (id: string) =>
+    runs.flatMap(run => run.steps).find(step => step.id === id);
+  const apply = (row: any, data: any) => {
+    for (const [key, value] of Object.entries<any>(data)) {
+      row[key] =
+        value && typeof value === 'object' && 'increment' in value
+          ? row[key] + value.increment
+          : value;
+    }
+  };
+  const models: any = {
+    registryDevice: {
+      get: async (_: string, key: string) =>
+        devices.includes(key) ? { key, agentTarget: true } : null,
+    },
+    registryJob: {
+      get: async () => ({ movedTo: 'job-moved' }),
+    },
+    planRun: {
+      create: async (input: any) => {
+        const run = {
+          id: `run${++ids}`,
+          status: 'running',
+          error: null,
+          finishedAt: null,
+          createdAt: new Date(),
+          ...input,
+          steps: [],
+        };
+        run.steps = input.steps.map((step: any) => ({
+          id: `row${++ids}`,
+          planRunId: run.id,
+          status: 'pending',
+          attempt: 0,
+          jobId: null,
+          output: null,
+          feedback: null,
+          error: null,
+          startedAt: null,
+          finishedAt: null,
+          ...step,
+        }));
+        runs.push(run);
+        return withSteps(run);
+      },
+      get: async (workspaceId: string, id: string) =>
+        withSteps(
+          runs.find(r => r.id === id && r.workspaceId === workspaceId)
+        ) ?? null,
+      list: async () => runs,
+      listWaiting: async () =>
+        runs.filter(r => r.steps.some((s: any) => s.status === 'waiting')),
+      moveRun: async (id: string, from: string[], data: any) => {
+        const run = runs.find(r => r.id === id);
+        if (!from.includes(run.status)) return false;
+        apply(run, data);
+        return true;
+      },
+      moveStep: async (id: string, from: string, data: any) => {
+        const row = stepById(id);
+        if (row.status !== from) return false;
+        apply(row, data);
+        return true;
+      },
+      updateStep: async (id: string, data: any) => apply(stepById(id), data),
+      resetSteps: async (
+        planRunId: string,
+        stepIds: string[],
+        options: any
+      ) => {
+        const run = runs.find(r => r.id === planRunId);
+        for (const row of run.steps) {
+          if (!stepIds.includes(row.stepId)) continue;
+          apply(row, {
+            status: 'pending',
+            jobId: null,
+            error: null,
+            feedback: options.feedback ?? null,
+            ...(options.keepOutput ? {} : { output: null }),
+          });
+        }
+      },
+      findStepByJob: async (jobId: string) => {
+        for (const run of runs) {
+          const row = run.steps.find((s: any) => s.jobId === jobId);
+          if (row) return { ...row, planRun: run };
+        }
+        return null;
+      },
+    },
+  };
+  const jobs: any = {
+    enqueue: async (
+      workspaceId: string,
+      userId: string,
+      deviceKey: string,
+      body: any,
+      origin: any
+    ) => {
+      if (body.instructions.includes('cannot be queued')) {
+        throw new Error('the device is gone');
+      }
+      const job = {
+        id: `job${queued.length + 1}`,
+        workspaceId,
+        userId,
+        deviceKey,
+        body,
+        origin,
+      };
+      queued.push(job);
+      return job;
+    },
+    cancel: async (_: string, id: string) => cancelled.push(id),
+  };
+  const push: any = {
+    planNotice: async (...args: any[]) => pushes.push(args),
+  };
+  const writer: any = {
+    insertUnderBlock: async (...args: any[]) => written.push(args),
+  };
+  const service = new PlanService(models, jobs, push, undefined, writer);
+  /** The step's job ends, as the registry would announce it. */
+  const ends = async (stepId: string, over: any = {}) => {
+    const job = [...queued]
+      .reverse()
+      .find(j => j.origin.plan.stepId === stepId);
+    await service.onJobFinished({
+      workspaceId: 'ws',
+      jobId: job.id,
+      agentId: job.body.agentId,
+      deviceKey: job.deviceKey,
+      kind: 'agent',
+      status: 'done',
+      result: `## Story\n\n${stepId} document`,
+      error: null,
+      ...over,
+    });
+  };
+  const start = (over: any = {}) =>
+    service.start('ws', 'u1', {
+      plan: PLAN,
+      goal: 'Invoice reminders\nwith details',
+      deviceKey: 'laptop',
+      docId: 'd1',
+      blockId: 'b1',
+      ...over,
+    });
+  const status = async (runId: string) => {
+    const run = await service.get('ws', runId);
+    return Object.fromEntries(run.steps.map(step => [step.id, step.status]));
+  };
+  return {
+    service,
+    runs,
+    queued,
+    cancelled,
+    pushes,
+    written,
+    ends,
+    start,
+    status,
+  };
+}
+
+test('a run starts its first step as a job with the role and the task', async t => {
+  const { start, queued } = setup();
+  const run = await start();
+  t.is(run.status, 'running');
+  t.is(run.name, 'Mini factory');
+  t.deepEqual(
+    run.steps.map(s => [s.id, s.status]),
+    [
+      ['story', 'running'],
+      ['spec', 'pending'],
+      ['approve', 'pending'],
+      ['backend', 'pending'],
+      ['frontend', 'pending'],
+    ]
+  );
+  t.is(queued.length, 1);
+  const [job] = queued;
+  t.is(job.deviceKey, 'laptop');
+  t.is(job.userId, 'u1');
+  t.like(job.body, {
+    agentId: 'plan:Mini factory:writer',
+    agentName: 'Mini factory: writer',
+    title: 'writer: Invoice reminders',
+    model: 'claude-code',
+    access: 'read',
+    docId: 'd1',
+    blockId: 'b1',
+  });
+  // A step is not the task: the job claims no to-do.
+  t.is(job.body.taskIds, undefined);
+  t.regex(job.body.instructions, /You are the writer/);
+  t.regex(job.body.context, /# The task\n\nInvoice reminders\nwith details/);
+  t.deepEqual(job.origin, {
+    plan: { runId: run.id, stepId: 'story', parentJobId: null },
+  });
+});
+
+test("a step's document is the next step's reading, on that role's device", async t => {
+  const { start, queued, ends, status } = setup();
+  const run = await start();
+  await ends('story');
+  t.like(await status(run.id), { story: 'done', spec: 'running' });
+  const spec = queued[1];
+  t.is(spec.deviceKey, 'cloud');
+  t.regex(spec.body.context, /# Document: story\n\n## Story\n\nstory document/);
+  t.is(spec.origin.plan.parentJobId, 'job1');
+});
+
+test('the run stops at the gate, shows the documents and tells the person', async t => {
+  const { start, queued, ends, service, pushes, written } = setup();
+  const run = await start();
+  await ends('story');
+  await ends('spec');
+  const now = await service.get('ws', run.id);
+  t.is(now.status, 'waiting');
+  const gate = now.steps.find(s => s.id === 'approve')!;
+  t.like(gate, { status: 'waiting', question: 'Build it?' });
+  t.deepEqual(gate.options, ['Approve', 'Change the story', 'Stop']);
+  // Nothing is built before the answer.
+  t.is(queued.length, 2);
+  t.is(pushes.length, 1);
+  t.regex(pushes[0][2], /Build it\? \(Approve \/ Change the story \/ Stop\)/);
+  // Folded under the block the run was started from.
+  const [ws, docId, blockId, items] = written[0];
+  t.deepEqual([ws, docId, blockId], ['ws', 'd1', 'b1']);
+  t.deepEqual(
+    items.map((item: any) => item.text),
+    ['Mini factory: story', 'Mini factory: spec']
+  );
+  t.deepEqual(items[0].children, ['## Story', 'story document']);
+  t.deepEqual(
+    (await service.waiting('ws')).map(r => r.id),
+    [run.id]
+  );
+});
+
+test('approved, the steps that need the same step start together', async t => {
+  const { start, queued, ends, service, status, pushes } = setup();
+  const run = await start();
+  await ends('story');
+  await ends('spec');
+  const after = await service.answer('ws', run.id, 'approve', 'u1', {
+    option: 'approve',
+  });
+  t.is(after.status, 'running');
+  t.deepEqual(
+    queued.slice(2).map(j => j.origin.plan.stepId),
+    ['backend', 'frontend']
+  );
+  t.is(queued[2].body.access, 'write');
+  await ends('backend');
+  t.like(await status(run.id), { backend: 'done', frontend: 'running' });
+  await ends('frontend');
+  const done = await service.get('ws', run.id);
+  t.is(done.status, 'done');
+  t.truthy(done.finishedAt);
+  t.is(pushes.at(-1)[2], 'Every step is done.');
+});
+
+test('sent back, a step runs again with the words, and what was built on it too', async t => {
+  const { start, queued, ends, service, status } = setup();
+  const run = await start();
+  await ends('story');
+  await ends('spec');
+  await service.answer('ws', run.id, 'approve', 'u1', {
+    option: 'Change the story',
+    text: 'Reminders by email only.',
+  });
+  t.deepEqual(await status(run.id), {
+    story: 'running',
+    spec: 'pending',
+    approve: 'pending',
+    backend: 'pending',
+    frontend: 'pending',
+  });
+  const again = queued[2];
+  t.is(again.origin.plan.stepId, 'story');
+  t.regex(
+    again.body.context,
+    /# Your earlier version of "story"\n\n## Story\n\nstory document/
+  );
+  t.regex(again.body.context, /Their words:\n\nReminders by email only\./);
+  await ends('story', { result: '## Story\n\nsecond story' });
+  // The spec is written afresh from the new story, with no words of its own.
+  t.regex(queued[3].body.context, /second story/);
+  t.notRegex(queued[3].body.context, /Sent back/);
+  await ends('spec');
+  const now = await service.get('ws', run.id);
+  t.is(now.steps.find(s => s.id === 'approve')!.status, 'waiting');
+  t.is(now.steps.find(s => s.id === 'story')!.attempt, 2);
+});
+
+test('stopped at the gate, nothing more runs', async t => {
+  const { start, queued, ends, service } = setup();
+  const run = await start();
+  await ends('story');
+  await ends('spec');
+  const after = await service.answer('ws', run.id, 'approve', 'u1', {
+    option: 'Stop',
+  });
+  t.is(after.status, 'stopped');
+  t.is(queued.length, 2);
+  await t.throwsAsync(
+    service.answer('ws', run.id, 'approve', 'u1', { option: 'Approve' }),
+    { message: /stopped/ }
+  );
+});
+
+test('only the starter answers, with one of the options, once', async t => {
+  const { start, ends, service } = setup();
+  const run = await start();
+  await t.throwsAsync(
+    service.answer('ws', run.id, 'approve', 'u1', { option: 'Approve' }),
+    { message: /not waiting for an answer/ }
+  );
+  await ends('story');
+  await ends('spec');
+  await t.throwsAsync(
+    service.answer('ws', run.id, 'approve', 'u2', { option: 'Approve' }),
+    { message: /Only the person who started this run/ }
+  );
+  await t.throwsAsync(
+    service.answer('ws', run.id, 'approve', 'u1', { option: 'Maybe' }),
+    { message: /Pick one of: Approve, Change the story, Stop/ }
+  );
+  await t.throwsAsync(
+    service.answer('ws', run.id, 'story', 'u1', { option: 'Approve' }),
+    { message: /No gate 'story'/ }
+  );
+});
+
+test('a document missing a heading is sent back once, then fails the run', async t => {
+  const { start, queued, ends, service, pushes } = setup();
+  const run = await start();
+  await ends('story', { result: 'No headings here.' });
+  t.is(queued.length, 2);
+  t.is(queued[1].origin.plan.stepId, 'story');
+  t.regex(queued[1].body.context, /missing these headings: "Story"/);
+  t.regex(queued[1].body.context, /No headings here\./);
+  await ends('story', { result: 'Still none.' });
+  const failed = await service.get('ws', run.id);
+  t.is(failed.status, 'failed');
+  t.regex(failed.error!, /Step story failed: The document "story" is missing/);
+  t.is(queued.length, 2);
+  t.regex(pushes.at(-1)[2], /Step story failed/);
+});
+
+test('a failed run is retried as the plan allows; a step with no retries fails the run', async t => {
+  const { start, queued, ends, service } = setup();
+  const run = await start();
+  await ends('story', {
+    status: 'error',
+    result: null,
+    error: 'out of budget',
+  });
+  t.is(queued.length, 2);
+  t.regex(queued[1].body.context, /Its run failed: out of budget/);
+  await ends('story');
+  await ends('spec', { status: 'error', result: null, error: 'crashed' });
+  const failed = await service.get('ws', run.id);
+  t.is(failed.status, 'failed');
+  t.regex(failed.error!, /Step spec failed: Its run failed: crashed/);
+});
+
+test('a step whose run is cancelled stops the plan run and its other steps', async t => {
+  const { start, ends, service, cancelled } = setup();
+  const run = await start();
+  await ends('story');
+  await ends('spec');
+  await service.answer('ws', run.id, 'approve', 'u1', { option: 'Approve' });
+  await ends('backend', { status: 'cancelled', result: null });
+  const stopped = await service.get('ws', run.id);
+  t.is(stopped.status, 'stopped');
+  t.regex(stopped.error!, /Step backend was cancelled/);
+  // The frontend's job was still going.
+  t.deepEqual(cancelled, ['job4']);
+});
+
+test('stopping a run by hand cancels what is going', async t => {
+  const { start, service, cancelled, ends, queued } = setup();
+  const run = await start();
+  const stopped = await service.stop('ws', run.id, 'u1');
+  t.is(stopped.status, 'stopped');
+  t.deepEqual(cancelled, ['job1']);
+  // A job that ends after the stop starts nothing.
+  await ends('story');
+  t.is(queued.length, 1);
+});
+
+test('a run moved to another device is followed there', async t => {
+  const { start, ends, service, runs } = setup();
+  const run = await start();
+  await ends('story', { status: 'moved', result: null });
+  t.is(runs[0].steps[0].jobId, 'job-moved');
+  t.is((await service.get('ws', run.id)).steps[0].status, 'running');
+});
+
+test('an older job of a step ending late changes nothing', async t => {
+  const { start, ends, service, queued } = setup();
+  const run = await start();
+  await ends('story', { result: 'No headings.' });
+  // job1 was replaced by job2: announcing job1 again finds no step.
+  await service.onJobFinished({
+    workspaceId: 'ws',
+    jobId: 'job1',
+    agentId: 'a',
+    deviceKey: 'laptop',
+    kind: 'agent',
+    status: 'done',
+    result: '## Story\n\nlate',
+    error: null,
+  });
+  t.is(queued.length, 2);
+  t.is((await service.get('ws', run.id)).steps[0].status, 'running');
+});
+
+test('a step that cannot be queued fails the run', async t => {
+  const { service } = setup();
+  const run = await service.start('ws', 'u1', {
+    plan: 'name: P\nroles: {r: {instructions: "This cannot be queued"}}\nsteps: [{id: a, role: r}]',
+    goal: 'x',
+    deviceKey: 'laptop',
+  });
+  t.is(run.status, 'failed');
+  t.regex(
+    run.error!,
+    /Step a failed: Couldn't queue its run: the device is gone/
+  );
+});
+
+test('a run is refused without a goal, a device agents run on, or a plan', async t => {
+  const { service, start } = setup({ devices: ['laptop'] });
+  await t.throwsAsync(start({ goal: ' ' }), { message: /goal is required/ });
+  await t.throwsAsync(start({ deviceKey: 'nowhere' }), {
+    message: /Device 'nowhere' is not in this workspace/,
+  });
+  // The planner's own device is checked before anything starts.
+  await t.throwsAsync(start(), { message: /Device 'cloud'/ });
+  await t.throwsAsync(start({ plan: 'name: X' }), {
+    message: 'The plan has no roles',
+  });
+  await t.throwsAsync(
+    service.start('ws', 'u1', { goal: 'g', deviceKey: 'laptop' }),
+    { message: /Say which plan/ }
+  );
+  await t.throwsAsync(start({ plan: '', template: 'nope' }), {
+    message: /No plan template 'nope'/,
+  });
+});
+
+test('a shipped template runs', async t => {
+  const { service, queued } = setup();
+  const run = await service.start('ws', 'u1', {
+    template: 'software-factory',
+    goal: 'Invoice reminders',
+    deviceKey: 'laptop',
+  });
+  t.is(run.name, 'Software factory');
+  t.is(queued[0].origin.plan.stepId, 'research');
+  t.is(queued[0].body.access, 'read');
+});
+
+test('checking a plan says what is wrong without running it', t => {
+  const { service } = setup();
+  t.deepEqual(service.check('name: X'), {
+    ok: false,
+    error: 'The plan has no roles',
+  });
+  t.true(service.check(PLAN).ok);
+});

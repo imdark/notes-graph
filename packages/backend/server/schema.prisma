@@ -179,6 +179,7 @@ model Workspace {
   projects                   Project[]
   registryDevices           RegistryDevice[]
   registryJobs              RegistryJob[]
+  planRuns                  PlanRun[]
   registryAgentBudget       RegistryAgentBudget?
   registryDeployRepos       RegistryDeployRepo[]
   monitors                   Monitor[]
@@ -1874,6 +1875,13 @@ model RegistryJob {
   /// the runner resumes that run's session in the worktree it left. Queued
   /// on the same device, since only that device has the run's files.
   continues      String?   @db.VarChar
+  /// On a job a plan's conductor queued: the plan run and the step of it this
+  /// job carries out.
+  planRunId      String?   @map("plan_run_id") @db.VarChar
+  planStepId     String?   @map("plan_step_id") @db.VarChar
+  /// The job this one was started from: the plan step it follows, or the
+  /// agent run that asked for it with start_agent_run.
+  parentJobId    String?   @map("parent_job_id") @db.VarChar
   /// The newest checkpoint the runner uploaded (docs/MOBILE_AGENTS.md in
   /// the workflow repo): a gzipped tar of its manifest, a git bundle of the
   /// work and the provider's session, in the workspace's blob storage.
@@ -1907,7 +1915,71 @@ model RegistryJob {
   @@index([workspaceId, deviceKey, status])
   @@index([workspaceId, status, createdAt])
   @@index([workspaceId, moveTo])
+  @@index([planRunId])
   @@map("registry_jobs")
+}
+
+/// One run of a plan: several agents working a task in the order, and under
+/// the rules, the plan gives. The conductor (plugins/plans) queues a registry
+/// job for each step as the steps it needs finish.
+model PlanRun {
+  id          String    @id @default(uuid()) @db.VarChar
+  workspaceId String    @map("workspace_id") @db.VarChar
+  name        String    @db.VarChar
+  /// The plan's note, when it was started from one.
+  planDocId   String?   @map("plan_doc_id") @db.VarChar
+  /// The plan as it was when the run started: a later edit of the note does
+  /// not change a run under way.
+  spec        Json      @db.JsonB
+  /// What was asked for: the to-do's text.
+  goal        String    @db.Text
+  /// Where its agents run unless a role says otherwise.
+  deviceKey   String    @map("device_key") @db.VarChar
+  docId       String?   @map("doc_id") @db.VarChar
+  blockId     String?   @map("block_id") @db.VarChar
+  /// 'running', 'waiting' (on a person, at a gate), 'done', 'failed' or 'stopped'.
+  status      String    @default("running") @db.VarChar
+  error       String?   @db.Text
+  createdBy   String    @map("created_by") @db.VarChar
+  finishedAt  DateTime? @map("finished_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  steps     PlanStepRun[]
+
+  @@index([workspaceId, status, createdAt])
+  @@map("plan_runs")
+}
+
+/// One step of a plan run: an agent's turn, or a gate a person answers.
+model PlanStepRun {
+  id         String    @id @default(uuid()) @db.VarChar
+  planRunId  String    @map("plan_run_id") @db.VarChar
+  stepId     String    @map("step_id") @db.VarChar
+  /// 'agent' or 'gate'.
+  kind       String    @db.VarChar
+  role       String?   @db.VarChar
+  /// 'pending', 'running', 'waiting' (a gate, on its answer), 'done' or 'failed'.
+  status     String    @default("pending") @db.VarChar
+  /// How many times it has been started: a step sent back runs again.
+  attempt    Int       @default(0)
+  /// The registry job of its latest attempt.
+  jobId      String?   @map("job_id") @db.VarChar
+  /// An agent step's hand-off document; a gate's answer.
+  output     String?   @db.Text
+  /// What the person said when they sent the step back.
+  feedback   String?   @db.Text
+  error      String?   @db.Text
+  startedAt  DateTime? @map("started_at") @db.Timestamptz(3)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  planRun PlanRun @relation(fields: [planRunId], references: [id], onDelete: Cascade)
+
+  @@unique([planRunId, stepId])
+  @@index([jobId])
+  @@map("plan_step_runs")
 }
 
 /// A file a running agent produced and sent back: a preview video, a

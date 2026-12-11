@@ -1,0 +1,638 @@
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import type { PlanStepRun } from '@prisma/client';
+
+import { ActionForbidden, BadRequest, NotFound, OnEvent } from '../../base';
+import { DocReader, DocWriter } from '../../core/doc';
+import { Models, type PlanRunWithSteps } from '../../models';
+import { AgentPushService, RegistryJobService } from '../registry';
+import {
+  type AgentStep,
+  dependents,
+  type GateStep,
+  missingSections,
+  parsePlan,
+  type Plan,
+  PlanError,
+  planSourceOf,
+  producer,
+  readySteps,
+  stepContext,
+  stepInstructions,
+  type StepStatus,
+} from './spec';
+import { PLAN_TEMPLATES } from './templates';
+
+/** A plan run that can still move. */
+const ACTIVE = ['running', 'waiting'];
+const MAX_GOAL = 20_000;
+/** The most of a document a run's listing carries. */
+const MAX_SHOWN = 20_000;
+/** A document mirrored into the task's note has at most this many lines. */
+const MAX_NOTE_LINES = 400;
+
+const seconds = (date: Date | null) => (date ? date.getTime() / 1000 : null);
+
+export interface PlanStepDto {
+  id: string;
+  kind: 'agent' | 'gate';
+  role: string | null;
+  needs: string[];
+  status: string;
+  attempt: number;
+  jobId: string | null;
+  /** An agent step's document; a gate's answer. */
+  output: string | null;
+  error: string | null;
+  /** For a gate: what it asks, its options and the documents to read. */
+  question?: string;
+  options?: string[];
+  shows?: string[];
+  startedAt: number | null;
+  finishedAt: number | null;
+}
+
+export interface PlanRunDto {
+  id: string;
+  name: string;
+  status: string;
+  error: string | null;
+  goal: string;
+  deviceKey: string;
+  docId: string | null;
+  blockId: string | null;
+  planDocId: string | null;
+  createdBy: string;
+  createdAt: number | null;
+  finishedAt: number | null;
+  steps: PlanStepDto[];
+}
+
+export function toPlanRunDto(run: PlanRunWithSteps): PlanRunDto {
+  const plan = run.spec as unknown as Plan;
+  const rows = new Map(run.steps.map(row => [row.stepId, row]));
+  return {
+    id: run.id,
+    name: run.name,
+    status: run.status,
+    error: run.error,
+    goal: run.goal,
+    deviceKey: run.deviceKey,
+    docId: run.docId,
+    blockId: run.blockId,
+    planDocId: run.planDocId,
+    createdBy: run.createdBy,
+    createdAt: seconds(run.createdAt),
+    finishedAt: seconds(run.finishedAt),
+    // In the plan's order, which is the order they run in.
+    steps: plan.steps.map(step => {
+      const row = rows.get(step.id);
+      return {
+        id: step.id,
+        kind: step.kind,
+        role: step.kind === 'agent' ? step.role : null,
+        needs: step.needs,
+        status: row?.status ?? 'pending',
+        attempt: row?.attempt ?? 0,
+        jobId: row?.jobId ?? null,
+        output: row?.output ? row.output.slice(0, MAX_SHOWN) : null,
+        error: row?.error ?? null,
+        ...(step.kind === 'gate'
+          ? {
+              question: step.question,
+              options: step.options.map(option => option.label),
+              shows: step.shows,
+            }
+          : {}),
+        startedAt: seconds(row?.startedAt ?? null),
+        finishedAt: seconds(row?.finishedAt ?? null),
+      };
+    }),
+  };
+}
+
+/**
+ * The conductor: it runs a plan by queueing a registry job for each agent
+ * step as the steps it needs finish, and stops at each gate for the person
+ * who started the run. It is code, not an agent: what may happen next is
+ * what the plan says, and only the roles are model runs.
+ */
+@Injectable()
+export class PlanService {
+  private readonly logger = new Logger(PlanService.name);
+
+  constructor(
+    private readonly models: Models,
+    private readonly jobs: RegistryJobService,
+    @Optional() private readonly push?: AgentPushService,
+    @Optional() private readonly reader?: DocReader,
+    @Optional() private readonly writer?: DocWriter
+  ) {}
+
+  /** A plan from what a request names: a template, a note, or the YAML itself. */
+  private async planOf(
+    workspaceId: string,
+    body: Record<string, unknown>
+  ): Promise<{ plan: Plan; planDocId: string | null }> {
+    try {
+      if (typeof body.plan === 'string' && body.plan.trim()) {
+        return { plan: parsePlan(body.plan), planDocId: null };
+      }
+      if (body.template) {
+        const template = PLAN_TEMPLATES.find(t => t.id === body.template);
+        if (!template)
+          throw new BadRequest(`No plan template '${body.template}'`);
+        return { plan: parsePlan(template.source), planDocId: null };
+      }
+      if (body.planDocId) {
+        const planDocId = String(body.planDocId);
+        const doc = await this.reader?.getDocMarkdown(
+          workspaceId,
+          planDocId,
+          false
+        );
+        if (!doc)
+          throw new BadRequest(`No note '${planDocId}' to read a plan from`);
+        const source = planSourceOf(doc.markdown);
+        if (!source) {
+          throw new BadRequest(
+            'The note has no plan: write it as YAML in a code block'
+          );
+        }
+        return { plan: parsePlan(source), planDocId };
+      }
+    } catch (err) {
+      if (err instanceof PlanError) throw new BadRequest(err.message);
+      throw err;
+    }
+    throw new BadRequest('Say which plan: template, planDocId or plan');
+  }
+
+  /** Check a plan without running it: the parsed plan, or what is wrong. */
+  check(
+    source: unknown
+  ): { ok: true; plan: Plan } | { ok: false; error: string } {
+    try {
+      return { ok: true, plan: parsePlan(String(source ?? '')) };
+    } catch (err) {
+      if (err instanceof PlanError) return { ok: false, error: err.message };
+      throw err;
+    }
+  }
+
+  async start(
+    workspaceId: string,
+    userId: string,
+    body: Record<string, unknown>
+  ): Promise<PlanRunDto> {
+    const goal = String(body.goal ?? '').trim();
+    if (!goal) throw new BadRequest('goal is required: what the plan is to do');
+    if (goal.length > MAX_GOAL) {
+      throw new BadRequest(`goal exceeds ${MAX_GOAL} characters`);
+    }
+    const deviceKey = String(body.deviceKey ?? '').trim();
+    if (!deviceKey) throw new BadRequest('deviceKey is required');
+    const { plan, planDocId } = await this.planOf(workspaceId, body);
+
+    // Every device the plan names has to be one agents may run on, before
+    // any step starts: better no run than one that fails at its fourth step.
+    const devices = new Set([deviceKey]);
+    for (const role of Object.values(plan.roles)) {
+      if (role.device) devices.add(role.device);
+    }
+    for (const key of devices) {
+      const device = await this.models.registryDevice.get(workspaceId, key);
+      if (!device?.agentTarget) {
+        throw new BadRequest(
+          `Device '${key}' is not in this workspace, or agents may not run on it`
+        );
+      }
+    }
+
+    const run = await this.models.planRun.create({
+      workspaceId,
+      name: plan.name,
+      planDocId,
+      spec: plan as never,
+      goal,
+      deviceKey,
+      docId: body.docId ? String(body.docId) : null,
+      blockId: body.blockId ? String(body.blockId) : null,
+      createdBy: userId,
+      steps: plan.steps.map(step => ({
+        stepId: step.id,
+        kind: step.kind,
+        role: step.kind === 'agent' ? step.role : null,
+      })),
+    });
+    this.logger.log(
+      `plan run ${run.id} (${plan.name}) started in ${workspaceId} by ${userId}`
+    );
+    await this.advance(workspaceId, run.id);
+    return await this.get(workspaceId, run.id);
+  }
+
+  async get(workspaceId: string, id: string): Promise<PlanRunDto> {
+    const run = await this.models.planRun.get(workspaceId, id);
+    if (!run) throw new NotFound('Plan run not found');
+    return toPlanRunDto(run);
+  }
+
+  async list(
+    workspaceId: string,
+    filter: { docId?: string; limit?: number } = {}
+  ): Promise<PlanRunDto[]> {
+    return (await this.models.planRun.list(workspaceId, filter)).map(
+      toPlanRunDto
+    );
+  }
+
+  /** Runs stopped at a gate: what the person has to answer. */
+  async waiting(workspaceId: string): Promise<PlanRunDto[]> {
+    const runs = await this.models.planRun.listWaiting(workspaceId);
+    return runs.filter(run => ACTIVE.includes(run.status)).map(toPlanRunDto);
+  }
+
+  /**
+   * Start whatever can start. Called whenever a step changed: at the start
+   * of a run, when a job ends, when a gate is answered.
+   */
+  private async advance(workspaceId: string, runId: string): Promise<void> {
+    // Starting a step can fail it (no such device any more), which changes
+    // what comes next: look again until nothing moves.
+    for (let pass = 0; pass < 50; pass++) {
+      const run = await this.models.planRun.get(workspaceId, runId);
+      if (!run || !ACTIVE.includes(run.status)) return;
+      const plan = run.spec as unknown as Plan;
+      const rows = new Map(run.steps.map(row => [row.stepId, row]));
+      const status: Record<string, StepStatus> = {};
+      for (const row of run.steps)
+        status[row.stepId] = row.status as StepStatus;
+
+      const failed = run.steps.find(row => row.status === 'failed');
+      if (failed) {
+        await this.finish(
+          run,
+          'failed',
+          `Step ${failed.stepId} failed: ${failed.error ?? 'no reason given'}`
+        );
+        return;
+      }
+      if (plan.steps.every(step => status[step.id] === 'done')) {
+        await this.finish(run, 'done');
+        return;
+      }
+
+      let moved = false;
+      for (const step of readySteps(plan, status)) {
+        const row = rows.get(step.id);
+        if (!row) continue;
+        moved =
+          (step.kind === 'gate'
+            ? await this.openGate(run, step, row)
+            : await this.startAgent(run, plan, step, row)) || moved;
+      }
+      if (moved) continue;
+
+      const waits = run.steps.some(row => row.status === 'waiting');
+      const runs = run.steps.some(row => row.status === 'running');
+      const next = waits && !runs ? 'waiting' : 'running';
+      if (next !== run.status) {
+        await this.models.planRun.moveRun(run.id, ACTIVE, { status: next });
+      }
+      return;
+    }
+    this.logger.error(`plan run ${runId} kept moving after 50 passes`);
+  }
+
+  /** Queue an agent step's job. False when another caller took the step. */
+  private async startAgent(
+    run: PlanRunWithSteps,
+    plan: Plan,
+    step: AgentStep,
+    row: PlanStepRun
+  ): Promise<boolean> {
+    const took = await this.models.planRun.moveStep(row.id, 'pending', {
+      status: 'running',
+      attempt: { increment: 1 },
+      startedAt: new Date(),
+      finishedAt: null,
+    });
+    if (!took) return false;
+
+    const role = plan.roles[step.role];
+    const documents: Record<string, string> = {};
+    for (const name of step.reads) {
+      const from = producer(plan, name);
+      documents[name] =
+        run.steps.find(other => other.stepId === from?.id)?.output ?? '';
+    }
+    // What the step follows: the job of the first step it needs.
+    const parentJobId =
+      step.needs
+        .map(need => run.steps.find(other => other.stepId === need)?.jobId)
+        .find(Boolean) ?? null;
+    try {
+      const job = await this.jobs.enqueue(
+        run.workspaceId,
+        run.createdBy,
+        role.device ?? run.deviceKey,
+        {
+          agentId: `plan:${plan.name}:${role.name}`,
+          agentName: `${plan.name}: ${role.name}`,
+          title: `${role.name}: ${run.goal.split('\n')[0]}`.slice(0, 200),
+          instructions: stepInstructions(plan, step),
+          context: stepContext(step, {
+            goal: run.goal,
+            documents,
+            feedback: row.feedback,
+            // Sent back, it works from what it wrote before.
+            previous: row.feedback || row.error ? row.output : null,
+            problem: row.error,
+          }),
+          model: role.profile,
+          access: role.access,
+          skills: role.skills,
+          maxCostUsd: role.maxCostUsd ?? undefined,
+          // The note the run is on, so the run shows there. Not its tasks:
+          // the plan run, not one step of it, says when the task is done.
+          docId: run.docId ?? undefined,
+          blockId: run.blockId ?? undefined,
+        },
+        { plan: { runId: run.id, stepId: step.id, parentJobId } }
+      );
+      await this.models.planRun.updateStep(row.id, { jobId: job.id });
+      this.logger.log(
+        `plan run ${run.id}: step ${step.id} queued as job ${job.id}`
+      );
+    } catch (err) {
+      await this.models.planRun.updateStep(row.id, {
+        status: 'failed',
+        error: `Couldn't queue its run: ${(err as Error).message}`,
+        finishedAt: new Date(),
+      });
+    }
+    return true;
+  }
+
+  /** Stop at a gate: show the person what to decide on, and tell them. */
+  private async openGate(
+    run: PlanRunWithSteps,
+    step: GateStep,
+    row: PlanStepRun
+  ): Promise<boolean> {
+    const took = await this.models.planRun.moveStep(row.id, 'pending', {
+      status: 'waiting',
+      attempt: { increment: 1 },
+      output: null,
+      startedAt: new Date(),
+      finishedAt: null,
+    });
+    if (!took) return false;
+    const plan = run.spec as unknown as Plan;
+    await this.showInNote(
+      run,
+      step.shows.map(name => ({
+        name,
+        text:
+          run.steps.find(other => other.stepId === producer(plan, name)?.id)
+            ?.output ?? '',
+      }))
+    );
+    this.notify(push =>
+      push.planNotice(
+        run,
+        `${step.id}:${row.attempt + 1}`,
+        `${step.question} (${step.options.map(o => o.label).join(' / ')})`
+      )
+    );
+    this.logger.log(`plan run ${run.id}: waiting at gate ${step.id}`);
+    return true;
+  }
+
+  /**
+   * Put documents under the block the run was started from, each folded
+   * under a line with its name, so they can be read where the task is (and
+   * on the phone). Best effort: the run does not depend on it.
+   */
+  private async showInNote(
+    run: PlanRunWithSteps,
+    documents: { name: string; text: string }[]
+  ) {
+    if (!this.writer || !run.docId || !run.blockId || !documents.length) return;
+    try {
+      await this.writer.insertUnderBlock(
+        run.workspaceId,
+        run.docId,
+        run.blockId,
+        documents.map(document => ({
+          text: `${run.name}: ${document.name}`,
+          children: document.text
+            .split(/\r?\n/)
+            .map(line => line.trimEnd())
+            .filter(Boolean)
+            .slice(0, MAX_NOTE_LINES),
+        })),
+        run.createdBy
+      );
+    } catch (err) {
+      this.logger.warn(
+        `plan run ${run.id}: couldn't write its documents to the note: ${err}`
+      );
+    }
+  }
+
+  private notify(send: (push: AgentPushService) => Promise<void>) {
+    if (!this.push) return;
+    send(this.push).catch(err => this.logger.warn(`plan push failed: ${err}`));
+  }
+
+  /** End a run, stopping the step jobs still going. */
+  private async finish(
+    run: PlanRunWithSteps,
+    status: 'done' | 'failed' | 'stopped',
+    error: string | null = null
+  ) {
+    const ended = await this.models.planRun.moveRun(run.id, ACTIVE, {
+      status,
+      error,
+      finishedAt: new Date(),
+    });
+    if (!ended) return;
+    this.logger.log(`plan run ${run.id} ${status}${error ? `: ${error}` : ''}`);
+    if (status !== 'done') {
+      for (const row of run.steps) {
+        if (row.status !== 'running' || !row.jobId) continue;
+        await this.jobs
+          .cancel(run.workspaceId, row.jobId)
+          .catch(err =>
+            this.logger.warn(`couldn't cancel job ${row.jobId}: ${err}`)
+          );
+      }
+    }
+    // Stopping it was the person's own doing.
+    if (status === 'stopped') return;
+    this.notify(push =>
+      push.planNotice(
+        run,
+        status,
+        status === 'done' ? 'Every step is done.' : (error ?? 'It failed.'),
+        status === 'done' ? 'medium' : 'high'
+      )
+    );
+  }
+
+  /** A step's job ended: take its document, or send it round again. */
+  @OnEvent('registry.job.finished')
+  async onJobFinished(event: Events['registry.job.finished']) {
+    const row = await this.models.planRun.findStepByJob(event.jobId);
+    if (!row || row.status !== 'running') return;
+    const run = row.planRun;
+    if (!ACTIVE.includes(run.status)) return;
+    const plan = run.spec as unknown as Plan;
+    const step = plan.steps.find(s => s.id === row.stepId);
+    if (!step || step.kind !== 'agent') return;
+
+    if (event.status === 'moved') {
+      // The run went on as another job, on another device.
+      const job = await this.models.registryJob.get(
+        run.workspaceId,
+        event.jobId
+      );
+      if (job?.movedTo) {
+        await this.models.planRun.updateStep(row.id, { jobId: job.movedTo });
+      }
+      return;
+    }
+    if (event.status === 'cancelled') {
+      // Someone stopped the step's run: the plan run stops with it.
+      await this.models.planRun.moveStep(row.id, 'running', {
+        status: 'failed',
+        error: 'Its run was cancelled',
+        finishedAt: new Date(),
+      });
+      const whole = await this.models.planRun.get(run.workspaceId, run.id);
+      if (whole) {
+        await this.finish(whole, 'stopped', `Step ${step.id} was cancelled`);
+      }
+      return;
+    }
+
+    const document = (event.result ?? '').trim();
+    let problem: string | null = null;
+    if (event.status !== 'done') {
+      problem = `Its run failed: ${event.error ?? 'no reason given'}`;
+    } else if (!document) {
+      problem = `Your run ended without the document "${step.produces}". Write it as your final message.`;
+    } else {
+      const missing = missingSections(document, step.sections);
+      if (missing.length) {
+        problem = `The document "${step.produces}" is missing these headings: ${missing.map(s => `"${s}"`).join(', ')}. Write it again in full, with all of them.`;
+      }
+    }
+
+    if (!problem) {
+      await this.models.planRun.moveStep(row.id, 'running', {
+        status: 'done',
+        output: document,
+        feedback: null,
+        error: null,
+        finishedAt: new Date(),
+      });
+    } else if (row.attempt <= step.retries) {
+      // Round again, told what was wrong.
+      await this.models.planRun.moveStep(row.id, 'running', {
+        status: 'pending',
+        error: problem,
+        ...(document ? { output: document } : {}),
+      });
+    } else {
+      await this.models.planRun.moveStep(row.id, 'running', {
+        status: 'failed',
+        error: problem,
+        finishedAt: new Date(),
+      });
+    }
+    await this.advance(run.workspaceId, run.id);
+  }
+
+  /** The person's answer at a gate. Only who started the run may give it. */
+  async answer(
+    workspaceId: string,
+    runId: string,
+    stepId: string,
+    userId: string,
+    body: Record<string, unknown>
+  ): Promise<PlanRunDto> {
+    const run = await this.models.planRun.get(workspaceId, runId);
+    if (!run) throw new NotFound('Plan run not found');
+    if (run.createdBy !== userId) {
+      throw new ActionForbidden(
+        'Only the person who started this run answers its gates.'
+      );
+    }
+    if (!ACTIVE.includes(run.status)) {
+      throw new BadRequest(`This run is ${run.status}`);
+    }
+    const plan = run.spec as unknown as Plan;
+    const step = plan.steps.find(s => s.id === stepId);
+    const row = run.steps.find(r => r.stepId === stepId);
+    if (!step || step.kind !== 'gate' || !row) {
+      throw new NotFound(`No gate '${stepId}' in this run`);
+    }
+    if (row.status !== 'waiting') {
+      throw new BadRequest(`Gate '${stepId}' is not waiting for an answer`);
+    }
+    const said = String(body.option ?? '')
+      .trim()
+      .toLowerCase();
+    const option = step.options.find(o => o.label.toLowerCase() === said);
+    if (!option) {
+      throw new BadRequest(
+        `Pick one of: ${step.options.map(o => o.label).join(', ')}`
+      );
+    }
+    const words = String(body.text ?? '')
+      .trim()
+      .slice(0, MAX_GOAL);
+    const took = await this.models.planRun.moveStep(row.id, 'waiting', {
+      status: 'done',
+      output: words ? `${option.label}: ${words}` : option.label,
+      finishedAt: new Date(),
+    });
+    if (!took) throw new BadRequest(`Gate '${stepId}' was answered already`);
+    this.logger.log(
+      `plan run ${run.id}: gate ${stepId} answered "${option.label}"`
+    );
+
+    const action = option.action;
+    if (action.does === 'stop') {
+      await this.finish(run, 'stopped', `Stopped at ${stepId}`);
+    } else if (action.does === 'redo') {
+      // The step goes round again with the person's words; what was built
+      // on it (this gate too) waits for the new version.
+      const after = dependents(plan, action.step);
+      await this.models.planRun.resetSteps(run.id, after, {
+        keepOutput: false,
+      });
+      await this.models.planRun.resetSteps(run.id, [action.step], {
+        keepOutput: true,
+        feedback: words || option.label,
+      });
+    }
+    await this.advance(workspaceId, run.id);
+    return await this.get(workspaceId, run.id);
+  }
+
+  /** Stop a run: its going steps are cancelled and nothing more starts. */
+  async stop(
+    workspaceId: string,
+    runId: string,
+    userId: string
+  ): Promise<PlanRunDto> {
+    const run = await this.models.planRun.get(workspaceId, runId);
+    if (!run) throw new NotFound('Plan run not found');
+    await this.finish(run, 'stopped', 'Stopped by hand');
+    this.logger.log(`plan run ${run.id} stopped by ${userId}`);
+    return await this.get(workspaceId, runId);
+  }
+}

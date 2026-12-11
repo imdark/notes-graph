@@ -378,6 +378,40 @@ export class AgentPushService {
   }
 
   /**
+   * A plan run needs its starter (a gate to answer) or has ended. Rides on
+   * the monitor alert, which opens the run's note at its block. `moment`
+   * tells one such push of a run from the next: a gate asked again after a
+   * change is new.
+   */
+  async planNotice(
+    run: {
+      id: string;
+      workspaceId: string;
+      name: string;
+      createdBy: string;
+      docId: string | null;
+      blockId: string | null;
+    },
+    moment: string,
+    text: string,
+    severity: Severity = 'high'
+  ): Promise<void> {
+    await this.monitorAlert(
+      run.createdBy,
+      {
+        monitorId: `plan:${run.id}`,
+        name: clip(run.name, 120),
+        value: '',
+        reason: text,
+        workspaceId: run.workspaceId,
+        docId: run.docId ?? '',
+        blockId: run.blockId ?? '',
+      },
+      { severity, storyKey: `plan:${run.id}:${moment}` }
+    );
+  }
+
+  /**
    * Send a push that isn't a question through the user's push policy: now,
    * held for the next digest, or dropped as a repeat. Each is logged, so
    * the next one can count and spot repeats.
