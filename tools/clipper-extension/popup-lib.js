@@ -101,6 +101,20 @@ function filingStatus(clip) {
   }
 }
 
+/**
+ * What the line under the "Add the transcript" checkbox says once it was
+ * changed. The worker asks for the transcript when it sends the page's
+ * content, so a box ticked before that still counts for this clip; ticked
+ * after, it is for the next one.
+ */
+function transcriptHint(clip, checked) {
+  if (!checked) return '';
+  if (clip && (clip.phase === 'done' || clip.phase === 'existing')) {
+    return 'This note is made already. The next video you clip gets its transcript.';
+  }
+  return 'The transcript will be at the end of the note.';
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     filterParents,
@@ -108,5 +122,6 @@ if (typeof module !== 'undefined' && module.exports) {
     clipStatus,
     filingStatus,
     noteUrl,
+    transcriptHint,
   };
 }

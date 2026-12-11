@@ -16,6 +16,7 @@ import { renderScreenshot } from '@notesgraph/link-card/screenshot';
 import { ImapFlow } from 'imapflow';
 
 import { NewsFeedCache } from './news-feed';
+import { fetchYoutubeCaptions } from './youtube-captions';
 import {
   DEFAULT_MAX_VIDEO_BYTES,
   type DownloadedVideo,
@@ -431,6 +432,31 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
         ...CORS,
       });
       res.end(buffer);
+      return;
+    }
+
+    // A YouTube video's captions for the web clipper, asked for with the
+    // YouTube cookies of the browser the video is open in: without them
+    // YouTube refuses this server's address (see youtube-captions.ts).
+    if (path === '/clip/captions' && req.method === 'POST') {
+      let body: { url?: unknown; cookies?: unknown };
+      try {
+        body = JSON.parse((await readBody(req)) || '{}');
+      } catch {
+        sendJson(res, 400, { error: 'Invalid JSON body' });
+        return;
+      }
+      const url = typeof body.url === 'string' ? body.url : null;
+      if (!isHttpUrl(url)) {
+        sendJson(res, 400, { error: 'Invalid or missing "url"' });
+        return;
+      }
+      try {
+        sendJson(res, 200, await fetchYoutubeCaptions(url, body.cookies));
+      } catch (err) {
+        const status = err instanceof VideoDownloadError ? err.status : 500;
+        sendJson(res, status, { error: (err as Error).message });
+      }
       return;
     }
 

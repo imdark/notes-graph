@@ -274,6 +274,69 @@ assert.deepStrictEqual(got, { reason: 'Failed to fetch' });
 
 console.log('youtube-video smoke test: PASS');
 
+// ---- youtube-transcript.js: the server fetches a YouTube page's captions ----
+const {
+  requestYoutubeTranscript,
+  transcriptMarkdown,
+} = require('./youtube-transcript.js');
+const captions = {
+  videoId: 'Q0jqfKUnQQk',
+  title: 'A Talk',
+  segments: [
+    { start: 0, text: 'Hello and welcome.' },
+    { start: 4, text: 'x'.repeat(500) },
+    { start: 3723, text: 'Goodbye.' },
+  ],
+};
+
+// Asked once, with the cookies; the captions come back.
+server = fakeServer([{ status: 200, json: captions }]);
+got = await requestYoutubeTranscript(ask, server.io);
+assert.deepStrictEqual(got, { transcript: captions });
+assert.deepStrictEqual(
+  server.calls.map(c => `${c.method} ${c.url}`),
+  ['POST https://app.test/clip/captions']
+);
+assert.deepStrictEqual(JSON.parse(server.calls[0].body), {
+  url: 'https://www.youtube.com/watch?v=Q0jqfKUnQQk',
+  cookies: ask.cookies,
+});
+
+// The server's reason reaches the note.
+server = fakeServer([
+  { status: 422, json: { error: 'The video has no English captions' } },
+]);
+got = await requestYoutubeTranscript(ask, server.io);
+assert.deepStrictEqual(got, { reason: 'The video has no English captions' });
+
+// An answer with nothing said, a server from before this, and none at all.
+server = fakeServer([{ status: 200, json: { segments: [] } }]);
+got = await requestYoutubeTranscript(ask, server.io);
+assert.deepStrictEqual(got, { reason: 'The video has no English captions' });
+server = fakeServer([{ status: 404, json: { error: 'Not found' } }]);
+got = await requestYoutubeTranscript(ask, server.io);
+assert.deepStrictEqual(got, {
+  reason: "this NotesGraph server can't fetch transcripts yet",
+});
+server = fakeServer([new TypeError('Failed to fetch')]);
+got = await requestYoutubeTranscript(ask, server.io);
+assert.deepStrictEqual(got, { reason: 'Failed to fetch' });
+
+// The note's section: paragraphs of about 500 characters, each with its time.
+assert.strictEqual(
+  transcriptMarkdown(captions),
+  [
+    '## Transcript',
+    '',
+    '[0:00] Hello and welcome. ' + 'x'.repeat(500),
+    '',
+    '[1:02:03] Goodbye.',
+  ].join('\n')
+);
+assert.strictEqual(transcriptMarkdown({ segments: [] }), '');
+
+console.log('youtube-transcript smoke test: PASS');
+
 // ---- extract-clip.js: the note's title on YouTube and LinkedIn ----
 const titleOf = (url, html) => withPage(url, html, () => extractClip().title);
 
@@ -498,6 +561,14 @@ console.log('facebook title smoke test: PASS');
     filingStatus({ filing: 'failed', filingError: 'offline', docId: 'd' }),
     { text: 'Not saved: offline', cls: 'err' }
   );
+
+  // The transcript box: ticked in time for this clip, or only for the next.
+  const { transcriptHint } = require('./popup-lib.js');
+  assert.strictEqual(transcriptHint({ phase: 'reading' }, false), '');
+  assert.match(transcriptHint(null, true), /end of the note/);
+  assert.match(transcriptHint({ phase: 'reading' }, true), /end of the note/);
+  assert.match(transcriptHint({ phase: 'done' }, true), /next video/);
+  assert.match(transcriptHint({ phase: 'existing' }, true), /next video/);
 
   // The link to the note, once the app has said which it is.
   assert.strictEqual(

@@ -48,7 +48,10 @@ const APP_PAGE = `<!doctype html><title>stand-in app</title><script>
           ...made,
         });
       } else {
-        await fetch('/full', { method: 'POST', body: '{}' });
+        await fetch('/full', {
+          method: 'POST',
+          body: JSON.stringify({ markdown: data.payload.contentMarkdown }),
+        });
         port.postMessage({ type: 'notesgraph-clipper:import:success' });
         setTimeout(() => window.close(), 300);
       }
@@ -88,10 +91,38 @@ const filed = [];
 // Notes made, one per clip; and the page's content each time it was sent.
 let notesMade = 0;
 let fullClips = 0;
+let lastMarkdown = '';
+// What the clipper asked the server's YouTube routes for.
+const captionsAsked = [];
 // Off at first, so the steps that clip the same page again each make a note.
 let rememberClips = false;
 const clippedNotes = new Map();
 const server = createServer((req, res) => {
+  // The server's YouTube routes: captions come, the video's download doesn't.
+  if (req.url === '/clip/captions') {
+    let body = '';
+    req.on('data', chunk => (body += chunk));
+    req.on('end', () => {
+      captionsAsked.push(JSON.parse(body));
+      res.setHeader('content-type', 'application/json');
+      res.end(
+        JSON.stringify({
+          videoId: 'Q0jqfKUnQQk',
+          title: 'A talk',
+          segments: [
+            { start: 0, text: 'Hello and welcome.' },
+            { start: 75, text: 'That is all.' },
+          ],
+        })
+      );
+    });
+    return;
+  }
+  if (req.url.startsWith('/clip/')) {
+    res.statusCode = 404;
+    res.end('{}');
+    return;
+  }
   if (['/filed', '/pending', '/full'].includes(req.url)) {
     let body = '';
     req.on('data', chunk => (body += chunk));
@@ -102,6 +133,7 @@ const server = createServer((req, res) => {
         res.end('ok');
       } else if (req.url === '/full') {
         fullClips++;
+        lastMarkdown = data.markdown || '';
         res.end('ok');
       } else {
         const earlier = clippedNotes.get(data.url);
@@ -378,6 +410,62 @@ try {
   assert.strictEqual(await again.locator('#clip-again').isVisible(), false);
   await shot(again, 'clipped-again');
   console.log('PASS clip again makes a new note');
+
+  // 10. A YouTube video page has the transcript box, and an article doesn't.
+  assert.strictEqual(
+    await again.locator('#transcript-field').isVisible(),
+    false
+  );
+  const watchUrl = 'https://www.youtube.com/watch?v=Q0jqfKUnQQk';
+  await context.route('https://www.youtube.com/**', route =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><title>A talk - YouTube</title><h1>A talk</h1><p>${'word '.repeat(40)}</p>`,
+    })
+  );
+  const watch = await context.newPage();
+  await watch.goto(watchUrl);
+  const watchTab = await sw.evaluate(async () => {
+    const tabs = await chrome.tabs.query({});
+    return tabs.find(tab => (tab.url || '').includes('youtube.com/watch')).id;
+  });
+  const video = await context.newPage();
+  await video.goto(
+    `chrome-extension://${extensionId}/popup.html?tabId=${watchTab}`
+  );
+  await video
+    .locator('#status', { hasText: 'Clipped to NotesGraph.' })
+    .waitFor({ timeout: 60000 });
+  assert.ok(await video.locator('#transcript-field').isVisible());
+  assert.strictEqual(await video.locator('#transcript').isChecked(), false);
+  // Unticked: the server is not asked, the note has no transcript.
+  assert.strictEqual(captionsAsked.length, 0);
+  assert.doesNotMatch(lastMarkdown, /Transcript/i);
+  console.log('PASS the transcript box shows on a YouTube page, off');
+
+  // 11. Ticked after the note is made, it is for the next clip, and says so.
+  await video.locator('#transcript').check();
+  await video
+    .locator('#transcript-hint', { hasText: 'next video' })
+    .waitFor({ timeout: 5000 });
+  await shot(video, 'transcript-ticked');
+  await video.close();
+  const video2 = await context.newPage();
+  await video2.goto(
+    `chrome-extension://${extensionId}/popup.html?tabId=${watchTab}`
+  );
+  await video2.locator('#clip-again').click();
+  await video2
+    .locator('#status', { hasText: 'Clipped to NotesGraph.' })
+    .waitFor({ timeout: 60000 });
+  assert.ok(await video2.locator('#transcript').isChecked(), 'remembered');
+  assert.strictEqual(captionsAsked.length, 1);
+  assert.strictEqual(captionsAsked[0].url, watchUrl);
+  assert.match(
+    lastMarkdown,
+    /## Transcript\n\n\[0:00\] Hello and welcome\. That is all\.$/
+  );
+  console.log('PASS a ticked box puts the transcript in the note');
 } catch (err) {
   failed = true;
   console.error('FAIL', err);

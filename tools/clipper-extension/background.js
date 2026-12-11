@@ -14,8 +14,9 @@
  * or project picked there is sent to the app as a request (askApp).
  */
 
-/* global importScripts, youtubeVideoId, requestYoutubeVideo */
-importScripts('youtube-video.js');
+/* global importScripts, youtubeVideoId, requestYoutubeVideo,
+   requestYoutubeTranscript, transcriptMarkdown */
+importScripts('youtube-video.js', 'youtube-transcript.js');
 
 const DEFAULT_APP_BASE = 'https://app.notesgraph.com';
 
@@ -367,22 +368,49 @@ async function downloadPageVideo(tabId) {
 }
 
 /**
+ * This browser's youtube.com cookies, for the server to ask YouTube as the
+ * person clipping; none when the setting is off.
+ */
+async function youtubeCookies() {
+  const { sendYoutubeCookies } = await chrome.storage.sync
+    .get('sendYoutubeCookies')
+    .catch(() => ({}));
+  if (sendYoutubeCookies === false) return [];
+  try {
+    return await chrome.cookies.getAll({ domain: 'youtube.com' });
+  } catch {
+    /* an older install without the permission: ask without them */
+    return [];
+  }
+}
+
+/**
+ * A YouTube page's captions, fetched by the NotesGraph server as the person
+ * clipping (see youtube-transcript.js). Resolves `{ transcript }` or
+ * `{ reason }`; it never rejects.
+ */
+async function fetchYoutubeTranscript(pageUrl) {
+  try {
+    return await requestYoutubeTranscript(
+      {
+        appBase: await getAppBase(),
+        videoId: youtubeVideoId(pageUrl),
+        cookies: await youtubeCookies(),
+      },
+      { fetch: (url, init) => fetch(url, init) }
+    );
+  } catch (err) {
+    return { reason: String(err && err.message ? err.message : err) };
+  }
+}
+
+/**
  * A YouTube page's video, downloaded by the NotesGraph server as the person
  * clipping (see youtube-video.js). Resolves `{ video }` or `{ reason }`.
  */
 async function downloadYoutubeVideo(pageUrl) {
   const videoId = youtubeVideoId(pageUrl);
-  const { sendYoutubeCookies } = await chrome.storage.sync
-    .get('sendYoutubeCookies')
-    .catch(() => ({}));
-  let cookies = [];
-  if (sendYoutubeCookies !== false) {
-    try {
-      cookies = await chrome.cookies.getAll({ domain: 'youtube.com' });
-    } catch {
-      /* an older install without the permission: ask without them */
-    }
-  }
+  const cookies = await youtubeCookies();
   // The browser stops an idle background worker after 30 seconds; calling an
   // extension API counts as activity. The badge shows the wait as well.
   void chrome.action.setBadgeBackgroundColor({ color: '#1e96eb' });
@@ -455,7 +483,14 @@ function waitForTabComplete(tabId) {
   });
 }
 
-function buildMarkdown(clip, imageKeys, videoKey, video, videoProblem) {
+function buildMarkdown(
+  clip,
+  imageKeys,
+  videoKey,
+  video,
+  videoProblem,
+  transcript
+) {
   const parts = [`# ${clip.title || clip.siteName || 'Clipped page'}`, ''];
   parts.push(`[Original](${clip.url})`, '');
   // The video rides in attachments, not as an image ref (that'd be a broken
@@ -475,6 +510,13 @@ function buildMarkdown(clip, imageKeys, videoKey, video, videoProblem) {
   // Direct-src (non-MSE) videos we can only link to.
   for (const v of clip.videos || []) parts.push(`Video: ${v}`, '');
   if (clip.text) parts.push(clip.text);
+  // A YouTube video's captions, last: they are long.
+  if (transcript && transcript.transcript) {
+    const section = transcriptMarkdown(transcript.transcript);
+    if (section) parts.push('', section);
+  } else if (transcript && transcript.reason) {
+    parts.push('', `> 📝 No transcript: ${transcript.reason}`);
+  }
   return parts.join('\n');
 }
 
@@ -977,6 +1019,19 @@ async function readClip(tab, wanted) {
     attachmentsData[videoKey] = video.dataUrl;
   }
 
+  // A YouTube video's captions, when the popup's "Add the video's
+  // transcript" box is ticked. Asked now, not at the start: the box may be
+  // ticked while the video downloads.
+  let transcript = null;
+  if (youtubeVideoId(tab.url || '')) {
+    const { addYoutubeTranscript } = await chrome.storage.sync
+      .get('addYoutubeTranscript')
+      .catch(() => ({}));
+    if (addYoutubeTranscript === true) {
+      transcript = await fetchYoutubeTranscript(tab.url);
+    }
+  }
+
   return {
     title: clip.title || clip.siteName || 'Clipped page',
     contentMarkdown: buildMarkdown(
@@ -984,7 +1039,8 @@ async function readClip(tab, wanted) {
       imageKeys,
       videoKey,
       video,
-      videoProblem
+      videoProblem,
+      transcript
     ),
     contentHtml: '',
     attachmentsData,

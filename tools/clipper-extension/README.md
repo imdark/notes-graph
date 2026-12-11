@@ -159,6 +159,26 @@ deletes them; they are never logged.
 - When the download doesn't come, the note keeps YouTube's own player instead
   (below).
 
+## YouTube transcript (the video's captions, in the note)
+
+On a YouTube video page the popup has a checkbox, **Add the video's
+transcript**, off until you tick it and remembered after that
+(`addYoutubeTranscript` in the extension's synced storage). With it on, the
+clip adds a **Transcript** section at the end of the note: the video's
+English captions, a person's when there are any and YouTube's automatic ones
+otherwise, in paragraphs that start with the time they are said at.
+
+The server fetches them (`POST /clip/captions` on the link-card sidecar:
+`yt-dlp --skip-download --write-subs --write-auto-subs`), signed in as you
+with the same cookies as the video download above and under the same
+setting, because YouTube gives a server's address the same bot check for
+captions. The worker asks once the video has come, when it sends the page's
+content: a box ticked while the video downloads still counts for that clip,
+one ticked after the note is done is for the next clip (the popup says
+which). The server answers within 25 seconds or not at all. With no
+transcript the note says why ("No transcript: The video has no English
+captions").
+
 ## The video plays in the note
 
 The app (`addPlayableVideos` in
