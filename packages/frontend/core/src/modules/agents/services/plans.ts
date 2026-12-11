@@ -25,13 +25,31 @@ export type PlanStepStatus =
   | 'done'
   | 'failed';
 
-export interface PlanStep {
+/**
+ * A step as a plan draws it: what it waits on and where it can send work
+ * back to. A plan nobody has run has these; a run's steps add their state.
+ */
+export interface PlanStepShape {
   id: string;
   kind: 'agent' | 'gate';
   role: string | null;
   /** The name of an agent step's document, as a gate's `shows` has it. */
   produces?: string;
   needs: string[];
+  /** The lanes its role may change files in; empty when it changes none. */
+  writes?: string[];
+  /** For a check: the steps it may send back, and how many times. */
+  sendsBack?: string[];
+  maxRounds?: number;
+  /** For a gate: what it asks, its options, the documents to read. */
+  question?: string;
+  options?: string[];
+  shows?: string[];
+  /** For a gate: the steps its options can send back. */
+  redoes?: string[];
+}
+
+export interface PlanStep extends PlanStepShape {
   status: PlanStepStatus;
   attempt: number;
   /** The agent run carrying the step out now, or last. */
@@ -41,13 +59,8 @@ export interface PlanStep {
   error: string | null;
   /** The branch an accepted step's code is on. */
   branch: string | null;
-  /** For a check: how many times it has sent work back, and may. */
+  /** For a check: how many times it has sent work back. */
   rounds?: number;
-  maxRounds?: number;
-  /** For a gate: what it asks, its options and the documents to read. */
-  question?: string;
-  options?: string[];
-  shows?: string[];
   startedAt: number | null;
   finishedAt: number | null;
 }
@@ -74,6 +87,8 @@ export interface PlanTemplate {
   id: string;
   name: string;
   description: string;
+  /** Its steps, to draw; absent from a server that predates the graph. */
+  steps?: PlanStepShape[];
 }
 
 export interface StartPlanInput {

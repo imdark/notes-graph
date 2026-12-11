@@ -3,8 +3,15 @@ import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import type { CurrentUser as CurrentUserType } from '../../core/auth';
 import { CurrentUser } from '../../core/auth';
 import { PermissionAccess } from '../../core/permission';
-import { PlanService } from './service';
+import { PlanService, planShape } from './service';
+import { parsePlan } from './spec';
 import { PLAN_TEMPLATES } from './templates';
+
+/** The shipped plans with their steps laid out, for the app to draw. */
+const TEMPLATES = PLAN_TEMPLATES.map(template => ({
+  ...template,
+  steps: planShape(parsePlan(template.source)),
+}));
 
 /**
  * Plans: start one on a task, watch its steps, answer its gates. Starting
@@ -36,7 +43,7 @@ export class PlanController {
     @Param('workspaceId') workspaceId: string
   ) {
     await this.assertRead(user, workspaceId);
-    return { templates: PLAN_TEMPLATES };
+    return { templates: TEMPLATES };
   }
 
   /** Is this YAML a plan? The parsed plan, or what is wrong with it. */

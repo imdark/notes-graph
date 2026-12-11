@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type {
   PlanRun,
   PlanStep,
+  PlanTemplate,
 } from '../../../../modules/agents/services/plans';
 
 const PlansToken = vi.hoisted(() => class PlansService {});
@@ -52,7 +53,11 @@ vi.mock('@notesgraph/component', () => ({
 
 vi.mock('@notesgraph/core/modules/agents', async () => {
   const plans = await import('../../../../modules/agents/services/plans');
+  const graph = await import('../../../../modules/agents/services/plan-graph');
   return {
+    layoutPlan: graph.layoutPlan,
+    PLAN_NODE_HEIGHT: graph.NODE_HEIGHT,
+    PLAN_NODE_WIDTH: graph.NODE_WIDTH,
     planProgress: plans.planProgress,
     planRunActive: plans.planRunActive,
     waitingGates: plans.waitingGates,
@@ -167,6 +172,8 @@ beforeEach(() => {
   state.plans = {
     runs$: new LiveData<PlanRun[]>([]),
     waiting$: new LiveData<PlanRun[]>([]),
+    templates$: new LiveData<PlanTemplate[]>([]),
+    loadTemplates: vi.fn(async () => []),
     watch: vi.fn(() => () => {}),
     answer: vi.fn(async () => run({ status: 'running' })),
     stop: vi.fn(async () => run({ status: 'stopped' })),
@@ -304,5 +311,96 @@ describe('plans on the Agents page', () => {
 
     fireEvent.click(screen.getByTestId('plan-run-stop'));
     await waitFor(() => expect(state.plans.stop).toHaveBeenCalledWith('r1'));
+  });
+
+  test('an open run draws its steps as a graph, and a picked step shows its document', () => {
+    state.plans.runs$.setValue([
+      run({
+        steps: [
+          step('spec', { status: 'done', output: 'the spec text' }),
+          step('approve', {
+            kind: 'gate',
+            role: null,
+            needs: ['spec'],
+            status: 'waiting',
+            question: 'Build it?',
+            options: ['Approve', 'Stop'],
+            redoes: ['spec'],
+          }),
+          step('build', { needs: ['approve'], writes: ['backend'] }),
+          step('verify', {
+            needs: ['build'],
+            role: 'verifier',
+            sendsBack: ['build'],
+            maxRounds: 3,
+          }),
+        ],
+      }),
+    ]);
+    render(<PlansSection now={0} />);
+    fireEvent.click(
+      screen.getByTestId('plan-run').querySelector('button') as HTMLElement
+    );
+    const graph = screen.getByTestId('plan-graph');
+    const nodes = screen.getAllByTestId('plan-graph-node');
+    expect(nodes.map(node => node.dataset.status)).toEqual([
+      'done',
+      'waiting',
+      'pending',
+      'pending',
+    ]);
+    // Three arrows on, two back (the gate to spec, the check to build).
+    expect(graph.querySelectorAll('path[data-kind="needs"]')).toHaveLength(3);
+    expect(graph.querySelectorAll('path[data-kind="back"]')).toHaveLength(2);
+    expect(graph.querySelectorAll('path[data-done]')).toHaveLength(1);
+    // Until a step is picked, the one waiting is shown.
+    const detail = () => screen.getByTestId('plan-graph-detail').textContent;
+    expect(detail()).toContain('Asks: Build it? (Approve / Stop)');
+    expect(detail()).toContain('can send back spec');
+
+    fireEvent.click(nodes[0]);
+    expect(detail()).toContain('the spec text');
+    fireEvent.click(nodes[3]);
+    expect(detail()).toContain('a check: can send back build, up to 3 times');
+    fireEvent.click(nodes[2]);
+    expect(detail()).toContain('may change: backend');
+  });
+
+  test('a plan can be drawn before it is run', () => {
+    state.plans.templates$.setValue([
+      {
+        id: 'software-factory',
+        name: 'Software factory',
+        description: 'Researcher, planner, builders.',
+        steps: [
+          { id: 'spec', kind: 'agent', role: 'planner', needs: [] },
+          {
+            id: 'approve',
+            kind: 'gate',
+            role: null,
+            needs: ['spec'],
+            question: 'Build it?',
+            options: ['Approve'],
+          },
+        ],
+      },
+      // From a server that sends no steps: nothing to draw, so not offered.
+      { id: 'old', name: 'Old', description: '' },
+    ]);
+    render(<PlansSection now={0} />);
+    expect(state.plans.loadTemplates).toHaveBeenCalled();
+    const chips = screen.getAllByTestId('plan-template');
+    expect(chips.map(chip => chip.textContent)).toEqual(['Software factory']);
+    expect(screen.queryByTestId('plan-graph')).toBeNull();
+    fireEvent.click(chips[0]);
+    const nodes = screen.getAllByTestId('plan-graph-node');
+    expect(nodes.map(node => node.textContent)).toEqual([
+      'specplanner',
+      'approveyou decide',
+    ]);
+    // No run, so no step has a state.
+    expect(nodes[0].dataset.status).toBeUndefined();
+    fireEvent.click(chips[0]);
+    expect(screen.queryByTestId('plan-graph')).toBeNull();
   });
 });
