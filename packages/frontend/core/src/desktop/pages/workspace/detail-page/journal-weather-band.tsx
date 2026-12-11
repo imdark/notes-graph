@@ -208,6 +208,13 @@ const Sky = ({
   return <canvas ref={canvas} className={styles.canvas} aria-hidden="true" />;
 };
 
+/** The reader's own date, `YYYY-MM-DD`. */
+const localToday = () => {
+  const now = new Date();
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+};
+
 export const JournalWeatherBand = ({ date }: { date: string }) => {
   const flag = useLiveData(
     useService(FeatureFlagService).flags.enable_journal_weather.$
@@ -229,7 +236,7 @@ export const JournalWeatherBand = ({ date }: { date: string }) => {
   const unit = resolveWeatherUnit(unitSetting ?? 'auto', navigator.language);
   const { forecast, error } = useForecast(shown ? (place ?? null) : null, unit);
   const weather = useMemo(
-    () => (forecast ? dayWeather(forecast, date) : null),
+    () => (forecast ? dayWeather(forecast, date, localToday()) : null),
     [forecast, date]
   );
 
@@ -309,7 +316,7 @@ export const JournalWeatherBand = ({ date }: { date: string }) => {
                   {hourLabel(hour.time, navigator.language)}
                 </span>
                 <span aria-hidden="true">
-                  {weatherGlyph(hour.kind, weather.today ? phase : 'day')}
+                  {weatherGlyph(hour.kind, hour.day ? 'day' : 'night')}
                 </span>
                 <span className={styles.hourTemp}>
                   {degrees(hour.temperature)}

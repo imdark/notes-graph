@@ -1,6 +1,6 @@
 import { cssVar } from '@toeverything/theme';
 import { cssVarV2 } from '@toeverything/theme/v2';
-import { createVar, style } from '@vanilla-extract/css';
+import { createVar, globalStyle, style } from '@vanilla-extract/css';
 
 const narrow = 'screen and (max-width: 640px)';
 
@@ -23,6 +23,12 @@ export const band = style({
   '@media': {
     [narrow]: { height: 116, marginBottom: -44 },
   },
+});
+
+// A local workspace's warning bar lies over the top of the page (it is
+// absolute, so it pushes nothing down). The sky starts under it, not behind.
+globalStyle(`[data-testid="local-demo-tips"] ~ * ${band}`, {
+  marginTop: 52,
 });
 
 export const sky = style({

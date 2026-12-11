@@ -39,6 +39,10 @@ const FORECAST = {
     temperature_2m: Array.from({ length: 72 }, (_, i) => i / 2),
     weather_code: Array.from({ length: 72 }, (_, i) => (i < 48 ? 3 : 71)),
     precipitation_probability: Array.from({ length: 72 }, () => 40),
+    // The sun is up from 08:00 to 15:59.
+    is_day: Array.from({ length: 72 }, (_, i) =>
+      i % 24 >= 8 && i % 24 < 16 ? 1 : 0
+    ),
   },
   daily: {
     time: ['2026-12-10', '2026-12-11', '2026-12-12'],
@@ -166,6 +170,18 @@ describe('reading a forecast', () => {
     ]);
   });
 
+  test('each hour knows whether the sun is up', () => {
+    const hours = dayWeather(FORECAST, '2026-12-11')?.hours ?? [];
+    expect(hours.map(hour => hour.day)).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
   test('another day: its summary, a few hours through it, in daylight', () => {
     const tomorrow = dayWeather(FORECAST, '2026-12-12');
     expect(tomorrow).toMatchObject({
@@ -185,6 +201,24 @@ describe('reading a forecast', () => {
       '23:00',
     ]);
     expect(dayWeather(FORECAST, '2026-12-10')?.kind).toBe('clear');
+  });
+
+  test('the reader’s today is the place’s today, whatever its calendar says', () => {
+    // Evening of the 10th for the reader; already the 11th at the place.
+    const weather = dayWeather(FORECAST, '2026-12-10', '2026-12-10');
+    expect(weather).toMatchObject({
+      date: '2026-12-10',
+      today: true,
+      now: { temperature: 11.6 },
+      high: 12.5,
+    });
+    // And the reader's tomorrow is the place's day after its today.
+    expect(dayWeather(FORECAST, '2026-12-11', '2026-12-10')).toMatchObject({
+      today: false,
+      kind: 'snow',
+    });
+    // The same calendar on both sides changes nothing.
+    expect(dayWeather(FORECAST, '2026-12-11', '2026-12-11')?.today).toBe(true);
   });
 
   test('a day the forecast does not reach has no weather', () => {

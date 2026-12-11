@@ -190,7 +190,8 @@ export class SkyScene {
     if (!ctx) return;
     const night = this.phase === 'night';
     const low = this.phase === 'dawn' || this.phase === 'dusk';
-    const x = width * (this.phase === 'dawn' ? 0.2 : 0.78);
+    // Between the temperature on the left and the hours on the right.
+    const x = width * (this.phase === 'dawn' ? 0.44 : 0.52);
     const y = height * (low ? 0.62 : 0.3);
     const radius = Math.min(height * 0.16, 22);
     const color = night

@@ -32,6 +32,8 @@ export interface WeatherHour {
   time: string;
   temperature: number;
   kind: WeatherKind;
+  /** Whether the sun is up at that hour: a clear night hour is a moon. */
+  day: boolean;
   /** Chance of rain or snow, 0–100; null when the forecast has none. */
   precipitation: number | null;
 }
@@ -76,7 +78,7 @@ export function forecastUrl(place: WeatherPlace, unit: WeatherUnit): string {
     longitude: String(coordinate(place.longitude)),
     current:
       'temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m',
-    hourly: 'temperature_2m,weather_code,precipitation_probability',
+    hourly: 'temperature_2m,weather_code,precipitation_probability,is_day',
     daily:
       'weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max',
     timezone: 'auto',
@@ -201,6 +203,7 @@ interface ForecastBody {
     temperature_2m?: (number | null)[];
     weather_code?: (number | null)[];
     precipitation_probability?: (number | null)[];
+    is_day?: (number | null)[];
   };
   daily?: {
     time?: string[];
@@ -218,16 +221,42 @@ const HOURS_SHOWN = 6;
 /** For a day that is not today: these hours of it. */
 const DAY_HOURS = new Set([8, 11, 14, 17, 20, 23]);
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY_MS;
+
+/**
+ * The place's date for a journal's date. The reader's today is the place's
+ * today, whatever the calendar says there: a journal opened in the evening
+ * shows the weather now in a place where it is already tomorrow morning,
+ * not that place's yesterday. Other days keep their distance from today.
+ */
+function placeDate(date: string, readerToday: string, placeToday: string) {
+  const days = dayNumber(date) - dayNumber(readerToday);
+  if (!placeToday || Number.isNaN(days)) return date;
+  return new Date((dayNumber(placeToday) + days) * DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+}
+
 /**
  * One day's weather out of a forecast, or null when the forecast does not
  * reach that day (a journal from last month, or one for next month).
+ * `readerToday` is the reader's own date; without it the journal's date is
+ * taken as the place's.
  */
-export function dayWeather(body: unknown, date: string): DayWeather | null {
+export function dayWeather(
+  body: unknown,
+  journalDate: string,
+  readerToday?: string
+): DayWeather | null {
   const { current, hourly, daily } = (body ?? {}) as ForecastBody;
+  const placeNow = current?.time ?? '';
+  const date = readerToday
+    ? placeDate(journalDate, readerToday, placeNow.slice(0, 10))
+    : journalDate;
   const index = daily?.time?.indexOf(date) ?? -1;
   if (!daily || index < 0) return null;
 
-  const placeNow = current?.time ?? '';
   const today = placeNow.slice(0, 10) === date;
   const hoursOfDay: WeatherHour[] = (hourly?.time ?? []).flatMap((time, i) => {
     const temperature = hourly?.temperature_2m?.[i];
@@ -237,6 +266,7 @@ export function dayWeather(body: unknown, date: string): DayWeather | null {
         time,
         temperature,
         kind: weatherKind(hourly?.weather_code?.[i]),
+        day: hourly?.is_day?.[i] !== 0,
         precipitation: hourly?.precipitation_probability?.[i] ?? null,
       },
     ];
@@ -254,7 +284,7 @@ export function dayWeather(body: unknown, date: string): DayWeather | null {
 
   const hasNow = today && current?.temperature_2m != null;
   return {
-    date,
+    date: journalDate,
     today,
     kind: weatherKind(
       hasNow ? current?.weather_code : daily.weather_code?.[index]
