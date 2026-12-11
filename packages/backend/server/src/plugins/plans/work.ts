@@ -50,7 +50,9 @@ export function stepWork(
     .map(from => rows.find(row => row.stepId === from.id)?.branch)
     .filter((branch): branch is string => !!branch);
   const writes = changesCode(role);
-  if (!writes && merge.length === 0) return null;
+  // A role that runs commands but changes nothing is held to that even
+  // with no earlier code to merge.
+  if (!writes && merge.length === 0 && !role.changesNothing) return null;
   return {
     branch: writes ? stepBranch(runId, step.id) : null,
     merge,

@@ -1975,6 +1975,8 @@ model PlanStepRun {
   feedback   String?   @db.Text
   /// The branch the step's work is on, once its run has been accepted.
   branch     String?   @db.VarChar
+  /// For a check: how many times it has sent work back.
+  rounds     Int       @default(0)
   /// The last attempt's work was rejected: the next starts its branch again.
   discard    Boolean   @default(false)
   error      String?   @db.Text

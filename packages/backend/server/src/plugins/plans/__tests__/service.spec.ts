@@ -99,6 +99,7 @@ function setup({ devices = ['laptop', 'cloud'] } = {}) {
           error: null,
           branch: null,
           discard: false,
+          rounds: 0,
           startedAt: null,
           finishedAt: null,
           ...step,
@@ -136,6 +137,7 @@ function setup({ devices = ['laptop', 'cloud'] } = {}) {
           if (!stepIds.includes(row.stepId)) continue;
           apply(row, {
             status: 'pending',
+            attempt: 0,
             jobId: null,
             error: null,
             feedback: options.feedback ?? null,
@@ -366,7 +368,8 @@ test('sent back, a step runs again with the words, and what was built on it too'
   await ends('spec');
   const now = await service.get('ws', run.id);
   t.is(now.steps.find(s => s.id === 'approve')!.status, 'waiting');
-  t.is(now.steps.find(s => s.id === 'story')!.attempt, 2);
+  // Sent back, a step counts its attempts from one again.
+  t.is(now.steps.find(s => s.id === 'story')!.attempt, 1);
 });
 
 test('stopped at the gate, nothing more runs', async t => {
@@ -698,4 +701,167 @@ test("a run's own lanes replace the plan's", async t => {
     }),
     { message: /path inside the repo/ }
   );
+});
+
+const CHECKED = `
+name: Checked
+lanes:
+  backend: [server/**]
+  frontend: [web/**]
+roles:
+  backend-builder:
+    access: full
+    writes: [backend]
+    instructions: Build the backend.
+  frontend-builder:
+    access: full
+    writes: [frontend]
+    instructions: Build the frontend.
+  verifier:
+    access: full
+    writes: none
+    instructions: Run the checks.
+steps:
+  - id: backend
+    role: backend-builder
+    needs: []
+  - id: frontend
+    role: frontend-builder
+    needs: []
+  - id: verify
+    role: verifier
+    needs: [backend, frontend]
+    retries: 1
+    check:
+      sendsBack: [backend, frontend]
+      rounds: 2
+  - id: ship
+    gate: user
+    shows: [verify]
+    options:
+      Ship: continue
+      Stop: stop
+`;
+
+const lastJob = (queued: any[], stepId: string) =>
+  [...queued].reverse().find(j => j.origin.plan.stepId === stepId);
+
+async function built(over: any = {}) {
+  const made = setup();
+  const run = await made.start({ plan: CHECKED, ...over });
+  await made.ends('backend', { changed: ['server/a.ts'] });
+  await made.ends('frontend', { changed: ['web/b.ts'] });
+  return { ...made, run };
+}
+
+test('a check that passes lets the plan go on', async t => {
+  const { run, ends, status, queued } = await built();
+  const verify = lastJob(queued, 'verify');
+  // It runs commands on both halves merged, and may change no file.
+  t.deepEqual(verify.origin.plan.work.writablePaths, []);
+  t.is(verify.origin.plan.work.branch, null);
+  t.is(verify.origin.plan.work.merge.length, 2);
+  t.regex(verify.body.instructions, /VERDICT: PASS/);
+  t.regex(
+    verify.body.instructions,
+    /- backend \(backend-builder; owns server\/\*\*\)/
+  );
+  await ends('verify', { result: 'All good.\n\nVERDICT: PASS' });
+  t.like(await status(run.id), { verify: 'done', ship: 'waiting' });
+});
+
+test('a check that fails sends each problem to the step that owns it', async t => {
+  const { run, ends, status, queued, service } = await built();
+  await ends('verify', {
+    result:
+      'Checked.\n\n## Fix: backend\n\nGET /items returns 500: server/a.ts:12 reads a null.\n\nVERDICT: FAIL',
+  });
+  // Only the backend goes round again; the frontend's work stands.
+  t.like(await status(run.id), {
+    backend: 'running',
+    frontend: 'done',
+    verify: 'pending',
+    ship: 'pending',
+  });
+  const again = lastJob(queued, 'backend');
+  t.regex(again.body.context, /The verify step checked the work/);
+  t.regex(again.body.context, /GET \/items returns 500/);
+  t.notRegex(again.body.context, /VERDICT/);
+  // It goes on from its branch, not from nothing.
+  t.false(again.origin.plan.work.fresh);
+
+  // It fixed it without a new commit being counted: its branch still stands.
+  await ends('backend');
+  const verify = lastJob(queued, 'verify');
+  t.is(verify.origin.plan.work.merge.length, 2);
+  const dto = await service.get('ws', run.id);
+  t.like(
+    dto.steps.find(s => s.id === 'verify'),
+    { rounds: 1, maxRounds: 2 }
+  );
+  await ends('verify', { result: 'VERDICT: PASS' });
+  t.like(await status(run.id), { verify: 'done', ship: 'waiting' });
+});
+
+test('out of rounds, the plan run fails with the last verdict', async t => {
+  const { run, ends, service } = await built();
+  const fail = { result: '## Fix: frontend\n\nStill broken.\n\nVERDICT: FAIL' };
+  await ends('verify', fail);
+  await ends('frontend');
+  await ends('verify', fail);
+  await ends('frontend');
+  await ends('verify', fail);
+  const dto = await service.get('ws', run.id);
+  t.is(dto.status, 'failed');
+  const verify = dto.steps.find(s => s.id === 'verify');
+  t.regex(
+    verify?.error ?? '',
+    /Still failing after 2 rounds of fixes \(frontend\)/
+  );
+  t.regex(verify?.output ?? '', /Still broken/);
+});
+
+test('a check with no verdict it can act on is asked again', async t => {
+  const { run, ends, status, queued } = await built();
+  await ends('verify', { result: 'Looks fine to me.' });
+  t.is((await status(run.id)).verify, 'running');
+  t.regex(lastJob(queued, 'verify').body.context, /has no verdict/);
+  // A fail that names nobody, with its one retry used: the run fails.
+  await ends('verify', { result: 'It is broken.\n\nVERDICT: FAIL' });
+  t.is((await status(run.id)).verify, 'failed');
+});
+
+test('a check cannot send back a step it was not given', async t => {
+  const { run, ends, status, queued } = await built();
+  await ends('verify', {
+    result: '## Fix: ship\n\nDo it again.\n\nVERDICT: FAIL',
+  });
+  t.is((await status(run.id)).verify, 'running');
+  t.regex(lastJob(queued, 'verify').body.context, /which you cannot/);
+});
+
+test('a check that changed a file is sent back, whatever its verdict', async t => {
+  const { run, ends, status, queued } = await built();
+  await ends('verify', {
+    result: 'VERDICT: PASS',
+    changed: ['server/a.ts'],
+    commits: 0,
+  });
+  t.is((await status(run.id)).verify, 'running');
+  t.regex(lastJob(queued, 'verify').body.context, /only reads the code/);
+});
+
+test('a step sent back gets its retries afresh', async t => {
+  const { start, ends, status, service } = setup();
+  const run = await start();
+  await ends('story', { result: 'no heading' });
+  await ends('story');
+  await ends('spec');
+  await service.answer('ws', run.id, 'approve', 'u1', {
+    option: 'Change the story',
+    text: 'Shorter.',
+  });
+  // Its one retry was used before the gate; sent back, it has it again.
+  await ends('story', { result: 'no heading' });
+  t.is((await status(run.id)).story, 'running');
 });
