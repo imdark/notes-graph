@@ -153,6 +153,8 @@ export interface JobDto {
   planStepId: string | null;
   /** The run this one was started from. */
   parentJobId: string | null;
+  /** For a plan step that changes code: its branch, merges and paths. */
+  work: unknown;
   /**
    * Transcript text from absolute offset `logFrom` to `logEnd`. Omitted from
    * listings, which would otherwise ship every job's transcript at once.
@@ -325,6 +327,7 @@ export function toJobDto(
     planRunId: job.planRunId ?? null,
     planStepId: job.planStepId ?? null,
     parentJobId: job.parentJobId ?? null,
+    work: job.work ?? null,
     ...(options.logFrom === undefined
       ? {}
       : { ...sliceLog(job, options.logFrom), changes: job.changes ?? null }),
@@ -757,7 +760,12 @@ export class RegistryJobService {
     origin: {
       automationId?: string | null;
       /** The plan step this job carries out: only the conductor says so. */
-      plan?: { runId: string; stepId: string; parentJobId?: string | null };
+      plan?: {
+        runId: string;
+        stepId: string;
+        parentJobId?: string | null;
+        work?: Prisma.InputJsonValue | null;
+      };
     } = {}
   ): Promise<JobDto> {
     const device = await this.models.registryDevice.get(workspaceId, deviceKey);
@@ -838,6 +846,7 @@ export class RegistryJobService {
       planRunId: origin.plan?.runId ?? null,
       planStepId: origin.plan?.stepId ?? null,
       parentJobId: origin.plan?.parentJobId ?? null,
+      work: origin.plan?.work ?? null,
     });
     // Full access is "Allow all" from the start. So is a follow-up of a run
     // that was given Allow all, when the same person asks for it: it builds

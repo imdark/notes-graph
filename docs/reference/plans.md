@@ -62,6 +62,52 @@ steps:
 
 `POST .../check` with `{plan}` says whether YAML is a plan, or what is wrong.
 
+## Code: lanes and branches
+
+Documents pass between steps as text; code passes as git branches.
+
+```yaml
+lanes:
+  backend: [packages/backend/**, tools/**]
+  frontend: [packages/frontend/**]
+roles:
+  backend-builder:
+    access: full # edits and runs commands without asking
+    writes: [backend] # ...but only files in this lane
+    instructions: Build the backend half of the spec...
+```
+
+- **Lanes** are named lists of path globs (`**` spans folders, `*` stays in
+  one). A role that `writes` lanes may change only files in them. A role
+  with more than read access and no `writes` has no limit. A repo's own
+  lanes can be sent when a run starts (`lanes` on `POST /runs`); they
+  replace the plan's lanes of the same name.
+- **Branches.** A step whose role may change code works on its own branch,
+  `plan/<run>/<step>`, started from the runner's base branch. The branches
+  of every code-changing step it waits on are merged in first, so steps
+  that wait on the same steps build at once and a later step gets all of
+  their work. A step that only reads gets the same merges and no branch.
+  The runner commits what the agent left uncommitted and pushes the branch
+  when the run ends.
+- **The limit holds twice.** The runner refuses an edit outside the lanes
+  as the agent makes it. When the run ends the conductor checks every path
+  the run changed (a rename counts at both ends); one path outside sends
+  the step back, told which, with a fresh branch, and none of that work
+  reaches a later step. A read-only step that changed a file is sent back
+  the same way.
+- A step sent back at a gate goes on from its branch. A step whose run
+  died starts its branch again: nothing checked what it left.
+- Branches that don't merge fail the step that needed them, naming the
+  branch. Lanes that don't overlap don't conflict.
+
+A step's job carries this as `work`: `{branch, merge, writablePaths,
+fresh}`. A run's listing gives each accepted step's `branch`.
+
+Known gap: the check reads the changes the runner reports, which name at
+most a few hundred paths. The cloud runner follows `work` today; wf's
+device runner does not yet, so run code-changing roles on `cloud` until it
+does.
+
 ## Running one
 
 All under `/api/plans/workspaces/:workspaceId`:

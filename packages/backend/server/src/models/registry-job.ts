@@ -86,6 +86,7 @@ export interface CreateRegistryJobInput {
   planRunId?: string | null;
   planStepId?: string | null;
   parentJobId?: string | null;
+  work?: Prisma.InputJsonValue | null;
   /** Tasks a claim already moved to in progress (carried over by a move). */
   startedTaskIds?: string[];
 }
@@ -249,6 +250,7 @@ export class RegistryJobModel extends BaseModel {
         planRunId: input.planRunId ?? null,
         planStepId: input.planStepId ?? null,
         parentJobId: input.parentJobId ?? null,
+        work: input.work ?? undefined,
         startedTaskIds: input.startedTaskIds ?? [],
         status: input.status ?? 'queued',
       },

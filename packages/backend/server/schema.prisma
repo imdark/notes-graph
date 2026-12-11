@@ -1882,6 +1882,9 @@ model RegistryJob {
   /// The job this one was started from: the plan step it follows, or the
   /// agent run that asked for it with start_agent_run.
   parentJobId    String?   @map("parent_job_id") @db.VarChar
+  /// A plan step that changes code: the branch its work goes on, the
+  /// branches merged in first, and the paths it may change (plans/work.ts).
+  work           Json?     @db.JsonB
   /// The newest checkpoint the runner uploaded (docs/MOBILE_AGENTS.md in
   /// the workflow repo): a gzipped tar of its manifest, a git bundle of the
   /// work and the provider's session, in the workspace's blob storage.
@@ -1970,6 +1973,10 @@ model PlanStepRun {
   output     String?   @db.Text
   /// What the person said when they sent the step back.
   feedback   String?   @db.Text
+  /// The branch the step's work is on, once its run has been accepted.
+  branch     String?   @db.VarChar
+  /// The last attempt's work was rejected: the next starts its branch again.
+  discard    Boolean   @default(false)
   error      String?   @db.Text
   startedAt  DateTime? @map("started_at") @db.Timestamptz(3)
   finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)

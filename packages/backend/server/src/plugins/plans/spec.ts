@@ -48,6 +48,11 @@ export interface PlanRole {
   maxCostUsd: number | null;
   /** The device its runs go to; the plan run's device unless given. */
   device: string | null;
+  /**
+   * The lanes this role may change files in, by name. Empty for a role that
+   * changes none (read access), or one the plan sets no limit on.
+   */
+  writes: string[];
 }
 
 export interface AgentStep {
@@ -89,6 +94,12 @@ export type PlanStep = AgentStep | GateStep;
 export interface Plan {
   name: string;
   description: string;
+  /**
+   * Lanes: named parts of the repo, each a list of path globs ("**" spans
+   * folders, "*" stays within one). A role that `writes` a lane may change
+   * only files in it.
+   */
+  lanes: Record<string, string[]>;
   roles: Record<string, PlanRole>;
   steps: PlanStep[];
 }
@@ -171,8 +182,91 @@ function parseRole(name: string, raw: unknown): PlanRole {
     skills: skills as string[],
     maxCostUsd: (cost as number | undefined) ?? null,
     device: text(raw.device, `${what}: device`, 200) || null,
+    writes: ids(raw.writes, `${what}: writes`),
   };
 }
+
+const MAX_GLOBS = 50;
+
+function parseLanes(raw: unknown): Record<string, string[]> {
+  if (raw === undefined || raw === null) return {};
+  if (!isObject(raw)) throw new PlanError('lanes must be a mapping');
+  const lanes: Record<string, string[]> = {};
+  for (const [name, globs] of Object.entries(raw)) {
+    const what = `Lane ${id(name, 'A lane name')}`;
+    const list = typeof globs === 'string' ? [globs] : globs;
+    if (!Array.isArray(list) || list.length === 0 || list.length > MAX_GLOBS) {
+      throw new PlanError(`${what} must list 1 to ${MAX_GLOBS} path globs`);
+    }
+    lanes[name] = list.map(glob => {
+      if (
+        typeof glob !== 'string' ||
+        !glob.trim() ||
+        glob.length > 300 ||
+        glob.startsWith('/') ||
+        glob.split('/').includes('..')
+      ) {
+        throw new PlanError(
+          `${what}: each glob is a path inside the repo, got ${JSON.stringify(glob)}`
+        );
+      }
+      return glob.trim();
+    });
+  }
+  return lanes;
+}
+
+/**
+ * A plan with the lanes a run was started with laid over its own: a repo's
+ * path lists (its .wf/lanes.yml) replace the plan's lanes of the same name.
+ */
+export function withLanes(plan: Plan, raw: unknown): Plan {
+  return { ...plan, lanes: { ...plan.lanes, ...parseLanes(raw) } };
+}
+
+/** A path glob as a pattern: "**" spans folders, "*" and "?" stay in one. */
+function globPattern(glob: string): RegExp {
+  let pattern = '';
+  for (let i = 0; i < glob.length; i++) {
+    const char = glob[i];
+    if (char === '*' && glob[i + 1] === '*') {
+      // "**/" also matches no folder at all: a/**/b is a/b too.
+      if (glob[i + 2] === '/') {
+        pattern += '(?:.*/)?';
+        i += 2;
+      } else {
+        pattern += '.*';
+        i += 1;
+      }
+    } else if (char === '*') {
+      pattern += '[^/]*';
+    } else if (char === '?') {
+      pattern += '[^/]';
+    } else {
+      pattern += /[\w/-]/.test(char) ? char : `\\${char}`;
+    }
+  }
+  return new RegExp(`^${pattern}$`);
+}
+
+/** The path globs a role may change files under; null when it has no limit. */
+export function writablePaths(
+  plan: Pick<Plan, 'lanes'>,
+  role: Pick<PlanRole, 'writes'>
+): string[] | null {
+  if (role.writes.length === 0) return null;
+  return [...new Set(role.writes.flatMap(lane => plan.lanes[lane] ?? []))];
+}
+
+/** The paths that fall under none of the globs. */
+export function outsideLane(paths: string[], globs: string[]): string[] {
+  const patterns = globs.map(globPattern);
+  return paths.filter(path => !patterns.some(pattern => pattern.test(path)));
+}
+
+/** Whether a role's runs may change the repo: they carry code to later steps. */
+export const changesCode = (role: Pick<PlanRole, 'access'>) =>
+  role.access !== 'read';
 
 function parseAction(raw: unknown, what: string): GateAction {
   const said = typeof raw === 'string' ? raw.trim() : '';
@@ -265,6 +359,23 @@ export function dependents(
     .map(step => step.id);
 }
 
+/**
+ * The steps whose code a step builds on: every step it waits on, directly
+ * or through others, whose role changes code. In the plan's order.
+ */
+export function codeFrom(
+  plan: Pick<Plan, 'steps' | 'roles'>,
+  stepId: string
+): AgentStep[] {
+  const earlier = ancestors(plan, stepId);
+  return plan.steps.filter(
+    (step): step is AgentStep =>
+      step.kind === 'agent' &&
+      earlier.includes(step.id) &&
+      changesCode(plan.roles[step.role])
+  );
+}
+
 /** The step that writes a document. */
 export function producer(
   plan: Pick<Plan, 'steps'>,
@@ -296,9 +407,23 @@ export function parsePlan(source: string): Plan {
   if (Object.keys(raw.roles).length > MAX_ROLES) {
     throw new PlanError(`A plan has at most ${MAX_ROLES} roles`);
   }
+  const lanes = parseLanes(raw.lanes);
   const roles: Record<string, PlanRole> = {};
   for (const [roleName, role] of Object.entries(raw.roles)) {
-    roles[id(roleName, 'A role name')] = parseRole(roleName, role);
+    const parsed = parseRole(id(roleName, 'A role name'), role);
+    for (const lane of parsed.writes) {
+      if (!lanes[lane]) {
+        throw new PlanError(
+          `Role ${roleName} writes the lane ${lane}, which the plan does not define`
+        );
+      }
+    }
+    if (parsed.writes.length && parsed.access === 'read') {
+      throw new PlanError(
+        `Role ${roleName} writes a lane but has read access: give it write`
+      );
+    }
+    roles[roleName] = parsed;
   }
 
   if (!Array.isArray(raw.steps) || raw.steps.length === 0) {
@@ -331,6 +456,7 @@ export function parsePlan(source: string): Plan {
   const plan: Plan = {
     name,
     description: text(raw.description, 'description', 2000),
+    lanes,
     roles,
     steps,
   };
@@ -421,6 +547,23 @@ export function stepInstructions(plan: Plan, step: AgentStep): string {
     role.instructions,
   ];
   if (step.instructions) parts.push(step.instructions);
+  if (changesCode(role)) {
+    const paths = writablePaths(plan, role);
+    const built = codeFrom(plan, step.id).map(from => from.id);
+    parts.push(
+      [
+        paths
+          ? `You may change only files under these paths: ${paths.join(', ')}. A change anywhere else is rejected and your work is thrown away, whatever the reason: if the task needs one, say so in your document instead of making it.`
+          : '',
+        built.length
+          ? `Your checkout already has the code of the steps before you (${built.join(', ')}).`
+          : '',
+        'Commit your work as you go. What you have committed when you finish is what the steps after you get; anything uncommitted is lost.',
+      ]
+        .filter(Boolean)
+        .join(' ')
+    );
+  }
   const sections = step.sections.length
     ? ` It must have these headings: ${step.sections.map(s => `"${s}"`).join(', ')}.`
     : '';

@@ -4,6 +4,7 @@ import {
   ancestors,
   dependents,
   missingSections,
+  outsideLane,
   parsePlan,
   PlanError,
   planSourceOf,
@@ -72,7 +73,9 @@ test('a plan is read with its defaults', t => {
     skills: [],
     maxCostUsd: null,
     device: null,
+    writes: [],
   });
+  t.deepEqual(plan.lanes, {});
   t.like(plan.roles.builder, {
     access: 'write',
     skills: ['tdd'],
@@ -280,4 +283,64 @@ test('a step is given the task, what it reads, and why it was sent back', t => {
     }),
     /# Sent back to you\n\nMissing headings\./
   );
+});
+
+test('lanes: a role writes only lanes the plan defines, and needs write access', t => {
+  const plan = (roles: string, lanes = 'lanes:\n  api: [src/api/**]') => `
+name: P
+${lanes}
+roles:
+${roles}
+steps:
+  - id: a
+    role: r
+`;
+  t.deepEqual(
+    parsePlan(
+      plan('  r:\n    access: write\n    writes: [api]\n    instructions: x')
+    ).roles.r.writes,
+    ['api']
+  );
+  t.throws(
+    () =>
+      parsePlan(
+        plan('  r:\n    access: write\n    writes: [web]\n    instructions: x')
+      ),
+    { message: /writes the lane web, which the plan does not define/ }
+  );
+  t.throws(
+    () => parsePlan(plan('  r:\n    writes: [api]\n    instructions: x')),
+    { message: /has read access/ }
+  );
+  t.throws(
+    () =>
+      parsePlan(plan('  r:\n    instructions: x', 'lanes:\n  api: [/etc/**]')),
+    { message: /path inside the repo/ }
+  );
+});
+
+test('outsideLane: ** spans folders, * stays in one', t => {
+  const globs = ['packages/backend/**', 'docs/*.md', 'tools/**/*.spec.ts'];
+  t.deepEqual(
+    outsideLane(
+      [
+        'packages/backend/server/src/a.ts',
+        'packages/backend.ts',
+        'docs/a.md',
+        'docs/deep/a.md',
+        'tools/x.spec.ts',
+        'tools/a/b/x.spec.ts',
+        'tools/a/x.ts',
+        'packages/backendXserver/a.ts',
+      ],
+      globs
+    ),
+    [
+      'packages/backend.ts',
+      'docs/deep/a.md',
+      'tools/a/x.ts',
+      'packages/backendXserver/a.ts',
+    ]
+  );
+  t.deepEqual(outsideLane(['a.b', 'aXb'], ['a.b']), ['aXb']);
 });

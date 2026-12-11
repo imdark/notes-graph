@@ -48,6 +48,14 @@ import { healthReading, isHealthCheck } from './health';
 import { billingDrift, modelDrift } from './model-check';
 import { restoreMoved } from './moved';
 import { Narrator } from './narrate';
+import {
+  commitLeftovers,
+  gitWith,
+  laneHooks,
+  prepareWork,
+  pushWork,
+  workOf,
+} from './plan-work';
 import { permissionPrompt, runServer, steerHooks } from './run-tools';
 import { SessionInput } from './session-input';
 import { skillsPlugin } from './skills';
@@ -365,6 +373,11 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     if (moved) cwd = moved.cwd;
     // Tools and teardown work where the agent does.
     shell.env.AGENT_CWD = cwd;
+    // A plan step's code: its own branch, the earlier steps' work merged.
+    // Before the base is taken, so the run's changes are its own alone.
+    const work = workOf(job.work);
+    const git = gitWith({ ...process.env, ...shell.env });
+    const top = work ? await prepareWork(cwd, work, git, say) : null;
     // Where the run starts from, to say later what it committed and changed:
     // for a moved run, where the first device started it.
     const base = moved?.base ?? (await gitBase(cwd));
@@ -437,7 +450,12 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       // What the person sends the run from NotesGraph while it works, no
       // more fetches from a site that keeps failing, and no stopping on
       // unchecked code once.
-      hooks: mergeHooks(steerHooks(ctx), fetchGuardHooks(), gate.hooks()),
+      hooks: mergeHooks(
+        steerHooks(ctx),
+        fetchGuardHooks(),
+        gate.hooks(),
+        work && top ? laneHooks(cwd, top, work) : {}
+      ),
       mcpServers,
       strictMcpConfig: true,
       // Nothing from the runner's own settings or CLAUDE.md files; the profile is the agent.
@@ -485,9 +503,12 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       narrator.apiKeySource
     );
     if (billing) say(`! Billing: ${billing}`);
+    if (work) await commitLeftovers(cwd, work, git, say);
     // Before teardown, which may remove the checkout.
     const changes = await collectChanges(recorder, cwd, base);
     if (narrator.result !== null) {
+      // The next step gets this work from the branch, so it has to be up.
+      if (work) await pushWork(cwd, work, git, say);
       const unverified = gate.unverified;
       if (unverified) say(`! Not verified: ${unverified}`);
       return {
