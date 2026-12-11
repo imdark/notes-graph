@@ -49,6 +49,12 @@ export interface PlanRole {
   /** The device its runs go to; the plan run's device unless given. */
   device: string | null;
   /**
+   * Devices to choose from each time one of its steps starts, by which is
+   * up and least busy: a list of keys, or 'any' for every device agents may
+   * run on. Null when `device` (or the run's device) is simply used.
+   */
+  deviceFrom: string[] | 'any' | null;
+  /**
    * The lanes this role may change files in, by name. Empty for a role that
    * changes none (read access), or one the plan sets no limit on.
    */
@@ -77,6 +83,12 @@ export interface AgentStep {
   retries: number;
   /** Set on a step that judges the work before it: see StepCheck. */
   check: StepCheck | null;
+  /**
+   * The document whose "Work split" section says how much work this step
+   * has: none (it does not run), one piece, or several, each its own agent.
+   * See allocate.ts.
+   */
+  split: string | null;
 }
 
 /**
@@ -200,10 +212,27 @@ function parseRole(name: string, raw: unknown): PlanRole {
     access: oneOf(raw.access, PLAN_ACCESS, 'read', `${what}: access`),
     skills: skills as string[],
     maxCostUsd: (cost as number | undefined) ?? null,
-    device: text(raw.device, `${what}: device`, 200) || null,
+    ...parseDevice(raw.device, what),
     writes: raw.writes === 'none' ? [] : ids(raw.writes, `${what}: writes`),
     changesNothing: raw.writes === 'none',
   };
+}
+
+function parseDevice(
+  raw: unknown,
+  what: string
+): Pick<PlanRole, 'device' | 'deviceFrom'> {
+  if (Array.isArray(raw)) {
+    const keys = raw.map(key => text(key, `${what}: device`, 200));
+    if (keys.length === 0 || keys.some(key => !key)) {
+      throw new PlanError(`${what}: device lists the devices to choose from`);
+    }
+    return { device: null, deviceFrom: [...new Set(keys)] };
+  }
+  const device = text(raw, `${what}: device`, 200) || null;
+  return device === 'auto'
+    ? { device: null, deviceFrom: 'any' }
+    : { device, deviceFrom: null };
 }
 
 const MAX_GLOBS = 50;
@@ -353,6 +382,7 @@ function parseStep(raw: unknown, index: number, before: string[]): PlanStep {
     instructions: text(raw.instructions, `${what}: instructions`),
     retries: retries as number,
     check: parseCheck(raw.check, what),
+    split: raw.split === undefined ? null : id(raw.split, `${what}: split`),
   };
 }
 
@@ -533,6 +563,19 @@ export function parsePlan(source: string): Plan {
           `Steps ${twin.id} and ${step.id} both write the document ${step.produces}`
         );
       }
+      if (step.split) {
+        const from = producer(plan, step.split);
+        if (!from || !earlier.includes(from.id)) {
+          throw new PlanError(
+            `Step ${step.id} is split by the document ${step.split}, which no step it waits on writes`
+          );
+        }
+        if (from.split) {
+          throw new PlanError(
+            `Step ${step.id} is split by the document of ${from.id}, which is split itself: a step that splits the work runs once`
+          );
+        }
+      }
       for (const back of step.check?.sendsBack ?? []) {
         const target = steps.find(s => s.id === back);
         if (!target || target.kind !== 'agent' || !earlier.includes(back)) {
@@ -594,7 +637,12 @@ export function missingSections(
 }
 
 /** What an agent step's run is told to do: its role, then this step. */
-export function stepInstructions(plan: Plan, step: AgentStep): string {
+export function stepInstructions(
+  plan: Plan,
+  step: AgentStep,
+  /** More the conductor has to say (how to split the work). */
+  extra?: string | null
+): string {
   const role = plan.roles[step.role];
   const parts = [
     `You are the ${role.name} in the plan "${plan.name}", one of several agents working the same task. Each has its own part; do yours and no one else's.`,
@@ -624,6 +672,7 @@ export function stepInstructions(plan: Plan, step: AgentStep): string {
     );
   }
   if (step.check) parts.push(checkInstructions(plan, step.check));
+  if (extra) parts.push(extra);
   const sections = step.sections.length
     ? ` It must have these headings: ${step.sections.map(s => `"${s}"`).join(', ')}.`
     : '';

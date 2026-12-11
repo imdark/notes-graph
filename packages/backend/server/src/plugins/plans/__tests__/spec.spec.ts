@@ -76,6 +76,7 @@ test('a plan is read with its defaults', t => {
     device: null,
     writes: [],
     changesNothing: false,
+    deviceFrom: null,
   });
   t.deepEqual(plan.lanes, {});
   t.like(plan.roles.builder, {

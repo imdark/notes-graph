@@ -125,6 +125,38 @@ export class PlanRunModel extends BaseModel {
     });
   }
 
+  /** Steps a plan gained while it ran: pieces of a step that was split. */
+  async addSteps(
+    planRunId: string,
+    steps: { stepId: string; kind: string; role: string | null }[]
+  ) {
+    if (steps.length === 0) return;
+    await this.db.planStepRun.createMany({
+      data: steps.map(step => ({ ...step, planRunId })),
+      skipDuplicates: true,
+    });
+  }
+
+  /** Steps a plan no longer has: a split step, or pieces of a split undone. */
+  async removeSteps(planRunId: string, stepIds: string[]) {
+    if (stepIds.length === 0) return;
+    await this.db.planStepRun.deleteMany({
+      where: { planRunId, stepId: { in: stepIds } },
+    });
+  }
+
+  /** Runs queued or going on each device of a workspace, by device key. */
+  async deviceLoads(workspaceId: string): Promise<Record<string, number>> {
+    const groups = await this.db.registryJob.groupBy({
+      by: ['deviceKey'],
+      where: { workspaceId, status: { in: ['queued', 'running'] } },
+      _count: { _all: true },
+    });
+    return Object.fromEntries(
+      groups.map(group => [group.deviceKey, group._count._all])
+    );
+  }
+
   /** The step a job carries out, when that job is its latest attempt. */
   async findStepByJob(
     jobId: string

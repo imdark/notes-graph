@@ -5,6 +5,7 @@ import { ActionForbidden, BadRequest, NotFound, OnEvent } from '../../base';
 import { DocReader, DocWriter } from '../../core/doc';
 import { Models, type PlanRunWithSteps } from '../../models';
 import { AgentPushService, RegistryJobService } from '../registry';
+import { allocate, splitInstructions, splitProblem } from './allocate';
 import {
   type AgentStep,
   checkFeedback,
@@ -14,6 +15,7 @@ import {
   parsePlan,
   type Plan,
   PlanError,
+  type PlanRole,
   planSourceOf,
   producer,
   readVerdict,
@@ -74,10 +76,35 @@ export interface PlanRunDto {
   createdAt: number | null;
   finishedAt: number | null;
   steps: PlanStepDto[];
+  /** Steps of the plan that had no work to do and did not run. */
+  skipped: string[];
+}
+
+/** A device heard from this recently has a runner listening. */
+const RUNNER_ALIVE_MS = 3 * 60_000;
+
+/**
+ * The plan as it stands for a run: the plan it was started with, with each
+ * split step whose work split has been accepted replaced by its pieces.
+ */
+export function planNow(run: {
+  spec: unknown;
+  steps: { stepId: string; status: string; output: string | null }[];
+}) {
+  const written = run.spec as Plan;
+  const documents: Record<string, string> = {};
+  for (const step of written.steps) {
+    if (step.kind !== 'agent') continue;
+    const row = run.steps.find(other => other.stepId === step.id);
+    if (row?.status === 'done' && row.output !== null) {
+      documents[step.produces] = row.output;
+    }
+  }
+  return allocate(written, documents);
 }
 
 export function toPlanRunDto(run: PlanRunWithSteps): PlanRunDto {
-  const plan = run.spec as unknown as Plan;
+  const { plan, skipped } = planNow(run);
   const rows = new Map(run.steps.map(row => [row.stepId, row]));
   return {
     id: run.id,
@@ -120,6 +147,7 @@ export function toPlanRunDto(run: PlanRunWithSteps): PlanRunDto {
         finishedAt: seconds(row?.finishedAt ?? null),
       };
     }),
+    skipped,
   };
 }
 
@@ -222,6 +250,9 @@ export class PlanService {
     const devices = new Set([deviceKey]);
     for (const role of Object.values(plan.roles)) {
       if (role.device) devices.add(role.device);
+      if (Array.isArray(role.deviceFrom)) {
+        for (const key of role.deviceFrom) devices.add(key);
+      }
     }
     for (const key of devices) {
       const device = await this.models.registryDevice.get(workspaceId, key);
@@ -286,7 +317,8 @@ export class PlanService {
     for (let pass = 0; pass < 50; pass++) {
       const run = await this.models.planRun.get(workspaceId, runId);
       if (!run || !ACTIVE.includes(run.status)) return;
-      const plan = run.spec as unknown as Plan;
+      const { plan } = planNow(run);
+      if (await this.matchSteps(run, plan)) continue;
       const rows = new Map(run.steps.map(row => [row.stepId, row]));
       const status: Record<string, StepStatus> = {};
       for (const row of run.steps)
@@ -328,6 +360,87 @@ export class PlanService {
     this.logger.error(`plan run ${runId} kept moving after 50 passes`);
   }
 
+  /**
+   * Make the run's stored steps those of the plan as it now stands: a split
+   * that was accepted adds its pieces, one that was sent back takes them
+   * away again. True when something changed.
+   */
+  private async matchSteps(
+    run: PlanRunWithSteps,
+    plan: Plan
+  ): Promise<boolean> {
+    const have = new Set(run.steps.map(row => row.stepId));
+    const want = new Set(plan.steps.map(step => step.id));
+    const gained = plan.steps.filter(step => !have.has(step.id));
+    const lost = run.steps.filter(row => !want.has(row.stepId));
+    if (gained.length === 0 && lost.length === 0) return false;
+    for (const row of lost) {
+      if (row.status !== 'running' || !row.jobId) continue;
+      // Its step is gone from under it.
+      await this.jobs
+        .cancel(run.workspaceId, row.jobId)
+        .catch(err =>
+          this.logger.warn(`couldn't cancel job ${row.jobId}: ${err}`)
+        );
+    }
+    await this.models.planRun.removeSteps(
+      run.id,
+      lost.map(row => row.stepId)
+    );
+    await this.models.planRun.addSteps(
+      run.id,
+      gained.map(step => ({
+        stepId: step.id,
+        kind: step.kind,
+        role: step.kind === 'agent' ? step.role : null,
+      }))
+    );
+    this.logger.log(
+      `plan run ${run.id}: steps now ${plan.steps.map(s => s.id).join(', ')}`
+    );
+    return true;
+  }
+
+  /**
+   * Where a role's next run goes. A role that names devices to choose from
+   * gets one with a runner listening, the least busy for what it can take;
+   * with none listening, the run's own device, where the job waits.
+   */
+  private async deviceFor(
+    run: PlanRunWithSteps,
+    role: PlanRole
+  ): Promise<string> {
+    if (!role.deviceFrom) return role.device ?? run.deviceKey;
+    try {
+      const all = await this.models.registryDevice.list(run.workspaceId, {
+        agentTarget: true,
+      });
+      const named = role.deviceFrom;
+      const candidates =
+        named === 'any'
+          ? // Not a device only admins may use, unless the plan names it.
+            all.filter(device => !device.adminOnly)
+          : named.flatMap(key => all.filter(device => device.key === key));
+      const now = Date.now();
+      const alive = candidates.filter(
+        device =>
+          device.runnerSeenAt &&
+          now - device.runnerSeenAt.getTime() < RUNNER_ALIVE_MS
+      );
+      if (alive.length === 0) return run.deviceKey;
+      const loads = await this.models.planRun.deviceLoads(run.workspaceId);
+      const busy = (device: (typeof alive)[number]) =>
+        (loads[device.key] ?? 0) / Math.max(1, device.maxJobs ?? 1);
+      // The first of the least busy: the order the plan gave, else by key.
+      return alive.reduce((best, device) =>
+        busy(device) < busy(best) ? device : best
+      ).key;
+    } catch (err) {
+      this.logger.warn(`plan run ${run.id}: couldn't choose a device: ${err}`);
+      return run.deviceKey;
+    }
+  }
+
   /** Queue an agent step's job. False when another caller took the step. */
   private async startAgent(
     run: PlanRunWithSteps,
@@ -361,12 +474,16 @@ export class PlanService {
       const job = await this.jobs.enqueue(
         run.workspaceId,
         run.createdBy,
-        role.device ?? run.deviceKey,
+        await this.deviceFor(run, role),
         {
           agentId: `plan:${plan.name}:${role.name}`,
           agentName: `${plan.name}: ${role.name}`,
           title: `${role.name}: ${run.goal.split('\n')[0]}`.slice(0, 200),
-          instructions: stepInstructions(plan, step),
+          instructions: stepInstructions(
+            plan,
+            step,
+            splitInstructions(plan, step)
+          ),
           context: stepContext(step, {
             goal: run.goal,
             documents,
@@ -421,7 +538,7 @@ export class PlanService {
       finishedAt: null,
     });
     if (!took) return false;
-    const plan = run.spec as unknown as Plan;
+    const { plan } = planNow(run);
     await this.showInNote(
       run,
       step.shows.map(name => ({
@@ -521,7 +638,9 @@ export class PlanService {
     if (!row || row.status !== 'running') return;
     const run = row.planRun;
     if (!ACTIVE.includes(run.status)) return;
-    const plan = run.spec as unknown as Plan;
+    const stored = await this.models.planRun.get(run.workspaceId, run.id);
+    if (!stored) return;
+    const { plan } = planNow(stored);
     const step = plan.steps.find(s => s.id === row.stepId);
     if (!step || step.kind !== 'agent') return;
 
@@ -576,6 +695,9 @@ export class PlanService {
         problem = `The document "${step.produces}" is missing these headings: ${missing.map(s => `"${s}"`).join(', ')}. Write it again in full, with all of them.`;
       }
     }
+
+    // A document that splits the work has to say so in a form to follow.
+    if (!problem) problem = splitProblem(plan, step, document);
 
     // A check that failed the work sends it back instead of finishing.
     const verdict =
@@ -701,7 +823,7 @@ export class PlanService {
     if (!ACTIVE.includes(run.status)) {
       throw new BadRequest(`This run is ${run.status}`);
     }
-    const plan = run.spec as unknown as Plan;
+    const { plan } = planNow(run);
     const step = plan.steps.find(s => s.id === stepId);
     const row = run.steps.find(r => r.stepId === stepId);
     if (!step || step.kind !== 'gate' || !row) {

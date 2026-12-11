@@ -19,6 +19,10 @@ export interface PlanTemplate {
  * and a validator walks the story's criteria; either sends a problem back
  * to the builder who owns the file. The person decides whether it ships.
  *
+ * How many builders run is the planner's call, made in the spec's work
+ * split: a half with nothing to build does not run, and a half with pieces
+ * that touch different files gets an agent for each.
+ *
  * The lanes are this repo's. Another repo sends its own when it starts a
  * run (`lanes`, from its .wf/lanes.yml).
  */
@@ -164,7 +168,7 @@ steps:
       - API contract
       - File changes
       - Test plan
-      - Parallel split
+      - Work split
     instructions: |
       Write, under these headings:
       ## Data model
@@ -178,9 +182,10 @@ steps:
       Every file to add or change, each tagged backend, frontend or e2e.
       ## Test plan
       Each AC mapped to the unit tests and the end-to-end test that prove it.
-      ## Parallel split
-      What backend and frontend do at once, and anything frontend needs that
-      exists only after backend.
+      ## Work split
+      Who builds what. The builders work at once and do not see each other's
+      code, so say for each what it builds and what it may assume of the
+      other from the API contract alone.
 
   - id: approve
     gate: user
@@ -194,6 +199,7 @@ steps:
 
   - id: build-backend
     role: backend-builder
+    split: spec
     needs: [approve]
     reads: [story, spec]
     produces: backend-report
@@ -213,6 +219,7 @@ steps:
 
   - id: build-frontend
     role: frontend-builder
+    split: spec
     needs: [approve]
     reads: [story, spec]
     produces: frontend-report

@@ -45,7 +45,19 @@ steps:
     reads: [spec]
 `;
 
-function setup({ devices = ['laptop', 'cloud'] } = {}) {
+function setup({
+  devices = ['laptop', 'cloud'],
+  /** For choosing a device: each one's runner, limit and load. */
+  fleet = {} as Record<
+    string,
+    {
+      seenSecondsAgo?: number;
+      maxJobs?: number;
+      load?: number;
+      adminOnly?: boolean;
+    }
+  >,
+} = {}) {
   const runs: any[] = [];
   const queued: any[] = [];
   const cancelled: string[] = [];
@@ -69,6 +81,17 @@ function setup({ devices = ['laptop', 'cloud'] } = {}) {
     registryDevice: {
       get: async (_: string, key: string) =>
         devices.includes(key) ? { key, agentTarget: true } : null,
+      list: async () =>
+        [...devices].sort().map(key => ({
+          key,
+          agentTarget: true,
+          adminOnly: !!fleet[key]?.adminOnly,
+          maxJobs: fleet[key]?.maxJobs ?? null,
+          runnerSeenAt:
+            fleet[key]?.seenSecondsAgo === undefined
+              ? null
+              : new Date(Date.now() - fleet[key].seenSecondsAgo * 1000),
+        })),
     },
     registryJob: {
       get: async (_: string, id: string) => ({
@@ -145,6 +168,35 @@ function setup({ devices = ['laptop', 'cloud'] } = {}) {
           });
         }
       },
+      addSteps: async (planRunId: string, steps: any[]) => {
+        const run = runs.find(r => r.id === planRunId);
+        for (const step of steps) {
+          run.steps.push({
+            id: `row${++ids}`,
+            planRunId,
+            status: 'pending',
+            attempt: 0,
+            jobId: null,
+            output: null,
+            feedback: null,
+            error: null,
+            branch: null,
+            discard: false,
+            rounds: 0,
+            startedAt: null,
+            finishedAt: null,
+            ...step,
+          });
+        }
+      },
+      removeSteps: async (planRunId: string, stepIds: string[]) => {
+        const run = runs.find(r => r.id === planRunId);
+        run.steps = run.steps.filter((s: any) => !stepIds.includes(s.stepId));
+      },
+      deviceLoads: async () =>
+        Object.fromEntries(
+          Object.entries(fleet).map(([key, device]) => [key, device.load ?? 0])
+        ),
       findStepByJob: async (jobId: string) => {
         for (const run of runs) {
           const row = run.steps.find((s: any) => s.jobId === jobId);
@@ -864,4 +916,213 @@ test('a step sent back gets its retries afresh', async t => {
   // Its one retry was used before the gate; sent back, it has it again.
   await ends('story', { result: 'no heading' });
   t.is((await status(run.id)).story, 'running');
+});
+
+const SPLIT = `
+name: Split
+lanes:
+  backend: [server/**]
+  frontend: [web/**]
+roles:
+  planner:
+    instructions: Plan.
+  backend-builder:
+    access: full
+    writes: [backend]
+    instructions: Build the backend.
+  frontend-builder:
+    access: full
+    writes: [frontend]
+    instructions: Build the frontend.
+  verifier:
+    access: full
+    writes: none
+    instructions: Check.
+steps:
+  - id: spec
+    role: planner
+    retries: 1
+  - id: approve
+    gate: user
+    shows: [spec]
+    options:
+      Approve: continue
+      Change the spec: redo spec
+      Stop: stop
+  - id: backend
+    role: backend-builder
+    split: spec
+    needs: [approve]
+    reads: [spec]
+  - id: frontend
+    role: frontend-builder
+    split: spec
+    needs: [approve]
+    reads: [spec]
+  - id: verify
+    role: verifier
+    needs: [backend, frontend]
+    check:
+      sendsBack: [backend, frontend]
+`;
+
+const specDoc = (lines: string) => `The spec.\n\n## Work split\n${lines}`;
+const stepIds = async (service: any, runId: string) =>
+  (await service.get('ws', runId)).steps.map((s: any) => s.id);
+
+test('the planner is told to split the work, and asked again when it does not', async t => {
+  const { start, queued, ends, status } = setup();
+  const run = await start({ plan: SPLIT });
+  t.regex(queued[0].body.instructions, /section headed "Work split"/);
+  await ends('spec', { result: 'A spec with no split.' });
+  t.is((await status(run.id)).spec, 'running');
+  t.regex(queued[1].body.context, /no work split/);
+});
+
+test('a part with no work does not run; one with two pieces gets two agents', async t => {
+  const { start, queued, ends, status, service } = setup();
+  const run = await start({ plan: SPLIT });
+  await ends('spec', {
+    result: specDoc(
+      '- backend: The table\n- backend: The job\n- frontend: none'
+    ),
+  });
+  t.deepEqual(await stepIds(service, run.id), [
+    'spec',
+    'approve',
+    'backend-1',
+    'backend-2',
+    'verify',
+  ]);
+  t.deepEqual((await service.get('ws', run.id)).skipped, ['frontend']);
+  await service.answer('ws', run.id, 'approve', 'u1', { option: 'Approve' });
+  // Both pieces start together, each on its own branch, told its piece.
+  const pieces = queued.slice(-2);
+  t.deepEqual(
+    pieces.map(j => j.origin.plan.stepId),
+    ['backend-1', 'backend-2']
+  );
+  t.regex(pieces[0].body.instructions, /part 1 of 2/);
+  t.regex(pieces[0].body.instructions, /The table/);
+  t.regex(pieces[1].origin.plan.work.branch, /\/backend-2$/);
+  await ends('backend-1', { changed: ['server/table.ts'] });
+  t.is((await status(run.id)).verify, 'pending');
+  await ends('backend-2', { changed: ['server/job.ts'] });
+  const verify = queued.at(-1);
+  t.is(verify.origin.plan.stepId, 'verify');
+  t.is(verify.origin.plan.work.merge.length, 2);
+  t.regex(verify.body.instructions, /- backend-1 \(backend-builder/);
+  await ends('verify', { result: 'VERDICT: PASS' });
+  t.is((await service.get('ws', run.id)).status, 'done');
+});
+
+test('a spec sent back is split again from what it says now', async t => {
+  const { start, ends, service, cancelled } = setup();
+  const run = await start({ plan: SPLIT });
+  await ends('spec', {
+    result: specDoc(
+      '- backend: The table\n- backend: The job\n- frontend: The screen'
+    ),
+  });
+  t.true((await stepIds(service, run.id)).includes('backend-2'));
+  await service.answer('ws', run.id, 'approve', 'u1', {
+    option: 'Change the spec',
+    text: 'One backend piece is enough.',
+  });
+  // While it is rewritten the plan is the plan as written again.
+  t.deepEqual(await stepIds(service, run.id), [
+    'spec',
+    'approve',
+    'backend',
+    'frontend',
+    'verify',
+  ]);
+  await ends('spec', {
+    result: specDoc('- backend: All of it\n- frontend: none'),
+  });
+  t.deepEqual(await stepIds(service, run.id), [
+    'spec',
+    'approve',
+    'backend',
+    'verify',
+  ]);
+  t.deepEqual(cancelled, []);
+});
+
+test('a role that may choose its device gets one that is up and least busy', async t => {
+  const plan = (device: string) => `
+name: Pick
+roles:
+  worker:
+    device: ${device}
+    instructions: Work.
+steps:
+  - id: work
+    role: worker
+`;
+  const pick = async (
+    device: string,
+    fleet: any,
+    devices = ['cloud', 'desk', 'laptop']
+  ) => {
+    const made = setup({ devices, fleet });
+    await made.start({ plan: plan(device) });
+    return made.queued[0].deviceKey;
+  };
+  // Up beats down; among those up, the least busy for what it can take.
+  t.is(
+    await pick('auto', {
+      cloud: { seenSecondsAgo: 5, load: 3, maxJobs: 4 },
+      desk: { seenSecondsAgo: 5, load: 1 },
+    }),
+    'cloud'
+  );
+  t.is(
+    await pick('auto', {
+      cloud: { seenSecondsAgo: 5, load: 2 },
+      desk: { seenSecondsAgo: 5, load: 1 },
+    }),
+    'desk'
+  );
+  t.is(
+    await pick('auto', {
+      cloud: { seenSecondsAgo: 900 },
+      desk: { seenSecondsAgo: 5, load: 9 },
+    }),
+    'desk'
+  );
+  // Nobody listening: the run's own device, where the job waits.
+  t.is(await pick('auto', { cloud: { seenSecondsAgo: 900 } }), 'laptop');
+  // Only the devices it names; an admin-only one only when named.
+  t.is(
+    await pick('[desk, cloud]', {
+      cloud: { seenSecondsAgo: 5 },
+      desk: { seenSecondsAgo: 5 },
+      laptop: { seenSecondsAgo: 5 },
+    }),
+    'desk'
+  );
+  t.is(
+    await pick('auto', {
+      cloud: { seenSecondsAgo: 5, adminOnly: true },
+      desk: { seenSecondsAgo: 5, load: 5 },
+    }),
+    'desk'
+  );
+  t.is(
+    await pick('[cloud]', { cloud: { seenSecondsAgo: 5, adminOnly: true } }),
+    'cloud'
+  );
+});
+
+test('a device a role may choose has to be one agents may run on', async t => {
+  const { service } = setup();
+  await t.throwsAsync(
+    service.start('ws', 'u1', {
+      plan: 'name: P\nroles:\n  r:\n    device: [cloud, gone]\n    instructions: x\nsteps:\n  - id: a\n    role: r\n',
+      goal: 'x',
+      deviceKey: 'laptop',
+    }),
+    { message: /Device 'gone'/ }
+  );
 });
