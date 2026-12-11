@@ -115,9 +115,16 @@ export const monitorFailure = (monitor: Monitor): HealthFailure => ({
 export const FixItButton = ({
   failure,
   label = 'Fix it',
+  prepare,
 }: {
   failure: HealthFailure;
   label?: string;
+  /**
+   * Read on the click, the failure with what is too much to load for every
+   * row (a run's log, an automation's code). Its title must be `failure`'s,
+   * so it is the same fix.
+   */
+  prepare?: () => Promise<HealthFailure>;
 }) => {
   const fixTask = useService(FixTaskService);
   const runsStore = useService(AgentRunsStore);
@@ -150,8 +157,9 @@ export const FixItButton = ({
 
   const fix = useCallback(() => {
     setBusy(true);
-    fixTask
-      .fix(failure)
+    (prepare ? prepare() : Promise.resolve(failure))
+      // Whatever it read, it stays this row's fix.
+      .then(full => fixTask.fix({ ...full, title: failure.title }))
       .then(({ docId, blockId, runId }) => {
         if (runId) {
           setOpen(true);
@@ -178,7 +186,7 @@ export const FixItButton = ({
         })
       )
       .finally(() => setBusy(false));
-  }, [failure, fixTask, openTodo]);
+  }, [failure, fixTask, openTodo, prepare]);
 
   return (
     // Rows it sits in open on click, and React events bubble out of the
