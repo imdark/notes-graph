@@ -8,6 +8,7 @@ import {
   parsePlan,
   PlanError,
   planSourceOf,
+  readVerdict,
   readySteps,
   stepContext,
   stepInstructions,
@@ -74,6 +75,7 @@ test('a plan is read with its defaults', t => {
     maxCostUsd: null,
     device: null,
     writes: [],
+    changesNothing: false,
   });
   t.deepEqual(plan.lanes, {});
   t.like(plan.roles.builder, {
@@ -343,4 +345,121 @@ test('outsideLane: ** spans folders, * stays in one', t => {
     ]
   );
   t.deepEqual(outsideLane(['a.b', 'aXb'], ['a.b']), ['aXb']);
+});
+
+const CHECK_PLAN = (check: string, role = 'access: full\n    writes: none') => `
+name: P
+roles:
+  builder:
+    access: full
+    instructions: Build.
+  checker:
+    ${role}
+    instructions: Check.
+steps:
+  - id: build
+    role: builder
+  - id: verify
+    role: checker
+${check}
+  - id: after
+    role: builder
+`;
+
+test('a check names agent steps it waits on, and a role may change nothing', t => {
+  const plan = parsePlan(
+    CHECK_PLAN('    check:\n      sendsBack: [build]\n      rounds: 4')
+  );
+  const verify = plan.steps[1];
+  t.deepEqual(verify.kind === 'agent' && verify.check, {
+    sendsBack: ['build'],
+    rounds: 4,
+  });
+  t.like(plan.roles.checker, { changesNothing: true, writes: [] });
+  t.is(plan.steps[0].kind === 'agent' && plan.steps[0].check, null);
+  // Two rounds unless it says.
+  t.like(
+    (
+      parsePlan(CHECK_PLAN('    check:\n      sends_back: build'))
+        .steps[1] as any
+    ).check,
+    { rounds: 2 }
+  );
+  t.throws(
+    () => parsePlan(CHECK_PLAN('    check:\n      sendsBack: [after]')),
+    {
+      message: /may send back after, which is not an agent's step it waits on/,
+    }
+  );
+  t.throws(() => parsePlan(CHECK_PLAN('    check: {}')), {
+    message: /names the steps it may send back/,
+  });
+  t.throws(
+    () =>
+      parsePlan(
+        CHECK_PLAN('    check:\n      sendsBack: [build]\n      rounds: 0')
+      ),
+    { message: /rounds must be/ }
+  );
+});
+
+test('readVerdict: pass, fail with fixes, and what it cannot act on', t => {
+  const check = { sendsBack: ['build-backend', 'build-frontend'], rounds: 2 };
+  t.deepEqual(readVerdict('Fine.\n\nVERDICT: PASS', check), { pass: true });
+  t.deepEqual(readVerdict('Fine.\n\n**Verdict: pass**', check), { pass: true });
+  t.deepEqual(
+    readVerdict(
+      [
+        '## Checks run',
+        'tsc: 2 errors',
+        '## Fix: build-backend',
+        'server/a.ts:3 does not compile.',
+        '',
+        'Expected a string.',
+        '### Fix: `build-frontend`',
+        'The list is empty.',
+        '## Notes',
+        'Not part of a fix.',
+        'VERDICT: FAIL',
+      ].join('\n'),
+      check
+    ),
+    {
+      pass: false,
+      fixes: {
+        'build-backend':
+          'server/a.ts:3 does not compile.\n\nExpected a string.',
+        'build-frontend': 'The list is empty.',
+      },
+    }
+  );
+  // The last verdict line is the verdict.
+  t.like(
+    readVerdict(
+      'VERDICT: PASS\n## Fix: build-backend\nx\nVERDICT: FAIL',
+      check
+    ),
+    {
+      pass: false,
+    }
+  );
+  t.regex((readVerdict('No idea.', check) as any).problem, /no verdict/);
+  t.regex(
+    (readVerdict('VERDICT: FAIL', check) as any).problem,
+    /no step is told/
+  );
+  t.regex(
+    (readVerdict('## Fix: build-backend\n\nVERDICT: FAIL', check) as any)
+      .problem,
+    /no step is told/
+  );
+  t.regex(
+    (readVerdict('## Fix: research\nx\nVERDICT: FAIL', check) as any).problem,
+    /research, which you cannot/
+  );
+  t.regex(
+    (readVerdict('## Fix: build-backend\nx\nVERDICT: PASS', check) as any)
+      .problem,
+    /PASS but/
+  );
 });

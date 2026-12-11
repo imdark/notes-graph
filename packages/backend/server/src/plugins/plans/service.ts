@@ -7,6 +7,7 @@ import { Models, type PlanRunWithSteps } from '../../models';
 import { AgentPushService, RegistryJobService } from '../registry';
 import {
   type AgentStep,
+  checkFeedback,
   dependents,
   type GateStep,
   missingSections,
@@ -15,6 +16,7 @@ import {
   PlanError,
   planSourceOf,
   producer,
+  readVerdict,
   readySteps,
   stepContext,
   stepInstructions,
@@ -45,6 +47,9 @@ export interface PlanStepDto {
   /** An agent step's document; a gate's answer. */
   output: string | null;
   error: string | null;
+  /** For a check: how many times it has sent work back, and may. */
+  rounds?: number;
+  maxRounds?: number;
   /** The branch an accepted step's code is on. */
   branch: string | null;
   /** For a gate: what it asks, its options and the documents to read. */
@@ -101,6 +106,9 @@ export function toPlanRunDto(run: PlanRunWithSteps): PlanRunDto {
         output: row?.output ? row.output.slice(0, MAX_SHOWN) : null,
         error: row?.error ?? null,
         branch: row?.branch ?? null,
+        ...(step.kind === 'agent' && step.check
+          ? { rounds: row?.rounds ?? 0, maxRounds: step.check.rounds }
+          : {}),
         ...(step.kind === 'gate'
           ? {
               question: step.question,
@@ -550,7 +558,12 @@ export class PlanService {
     const work = (job?.work ?? null) as StepWork | null;
     const done = workDone(job?.changes);
     const rejected = work ? workProblem(work, done) : null;
-    const branch = work?.branch && done.commits > 0 ? work.branch : null;
+    // Its branch has work when this run committed some, or went on from a
+    // branch that already had.
+    const branch =
+      work?.branch && (done.commits > 0 || (!work.fresh && row.branch))
+        ? work.branch
+        : null;
     if (rejected) {
       problem = rejected;
     } else if (event.status !== 'done') {
@@ -562,6 +575,23 @@ export class PlanService {
       if (missing.length) {
         problem = `The document "${step.produces}" is missing these headings: ${missing.map(s => `"${s}"`).join(', ')}. Write it again in full, with all of them.`;
       }
+    }
+
+    // A check that failed the work sends it back instead of finishing.
+    const verdict =
+      !problem && step.check ? readVerdict(document, step.check) : null;
+    if (verdict && 'problem' in verdict) problem = verdict.problem;
+    if (verdict && 'pass' in verdict && !verdict.pass) {
+      await this.sendBackFromCheck(
+        run,
+        plan,
+        step,
+        row,
+        document,
+        verdict.fixes
+      );
+      await this.advance(run.workspaceId, run.id);
+      return;
     }
 
     if (!problem) {
@@ -592,6 +622,65 @@ export class PlanService {
       });
     }
     await this.advance(run.workspaceId, run.id);
+  }
+
+  /**
+   * A check failed the work: each step it names goes round again with what
+   * the check said, and everything built on those steps (the check too)
+   * runs again after. Out of rounds, the plan run fails with the verdict.
+   */
+  private async sendBackFromCheck(
+    run: { id: string; workspaceId: string },
+    plan: Plan,
+    step: AgentStep,
+    row: PlanStepRun,
+    document: string,
+    fixes: Record<string, string>
+  ): Promise<void> {
+    const check = step.check;
+    if (!check) return;
+    const targets = Object.keys(fixes);
+    if (row.rounds >= check.rounds) {
+      await this.models.planRun.moveStep(row.id, 'running', {
+        status: 'failed',
+        output: document,
+        error: `Still failing after ${check.rounds} round${check.rounds === 1 ? '' : 's'} of fixes (${targets.join(', ')}). Its last verdict is its document.`,
+        finishedAt: new Date(),
+      });
+      return;
+    }
+    // Only this caller sends back: a second report of the same job is late.
+    const took = await this.models.planRun.moveStep(row.id, 'running', {
+      status: 'pending',
+      rounds: { increment: 1 },
+    });
+    if (!took) return;
+    this.logger.log(
+      `plan run ${run.id}: check ${step.id} sent back ${targets.join(', ')}`
+    );
+    const after = new Set(targets.flatMap(target => dependents(plan, target)));
+    for (const target of targets) after.delete(target);
+    // A step built on what is being fixed may still be going: it is working
+    // from code that is about to change.
+    const whole = await this.models.planRun.get(run.workspaceId, run.id);
+    for (const other of whole?.steps ?? []) {
+      if (
+        other.jobId &&
+        other.status === 'running' &&
+        (after.has(other.stepId) || targets.includes(other.stepId))
+      ) {
+        await this.jobs.cancel(run.workspaceId, other.jobId).catch(() => {});
+      }
+    }
+    await this.models.planRun.resetSteps(run.id, [...after], {
+      keepOutput: false,
+    });
+    for (const target of targets) {
+      await this.models.planRun.resetSteps(run.id, [target], {
+        keepOutput: true,
+        feedback: checkFeedback(step.id, fixes[target]),
+      });
+    }
   }
 
   /** The person's answer at a gate. Only who started the run may give it. */

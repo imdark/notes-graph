@@ -100,9 +100,9 @@ export class PlanRunModel extends BaseModel {
   }
 
   /**
-   * Steps sent back: they wait their turn again. The step the person sent
-   * back keeps what it wrote, to work from, with their words; the steps
-   * built on it start clean.
+   * Steps sent back: they wait their turn again, with their retries to use
+   * afresh. The step sent back keeps what it wrote, to work from, with what
+   * it was told; the steps built on it start clean.
    */
   async resetSteps(
     planRunId: string,
@@ -114,6 +114,7 @@ export class PlanRunModel extends BaseModel {
       where: { planRunId, stepId: { in: stepIds } },
       data: {
         status: 'pending',
+        attempt: 0,
         jobId: null,
         error: null,
         startedAt: null,

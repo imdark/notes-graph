@@ -103,6 +103,43 @@ roles:
 A step's job carries this as `work`: `{branch, merge, writablePaths,
 fresh}`. A run's listing gives each accepted step's `branch`.
 
+## Checks: work sent back by an agent
+
+A step with `check` judges the work before it and can send it back, the
+way a person does at a gate.
+
+```yaml
+roles:
+  verifier:
+    access: full
+    writes: none # runs commands, changes no file
+    instructions: Run the checks on what was built...
+steps:
+  - id: verify
+    role: verifier
+    needs: [build-backend, build-frontend]
+    check:
+      sendsBack: [build-backend, build-frontend]
+      rounds: 3
+```
+
+- Its document ends with a line `VERDICT: PASS` or `VERDICT: FAIL`. On a
+  fail it has one section per step that must fix something, headed
+  `## Fix: <step>`; the check is told which steps it may name and which
+  paths each owns, so a problem goes to the builder who owns the file.
+- Each named step runs again, given only its own section, going on from
+  its branch. Everything built on those steps runs again after it, the
+  check included. Steps the check did not name keep their work.
+- A check sends work back at most `rounds` times (2 unless given); then
+  the plan run fails and the check's last document says why.
+- A verdict the conductor cannot act on (none, a fail that names no step,
+  a step it may not send back) counts as a failed run of the check: it is
+  asked again, up to its `retries`.
+- `writes: none` on a role holds it to changing no file even with `full`
+  access: an edit is refused, and a run that changed one is sent back.
+
+A step sent back, by a gate or a check, has its `retries` to use again.
+
 Known gap: the check reads the changes the runner reports, which name at
 most a few hundred paths. The cloud runner follows `work` today; wf's
 device runner does not yet, so run code-changing roles on `cloud` until it

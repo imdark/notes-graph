@@ -15,7 +15,9 @@ export interface PlanTemplate {
  * A software factory. Three agents that cannot change a file turn a rough
  * idea into a story and a technical spec; the person approves both; then
  * two builders work at once, each on its own branch and only in its own
- * part of the repo.
+ * part of the repo. A verifier runs the checks on the two halves together
+ * and a validator walks the story's criteria; either sends a problem back
+ * to the builder who owns the file. The person decides whether it ships.
  *
  * The lanes are this repo's. Another repo sends its own when it starts a
  * run (`lanes`, from its .wf/lanes.yml).
@@ -24,7 +26,9 @@ const SOFTWARE_FACTORY = `name: Software factory
 description: >-
   A researcher maps the code, a story writer and a planner turn the idea into
   a story and a spec, and you approve them. Then a backend and a frontend
-  builder work at once, each in its own part of the repo.
+  builder work at once, each in its own part of the repo; a verifier and a
+  validator check the result and send problems back to the builder who owns
+  them; and you decide whether it ships.
 
 lanes:
   backend:
@@ -83,6 +87,28 @@ roles:
       Build nothing the spec does not ask for. Cover every acceptance
       criterion and edge case of the story that shows on screen.
       Run the tests and the typecheck for what you changed before you finish.
+  verifier:
+    # Runs commands without asking, and changes no file.
+    access: full
+    writes: none
+    instructions: |
+      Check that what was built is what the spec says, and that it holds
+      together. Your checkout has both halves merged. You did not build it
+      and you take no builder's word: a report that says a test passes is a
+      claim until you have run it.
+      Run the typecheck, the lint and the tests for every package that
+      changed. Read the diff against the spec: the data model, each
+      migration, and the API contract field by field on both sides of it.
+  validator:
+    access: full
+    writes: none
+    instructions: |
+      Check the result against the story, as the person who asked for it
+      would. The spec and the builders' reports are not your measure: the
+      acceptance criteria and the edge cases are.
+      Take each AC and each EC in turn and find the evidence for it yourself:
+      a test that exercises it and that you ran, or the code path read end
+      to end. No evidence is a fail.
 
 steps:
   - id: research
@@ -203,6 +229,53 @@ steps:
       Each command you ran and how it ended.
       ## Not done
       Anything in the spec you left out and why, or "nothing".
+
+  - id: verify
+    role: verifier
+    needs: [build-backend, build-frontend]
+    reads: [spec, backend-report, frontend-report]
+    retries: 1
+    check:
+      sendsBack: [build-backend, build-frontend]
+      rounds: 3
+    sections:
+      - Checks run
+      - Spec against code
+    instructions: |
+      Write, under these headings:
+      ## Checks run
+      Each command, and how it ended.
+      ## Spec against code
+      Each part of the spec (data model, migrations, API contract, file
+      changes, test plan): built as written, or what differs.
+
+  - id: validate
+    role: validator
+    needs: [verify]
+    reads: [story, spec, verify]
+    retries: 1
+    check:
+      sendsBack: [build-backend, build-frontend]
+      rounds: 2
+    sections:
+      - Acceptance criteria
+      - Edge cases
+    instructions: |
+      Write, under these headings:
+      ## Acceptance criteria
+      Each AC: pass or fail, and the evidence.
+      ## Edge cases
+      Each EC: pass or fail, and the evidence.
+
+  - id: ship
+    gate: user
+    shows: [verify, validate]
+    question: It is built, verified and validated. Ship it?
+    options:
+      Ship: continue
+      Change the backend: redo build-backend
+      Change the frontend: redo build-frontend
+      Stop: stop
 `;
 
 export const PLAN_TEMPLATES: PlanTemplate[] = [
@@ -210,7 +283,7 @@ export const PLAN_TEMPLATES: PlanTemplate[] = [
     id: 'software-factory',
     name: 'Software factory',
     description:
-      'Researcher, story writer and planner; your approval; then a backend and a frontend builder at once.',
+      'Researcher, story writer and planner; your approval; two builders at once; a verifier and a validator that send problems back; your word to ship.',
     source: SOFTWARE_FACTORY,
   },
 ];

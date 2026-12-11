@@ -53,6 +53,11 @@ export interface PlanRole {
    * changes none (read access), or one the plan sets no limit on.
    */
   writes: string[];
+  /**
+   * `writes: none`: it may run commands (tests, a build) but change no file
+   * of the repo, whatever its access.
+   */
+  changesNothing: boolean;
 }
 
 export interface AgentStep {
@@ -70,6 +75,20 @@ export interface AgentStep {
   instructions: string;
   /** Times it may be run again after failing, before the plan run fails. */
   retries: number;
+  /** Set on a step that judges the work before it: see StepCheck. */
+  check: StepCheck | null;
+}
+
+/**
+ * A check: the step's document ends in a verdict. On a fail it names the
+ * steps that have to fix something and says what; each goes round again with
+ * that, and everything built on them (this check too) runs again after.
+ */
+export interface StepCheck {
+  /** The steps it may send back: agent steps it waits on. */
+  sendsBack: string[];
+  /** Times it may send work back before the plan run fails. */
+  rounds: number;
 }
 
 /** What picking a gate's option does. */
@@ -182,7 +201,8 @@ function parseRole(name: string, raw: unknown): PlanRole {
     skills: skills as string[],
     maxCostUsd: (cost as number | undefined) ?? null,
     device: text(raw.device, `${what}: device`, 200) || null,
-    writes: ids(raw.writes, `${what}: writes`),
+    writes: raw.writes === 'none' ? [] : ids(raw.writes, `${what}: writes`),
+    changesNothing: raw.writes === 'none',
   };
 }
 
@@ -265,8 +285,9 @@ export function outsideLane(paths: string[], globs: string[]): string[] {
 }
 
 /** Whether a role's runs may change the repo: they carry code to later steps. */
-export const changesCode = (role: Pick<PlanRole, 'access'>) =>
-  role.access !== 'read';
+export const changesCode = (
+  role: Pick<PlanRole, 'access'> & Partial<Pick<PlanRole, 'changesNothing'>>
+) => role.access !== 'read' && !role.changesNothing;
 
 function parseAction(raw: unknown, what: string): GateAction {
   const said = typeof raw === 'string' ? raw.trim() : '';
@@ -331,7 +352,32 @@ function parseStep(raw: unknown, index: number, before: string[]): PlanStep {
     sections: (sections as string[]).map(s => s.trim()).filter(Boolean),
     instructions: text(raw.instructions, `${what}: instructions`),
     retries: retries as number,
+    check: parseCheck(raw.check, what),
   };
+}
+
+const MAX_ROUNDS = 10;
+
+function parseCheck(raw: unknown, what: string): StepCheck | null {
+  if (raw === undefined || raw === null) return null;
+  if (!isObject(raw)) throw new PlanError(`${what}: check must be a mapping`);
+  const sendsBack = ids(raw.sendsBack ?? raw.sends_back, `${what}: sendsBack`);
+  if (sendsBack.length === 0) {
+    throw new PlanError(
+      `${what}: a check names the steps it may send back (sendsBack)`
+    );
+  }
+  const rounds = raw.rounds ?? 2;
+  if (
+    !Number.isInteger(rounds) ||
+    (rounds as number) < 1 ||
+    (rounds as number) > MAX_ROUNDS
+  ) {
+    throw new PlanError(
+      `${what}: rounds must be a whole number from 1 to ${MAX_ROUNDS}`
+    );
+  }
+  return { sendsBack, rounds: rounds as number };
 }
 
 /** Every step a step waits on, directly or through others. */
@@ -487,6 +533,14 @@ export function parsePlan(source: string): Plan {
           `Steps ${twin.id} and ${step.id} both write the document ${step.produces}`
         );
       }
+      for (const back of step.check?.sendsBack ?? []) {
+        const target = steps.find(s => s.id === back);
+        if (!target || target.kind !== 'agent' || !earlier.includes(back)) {
+          throw new PlanError(
+            `Step ${step.id} may send back ${back}, which is not an agent's step it waits on`
+          );
+        }
+      }
       continue;
     }
     for (const option of step.options) {
@@ -564,6 +618,12 @@ export function stepInstructions(plan: Plan, step: AgentStep): string {
         .join(' ')
     );
   }
+  if (!changesCode(role) && role.changesNothing) {
+    parts.push(
+      'You may run commands (tests, a typecheck, the app) but you change no file of the repo: a run that changes one is rejected. Say what should change in your document.'
+    );
+  }
+  if (step.check) parts.push(checkInstructions(plan, step.check));
   const sections = step.sections.length
     ? ` It must have these headings: ${step.sections.map(s => `"${s}"`).join(', ')}.`
     : '';
@@ -586,6 +646,93 @@ export interface StepInput {
   problem?: string | null;
 }
 
+/** How a check ends its document, and who it may send work back to. */
+function checkInstructions(plan: Plan, check: StepCheck): string {
+  const owners = check.sendsBack.map(stepId => {
+    const step = plan.steps.find(s => s.id === stepId) as AgentStep;
+    const paths = writablePaths(plan, plan.roles[step.role]);
+    return `- ${stepId} (${step.role}${paths ? `; owns ${paths.join(', ')}` : ''})`;
+  });
+  return [
+    'You judge the work; you do not fix it. End your document with one line, alone: "VERDICT: PASS" or "VERDICT: FAIL".',
+    'On a fail, give one section for each step that has to fix something, headed "## Fix: <step>", where <step> is one of:',
+    owners.join('\n'),
+    'Send each problem to the step that owns the file it is in. Under the heading say exactly what is wrong and how you saw it: the file, the command you ran, what it printed, what the spec or the story says instead. That section is all the step is told, so it has to be enough to act on. Pass only what you checked yourself; a problem you are unsure of is a fail.',
+  ].join('\n');
+}
+
+export type Verdict =
+  | { pass: true }
+  | { pass: false; fixes: Record<string, string> }
+  /** No verdict the conductor can act on: what to tell the check. */
+  | { problem: string };
+
+/** The verdict a check's document ends in. */
+export function readVerdict(document: string, check: StepCheck): Verdict {
+  const lines = document.split(/\r?\n/);
+  const said = lines
+    .map(line => /^\W*VERDICT:\s*(PASS|FAIL)\W*$/i.exec(line.trim())?.[1])
+    .findLast(Boolean);
+  if (!said) {
+    return {
+      problem:
+        'Your document has no verdict. End it with one line, alone: "VERDICT: PASS" or "VERDICT: FAIL".',
+    };
+  }
+  const fixes: Record<string, string> = {};
+  const unknown: string[] = [];
+  let current: string | null = null;
+  for (const line of lines) {
+    const heading = /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(line);
+    if (heading) {
+      const fix = /^Fix:\s*`?([a-z0-9-]+)`?\s*$/i.exec(heading[1]);
+      current = null;
+      if (fix) {
+        const stepId = fix[1].toLowerCase();
+        if (check.sendsBack.includes(stepId)) {
+          current = stepId;
+          fixes[stepId] = fixes[stepId] ?? '';
+        } else {
+          unknown.push(stepId);
+        }
+      }
+      continue;
+    }
+    if (current && !/^\W*VERDICT:/i.test(line.trim())) {
+      fixes[current] += `${line}\n`;
+    }
+  }
+  for (const stepId of Object.keys(fixes)) {
+    fixes[stepId] = fixes[stepId].trim();
+    if (!fixes[stepId]) delete fixes[stepId];
+  }
+  if (said.toUpperCase() === 'PASS') {
+    return Object.keys(fixes).length
+      ? {
+          problem:
+            'Your verdict is PASS but the document has "Fix:" sections. Either everything passes and there is nothing to fix, or the verdict is FAIL.',
+        }
+      : { pass: true };
+  }
+  if (unknown.length) {
+    return {
+      problem: `You sent work back to ${unknown.join(', ')}, which you cannot. The steps you may send back are: ${check.sendsBack.join(', ')}.`,
+    };
+  }
+  if (Object.keys(fixes).length === 0) {
+    return {
+      problem: `Your verdict is FAIL but no step is told what to fix. Add a section headed "## Fix: <step>" for each step that has to change something (${check.sendsBack.join(', ')}), saying exactly what.`,
+    };
+  }
+  return { pass: false, fixes };
+}
+
+const CHECK_MARK = /^\[check:([a-z0-9-]+)\]\n/;
+
+/** What a step is told when a check sends it back, as it is stored. */
+export const checkFeedback = (checkStep: string, fix: string) =>
+  `[check:${checkStep}]\n${fix}`;
+
 /** What an agent step's run is given to work from. */
 export function stepContext(step: AgentStep, input: StepInput): string {
   const parts = [`# The task\n\n${input.goal.trim()}`];
@@ -599,7 +746,12 @@ export function stepContext(step: AgentStep, input: StepInput): string {
       `# Your earlier version of "${step.produces}"\n\n${input.previous.trim()}`
     );
   }
-  if (input.feedback) {
+  const checked = input.feedback ? CHECK_MARK.exec(input.feedback) : null;
+  if (input.feedback && checked) {
+    parts.push(
+      `# Sent back to you\n\nThe ${checked[1]} step checked the work and found these problems in your part. Fix them, and change nothing else. Your code is in your checkout as you left it.\n\n${input.feedback.replace(CHECK_MARK, '').trim()}`
+    );
+  } else if (input.feedback) {
     parts.push(
       `# Sent back to you\n\nThe person read your earlier version and asked for a change. Their words:\n\n${input.feedback.trim()}`
     );
