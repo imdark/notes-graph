@@ -45,6 +45,7 @@ import {
   WorkspaceInvitationModel,
   WorkspaceMemberModel,
 } from './permission-write';
+import { PlanRunModel } from './plan-run';
 import { ProjectModel } from './project';
 import { MODELS_SYMBOL } from './provider';
 import { RegistryDeviceModel } from './registry-device';
@@ -110,6 +111,7 @@ const MODELS = {
   userPushToken: UserPushTokenModel,
   userPushLog: UserPushLogModel,
   monitor: MonitorModel,
+  planRun: PlanRunModel,
   monitoringAgent: MonitoringAgentModel,
   workspaceSecret: WorkspaceSecretModel,
   automation: AutomationModel,
@@ -203,6 +205,7 @@ export * from './monitoring-agent';
 export * from './notification';
 export * from './permission-projection';
 export * from './permission-write';
+export * from './plan-run';
 export * from './project';
 export * from './registry-job';
 export * from './registry-job-share';

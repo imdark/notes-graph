@@ -1,0 +1,283 @@
+import test from 'ava';
+
+import {
+  ancestors,
+  dependents,
+  missingSections,
+  parsePlan,
+  PlanError,
+  planSourceOf,
+  readySteps,
+  stepContext,
+  stepInstructions,
+} from '../spec';
+import { PLAN_TEMPLATES } from '../templates';
+
+const PLAN = `
+name: Two builders
+roles:
+  planner:
+    instructions: Plan it.
+  builder:
+    access: write
+    instructions: Build it.
+    skills: [tdd]
+    maxCostUsd: 5
+    device: laptop
+steps:
+  - id: spec
+    role: planner
+    sections: [API contract]
+  - id: approve
+    gate: user
+    shows: [spec]
+    options:
+      Approve: continue
+      Change it: redo spec
+      Stop: stop
+  - id: backend
+    role: builder
+    needs: [approve]
+    reads: [spec]
+  - id: frontend
+    role: builder
+    needs: [approve]
+    reads: [spec]
+    produces: ui
+  - id: check
+    role: planner
+    needs: [backend, frontend]
+    reads: [spec, backend, ui]
+`;
+
+const bad = (source: string) =>
+  (() => {
+    try {
+      parsePlan(source);
+    } catch (err) {
+      if (err instanceof PlanError) return err.message;
+      throw err;
+    }
+    return 'parsed';
+  })();
+
+test('a plan is read with its defaults', t => {
+  const plan = parsePlan(PLAN);
+  t.is(plan.name, 'Two builders');
+  t.deepEqual(plan.roles.planner, {
+    name: 'planner',
+    instructions: 'Plan it.',
+    profile: 'claude-code',
+    access: 'read',
+    skills: [],
+    maxCostUsd: null,
+    device: null,
+  });
+  t.like(plan.roles.builder, {
+    access: 'write',
+    skills: ['tdd'],
+    maxCostUsd: 5,
+    device: 'laptop',
+  });
+  // No `needs`: the step before. A document is named after its step.
+  t.deepEqual(plan.steps[1].needs, ['spec']);
+  t.like(plan.steps[0], { kind: 'agent', produces: 'spec', retries: 0 });
+  t.like(plan.steps[3], { produces: 'ui', needs: ['approve'] });
+  t.deepEqual((plan.steps[1] as any).options, [
+    { label: 'Approve', action: { does: 'continue' } },
+    { label: 'Change it', action: { does: 'redo', step: 'spec' } },
+    { label: 'Stop', action: { does: 'stop' } },
+  ]);
+});
+
+test('every shipped template is a plan', t => {
+  for (const template of PLAN_TEMPLATES) {
+    const plan = parsePlan(template.source);
+    t.is(plan.name, template.name);
+    t.true(plan.steps.length > 0);
+  }
+});
+
+test('what is wrong with a plan is said in words', t => {
+  t.regex(bad('name: [x'), /not valid YAML/);
+  t.is(bad('roles: {}'), 'The plan has no name');
+  t.is(bad('name: A\nsteps: []'), 'The plan has no roles');
+  t.is(bad('name: A\nroles: {r: {instructions: x}}'), 'The plan has no steps');
+  t.is(
+    bad('name: A\nroles: {r: {}}\nsteps: [{id: a, role: r}]'),
+    'Role r has no instructions'
+  );
+  t.regex(
+    bad(
+      'name: A\nroles: {r: {instructions: x, access: root}}\nsteps: [{id: a, role: r}]'
+    ),
+    /access must be one of read, write, manage, full/
+  );
+  const roles = 'name: A\nroles: {r: {instructions: x}}\n';
+  t.regex(
+    bad(`${roles}steps: [{id: Bad Id, role: r}]`),
+    /short name in lower case/
+  );
+  t.is(
+    bad(`${roles}steps: [{id: a, role: nobody}]`),
+    'Step a has the role nobody, which the plan does not define'
+  );
+  t.is(
+    bad(`${roles}steps: [{id: a, role: r}, {id: a, role: r}]`),
+    'Two steps are called a'
+  );
+  t.is(
+    bad(`${roles}steps: [{id: a, role: r, needs: [b]}, {id: b, role: r}]`),
+    'Step a needs b, which is not a step above it'
+  );
+  t.is(
+    bad(`${roles}steps: [{id: a, role: r}, {id: b, role: r, produces: a}]`),
+    'Steps a and b both write the document a'
+  );
+  t.regex(
+    bad(`${roles}steps: [{id: a, role: r, retries: 9}]`),
+    /retries must be/
+  );
+});
+
+test('a step reads only what a step it waits on wrote', t => {
+  const roles = 'name: A\nroles: {r: {instructions: x}}\n';
+  t.is(
+    bad(
+      `${roles}steps: [{id: a, role: r}, {id: b, role: r, needs: []}, {id: c, role: r, needs: [b], reads: [a]}]`
+    ),
+    'Step c uses the document a, which no step it waits on writes'
+  );
+  // Through a step in between is fine.
+  t.is(
+    bad(
+      `${roles}steps: [{id: a, role: r}, {id: b, role: r}, {id: c, role: r, reads: [a]}]`
+    ),
+    'parsed'
+  );
+});
+
+test('a gate needs options, and sends back only a step it waits on', t => {
+  const roles = 'name: A\nroles: {r: {instructions: x}}\n';
+  t.regex(
+    bad(
+      `${roles}steps: [{id: a, role: r}, {id: g, gate: user, options: {Go: continue}}]`
+    ),
+    /at least two options/
+  );
+  t.regex(
+    bad(
+      `${roles}steps: [{id: a, role: r}, {id: g, gate: user, options: {Go: continue, No: maybe}}]`
+    ),
+    /must be "continue", "stop" or "redo <step>"/
+  );
+  t.regex(
+    bad(
+      `${roles}steps: [{id: a, role: r}, {id: g, gate: user, options: {Go: continue, Back: redo z}}]`
+    ),
+    /sends back z, which is not an agent's step this gate waits on/
+  );
+  t.regex(
+    bad(`${roles}steps: [{id: g, gate: robot, options: {a: stop, b: stop}}]`),
+    /only gate is "user"/
+  );
+});
+
+test('who waits on whom', t => {
+  const plan = parsePlan(PLAN);
+  t.deepEqual(ancestors(plan, 'check').sort(), [
+    'approve',
+    'backend',
+    'frontend',
+    'spec',
+  ]);
+  t.deepEqual(dependents(plan, 'spec'), [
+    'approve',
+    'backend',
+    'frontend',
+    'check',
+  ]);
+  t.deepEqual(dependents(plan, 'check'), []);
+});
+
+test('steps that need the same steps are ready together', t => {
+  const plan = parsePlan(PLAN);
+  const ids = (status: any) => readySteps(plan, status).map(s => s.id);
+  t.deepEqual(ids({}), ['spec']);
+  t.deepEqual(ids({ spec: 'running' }), []);
+  t.deepEqual(ids({ spec: 'done' }), ['approve']);
+  t.deepEqual(ids({ spec: 'done', approve: 'waiting' }), []);
+  t.deepEqual(ids({ spec: 'done', approve: 'done' }), ['backend', 'frontend']);
+  t.deepEqual(
+    ids({
+      spec: 'done',
+      approve: 'done',
+      backend: 'done',
+      frontend: 'running',
+    }),
+    []
+  );
+  t.deepEqual(
+    ids({ spec: 'done', approve: 'done', backend: 'done', frontend: 'done' }),
+    ['check']
+  );
+});
+
+test('the headings a document lacks', t => {
+  const document =
+    '# Story\n\ntext\n\n## Acceptance criteria ##\n- AC-1\n\nEdge cases\n';
+  t.deepEqual(
+    missingSections(document, ['story', 'Acceptance criteria', 'Edge cases']),
+    ['Edge cases']
+  );
+  t.deepEqual(missingSections('anything', []), []);
+});
+
+test("a plan note's YAML is its first code block", t => {
+  t.is(
+    planSourceOf('Intro\n\n```yaml\nname: A\nroles: {}\n```\n\nMore'),
+    'name: A\nroles: {}'
+  );
+  t.is(planSourceOf('```\nname: B\n```'), 'name: B');
+  t.is(planSourceOf('no code here'), null);
+});
+
+test('a step is told its role, its part, and that its last message is the document', t => {
+  const plan = parsePlan(PLAN);
+  const told = stepInstructions(plan, plan.steps[0] as any);
+  t.regex(told, /You are the planner in the plan "Two builders"/);
+  t.regex(told, /Plan it\./);
+  t.regex(told, /Your final message is the document "spec"/);
+  t.regex(told, /must have these headings: "API contract"/);
+});
+
+test('a step is given the task, what it reads, and why it was sent back', t => {
+  const plan = parsePlan(PLAN);
+  const backend = plan.steps[2] as any;
+  const first = stepContext(backend, {
+    goal: 'Invoice reminders',
+    documents: { spec: 'The spec.' },
+  });
+  t.regex(first, /# The task\n\nInvoice reminders/);
+  t.regex(first, /# Document: spec\n\nThe spec\./);
+  t.notRegex(first, /Sent back/);
+
+  const again = stepContext(backend, {
+    goal: 'Invoice reminders',
+    documents: {},
+    previous: 'What I wrote.',
+    feedback: 'Use the queue.',
+  });
+  t.regex(again, /# Document: spec\n\n\(empty\)/);
+  t.regex(again, /# Your earlier version of "backend"\n\nWhat I wrote\./);
+  t.regex(again, /Their words:\n\nUse the queue\./);
+
+  t.regex(
+    stepContext(backend, {
+      goal: 'g',
+      documents: {},
+      problem: 'Missing headings.',
+    }),
+    /# Sent back to you\n\nMissing headings\./
+  );
+});

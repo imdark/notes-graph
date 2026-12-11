@@ -82,6 +82,10 @@ export interface CreateRegistryJobInput {
   movedFrom?: string | null;
   /** The automation whose run queued this agent job. */
   startedByAutomation?: string | null;
+  /** The plan run and step this job carries out, and the job it follows. */
+  planRunId?: string | null;
+  planStepId?: string | null;
+  parentJobId?: string | null;
   /** Tasks a claim already moved to in progress (carried over by a move). */
   startedTaskIds?: string[];
 }
@@ -242,6 +246,9 @@ export class RegistryJobModel extends BaseModel {
         continues: input.continues ?? null,
         movedFrom: input.movedFrom ?? null,
         startedByAutomation: input.startedByAutomation ?? null,
+        planRunId: input.planRunId ?? null,
+        planStepId: input.planStepId ?? null,
+        parentJobId: input.parentJobId ?? null,
         startedTaskIds: input.startedTaskIds ?? [],
         status: input.status ?? 'queued',
       },

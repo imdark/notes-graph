@@ -148,6 +148,11 @@ export interface JobDto {
   allowAllTools: boolean;
   /** The automation whose run queued this agent job; null otherwise. */
   startedByAutomation: string | null;
+  /** The plan run and step this run carries out, when a plan queued it. */
+  planRunId: string | null;
+  planStepId: string | null;
+  /** The run this one was started from. */
+  parentJobId: string | null;
   /**
    * Transcript text from absolute offset `logFrom` to `logEnd`. Omitted from
    * listings, which would otherwise ship every job's transcript at once.
@@ -317,6 +322,9 @@ export function toJobDto(
       : null,
     allowAllTools: job.allowAllTools,
     startedByAutomation: job.startedByAutomation ?? null,
+    planRunId: job.planRunId ?? null,
+    planStepId: job.planStepId ?? null,
+    parentJobId: job.parentJobId ?? null,
     ...(options.logFrom === undefined
       ? {}
       : { ...sliceLog(job, options.logFrom), changes: job.changes ?? null }),
@@ -746,7 +754,11 @@ export class RegistryJobService {
      * Who queued it, as the server knows it rather than as the body says:
      * the automation whose run token made the request.
      */
-    origin: { automationId?: string | null } = {}
+    origin: {
+      automationId?: string | null;
+      /** The plan step this job carries out: only the conductor says so. */
+      plan?: { runId: string; stepId: string; parentJobId?: string | null };
+    } = {}
   ): Promise<JobDto> {
     const device = await this.models.registryDevice.get(workspaceId, deviceKey);
     if (!device) {
@@ -823,6 +835,9 @@ export class RegistryJobService {
       access,
       continues,
       startedByAutomation: origin.automationId ?? null,
+      planRunId: origin.plan?.runId ?? null,
+      planStepId: origin.plan?.stepId ?? null,
+      parentJobId: origin.plan?.parentJobId ?? null,
     });
     // Full access is "Allow all" from the start. So is a follow-up of a run
     // that was given Allow all, when the same person asks for it: it builds
@@ -2031,6 +2046,19 @@ export class RegistryJobService {
     if (job?.status === 'cancelled') {
       await this.tasks?.finished(job);
       await this.dropCheckpoints(job);
+      // A plan's conductor has to hear that its step was stopped.
+      if (job.planRunId) {
+        this.event?.emit('registry.job.finished', {
+          workspaceId: job.workspaceId,
+          jobId: job.id,
+          agentId: job.agentId,
+          deviceKey: job.deviceKey,
+          kind: job.kind,
+          status: job.status,
+          result: job.result,
+          error: job.error,
+        });
+      }
     }
     return job ? toJobDto(job) : null;
   }

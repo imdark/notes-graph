@@ -1,0 +1,136 @@
+import { Injectable } from '@nestjs/common';
+import type { PlanRun, PlanStepRun, Prisma } from '@prisma/client';
+
+import { BaseModel } from './base';
+
+export type PlanRunWithSteps = PlanRun & { steps: PlanStepRun[] };
+
+export interface CreatePlanRunInput {
+  workspaceId: string;
+  name: string;
+  planDocId: string | null;
+  spec: Prisma.InputJsonValue;
+  goal: string;
+  deviceKey: string;
+  docId: string | null;
+  blockId: string | null;
+  createdBy: string;
+  steps: { stepId: string; kind: string; role: string | null }[];
+}
+
+/** Plan runs and their steps: what the plans conductor keeps between jobs. */
+@Injectable()
+export class PlanRunModel extends BaseModel {
+  async create(input: CreatePlanRunInput): Promise<PlanRunWithSteps> {
+    const { steps, ...run } = input;
+    return await this.db.planRun.create({
+      data: { ...run, steps: { create: steps } },
+      include: { steps: true },
+    });
+  }
+
+  async get(workspaceId: string, id: string): Promise<PlanRunWithSteps | null> {
+    const run = await this.db.planRun.findUnique({
+      where: { id },
+      include: { steps: true },
+    });
+    return run && run.workspaceId === workspaceId ? run : null;
+  }
+
+  async list(
+    workspaceId: string,
+    filter: { docId?: string; limit?: number } = {}
+  ): Promise<PlanRunWithSteps[]> {
+    return await this.db.planRun.findMany({
+      where: { workspaceId, ...(filter.docId ? { docId: filter.docId } : {}) },
+      include: { steps: true },
+      orderBy: { createdAt: 'desc' },
+      take: Math.min(Math.max(filter.limit ?? 50, 1), 200),
+    });
+  }
+
+  /** Runs with a gate waiting on a person. */
+  async listWaiting(workspaceId: string): Promise<PlanRunWithSteps[]> {
+    return await this.db.planRun.findMany({
+      where: { workspaceId, steps: { some: { status: 'waiting' } } },
+      include: { steps: true },
+      orderBy: { updatedAt: 'desc' },
+      take: 100,
+    });
+  }
+
+  async update(id: string, data: Prisma.PlanRunUpdateInput) {
+    return await this.db.planRun.update({ where: { id }, data });
+  }
+
+  /**
+   * Move a run from one of `from` to a status. False when it was in none of
+   * them: something else ended it first.
+   */
+  async moveRun(
+    id: string,
+    from: string[],
+    data: Prisma.PlanRunUpdateManyMutationInput
+  ): Promise<boolean> {
+    const { count } = await this.db.planRun.updateMany({
+      where: { id, status: { in: from } },
+      data,
+    });
+    return count === 1;
+  }
+
+  /**
+   * Take a step out of `from` for the caller alone. Two jobs ending at once
+   * both look for what to start next: only one of them gets each step.
+   */
+  async moveStep(
+    id: string,
+    from: string,
+    data: Prisma.PlanStepRunUpdateManyMutationInput
+  ): Promise<boolean> {
+    const { count } = await this.db.planStepRun.updateMany({
+      where: { id, status: from },
+      data,
+    });
+    return count === 1;
+  }
+
+  async updateStep(id: string, data: Prisma.PlanStepRunUpdateInput) {
+    return await this.db.planStepRun.update({ where: { id }, data });
+  }
+
+  /**
+   * Steps sent back: they wait their turn again. The step the person sent
+   * back keeps what it wrote, to work from, with their words; the steps
+   * built on it start clean.
+   */
+  async resetSteps(
+    planRunId: string,
+    stepIds: string[],
+    options: { keepOutput: boolean; feedback?: string }
+  ) {
+    if (stepIds.length === 0) return;
+    await this.db.planStepRun.updateMany({
+      where: { planRunId, stepId: { in: stepIds } },
+      data: {
+        status: 'pending',
+        jobId: null,
+        error: null,
+        startedAt: null,
+        finishedAt: null,
+        feedback: options.feedback ?? null,
+        ...(options.keepOutput ? {} : { output: null }),
+      },
+    });
+  }
+
+  /** The step a job carries out, when that job is its latest attempt. */
+  async findStepByJob(
+    jobId: string
+  ): Promise<(PlanStepRun & { planRun: PlanRun }) | null> {
+    return await this.db.planStepRun.findFirst({
+      where: { jobId },
+      include: { planRun: true },
+    });
+  }
+}

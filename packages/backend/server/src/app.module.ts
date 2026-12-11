@@ -68,6 +68,7 @@ import { IndexerModule } from './plugins/indexer';
 import { BlockMonitorModule } from './plugins/monitor';
 import { OAuthModule } from './plugins/oauth';
 import { PaymentModule } from './plugins/payment';
+import { PlansModule } from './plugins/plans';
 import { RegistryModule } from './plugins/registry';
 import { ResearchModule } from './plugins/research';
 import { WorkerModule } from './plugins/worker';
@@ -219,6 +220,7 @@ export function buildAppModule(env: Env) {
       ResearchModule,
       BlockMonitorModule,
       AutomationsModule,
+      PlansModule,
       DirectoryModule,
       TelemetryModule,
       CommentModule,
