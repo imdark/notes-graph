@@ -13,6 +13,7 @@ import type { Server, Socket } from 'socket.io';
 import { BadRequest, Config, GatewayErrorWrapper } from '../../base';
 import { CurrentUser } from '../../core/auth';
 import { PermissionAccess } from '../../core/permission';
+import { AiSessionService } from './ai-sessions';
 import { RegistryService } from './service';
 import { terminalFolder, TerminalSessionService } from './terminal-sessions';
 
@@ -24,6 +25,9 @@ const MAX_INPUT = 64 * 1024;
 const MAX_OUTPUT = 256 * 1024;
 /** A WebRTC offer or answer with its candidates is a few KB. */
 const MAX_SIGNAL = 64 * 1024;
+/** How long a device may take to answer a handshake a viewer began. */
+const AI_SIGNAL_TTL_MS = 2 * 60 * 1000;
+const MAX_AI_ASKED = 2000;
 
 const viewerRoom = (workspaceId: string, sessionId: string) =>
   `terminal:view:${workspaceId}:${sessionId}`;
@@ -59,6 +63,11 @@ interface SessionRef {
  * themselves, so keystrokes and their echo skip the trip through here. This
  * only passes their handshake along (`terminal:signal`); output still comes
  * here too, for the replay on attach and for viewers without a channel.
+ *
+ * The same is passed along for a session someone started on a device
+ * themselves (`wf ai`; see AiSessionService), as `ai:signal`. Such a session
+ * is not relayed here at all: the channel is a pipe to the socket it serves
+ * itself at on its machine, and is the only way to it from anywhere else.
  */
 @WebSocketGateway()
 @UseInterceptors(ClsInterceptor)
@@ -70,8 +79,16 @@ export class TerminalGateway implements OnGatewayDisconnect {
     private readonly sessions: TerminalSessionService,
     private readonly registry: RegistryService,
     private readonly ac: PermissionAccess,
-    private readonly config: Config
+    private readonly config: Config,
+    private readonly aiSessions: AiSessionService
   ) {}
+
+  /**
+   * The handshakes viewers began for `wf ai` sessions, and until when each
+   * may be answered: `workspace:session:viewer socket`. A device's signal is
+   * passed only to a socket that asked that device for one.
+   */
+  private readonly aiAsked = new Map<string, number>();
 
   handleDisconnect(client: Socket) {
     // Rooms are left with the socket; sessions deliberately outlive it.
@@ -396,6 +413,84 @@ export class TerminalGateway implements OnGatewayDisconnect {
     this.server
       .to(body.viewer)
       .emit('terminal:signal', { sessionId: session.id, data: body.data });
+    return { data: { ok: true } };
+  }
+
+  private aiSession({ workspaceId, sessionId }: SessionRef) {
+    return this.aiSessions
+      .list(workspaceId)
+      .find(session => session.id === String(sessionId));
+  }
+
+  /**
+   * A viewer's part of the handshake for a channel to a session someone
+   * started on a device themselves. It goes to that device's
+   * `wf terminal serve`, with the socket to answer.
+   */
+  @SubscribeMessage('ai:signal')
+  async aiSignal(
+    @CurrentUser() user: CurrentUser,
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: SessionRef & { data: unknown }
+  ) {
+    await this.assertAllowed(user, body?.workspaceId);
+    this.assertSignal(body.data);
+    const session = this.aiSession(body);
+    if (!session) throw new BadRequest('No such session');
+    const now = Date.now();
+    for (const [key, until] of this.aiAsked) {
+      if (until < now) this.aiAsked.delete(key);
+    }
+    if (this.aiAsked.size >= MAX_AI_ASKED) {
+      throw new BadRequest('Too many channels are being set up');
+    }
+    this.aiAsked.set(
+      `${session.workspaceId}:${session.id}:${client.id}`,
+      now + AI_SIGNAL_TTL_MS
+    );
+    this.server
+      .to(deviceRoom(session.workspaceId, session.deviceKey))
+      .emit('ai:signal', {
+        sessionId: session.id,
+        viewer: client.id,
+        data: body.data,
+      });
+    return { data: { ok: true } };
+  }
+
+  /**
+   * The device's part, for one viewer: taken only from the device the
+   * session runs on, and given only to a socket that asked it.
+   */
+  @SubscribeMessage('ai:device:signal')
+  async aiDeviceSignal(
+    @CurrentUser() user: CurrentUser,
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: SessionRef & { viewer: string; data: unknown }
+  ) {
+    await this.assertAllowed(user, body?.workspaceId);
+    this.assertSignal(body.data);
+    const device = client.data?.terminalDevice as
+      | { workspaceId: string; deviceKey: string }
+      | undefined;
+    if (device?.workspaceId !== body.workspaceId) {
+      throw new BadRequest('Attach as a device first');
+    }
+    const session = this.aiSession(body);
+    // A session that is not on this device, or is not known (it ended, or
+    // never was): the viewer is told only what its own device says.
+    if (session && session.deviceKey !== device.deviceKey) {
+      throw new BadRequest('That session runs on another device');
+    }
+    const key = `${body.workspaceId}:${String(body.sessionId)}:${body.viewer}`;
+    const until = this.aiAsked.get(key);
+    if (!until || until < Date.now()) {
+      this.aiAsked.delete(key);
+      return { data: { ok: false } };
+    }
+    this.server
+      .to(body.viewer)
+      .emit('ai:signal', { sessionId: String(body.sessionId), data: body.data });
     return { data: { ok: true } };
   }
 
