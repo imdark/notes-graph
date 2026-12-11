@@ -546,7 +546,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_automation_run_fix: {
-    commit: '',
+    commit: '2efb95e76bc8bf2ed3ed333ce6619e3872cc278d',
     category: 'notesgraph',
     displayName: 'Fix it on a failed automation run',
     description:
