@@ -4,6 +4,7 @@ import {
   automationHandOffInput,
   automationRunsByHand,
   blockTextWithLinks,
+  modelTextWithLinks,
 } from './automation-hand-off';
 import type { Automation, AutomationTrigger } from './automations';
 
@@ -106,5 +107,44 @@ describe('blockTextWithLinks', () => {
     expect(blockTextWithLinks({ linkTargets: ['https://example.com/a'] })).toBe(
       'https://example.com/a'
     );
+  });
+});
+
+describe('modelTextWithLinks', () => {
+  const text = (words: string, links: (string | undefined)[] = []) => ({
+    toString: () => words,
+    toDelta: () => links.map(link => ({ attributes: link ? { link } : {} })),
+  });
+
+  test('a line of text with a titled link gives the words, then the address', () => {
+    expect(
+      modelTextWithLinks({
+        text: text('Watch this talk', [undefined, 'https://youtu.be/abc']),
+        props: {},
+      })
+    ).toBe('Watch this talk\nhttps://youtu.be/abc');
+  });
+
+  test('a bookmark or embed block gives its address', () => {
+    expect(modelTextWithLinks({ props: { url: 'https://youtu.be/abc' } })).toBe(
+      'https://youtu.be/abc'
+    );
+  });
+
+  test('a block with neither gives nothing', () => {
+    expect(modelTextWithLinks({})).toBe('');
+    expect(modelTextWithLinks({ props: { url: 7 } })).toBe('');
+  });
+});
+
+test('a line hands over its note, its block and the first link', () => {
+  expect(
+    automationHandOffInput('line', 'd1', ['b1'], 'see https://youtu.be/abc')
+  ).toEqual({
+    source: 'line',
+    docId: 'd1',
+    blockIds: ['b1'],
+    text: 'see https://youtu.be/abc',
+    url: 'https://youtu.be/abc',
   });
 });

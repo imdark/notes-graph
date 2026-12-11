@@ -1,4 +1,9 @@
-import { AiIcon, NoNetworkIcon, PlusIcon } from '@blocksuite/icons/lit';
+import {
+  AiIcon,
+  FlashPanelIcon,
+  NoNetworkIcon,
+  PlusIcon,
+} from '@blocksuite/icons/lit';
 import {
   menu,
   popMenu,
@@ -7,18 +12,24 @@ import {
 import { focusTextModel } from '@blocksuite/notesgraph/rich-text';
 import type { BlockStdScope } from '@blocksuite/notesgraph/std';
 import type { BlockModel } from '@blocksuite/notesgraph/store';
-import { IconType } from '@notesgraph/component';
+import { IconType, notify } from '@notesgraph/component';
 import {
   type Agent,
   AGENT_DOWN_TITLE,
   AgentRunSessionService,
   AgentsService,
   type AgentTarget,
+  type Automation,
+  automationHandOffInput,
+  automationRunsByHand,
+  AutomationsService,
   FleetService,
+  modelTextWithLinks,
   onDownDevice,
 } from '@notesgraph/core/modules/agents';
 import { downMark as downMarkClass } from '@notesgraph/core/modules/agents/views/agent-down-mark.css';
 import { WorkspaceDialogService } from '@notesgraph/core/modules/dialogs';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { WorkbenchService } from '@notesgraph/core/modules/workbench';
 import type { FrameworkProvider } from '@notesgraph/infra';
 import { html } from 'lit';
@@ -83,9 +94,58 @@ export function assignBlockToAgent(
     .catch(console.error);
 }
 
+/** Says which rows of the menu are automations, not agents. */
+const automationMark = html`<span style="opacity:0.6;font-size:12px"
+  >Automation</span
+>`;
+
+/**
+ * Run an automation on a line: its input is the note, the block and the
+ * block's text and links, as from the Cmd/Ctrl+K palette.
+ */
+export function runAutomationOnBlock(
+  framework: FrameworkProvider,
+  std: BlockStdScope,
+  model: BlockModel,
+  automation: Automation
+) {
+  framework
+    .get(AutomationsService)
+    .runNow(
+      automation.id,
+      automationHandOffInput(
+        'line',
+        std.store.id,
+        [model.id],
+        modelTextWithLinks(model)
+      )
+    )
+    .then(() => {
+      notify.success({
+        title: `Started ${automation.name}`,
+        actions: [
+          {
+            key: 'open',
+            label: 'Open Automations',
+            onClick: () =>
+              framework.get(WorkbenchService).workbench.open('/automations'),
+          },
+        ],
+      });
+    })
+    .catch(err => {
+      console.error(err);
+      notify.error({
+        title: "Couldn't start the automation",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    });
+}
+
 /**
  * Open the "Assign to agent" menu at `anchor` for `model`: the agents that
- * take a block (machines reported down last), a new agent, or a monitor.
+ * take a block (machines reported down last), the automations that can be
+ * run by hand, a new agent, or a monitor.
  * `onClose` runs once the menu is gone, chosen from or dismissed.
  */
 export function openAssignToAgentMenu({
@@ -108,10 +168,16 @@ export function openAssignToAgentMenu({
   // wait a moment for them, but open without rather than keep the menu
   // waiting.
   const fleet = framework.get(FleetService);
+  const automationsService = framework.get(AutomationsService);
+  const automationsOn =
+    framework.get(FeatureFlagService).flags.enable_automation_hand_off.value;
   Promise.race([
     Promise.all([
       fleet.ensureLoaded(),
       projectsLoaded(framework).catch(() => {}),
+      // One just deployed should be there. A local workspace, or a member
+      // who can't manage automations, gets none.
+      automationsOn ? automationsService.revalidate().catch(() => {}) : null,
     ]),
     new Promise(resolve => setTimeout(resolve, FLEET_WAIT_MS)),
   ])
@@ -125,6 +191,9 @@ export function openAssignToAgentMenu({
       );
       const down = fleet.downKeysNow();
       const project = assignProjectMenu(framework, std, model);
+      const automations = automationsOn
+        ? automationsService.automations$.value.filter(automationRunsByHand)
+        : [];
       popMenu(popupTargetFromElement(anchor), {
         options: {
           title: { text: 'Assign to agent' },
@@ -141,6 +210,26 @@ export function openAssignToAgentMenu({
                 })
               ),
             }),
+            ...(automations.length
+              ? [
+                  menu.group({
+                    items: automations.map(automation =>
+                      menu.action({
+                        name: automation.name,
+                        prefix: FlashPanelIcon(),
+                        postfix: automationMark,
+                        select: () =>
+                          runAutomationOnBlock(
+                            framework,
+                            std,
+                            model,
+                            automation
+                          ),
+                      })
+                    ),
+                  }),
+                ]
+              : []),
             menu.group({
               items: [
                 menu.action({

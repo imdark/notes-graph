@@ -14,7 +14,7 @@ import {
   automationHandOffInput,
   automationRunsByHand,
   AutomationsService,
-  blockTextWithLinks,
+  modelTextWithLinks,
   useAgentsDownLast,
 } from '@notesgraph/core/modules/agents';
 import { WorkspaceDialogService } from '@notesgraph/core/modules/dialogs';
@@ -177,18 +177,7 @@ function useRegisterAutomationCommands(editor: Editor, active: boolean) {
           const text = blockIds
             .map(id => {
               const model = store?.getBlock(id)?.model;
-              if (!model) return '';
-              const props = model.props as { url?: unknown };
-              return blockTextWithLinks({
-                text: model.text?.toString(),
-                linkTargets: [
-                  ...(model.text?.toDelta() ?? []).map(op => {
-                    const link = (op.attributes as { link?: unknown })?.link;
-                    return typeof link === 'string' ? link : null;
-                  }),
-                  typeof props?.url === 'string' ? props.url : null,
-                ],
-              });
+              return model ? modelTextWithLinks(model) : '';
             })
             .filter(Boolean)
             .join('\n');
