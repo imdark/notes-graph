@@ -500,7 +500,8 @@ export class AutomationController {
 
   /**
    * Check a device for the tools the automation needs (`requires`), or with
-   * `install` run the install command of each missing one. The answer is a
+   * `install` run the install command of each missing one, or with `update`
+   * the update command of each one that is there. The answer is a
    * run to follow; its output says what is there and what is missing.
    */
   @Post('/:id/tools')
@@ -508,13 +509,17 @@ export class AutomationController {
     @CurrentUser() user: CurrentUserType,
     @Param('workspaceId') workspaceId: string,
     @Param('id') id: string,
-    @Body() body: { target?: unknown; install?: unknown }
+    @Body() body: { target?: unknown; install?: unknown; update?: unknown }
   ) {
     await this.assertManage(user, workspaceId);
     const automation = await this.automations.getOwned(workspaceId, id);
     const run = await this.automations.startToolsRun(
       automation,
-      body?.install === true ? 'install' : 'check',
+      body?.update === true
+        ? 'update'
+        : body?.install === true
+          ? 'install'
+          : 'check',
       user.id,
       body?.target ? String(body.target) : undefined
     );

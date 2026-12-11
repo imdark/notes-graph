@@ -14,11 +14,15 @@ import {
   BLANK_AUTOMATION_CODE,
   FleetService,
   hasTools,
+  hasUpdates,
   installQuestion,
   installSummary,
   toolsCheck,
   toolsInstall,
   toolsRunError,
+  toolsUpdate,
+  updateQuestion,
+  updateSummary,
   webhookUrl,
 } from '@notesgraph/core/modules/agents';
 import { GraphQLService } from '@notesgraph/core/modules/cloud';
@@ -386,6 +390,49 @@ export const AutomationsView = () => {
       );
   };
 
+  /**
+   * Bring the automation's tools on a device up to date, after asking: the
+   * update command of each one that has one and is there.
+   */
+  const updateTools = (automation: Automation, target: string) => {
+    const device = deviceName(target);
+    const question = updateQuestion(
+      automation.name,
+      device,
+      automation.requires
+    );
+    openConfirmModal({
+      title: question.title,
+      description: question.description,
+      confirmText: 'Update',
+      cancelText: 'Not now',
+      onConfirm: () => {
+        notify({
+          title: `Updating on ${device}…`,
+          message: 'This can take a few minutes. You will be told how it went.',
+        });
+        service
+          .runTools(automation.id, target, { update: true })
+          .then(run => {
+            const failure = toolsRunError(run);
+            if (failure) throw new Error(failure);
+            const summary = updateSummary(device, toolsUpdate(run));
+            (summary.ok ? notify.success : notify.error)({
+              title: summary.title,
+              message: summary.message,
+            });
+          })
+          .catch(err =>
+            notify.error({
+              title: `Couldn't update on ${device}`,
+              message: errorMessage(err),
+            })
+          )
+          .finally(() => setRunsRefresh(n => n + 1));
+      },
+    });
+  };
+
   const saved = (automation: Automation, webhookToken?: string) => {
     setEditing(null);
     if (webhookToken) setToken({ name: automation.name, token: webhookToken });
@@ -658,6 +705,19 @@ export const AutomationsView = () => {
                                     data-testid="automation-check-tools"
                                   >
                                     Check tools on {deviceName(d.target)}
+                                  </MenuItem>
+                                ))
+                              : null}
+                            {toolsEnabled && hasUpdates(automation)
+                              ? automation.deployments.map(d => (
+                                  <MenuItem
+                                    key={`update-${d.target}`}
+                                    onClick={() =>
+                                      updateTools(automation, d.target)
+                                    }
+                                    data-testid="automation-update-tools"
+                                  >
+                                    Update tools on {deviceName(d.target)}
                                   </MenuItem>
                                 ))
                               : null}

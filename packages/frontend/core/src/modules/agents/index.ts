@@ -14,6 +14,7 @@ export {
 } from './services/automation-hand-off';
 export {
   hasTools,
+  hasUpdates,
   installQuestion,
   installSummary,
   requiresFromText,
@@ -21,6 +22,9 @@ export {
   toolsCheck,
   toolsInstall,
   toolsRunError,
+  toolsUpdate,
+  updateQuestion,
+  updateSummary,
 } from './services/automation-tools';
 export {
   type Automation,
