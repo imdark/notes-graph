@@ -116,20 +116,23 @@ if (await notesgraph.approve(`Email invoice ${invoice.id} to ${invoice.to}?`)) {
 
 This is the cloud runner's helper; code run by a wf device doesn't have it.
 
-## Run from Ctrl+K or a capture
+## Run from Ctrl+K, a line or a capture
 
 An automation that is on, deployed, and not only a hook or an event
-follower (`automationRunsByHand`) shows in two more places, beside the
+follower (`automationRunsByHand`) shows in three more places, beside the
 agents, behind the `enable_automation_hand_off` flag:
 
 - the Cmd/Ctrl+K palette of an open note, as "Run automation: <name>";
+- a line's "Assign to agent" menu (the pill on the line, and on a phone the
+  keyboard toolbar), under the agents and marked "Automation"; it gets that
+  one block (`blockTextWithLinks` of it);
 - the capture page's hand-off list.
 
-Either way it is a manual run (the Run now endpoint) whose `input` is:
+Each is a manual run (the Run now endpoint) whose `input` is:
 
 ```js
 {
-  source: 'palette' | 'capture',
+  source: 'palette' | 'line' | 'capture',
   docId,      // the note
   blockIds,   // the blocks under the caret or selection, or the capture's bullets
   text,       // their text; a titled link or a bookmark adds its address on a line

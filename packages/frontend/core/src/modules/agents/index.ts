@@ -11,6 +11,7 @@ export {
   automationHandOffInput,
   automationRunsByHand,
   blockTextWithLinks,
+  modelTextWithLinks,
 } from './services/automation-hand-off';
 export {
   hasTools,

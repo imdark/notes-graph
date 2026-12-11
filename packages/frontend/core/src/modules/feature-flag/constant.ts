@@ -557,9 +557,9 @@ export const NOTESGRAPH_FLAGS = {
   enable_automation_hand_off: {
     commit: '15ea880d66d1285914149cf2c293bb226c23529f',
     category: 'notesgraph',
-    displayName: 'Run automations from Ctrl+K and capture',
+    displayName: 'Run automations from Ctrl+K, a line and capture',
     description:
-      'Each automation that is on and deployed shows as "Run automation: …" in the Cmd/Ctrl+K palette of a note, and in the capture page\'s hand-off list beside the agents. It gets the note, the blocks and their text as its input.',
+      'Each automation that is on and deployed shows as "Run automation: …" in the Cmd/Ctrl+K palette of a note, in a line\'s "Assign to agent" menu, and in the capture page\'s hand-off list beside the agents. It gets the note, the blocks and their text as its input.',
     configurable: true,
     defaultState: true,
   },
