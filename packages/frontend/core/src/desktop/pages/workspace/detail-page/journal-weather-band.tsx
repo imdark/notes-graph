@@ -263,6 +263,7 @@ export const JournalWeatherBand = ({ date }: { date: string }) => {
     >
       <div className={styles.sky}>
         <Sky kind={kind} phase={phase} motion={motion !== false} />
+        <div className={styles.shade} />
       </div>
       <div className={styles.content}>
         {weather ? (

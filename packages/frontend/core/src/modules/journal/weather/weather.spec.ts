@@ -268,6 +268,12 @@ describe('how it is shown', () => {
       clouds: 0.08,
     });
     expect(skyFor('clear', 'night').top).toBe('#070b1f');
+    // The text over the sky is white, so no cloud is.
+    for (const kind of ['clear', 'partly', 'cloudy', 'rain', 'snow'] as const) {
+      for (const phase of ['day', 'night', 'dawn', 'dusk'] as const) {
+        expect(skyFor(kind, phase).cloudColor).not.toBe('#ffffff');
+      }
+    }
     // A clear dusk takes the whole warm horizon; a storm lets little through.
     expect(skyFor('clear', 'dusk').bottom).toBe('#f08e5c');
     expect(skyFor('storm', 'dusk').bottom).not.toBe('#f08e5c');

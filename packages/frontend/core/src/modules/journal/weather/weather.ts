@@ -396,7 +396,16 @@ export function skyFor(kind: WeatherKind, phase: DayPhase): Sky {
       top,
       bottom,
       clouds: COVER[kind],
-      cloudColor: phase === 'day' ? '#ffffff' : '#4b5468',
+      // By day a cloud takes the sky's own tint, paler on a fair day and
+      // greyer under rain: never the white the text over it is written in.
+      cloudColor:
+        phase === 'day'
+          ? mixHex(
+              palette.day[1],
+              '#ffffff',
+              kind === 'clear' || kind === 'partly' ? 0.6 : 0.3
+            )
+          : '#4b5468',
     };
   }
   // Dawn and dusk: half-way between night and day, warmed at the horizon.

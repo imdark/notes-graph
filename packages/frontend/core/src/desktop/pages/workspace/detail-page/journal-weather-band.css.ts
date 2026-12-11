@@ -47,6 +47,19 @@ export const canvas = style({
   height: '100%',
 });
 
+/**
+ * The text is white, and a daytime cloud is pale: the sky is shaded where
+ * the text lies, strongest at the top and gone before the sky itself fades,
+ * so the words read over the brightest cloud.
+ */
+export const shade = style({
+  position: 'absolute',
+  inset: 0,
+  background:
+    'linear-gradient(to bottom, rgba(8,14,30,0.5) 0%, rgba(8,14,30,0.42) 45%, rgba(8,14,30,0) 85%)',
+  pointerEvents: 'none',
+});
+
 export const content = style({
   position: 'relative',
   display: 'flex',
@@ -58,7 +71,7 @@ export const content = style({
   padding: `16px ${cssVar('--notesgraph-editor-side-padding', '24')} 0`,
   boxSizing: 'border-box',
   color: '#fff',
-  textShadow: '0 1px 2px rgba(0,0,0,0.35), 0 2px 8px rgba(0,0,0,0.25)',
+  textShadow: '0 1px 2px rgba(0,0,0,0.55), 0 2px 10px rgba(0,0,0,0.4)',
   '@media': {
     [narrow]: { padding: '10px 16px 0', gap: 12 },
   },
@@ -134,7 +147,7 @@ export const place = style({
   padding: '3px 8px',
   border: 'none',
   borderRadius: 999,
-  background: 'rgba(0,0,0,0.18)',
+  background: 'rgba(0,0,0,0.3)',
   color: 'inherit',
   textShadow: 'inherit',
   fontSize: cssVar('fontXs'),
@@ -144,7 +157,7 @@ export const place = style({
   selectors: {
     // Beside the hours it needs no pushing of its own.
     [`${hours} + &`]: { marginLeft: 0 },
-    '&:hover': { background: 'rgba(0,0,0,0.3)' },
+    '&:hover': { background: 'rgba(0,0,0,0.45)' },
     '&:focus-visible': { outline: '2px solid #fff', outlineOffset: 2 },
   },
   '@media': {

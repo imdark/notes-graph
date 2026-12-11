@@ -127,7 +127,7 @@ export class SkyScene {
         y: (0.05 + random() * 0.4) * height,
         size: (0.55 + depth * 0.75) * Math.min(height * 1.1, 150),
         speed: 4 + depth * 9,
-        alpha: 0.45 + depth * 0.45,
+        alpha: 0.4 + depth * 0.38,
         from: (i / count) * 0.85,
       };
     });
