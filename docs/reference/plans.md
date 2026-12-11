@@ -140,10 +140,61 @@ steps:
 
 A step sent back, by a gate or a check, has its `retries` to use again.
 
-Known gap: the check reads the changes the runner reports, which name at
-most a few hundred paths. The cloud runner follows `work` today; wf's
-device runner does not yet, so run code-changing roles on `cloud` until it
-does.
+Known gap in the lane check: it reads the changes the runner reports, which
+name at most a few hundred paths. The cloud runner follows `work` today;
+wf's device runner does not yet, so run code-changing roles on `cloud`
+until it does.
+
+## Allocation: how many agents, and where
+
+How many agents a step gets can be decided while the plan runs, by a
+document an earlier step wrote.
+
+```yaml
+steps:
+  - id: spec
+    role: planner
+  - id: build-backend
+    role: backend-builder
+    split: spec # the spec's "Work split" section says how much work
+    needs: [approve]
+```
+
+The step that writes the document is told to end it with a section headed
+`Work split`, with a line `- <step>: <what to build>` for each step split
+by it, and is asked again if it leaves one out:
+
+```markdown
+## Work split
+
+- build-backend: The reminders table and its migration
+- build-backend: The email job
+- build-frontend: none
+```
+
+- **`none`**: the step does not run. What waited on it waits on what it
+  waited on, and nothing reads its document. The run lists it under
+  `skipped`.
+- **One line**: the step runs once, told that line.
+- **Several lines** (at most 6): one agent per line, at once, each a step
+  of its own (`build-backend-1`, `build-backend-2`) with its own branch and
+  document. Whatever named the step (`needs`, `reads`, a gate's `shows` and
+  `redo`, a check's `sendsBack`) names every piece. They merge when a later
+  step needs them, so pieces must touch different files; the writer of the
+  split is told so.
+
+The plan as written is what a run stores; the plan as it stands is worked
+out from the documents accepted so far every time the conductor looks. So a
+split step sent back is split again from what it says the second time.
+
+**Devices.** A role's `device` is one device, a list to choose from
+(`[cloud, laptop]`), or `auto` for any device agents may run on (not one
+only admins may use, unless the plan names it). Each time one of the role's
+steps starts, it goes to a device whose runner was heard from in the last
+three minutes, the one with the fewest runs queued or going for what it can
+take at once. With none listening it goes to the run's own device and
+waits there. The choice does not know which devices have the repo: name
+the ones that do.
 
 ## Running one
 
