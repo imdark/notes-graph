@@ -47,6 +47,12 @@ import * as styles from './agents-page.css';
 import { approvalSummary, pendingApprovals } from './approve-all';
 import { BudgetLine } from './budget-line';
 import { MonitorsSection } from './monitors-section';
+import {
+  PlanGateCard,
+  PlansSection,
+  PlanStepQuestionCard,
+  usePlansNeedingYou,
+} from './plans-section';
 import { SpendByProject } from './spend-by-project';
 
 type RunFilter = 'all' | 'waiting' | 'running' | 'error' | 'done';
@@ -335,7 +341,13 @@ const AgentsPage = () => {
 
   // Finished runs waiting to be approved sit beside them.
   const toReview = useMemo(() => runs.filter(run => run.reviewPending), [runs]);
-  const needsYou = waiting.length + toReview.length;
+  // Plans: the gates their runs stop at, and what their steps' runs ask.
+  const plansNeed = usePlansNeedingYou();
+  const needsYou =
+    waiting.length +
+    toReview.length +
+    plansNeed.gates.length +
+    plansNeed.questions.length;
 
   const selectedAgent = agents.find(agent => agent.id === agentId);
   // The month's spend moves when a run ends and reports its cost.
@@ -398,6 +410,15 @@ const AgentsPage = () => {
                     </Button>
                   ) : null}
                 </div>
+                {plansNeed.gates.map(gate => (
+                  <PlanGateCard
+                    key={`${gate.run.id}:${gate.step.id}`}
+                    gate={gate}
+                  />
+                ))}
+                {plansNeed.questions.map(item => (
+                  <PlanStepQuestionCard key={item.question.id} item={item} />
+                ))}
                 {waiting.map(run => (
                   <div key={run.id} className={styles.waitingCard}>
                     <div className={styles.runs}>
@@ -476,6 +497,8 @@ const AgentsPage = () => {
                 </div>
               )}
             </section>
+
+            <PlansSection now={now} />
 
             <SpendByProject refreshKey={endedRuns} />
 

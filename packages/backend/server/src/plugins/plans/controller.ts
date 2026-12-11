@@ -81,14 +81,20 @@ export class PlanController {
     };
   }
 
-  /** Runs stopped at a gate. Before `/runs/:id`, which would take it. */
+  /**
+   * Runs stopped at a gate; with `mine`, those the caller started, who
+   * alone may answer. Before `/runs/:id`, which would take it.
+   */
   @Get('/runs/waiting')
   async waiting(
     @CurrentUser() user: CurrentUserType,
-    @Param('workspaceId') workspaceId: string
+    @Param('workspaceId') workspaceId: string,
+    @Query('mine') mine?: string
   ) {
     await this.assertRead(user, workspaceId);
-    return { runs: await this.plans.waiting(workspaceId) };
+    return {
+      runs: await this.plans.waiting(workspaceId, mine ? user.id : undefined),
+    };
   }
 
   @Get('/runs/:id')

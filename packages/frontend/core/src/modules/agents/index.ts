@@ -200,6 +200,20 @@ export {
   WEEK_MINUTES,
 } from './services/notes-health';
 export {
+  planDevice,
+  planProgress,
+  type PlanRun,
+  planRunActive,
+  type PlanRunStatus,
+  PlansService,
+  type PlanStep,
+  type PlanStepStatus,
+  type PlanTemplate,
+  type StartPlanInput,
+  type WaitingGate,
+  waitingGates,
+} from './services/plans';
+export {
   forkMessages,
   forkTranscript,
   splitSuggestion,
@@ -363,6 +377,7 @@ import { FixTaskService } from './services/fix-task';
 import { FleetService } from './services/fleet';
 import { MonitorsService } from './services/monitors';
 import { NewSessionService } from './services/new-session';
+import { PlansService } from './services/plans';
 import { RemoteAgentRunnerService } from './services/remote-runner';
 import { ResearchToolsService } from './services/research-tools';
 import { RunReviewService } from './services/run-review';
@@ -388,6 +403,7 @@ export function configureAgentsModule(framework: Framework) {
     .service(ResearchToolsService, [WorkspaceServerService])
     .service(MonitorsService, [WorkspaceServerService, WorkspaceService])
     .service(AutomationsService, [WorkspaceServerService, WorkspaceService])
+    .service(PlansService, [WorkspaceServerService, WorkspaceService])
     .service(FleetService, [WorkspaceServerService, WorkspaceService])
     .service(TerminalService, [WorkspaceServerService, WorkspaceService])
     .service(AgentExecutorService, [

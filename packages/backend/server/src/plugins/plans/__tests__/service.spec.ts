@@ -365,6 +365,11 @@ test('the run stops at the gate, shows the documents and tells the person', asyn
     (await service.waiting('ws')).map(r => r.id),
     [run.id]
   );
+  // Only who started it answers it, so another member's list leaves it out.
+  t.is((await service.waiting('ws', 'u1')).length, 1);
+  t.deepEqual(await service.waiting('ws', 'someone-else'), []);
+  // A step's document goes by the name the gate shows.
+  t.is(now.steps.find(s => s.id === 'story')!.produces, gate.shows![0]);
 });
 
 test('approved, the steps that need the same step start together', async t => {

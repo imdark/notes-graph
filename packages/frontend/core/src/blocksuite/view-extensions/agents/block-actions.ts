@@ -26,6 +26,9 @@ import {
   FleetService,
   modelTextWithLinks,
   onDownDevice,
+  planDevice,
+  PlansService,
+  type PlanTemplate,
 } from '@notesgraph/core/modules/agents';
 import { downMark as downMarkClass } from '@notesgraph/core/modules/agents/views/agent-down-mark.css';
 import { WorkspaceDialogService } from '@notesgraph/core/modules/dialogs';
@@ -142,6 +145,69 @@ export function runAutomationOnBlock(
     });
 }
 
+/** Says which rows of the menu are plans: several agents, not one. */
+const planMark = html`<span style="opacity:0.6;font-size:12px">Plan</span>`;
+
+/**
+ * Start a plan on a line: the line's text and links are the task, and the
+ * run shows under the line. It runs in the cloud when that runner is up,
+ * else on the first machine that is, unless the plan's roles say where.
+ */
+export function startPlanOnBlock(
+  framework: FrameworkProvider,
+  std: BlockStdScope,
+  model: BlockModel,
+  template: PlanTemplate
+) {
+  const goal = modelTextWithLinks(model).trim();
+  if (!goal) {
+    notify.error({
+      title: 'Nothing to plan',
+      message: 'Write the task on the line first.',
+    });
+    return;
+  }
+  const fleet = framework.get(FleetService);
+  const deviceKey = planDevice(fleet.devices$.value, fleet.downKeysNow());
+  if (!deviceKey) {
+    notify.error({
+      title: `Couldn't start ${template.name}`,
+      message: 'No machine is set up to run agents.',
+    });
+    return;
+  }
+  framework
+    .get(PlansService)
+    .start({
+      goal,
+      deviceKey,
+      template: template.id,
+      docId: std.store.id,
+      blockId: model.id,
+    })
+    .then(() => {
+      notify.success({
+        title: `Started ${template.name}`,
+        message: 'It stops for you at each gate, under Needs you.',
+        actions: [
+          {
+            key: 'open',
+            label: 'Open Agents',
+            onClick: () =>
+              framework.get(WorkbenchService).workbench.open('/agents'),
+          },
+        ],
+      });
+    })
+    .catch(err => {
+      console.error(err);
+      notify.error({
+        title: `Couldn't start ${template.name}`,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    });
+}
+
 /**
  * Open the "Assign to agent" menu at `anchor` for `model`: the agents that
  * take a block (machines reported down last), the automations that can be
@@ -171,6 +237,8 @@ export function openAssignToAgentMenu({
   const automationsService = framework.get(AutomationsService);
   const automationsOn =
     framework.get(FeatureFlagService).flags.enable_automation_hand_off.value;
+  const plansService = framework.get(PlansService);
+  const plansOn = framework.get(FeatureFlagService).flags.enable_plans.value;
   Promise.race([
     Promise.all([
       fleet.ensureLoaded(),
@@ -178,6 +246,10 @@ export function openAssignToAgentMenu({
       // One just deployed should be there. A local workspace, or a member
       // who can't manage automations, gets none.
       automationsOn ? automationsService.revalidate().catch(() => {}) : null,
+      // The server's plans change only with a deploy: read them once.
+      plansOn && plansService.templates$.value.length === 0
+        ? plansService.loadTemplates().catch(() => {})
+        : null,
     ]),
     new Promise(resolve => setTimeout(resolve, FLEET_WAIT_MS)),
   ])
@@ -194,6 +266,7 @@ export function openAssignToAgentMenu({
       const automations = automationsOn
         ? automationsService.automations$.value.filter(automationRunsByHand)
         : [];
+      const plans = plansOn ? plansService.templates$.value : [];
       popMenu(popupTargetFromElement(anchor), {
         options: {
           title: { text: 'Assign to agent' },
@@ -225,6 +298,21 @@ export function openAssignToAgentMenu({
                             model,
                             automation
                           ),
+                      })
+                    ),
+                  }),
+                ]
+              : []),
+            ...(plans.length
+              ? [
+                  menu.group({
+                    items: plans.map(template =>
+                      menu.action({
+                        name: template.name,
+                        prefix: html`<span>🏭</span>`,
+                        postfix: planMark,
+                        select: () =>
+                          startPlanOnBlock(framework, std, model, template),
                       })
                     ),
                   }),

@@ -1,0 +1,308 @@
+/**
+ * @vitest-environment happy-dom
+ */
+
+import type * as Infra from '@notesgraph/infra';
+import { LiveData } from '@notesgraph/infra';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+import type {
+  PlanRun,
+  PlanStep,
+} from '../../../../modules/agents/services/plans';
+
+const PlansToken = vi.hoisted(() => class PlansService {});
+const RunnerToken = vi.hoisted(() => class RemoteAgentRunnerService {});
+const state = vi.hoisted(() => ({
+  plans: null as any,
+  runner: null as any,
+  flag: null as any,
+}));
+
+vi.mock('@notesgraph/component', () => ({
+  Button: ({
+    children,
+    onClick,
+    disabled,
+    ...rest
+  }: {
+    children: ReactNode;
+    onClick?: () => void;
+    disabled?: boolean;
+    'data-testid'?: string;
+  }) => (
+    <button
+      disabled={disabled}
+      onClick={onClick}
+      data-testid={rest['data-testid']}
+    >
+      {children}
+    </button>
+  ),
+  notify: { error: vi.fn() },
+}));
+
+vi.mock('@notesgraph/core/modules/agents', async () => {
+  const plans = await import('../../../../modules/agents/services/plans');
+  return {
+    planProgress: plans.planProgress,
+    planRunActive: plans.planRunActive,
+    waitingGates: plans.waitingGates,
+    PlansService: PlansToken,
+    RemoteAgentRunnerService: RunnerToken,
+    openQuestions: (job: { questions: unknown[] }) => job.questions,
+  };
+});
+vi.mock('../detail-page/tabs/agent-question', () => ({
+  AgentQuestionCard: ({
+    jobId,
+    question,
+  }: {
+    jobId: string;
+    question: { text: string };
+  }) => (
+    <div data-testid="agent-question">
+      {jobId}: {question.text}
+    </div>
+  ),
+}));
+vi.mock('../detail-page/tabs/agent-run-row', () => ({
+  relativeTime: () => '5m ago',
+}));
+
+vi.mock('@notesgraph/infra', async importOriginal => {
+  const actual = await importOriginal<typeof Infra>();
+  return {
+    ...actual,
+    // The plans helpers load the real workspace and flag modules, so those
+    // two services are told apart by name.
+    useService: (token: { name?: string }) =>
+      token === PlansToken
+        ? state.plans
+        : token === RunnerToken
+          ? state.runner
+          : token.name === 'FeatureFlagService'
+            ? state.flag
+            : { workspace: { id: 'ws' } },
+  };
+});
+
+import {
+  PlanGateCard,
+  PlansSection,
+  PlanStepQuestionCard,
+  usePlansNeedingYou,
+} from './plans-section';
+
+const step = (id: string, over: Partial<PlanStep> = {}): PlanStep => ({
+  id,
+  kind: 'agent',
+  role: 'builder',
+  produces: id,
+  needs: [],
+  status: 'pending',
+  attempt: 0,
+  jobId: null,
+  output: null,
+  error: null,
+  branch: null,
+  startedAt: null,
+  finishedAt: null,
+  ...over,
+});
+
+const run = (over: Partial<PlanRun> = {}): PlanRun => ({
+  id: 'r1',
+  name: 'Software factory',
+  status: 'waiting',
+  error: null,
+  goal: 'Invoice reminders\nwith details',
+  deviceKey: 'cloud',
+  docId: null,
+  blockId: null,
+  planDocId: null,
+  createdBy: 'u1',
+  createdAt: 100,
+  finishedAt: null,
+  steps: [
+    step('spec', { status: 'done', output: 'the spec text' }),
+    step('approve', {
+      kind: 'gate',
+      role: null,
+      status: 'waiting',
+      question: 'Build it?',
+      options: ['Approve', 'Change the spec', 'Stop'],
+      shows: ['spec'],
+    }),
+    step('build'),
+  ],
+  skipped: [],
+  ...over,
+});
+
+const NeedsYou = () => {
+  const { gates, questions } = usePlansNeedingYou();
+  return (
+    <>
+      {gates.map(gate => (
+        <PlanGateCard key={gate.step.id} gate={gate} />
+      ))}
+      {questions.map(item => (
+        <PlanStepQuestionCard key={item.question.id} item={item} />
+      ))}
+    </>
+  );
+};
+
+beforeEach(() => {
+  state.flag = { flags: { enable_plans: { $: new LiveData(true) } } };
+  state.plans = {
+    runs$: new LiveData<PlanRun[]>([]),
+    waiting$: new LiveData<PlanRun[]>([]),
+    watch: vi.fn(() => () => {}),
+    answer: vi.fn(async () => run({ status: 'running' })),
+    stop: vi.fn(async () => run({ status: 'stopped' })),
+  };
+  state.runner = { get: vi.fn(async () => ({ questions: [] })) };
+});
+afterEach(cleanup);
+
+describe('plans on the Agents page', () => {
+  test('a gate shows its question, the document to read and its options', async () => {
+    state.plans.waiting$.setValue([run()]);
+    render(<NeedsYou />);
+    expect(state.plans.watch).toHaveBeenCalled();
+    const card = screen.getByTestId('plan-gate');
+    expect(card.textContent).toContain('Software factory');
+    expect(card.textContent).toContain('Invoice reminders');
+    expect(card.textContent).not.toContain('with details');
+    expect(card.textContent).toContain('Build it?');
+    expect(screen.getByTestId('plan-gate-document').textContent).toContain(
+      'the spec text'
+    );
+    expect(
+      screen.getAllByTestId('plan-gate-option').map(b => b.textContent)
+    ).toEqual(['Approve', 'Change the spec', 'Stop']);
+
+    fireEvent.change(screen.getByTestId('plan-gate-input'), {
+      target: { value: 'Shorter.' },
+    });
+    fireEvent.click(screen.getAllByTestId('plan-gate-option')[1]);
+    await waitFor(() =>
+      expect(state.plans.answer).toHaveBeenCalledWith(
+        'r1',
+        'approve',
+        'Change the spec',
+        'Shorter.'
+      )
+    );
+  });
+
+  test('a refused answer says why and leaves the options to try again', async () => {
+    state.plans.waiting$.setValue([run()]);
+    state.plans.answer = vi.fn(async () => {
+      throw new Error('Only who started the run answers its gates');
+    });
+    render(<NeedsYou />);
+    fireEvent.click(screen.getAllByTestId('plan-gate-option')[0]);
+    await waitFor(() =>
+      expect(screen.getByTestId('plan-gate').textContent).toContain(
+        'Only who started the run answers its gates'
+      )
+    );
+    expect(
+      (screen.getAllByTestId('plan-gate-option')[0] as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
+  });
+
+  test('a running step’s agent question is shown with the step it comes from', async () => {
+    state.plans.runs$.setValue([
+      run({
+        status: 'running',
+        steps: [
+          step('build', { status: 'running', jobId: 'job7' }),
+          step('later'),
+        ],
+      }),
+    ]);
+    state.runner.get = vi.fn(async () => ({
+      questions: [{ id: 'q1', kind: 'question', text: 'Which table?' }],
+    }));
+    render(<NeedsYou />);
+    const card = await screen.findByTestId('plan-step-question');
+    expect(state.runner.get).toHaveBeenCalledWith('ws', 'job7');
+    expect(card.textContent).toContain('Software factory: build');
+    expect(card.textContent).toContain('job7: Which table?');
+  });
+
+  test('with the flag off nothing is read or shown', () => {
+    state.flag.flags.enable_plans.$.setValue(false);
+    state.plans.waiting$.setValue([run()]);
+    state.plans.runs$.setValue([run()]);
+    render(
+      <>
+        <NeedsYou />
+        <PlansSection now={0} />
+      </>
+    );
+    expect(state.plans.watch).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('plan-gate')).toBeNull();
+    expect(screen.queryByTestId('agents-page-plans')).toBeNull();
+  });
+
+  test('plan runs list with progress, open to their steps, and stop', async () => {
+    state.plans.runs$.setValue([
+      run({
+        id: 'old',
+        status: 'failed',
+        error: 'The step verify failed',
+        steps: [
+          step('build', {
+            status: 'done',
+            attempt: 2,
+            branch: 'plan/old00000/build',
+          }),
+          step('verify', {
+            status: 'failed',
+            role: 'verifier',
+            error: 'Still failing after 2 rounds\nmore',
+            rounds: 2,
+            maxRounds: 2,
+          }),
+        ],
+        skipped: ['build-frontend'],
+      }),
+      run(),
+    ]);
+    render(<PlansSection now={0} />);
+    const rows = screen.getAllByTestId('plan-run');
+    // What is going comes first.
+    expect(rows[0].textContent).toContain('needs you');
+    expect(rows[0].textContent).toContain('1/3 · approve · 5m ago');
+    expect(rows[1].textContent).toContain('failed');
+    expect(rows[1].textContent).toContain('The step verify failed');
+    // Only a run that can still move can be stopped.
+    expect(screen.getAllByTestId('plan-run-stop')).toHaveLength(1);
+
+    fireEvent.click(rows[1].querySelector('button') as HTMLButtonElement);
+    const steps = screen.getByTestId('plan-run-steps').textContent ?? '';
+    expect(steps).toContain('attempt 2');
+    expect(steps).toContain('plan/old00000/build');
+    expect(steps).toContain('sent work back 2/2');
+    expect(steps).toContain('Still failing after 2 rounds');
+    expect(steps).not.toContain('more');
+    expect(steps).toContain('Not run, nothing to do: build-frontend');
+
+    fireEvent.click(screen.getByTestId('plan-run-stop'));
+    await waitFor(() => expect(state.plans.stop).toHaveBeenCalledWith('r1'));
+  });
+});

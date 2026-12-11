@@ -1,0 +1,9 @@
+# The parts of this repo a plan's building roles may each change
+# (docs/reference/plans.md). `wf plan start` sends these with the run.
+backend:
+  - packages/backend/**
+  - tools/**
+frontend:
+  - packages/frontend/**
+  - packages/common/**
+  - blocksuite/**
