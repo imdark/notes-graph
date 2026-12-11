@@ -238,17 +238,15 @@ async function fromDeviceCaptions(id) {
   const tmp = (await sh('mktemp -d')).output.trim();
   try {
     const got = await sh(
-      PATH_FIX + 'yt-dlp --no-warnings --no-playlist --skip-download --no-simulate --write-subs --write-auto-subs --sub-langs "en.*" --sub-format vtt --print title --print channel --print duration -o "' + tmp + '/subs.%(ext)s" ' + watch,
+      PATH_FIX + 'yt-dlp --no-warnings --no-playlist --skip-download --no-simulate --write-subs --write-auto-subs --sub-langs "en,en-orig,en-US,en-GB" --sub-format vtt --print title --print channel --print duration -o "' + tmp + '/subs.%(ext)s" ' + watch,
       { check: false }
     );
-    if (got.code !== 0) {
-      console.log(id + ': yt-dlp could not get captions either');
-      return null;
-    }
-    const meta = got.output.trim().split('\n');
+    // yt-dlp fails when any one track does (YouTube rate-limits them one by
+    // one): a captions file it did write is used all the same.
+    const meta = got.output.trim().split('\n').filter(line => !/^(ERROR|WARNING)\b/.test(line));
     const file = (await sh('ls "' + tmp + '/subs.en.vtt" "' + tmp + '"/subs.*.vtt 2>/dev/null | head -1', { check: false })).output.trim();
     if (!file) {
-      console.log(id + ': the video has no English captions');
+      console.log(id + (got.code !== 0 ? ': yt-dlp could not get captions either' : ': the video has no English captions'));
       return null;
     }
     const lines = parseInt((await sh('wc -l < "' + file + '"')).output.trim(), 10) || 0;

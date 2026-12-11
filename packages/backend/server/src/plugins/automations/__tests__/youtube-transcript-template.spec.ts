@@ -33,6 +33,8 @@ interface Options {
   whisperExit?: number;
   /** The captions file yt-dlp writes on the device, if the video has one. */
   subs?: string;
+  /** yt-dlp's exit code for the captions command, with an error line. */
+  subsExit?: number;
 }
 
 const WHISPER_OUT = [
@@ -70,6 +72,12 @@ async function run(opts: Options = {}) {
       return command.startsWith('wc -l')
         ? respond(0, '   ' + (opts.subs.split('\n').length - 1) + '\n')
         : respond(0, opts.subs);
+    }
+    if (opts.subsExit && command.includes('--skip-download')) {
+      return respond(
+        opts.subsExit,
+        "A Talk About Notes\nSome Channel\n125\nERROR: Unable to download video subtitles for 'en-de': HTTP Error 429: Too Many Requests\n"
+      );
     }
     if (command.includes('--print title')) {
       return respond(0, 'A Talk About Notes\nSome Channel\n125\n');
@@ -445,6 +453,25 @@ test('captions the server is refused are fetched on the device, before any audio
   t.regex(note.body.markdown, /Some Channel · 2:05 · English captions/);
   // Each line once, tags and entities gone, the hour kept.
   t.regex(note.body.markdown, /\[0:00\] Most people don't realize Q&A the end/);
+});
+
+test('a captions track YouTube rate-limits does not lose the one that came', async t => {
+  const { output, shCalls, api } = await run({
+    input: { url: WATCH(ID) },
+    subs: VTT,
+    subsExit: 1,
+  });
+  t.is(output.made[0].method, 'captions');
+  t.false(shCalls.some(c => c.includes('whisper-cli')));
+  // Only plain English tracks are asked for, not YouTube's translations.
+  t.true(shCalls.some(c => c.includes('--sub-langs "en,en-orig,en-US,en-GB"')));
+  const note = created(api).find(c => c.body.title === 'A Talk About Notes')!;
+  t.regex(note.body.markdown, /Some Channel · 2:05 · English captions/);
+});
+
+test('with no captions file, a failed yt-dlp goes on to Whisper', async t => {
+  const { output } = await run({ input: { url: WATCH(ID) }, subsExit: 1 });
+  t.is(output.made[0].method, 'whisper');
 });
 
 const under = (api: { method: string; path: string; body: any }[]) =>
