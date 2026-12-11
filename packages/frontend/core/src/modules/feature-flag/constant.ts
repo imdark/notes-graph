@@ -627,7 +627,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_journal_weather: {
-    commit: '',
+    commit: 'e624cdb84fa7cc337f87f998dfa4cb11a4525362',
     category: 'notesgraph',
     displayName: 'Weather on the journal',
     description:
