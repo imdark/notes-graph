@@ -25,6 +25,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { DayCalendarSection } from '../detail-page/day-calendar-section';
 import { DayScheduleSection } from '../detail-page/day-schedule-section';
+import { JournalWeatherBand } from '../detail-page/journal-weather-band';
 import { AllDocSidebarTabs } from '../layouts/all-doc-sidebar-tabs';
 import * as styles from './index.css';
 
@@ -54,6 +55,7 @@ export const JournalPlaceholder = ({ dateString }: { dateString: string }) => {
 
   return (
     <div className={styles.body} data-mobile={BUILD_CONFIG.isMobileEdition}>
+      <JournalWeatherBand date={dateString} />
       <div className={styles.content}>
         <BlocksuiteEditorJournalDocTitleUI
           date={dateString}

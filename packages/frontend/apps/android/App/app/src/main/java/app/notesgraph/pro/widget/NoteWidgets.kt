@@ -26,6 +26,7 @@ import java.util.TimeZone
  */
 internal object NoteWidgets {
     private const val WORKSPACE_KEY = "note-widget-workspace"
+    private const val WEATHER_KEY = "note-widget-weather"
     /** Most of a note's markdown kept per widget: far more than it can show. */
     private const val MAX_STORED_CHARS = 32_000
 
@@ -73,6 +74,8 @@ internal object NoteWidgets {
         val error: String?,
         /** The day's calendar events, for a journal widget. */
         val events: List<Event> = emptyList(),
+        /** A journal widget's weather line, such as "☀ 12° Clear". */
+        val weather: String? = null,
     )
 
     fun widgetIds(context: Context): IntArray =
@@ -99,6 +102,32 @@ internal object NoteWidgets {
             JSONObject()
                 .put("server", workspace.server)
                 .put("workspaceId", workspace.workspaceId)
+                .toString(),
+        )
+    }
+
+    /** The place the app shows the journal's weather for; null when off. */
+    suspend fun weatherPlace(context: Context): NoteWidgetWeather.Place? {
+        val json = parse(context.dataStore.get(WEATHER_KEY)) ?: return null
+        if (!json.has("latitude") || !json.has("longitude")) return null
+        return NoteWidgetWeather.Place(
+            latitude = json.optDouble("latitude"),
+            longitude = json.optDouble("longitude"),
+            fahrenheit = json.optBoolean("fahrenheit"),
+        )
+    }
+
+    suspend fun setWeatherPlace(context: Context, place: NoteWidgetWeather.Place?) {
+        if (place == null) {
+            context.dataStore.del(WEATHER_KEY)
+            return
+        }
+        context.dataStore.set(
+            WEATHER_KEY,
+            JSONObject()
+                .put("latitude", place.latitude)
+                .put("longitude", place.longitude)
+                .put("fahrenheit", place.fahrenheit)
                 .toString(),
         )
     }
@@ -149,6 +178,7 @@ internal object NoteWidgets {
             docId = json.optString("docId").takeIf { it.isNotEmpty() },
             date = json.optString("date").takeIf { it.isNotEmpty() },
             error = json.optString("error").takeIf { it.isNotEmpty() },
+            weather = json.optString("weather").takeIf { it.isNotEmpty() },
             events = json.optJSONArray("events")?.let { events ->
                 (0 until events.length()).map { i ->
                     val event = events.getJSONObject(i)
@@ -174,6 +204,7 @@ internal object NoteWidgets {
                 .put("docId", content.docId ?: "")
                 .put("date", content.date ?: "")
                 .put("error", content.error ?: "")
+                .put("weather", content.weather ?: "")
                 .put(
                     "events",
                     JSONArray(content.events.map { event ->
@@ -198,8 +229,11 @@ internal object NoteWidgets {
         context.dataStore.del(contentKey(widgetId))
     }
 
-    /** Read what [config] shows from the server, as of now. */
-    suspend fun fetch(config: Config): Content {
+    /**
+     * Read what [config] shows from the server, as of now. A journal also
+     * gets the weather at [weatherPlace], when the app has one set.
+     */
+    suspend fun fetch(config: Config, weatherPlace: NoteWidgetWeather.Place? = null): Content {
         val workspace = "/api/notes/workspaces/${AgentApi.enc(config.workspaceId)}"
         if (config.journal) {
             val date = today()
@@ -213,7 +247,19 @@ internal object NoteWidgets {
                 Timber.w(e, "[note-widget] could not read today's calendar events")
                 emptyList()
             }
+            // And without its weather: that comes from somewhere else again.
+            val weather = weatherPlace?.let { place ->
+                try {
+                    NoteWidgetWeather.fetch(place)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w(e, "[note-widget] could not read the weather")
+                    null
+                }
+            }
             return Content(
+                weather = weather,
                 title = reply.optString("title").ifEmpty { date },
                 markdown = reply.optString("markdown"),
                 docId = reply.optString("docId").takeIf { it.isNotEmpty() && it != "null" },

@@ -15,6 +15,7 @@ import { PageDetailEditor } from '@notesgraph/core/components/page-detail-editor
 import { DayCalendarSection } from '@notesgraph/core/desktop/pages/workspace/detail-page/day-calendar-section';
 import { DayScheduleSection } from '@notesgraph/core/desktop/pages/workspace/detail-page/day-schedule-section';
 import { DetailPageWrapper } from '@notesgraph/core/desktop/pages/workspace/detail-page/detail-page-wrapper';
+import { JournalWeatherBand } from '@notesgraph/core/desktop/pages/workspace/detail-page/journal-weather-band';
 import {
   AppTabs,
   PageHeader,
@@ -278,6 +279,7 @@ const DetailPageImpl = ({
             key={doc.id}
             className={styles.errorBoundary}
           >
+            {journalDate ? <JournalWeatherBand date={journalDate} /> : null}
             {journalDate ? (
               <div className={styles.journalSections}>
                 <DayCalendarSection date={journalDate} />

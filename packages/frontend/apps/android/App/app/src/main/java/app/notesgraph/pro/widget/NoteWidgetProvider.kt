@@ -168,7 +168,7 @@ class NoteWidgetWorker(
             }
             var offline = false
             val content = try {
-                NoteWidgets.fetch(config)
+                NoteWidgets.fetch(config, NoteWidgets.weatherPlace(context))
             } catch (e: CancellationException) {
                 // A newer refresh replaced this one (the refresh button, or
                 // leaving the app); it is not a failure to show.
@@ -291,6 +291,7 @@ internal object NoteWidgetViews {
         val views = RemoteViews(context.packageName, R.layout.note_widget)
         views.setOnClickPendingIntent(R.id.note_widget_refresh, refreshIntent(context, widgetId))
         views.setViewVisibility(R.id.note_widget_status, View.GONE)
+        views.setViewVisibility(R.id.note_widget_weather, View.GONE)
         setRefreshing(views, refreshing)
 
         if (config == null) {
@@ -334,6 +335,16 @@ internal object NoteWidgetViews {
             else -> config.title.ifBlank { context.getString(R.string.note_widget_untitled) }
         }
         views.setTextViewText(R.id.note_widget_title, title)
+        // Beside the date, in its line: the widget is no taller for it.
+        // Yesterday's weather is not today's, if the copy is from yesterday.
+        val weather = content?.takeIf { config.journal && it.date == today }?.weather
+        if (weather != null) {
+            views.setTextViewText(R.id.note_widget_weather, weather)
+            views.setTextViewTextSize(
+                R.id.note_widget_weather, TypedValue.COMPLEX_UNIT_SP, config.style.textSize.sp - 1
+            )
+            views.setViewVisibility(R.id.note_widget_weather, View.VISIBLE)
+        }
 
         val style = config.style
         val colors = colors(context, style.theme)
@@ -422,6 +433,7 @@ internal object NoteWidgetViews {
         views.setInt(R.id.note_widget_root, "setBackgroundResource", colors.background)
         views.setTextColor(R.id.note_widget_title, colors.text)
         views.setTextColor(R.id.note_widget_status, colors.secondary)
+        views.setTextColor(R.id.note_widget_weather, colors.secondary)
         views.setTextColor(R.id.note_widget_empty, colors.secondary)
         views.setInt(R.id.note_widget_refresh, "setColorFilter", colors.secondary)
     }

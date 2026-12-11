@@ -48,6 +48,18 @@ const NotesGraphEditorSettingSchema = z.object({
       'open-in-center-peek',
     ])
     .default('open-in-active-view'),
+  // The weather across the top of a journal page.
+  journalWeather: z.boolean().default(false),
+  journalWeatherPlace: z
+    .object({
+      name: z.string(),
+      latitude: z.number().min(-90).max(90),
+      longitude: z.number().min(-180).max(180),
+    })
+    .nullable()
+    .default(null),
+  journalWeatherUnit: z.enum(['auto', 'celsius', 'fahrenheit']).default('auto'),
+  journalWeatherMotion: z.boolean().default(true),
   // linux only:
   enableMiddleClickPaste: z.boolean().default(false),
 });

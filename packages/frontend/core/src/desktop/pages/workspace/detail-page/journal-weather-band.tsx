@@ -1,0 +1,344 @@
+import { Popover, Switch } from '@notesgraph/component';
+import { EditorSettingService } from '@notesgraph/core/modules/editor-setting';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
+import {
+  dayWeather,
+  degrees,
+  hourLabel,
+  resolveWeatherUnit,
+  searchPlaces,
+  skyFor,
+  SkyScene,
+  useForecast,
+  WEATHER_WORDS,
+  weatherGlyph,
+  type WeatherPlace,
+  type WeatherUnitSetting,
+} from '@notesgraph/core/modules/journal';
+import { useLiveData, useService } from '@notesgraph/infra';
+import { assignInlineVars } from '@vanilla-extract/dynamic';
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+import * as styles from './journal-weather-band.css';
+
+/**
+ * The weather of a journal's day, as a sky across the top of the page that
+ * fades into it. Today's page shows now and the coming hours; another day's
+ * shows that day. A journal further off than the forecast reaches has none.
+ *
+ * Its settings (the place, the unit, motion, hiding it) open from the place
+ * name on the band itself.
+ */
+
+const UNITS: { value: WeatherUnitSetting; label: string }[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'celsius', label: '°C' },
+  { value: 'fahrenheit', label: '°F' },
+];
+
+const WeatherSettings = ({ place }: { place: WeatherPlace | null }) => {
+  const editorSetting = useService(EditorSettingService).editorSetting;
+  const unit = useLiveData(
+    editorSetting.settings$.selector(s => s.journalWeatherUnit)
+  );
+  const motion = useLiveData(
+    editorSetting.settings$.selector(s => s.journalWeatherMotion)
+  );
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState<WeatherPlace[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (query.trim().length < 2) {
+      setFound(null);
+      setFailed(false);
+      return;
+    }
+    let live = true;
+    // Wait for a pause in the typing before asking.
+    const timer = setTimeout(() => {
+      searchPlaces(query, navigator.language)
+        .then(places => {
+          if (!live) return;
+          setFound(places);
+          setFailed(false);
+        })
+        .catch(() => {
+          if (live) setFailed(true);
+        });
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [query]);
+
+  return (
+    <div className={styles.panel} data-testid="journal-weather-settings">
+      <label className={styles.panelLabel} htmlFor="journal-weather-place">
+        Place{place ? `: ${place.name}` : ''}
+      </label>
+      <input
+        id="journal-weather-place"
+        className={styles.search}
+        value={query}
+        onChange={event => setQuery(event.target.value)}
+        placeholder="Search for a town or city"
+        autoComplete="off"
+        data-testid="journal-weather-search"
+      />
+      {failed ? (
+        <span className={styles.panelNote}>
+          The place search could not be reached.
+        </span>
+      ) : found?.length === 0 ? (
+        <span className={styles.panelNote}>No place by that name.</span>
+      ) : found ? (
+        <div className={styles.results}>
+          {found.map(item => (
+            <button
+              key={`${item.latitude},${item.longitude}`}
+              className={styles.result}
+              onClick={() => {
+                editorSetting.set('journalWeatherPlace', item);
+                setQuery('');
+              }}
+              data-testid="journal-weather-result"
+            >
+              {item.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div className={styles.panelRow}>
+        <span>Temperature</span>
+        <span className={styles.units} role="radiogroup" aria-label="Unit">
+          {UNITS.map(option => (
+            <button
+              key={option.value}
+              className={styles.unit}
+              role="radio"
+              aria-checked={unit === option.value}
+              data-active={unit === option.value || undefined}
+              onClick={() =>
+                editorSetting.set('journalWeatherUnit', option.value)
+              }
+            >
+              {option.label}
+            </button>
+          ))}
+        </span>
+      </div>
+      <div className={styles.panelRow}>
+        <span>Moving sky</span>
+        <Switch
+          checked={motion}
+          onChange={checked =>
+            editorSetting.set('journalWeatherMotion', checked)
+          }
+        />
+      </div>
+      <button
+        className={styles.hide}
+        onClick={() => editorSetting.set('journalWeather', false)}
+        data-testid="journal-weather-hide"
+      >
+        Hide the weather
+      </button>
+      <span className={styles.panelNote}>
+        Weather from Open-Meteo. Only the place is sent to it. Turn it back on
+        under Settings, Appearance.
+      </span>
+    </div>
+  );
+};
+
+/** The sky's moving parts, drawn while the band is on screen. */
+const Sky = ({
+  kind,
+  phase,
+  motion,
+}: {
+  kind: Parameters<typeof skyFor>[0];
+  phase: Parameters<typeof skyFor>[1];
+  motion: boolean;
+}) => {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const scene = useRef<SkyScene | null>(null);
+
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el) return;
+    const made = new SkyScene(el);
+    scene.current = made;
+    const fit = () => made.resize(el.clientWidth, el.clientHeight);
+    fit();
+    const resized =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    resized?.observe(el);
+    // Nothing is drawn for a band scrolled away or a tab left behind.
+    let onScreen = true;
+    const run = () =>
+      onScreen && !document.hidden ? made.start() : made.stop();
+    const seen =
+      typeof IntersectionObserver === 'undefined'
+        ? null
+        : new IntersectionObserver(entries => {
+            onScreen = entries.some(entry => entry.isIntersecting);
+            run();
+          });
+    seen?.observe(el);
+    document.addEventListener('visibilitychange', run);
+    return () => {
+      document.removeEventListener('visibilitychange', run);
+      seen?.disconnect();
+      resized?.disconnect();
+      made.stop();
+      scene.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const still =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scene.current?.set(kind, phase, motion && !still);
+  }, [kind, phase, motion]);
+
+  return <canvas ref={canvas} className={styles.canvas} aria-hidden="true" />;
+};
+
+/** The reader's own date, `YYYY-MM-DD`. */
+const localToday = () => {
+  const now = new Date();
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+};
+
+export const JournalWeatherBand = ({ date }: { date: string }) => {
+  const flag = useLiveData(
+    useService(FeatureFlagService).flags.enable_journal_weather.$
+  );
+  const editorSetting = useService(EditorSettingService).editorSetting;
+  const on = useLiveData(
+    editorSetting.settings$.selector(s => s.journalWeather)
+  );
+  const place = useLiveData(
+    editorSetting.settings$.selector(s => s.journalWeatherPlace)
+  );
+  const unitSetting = useLiveData(
+    editorSetting.settings$.selector(s => s.journalWeatherUnit)
+  );
+  const motion = useLiveData(
+    editorSetting.settings$.selector(s => s.journalWeatherMotion)
+  );
+  const shown = !!flag && !!on;
+  const unit = resolveWeatherUnit(unitSetting ?? 'auto', navigator.language);
+  const { forecast, error } = useForecast(shown ? (place ?? null) : null, unit);
+  const weather = useMemo(
+    () => (forecast ? dayWeather(forecast, date, localToday()) : null),
+    [forecast, date]
+  );
+
+  if (!shown) return null;
+  // The forecast does not reach this journal's day: no sky to show.
+  if (place && forecast && !weather) return null;
+
+  // Before a place is chosen, and while the first forecast loads: a fair day.
+  const kind = weather?.kind ?? 'partly';
+  const phase = weather?.phase ?? 'day';
+  const sky = skyFor(kind, phase);
+  const settings = <WeatherSettings place={place ?? null} />;
+
+  return (
+    <div
+      className={styles.band}
+      style={assignInlineVars({
+        [styles.skyTop]: sky.top,
+        [styles.skyBottom]: sky.bottom,
+      })}
+      data-kind={kind}
+      data-phase={phase}
+      data-testid="journal-weather"
+    >
+      <div className={styles.sky}>
+        <Sky kind={kind} phase={phase} motion={motion !== false} />
+        <div className={styles.shade} />
+      </div>
+      <div className={styles.content}>
+        {weather ? (
+          <div
+            className={styles.now}
+            aria-label={`Weather: ${WEATHER_WORDS[weather.kind]}`}
+          >
+            <span
+              className={styles.temperature}
+              data-testid="journal-weather-temp"
+            >
+              {weather.now
+                ? degrees(weather.now.temperature)
+                : degrees(weather.high)}
+            </span>
+            <span className={styles.words}>
+              <span className={styles.condition}>
+                {weatherGlyph(weather.kind, weather.phase)}{' '}
+                {WEATHER_WORDS[weather.kind]}
+              </span>
+              <span className={styles.detail}>
+                {[
+                  weather.now ? `H ${degrees(weather.high)}` : null,
+                  `L ${degrees(weather.low)}`,
+                  weather.now?.feelsLike != null
+                    ? `feels ${degrees(weather.now.feelsLike)}`
+                    : null,
+                  weather.precipitation
+                    ? `${weather.precipitation}% wet`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </span>
+          </div>
+        ) : (
+          <span className={styles.note}>
+            {!place
+              ? 'Choose a place to see its weather here.'
+              : error
+                ? 'The weather could not be loaded.'
+                : ''}
+          </span>
+        )}
+        {weather?.hours.length ? (
+          <div className={styles.hours} data-testid="journal-weather-hours">
+            {weather.hours.map(hour => (
+              <span key={hour.time} className={styles.hour}>
+                <span className={styles.hourTime}>
+                  {hourLabel(hour.time, navigator.language)}
+                </span>
+                <span aria-hidden="true">
+                  {weatherGlyph(hour.kind, hour.day ? 'day' : 'night')}
+                </span>
+                <span className={styles.hourTemp}>
+                  {degrees(hour.temperature)}
+                </span>
+              </span>
+            ))}
+          </div>
+        ) : null}
+        <Popover content={settings}>
+          <button
+            className={styles.place}
+            title="Weather settings"
+            data-testid="journal-weather-place"
+          >
+            <span className={styles.placeName}>
+              {place ? place.name.split(',')[0] : 'Choose a place'}
+            </span>
+            <span aria-hidden="true">▾</span>
+          </button>
+        </Popover>
+      </div>
+    </div>
+  );
+};
