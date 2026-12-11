@@ -16,12 +16,12 @@ export const band = style({
   position: 'relative',
   width: '100%',
   height: 148,
-  marginBottom: -56,
+  marginBottom: -28,
   flexShrink: 0,
   // Above it nothing; under it the page's own sections, which stay usable.
   pointerEvents: 'none',
   '@media': {
-    [narrow]: { height: 116, marginBottom: -44 },
+    [narrow]: { height: 116, marginBottom: -24 },
   },
 });
 
@@ -35,9 +35,9 @@ export const sky = style({
   position: 'absolute',
   inset: 0,
   background: `linear-gradient(to bottom, ${skyTop}, ${skyBottom})`,
-  maskImage: 'linear-gradient(to bottom, #000 0%, #000 34%, transparent 100%)',
+  maskImage: 'linear-gradient(to bottom, #000 0%, #000 40%, transparent 82%)',
   WebkitMaskImage:
-    'linear-gradient(to bottom, #000 0%, #000 34%, transparent 100%)',
+    'linear-gradient(to bottom, #000 0%, #000 40%, transparent 82%)',
 });
 
 export const canvas = style({
@@ -56,7 +56,7 @@ export const shade = style({
   position: 'absolute',
   inset: 0,
   background:
-    'linear-gradient(to bottom, rgba(8,14,30,0.5) 0%, rgba(8,14,30,0.42) 45%, rgba(8,14,30,0) 85%)',
+    'linear-gradient(to bottom, rgba(8,14,30,0.5) 0%, rgba(8,14,30,0.42) 46%, rgba(8,14,30,0) 76%)',
   pointerEvents: 'none',
 });
 
