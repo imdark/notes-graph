@@ -1,4 +1,5 @@
-/* global filterParents, newParentTitle, clipStatus, filingStatus, noteUrl */
+/* global filterParents, newParentTitle, clipStatus, filingStatus, noteUrl,
+   transcriptHint, youtubeVideoId */
 
 // Opening the popup clips the page. The background worker keeps the clip in
 // chrome.storage.session; this page shows it and sends the worker the parent
@@ -14,6 +15,9 @@ const parentInput = document.getElementById('parent');
 const parentOptions = document.getElementById('parent-options');
 const projectField = document.getElementById('project-field');
 const projectSelect = document.getElementById('project');
+const transcriptField = document.getElementById('transcript-field');
+const transcriptBox = document.getElementById('transcript');
+const transcriptHintEl = document.getElementById('transcript-hint');
 
 // The background worker answers as soon as the NotesGraph tab is open and
 // reads the page after that, so this is only reached if the worker is stuck.
@@ -212,6 +216,30 @@ projectSelect.addEventListener('change', () => {
   file({ projectId: picked.projectId });
   render();
 });
+
+// ---- A YouTube video's transcript: a box that is remembered ----
+
+// The worker reads the setting when it sends the page's content, so a box
+// ticked while the video downloads still counts for this clip.
+transcriptBox.addEventListener('change', () => {
+  const checked = transcriptBox.checked;
+  void chrome.storage.sync.set({ addYoutubeTranscript: checked });
+  setLine(transcriptHintEl, { text: transcriptHint(clip, checked), cls: '' });
+});
+
+/** Show the box on a YouTube video page, as it was left last time. */
+async function showTranscriptBox() {
+  const tab = forcedTabId
+    ? await chrome.tabs.get(forcedTabId)
+    : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+  if (!tab || !youtubeVideoId(tab.url || '')) return;
+  const { addYoutubeTranscript } = await chrome.storage.sync.get(
+    'addYoutubeTranscript'
+  );
+  transcriptBox.checked = addYoutubeTranscript === true;
+  transcriptField.hidden = false;
+}
+void showTranscriptBox().catch(console.error);
 
 // ---- The clip ----
 

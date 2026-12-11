@@ -77,6 +77,20 @@
         font: inherit;
         color: inherit;
       }
+      .field label.check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        min-height: 24px;
+        cursor: pointer;
+      }
+      .field label.check input {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        padding: 0;
+      }
       .field input:focus-visible,
       .field select:focus-visible,
       button:focus-visible,
@@ -154,8 +168,16 @@
         <select id="project"></select>
       </div>
       <div class="status" id="filing" role="status"></div>
+      <div class="field" id="transcript-field" hidden>
+        <label class="check" for="transcript">
+          <input id="transcript" type="checkbox" />
+          Add the video’s transcript
+        </label>
+        <div class="status" id="transcript-hint" role="status"></div>
+      </div>
       <div class="foot"><a href="#" id="opts">Settings</a></div>
     </div>
+    <script src="youtube-video.js"></script>
     <script src="popup-lib.js"></script>
     <script src="popup.js"></script>
   </body>
