@@ -30,6 +30,7 @@ export interface CreateAutomationInput {
   workspaceId: string;
   createdBy: string;
   name: string;
+  description?: string | null;
   docId?: string | null;
   blockId?: string | null;
   triggers: Prisma.InputJsonValue;

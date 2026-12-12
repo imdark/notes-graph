@@ -15,6 +15,7 @@ import { BadRequest, NotFound, OnEvent } from '../../base';
 import { Models, RUN_LOG_CAP } from '../../models';
 import { type GateQuery, JobGates, RegistryJobService } from '../registry';
 import { runTokenName } from '../registry/jobs';
+import { describeJobBody } from './describe-run';
 import { endActions, hookJob, prestartVerdict } from './hooks';
 import {
   checkCode,
@@ -42,11 +43,13 @@ export interface RunTrigger {
    * 'install': not a run of its code at all, but of the check for the tools
    * it needs, or their install (see requires.ts).
    */
-  type: Trigger['type'] | 'call' | ToolsRunKind;
+  type: Trigger['type'] | 'call' | 'agent' | ToolsRunKind;
   event?: AutomationEvent;
   hook?: AgentHook;
-  /** Who clicked Run, for a manual run. */
+  /** Who clicked Run, for a manual run; whose agent, for an agent's. */
   by?: string;
+  /** For 'agent' (an agent called run_automation): its run, when known. */
+  jobId?: string;
   /** For a call: the run that made it. */
   callerAutomationId?: string;
   callerRunId?: string;
@@ -66,6 +69,9 @@ const isToolsRun = (trigger: RunTrigger | null) =>
 /** A check is a few `command -v`; an install may download and build. */
 const CHECK_TIMEOUT_SECONDS = 60;
 const INSTALL_TIMEOUT_SECONDS = 30 * 60;
+
+/** Where a run that writes an automation's description runs. */
+const DESCRIBE_DEVICE = 'cloud';
 
 /** Most automations one chain of calls may hold, the first caller included. */
 export const MAX_CALL_DEPTH = 5;
@@ -130,6 +136,34 @@ export class AutomationService implements OnModuleInit {
     const automation = await this.models.automation.get(workspaceId, id);
     if (!automation) throw new NotFound('Automation not found');
     return automation;
+  }
+
+  /**
+   * Start an agent run that writes a description for an automation saved
+   * without one (describe-run.ts), on the server's runner, as the person
+   * who made it. Returns the run's job id, or null when there is nothing to
+   * do or nowhere to run it: a workspace with no cloud runner keeps the
+   * description empty, and making the automation never fails over this.
+   */
+  async describeWithAgent(
+    automation: Automation,
+    code: string
+  ): Promise<string | null> {
+    if (automation.description?.trim() || !code.trim()) return null;
+    try {
+      const job = await this.jobs.enqueue(
+        automation.workspaceId,
+        automation.createdBy,
+        DESCRIBE_DEVICE,
+        describeJobBody(automation, code)
+      );
+      return job.id;
+    } catch (err) {
+      this.logger.log(
+        `no description run for automation ${automation.id}: ${(err as Error).message}`
+      );
+      return null;
+    }
   }
 
   /**

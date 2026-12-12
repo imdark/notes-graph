@@ -142,6 +142,11 @@ yours. Start it with mcp__notesgraph__start_agent_run and follow it with
 agent_run_status every few minutes until it ends; say in your answer what
 it did. Don't start one for work you can do in a few steps yourself.
 
+The workspace's automations (saved code a person set up for one job) are
+tools too, each named mcp__notesgraph__automation_ and its name. When the
+task calls for a job one of them does, call it instead of doing that job by
+hand. Run only what the task calls for.
+
 Finish with your answer to the task itself.
 `;
 
@@ -824,6 +829,14 @@ const CLAUDE_CODE: AgentProfile = {
 
 const PROFILES: Record<string, AgentProfile> = {
   'claude-code': CLAUDE_CODE,
+  // Writes one automation's description from its code (the automations
+  // plugin's describe-run.ts): no repo, no setup, no skills.
+  'describe-automation': {
+    ...CLAUDE_CODE,
+    workdir: 'job',
+    automation: { setup: [], tools: [], teardown: [] },
+    skills: [],
+  },
   // Claude Code started as a wf task (ticket, branch, skills): the same agent.
   workflow: { ...CLAUDE_CODE, automation: WORKFLOW_AUTOMATION },
   research: {
@@ -893,6 +906,7 @@ const NOTESGRAPH_READ_TOOLS = [
   'doc_outline',
   'read_section',
   'slack_search',
+  'automation_run_status',
 ].map(name => `mcp__notesgraph__${name}`);
 
 const FILE_EDIT_TOOLS = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit'];
