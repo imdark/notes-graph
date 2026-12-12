@@ -89,6 +89,8 @@ async function subtaskTools(
   return {
     start: tool('start_agent_run'),
     status: tool('agent_run_status'),
+    describe: (name: string) =>
+      String(server.tools.find(item => item.name === name)?.description),
     enqueued,
   };
 }
@@ -140,6 +142,25 @@ test('start_agent_run takes the kind, device and task text it is given', async t
     model: 'research',
     title: 'Compare three vendors',
   });
+});
+
+test('a started run gets the worker contract; the starter is told it coordinates', async t => {
+  const { start, describe, enqueued } = await subtaskTools();
+  await start({
+    docId: 'journal',
+    blockId: 'todo-3',
+    task: 'Find why the sync stalls',
+    instructions: 'Read the logs only.',
+  });
+  const instructions = String(enqueued[0].body.instructions);
+  t.true(instructions.startsWith('WORKER CONTRACT'));
+  t.true(instructions.endsWith('Read the logs only.'));
+
+  const description = describe('start_agent_run').replace(/\s+/g, ' ');
+  t.regex(description, /You coordinate it/);
+  t.regex(description, /you alone write what follows from its result/);
+  t.regex(description, /cancel the ticket/);
+  t.regex(description, /no open pull request, task or run already covers/);
 });
 
 test("start_agent_run refuses a note it can't edit, and secrets, without queuing", async t => {
