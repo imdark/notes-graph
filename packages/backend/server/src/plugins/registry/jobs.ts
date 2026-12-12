@@ -46,6 +46,7 @@ import { AgentRules, withAgentRules } from './agent-rules';
 import { JobGates } from './job-gates';
 import { routeModel } from './model-router';
 import { AgentPushService } from './push';
+import { quietLimits, type RunKind } from './run-progress';
 import { isSessionLimit, sessionLimitRunAfter } from './session-limit';
 import { SkillNoteService } from './skill-notes';
 import { JobTaskClaims } from './task-claims';
@@ -1006,6 +1007,16 @@ export class RegistryJobService {
         ? undefined
         : await this.models.registryJob.listArtifacts(id);
     return toJobDto(job, { logFrom, questions, artifacts });
+  }
+
+  /**
+   * How long each kind of run may go here with no side effects, from the
+   * workspace's past runs (run-progress.ts).
+   */
+  async quietLimits(workspaceId: string): Promise<Record<RunKind, number>> {
+    return quietLimits(
+      await this.models.registryJob.recentRunLengths(workspaceId)
+    );
   }
 
   /**

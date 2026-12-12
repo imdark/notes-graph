@@ -150,3 +150,85 @@ test('an ended run gives its result', t => {
   t.is(answer.finishedAt, '2026-11-26T22:30:00.000Z');
   t.regex(answer.next, /ended/);
 });
+
+const now = new Date('2026-12-11T12:00:00Z');
+const ago = (m: number) => new Date(now.getTime() - m * 60_000).toISOString();
+const line = (m: number, text: string) => `[${ago(m)}] ${text}\n`;
+const withLog = (log: string, patch: Partial<JobDto> = {}) =>
+  job({
+    model: 'workflow',
+    startedAt: Date.parse(ago(60)) / 1000,
+    log,
+    logFrom: 0,
+    logEnd: Array.from(log).length,
+    ...patch,
+  });
+
+test('agent_run_status counts what the run did since the last check', t => {
+  const before = line(30, '→ Read  {"file_path":"a.ts"}');
+  const after =
+    line(4, '→ Bash  {"command":"git commit -m fix"}') +
+    line(3, '→ mcp__notesgraph__update_task  {"blockId":"b"}') +
+    line(2, 'Status: fine.');
+  const answer = runStatusAnswer(withLog(before + after), {
+    since: Array.from(before).length,
+    quietMs: 20 * 60_000,
+    now,
+  });
+  t.deepEqual(answer.sinceLastCheck, {
+    toolCalls: 2,
+    commits: 1,
+    noteWrites: 1,
+    questions: 0,
+  });
+  t.is(answer.cursor, Array.from(before + after).length);
+  t.is(answer.lastSideEffectAt, ago(3));
+  t.false(answer.stuck);
+  t.regex(answer.next, /It did things since your last check/);
+});
+
+test('a check that finds nothing changed says there is nothing to tell', t => {
+  const log =
+    line(8, '→ Bash  {"command":"yarn test"}') + line(7, '  ← 12 passed');
+  const answer = runStatusAnswer(withLog(log), {
+    since: Array.from(log).length,
+    quietMs: 20 * 60_000,
+    now,
+  });
+  t.deepEqual(answer.sinceLastCheck, {
+    toolCalls: 0,
+    commits: 0,
+    noteWrites: 0,
+    questions: 0,
+  });
+  t.false(answer.stuck);
+  t.regex(answer.next, /Nothing changed since your last check/);
+  t.regex(answer.next, /nothing to tell the person/);
+});
+
+test('past its quiet limit with no side effects, a run is stuck whatever its text says', t => {
+  const log =
+    line(25, '→ Bash  {"command":"yarn build"}') +
+    line(15, 'Status: making good progress.') +
+    line(1, 'Status: almost there.');
+  const answer = runStatusAnswer(withLog(log), {
+    since: 0,
+    quietMs: 20 * 60_000,
+    now,
+  });
+  t.true(answer.stuck);
+  t.is(answer.kind, 'code task');
+  t.is(answer.quietFor, '25 min');
+  t.is(answer.quietLimit, '20 min');
+  t.regex(answer.next, /looks stuck, whatever its log says/);
+  // The same run waiting on a person is not stuck.
+  const waiting = runStatusAnswer(
+    withLog(log, {
+      questions: [
+        { id: 'q', kind: 'question', text: 'Which?', answeredAt: null },
+      ] as never,
+    }),
+    { since: 0, quietMs: 20 * 60_000, now }
+  );
+  t.false(waiting.stuck);
+});

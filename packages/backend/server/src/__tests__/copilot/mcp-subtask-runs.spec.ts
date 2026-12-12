@@ -43,9 +43,16 @@ async function subtaskTools(
             error: null,
             questions: [],
             log: 'done',
+            logFrom: 0,
             logEnd: 4,
           }
         : null,
+    quietLimits: async () => ({
+      code: 20 * 60_000,
+      research: 12 * 60_000,
+      automation: 10 * 60_000,
+      agent: 30 * 60_000,
+    }),
   };
   const moduleRef = {
     get: (token: unknown) => {
@@ -183,6 +190,17 @@ test('agent_run_status reports how the run ended', async t => {
   const { status } = await subtaskTools();
   const answer = text((await status({ jobId: 'job-sub' })) as any);
   t.like(answer, { status: 'done', ended: true, result: 'Opened #452.' });
+  t.is(answer.cursor, 4);
+  t.is(answer.sinceLastCheck, null);
+
+  // Asked again from that cursor, it counts what came after it.
+  const again = text((await status({ jobId: 'job-sub', since: 4 })) as any);
+  t.deepEqual(again.sinceLastCheck, {
+    toolCalls: 0,
+    commits: 0,
+    noteWrites: 0,
+    questions: 0,
+  });
 
   t.true((await status({ jobId: 'nope' })).isError);
 });

@@ -18,6 +18,7 @@ import {
   SearchQueryType,
 } from '../../indexer/types';
 import { RegistryJobService } from '../../registry/jobs';
+import { runKind } from '../../registry/run-progress';
 import { CopilotContextService } from '../context/service';
 import {
   filterDocIdsByDates,
@@ -3392,33 +3393,37 @@ export class WorkspaceMcpProvider {
         name: 'agent_run_status',
         title: 'Agent Run Status',
         description:
-          "Follow an agent run you started with start_agent_run (or any run, by job id): its status, whether it has ended, what it waits for a person to answer, its result or error, and the end of its log. Check every minute or two until ended is true; don't wait on it in a tight loop. It only reads.",
-        parser: z.object({ jobId: z.string() }),
+          "Follow an agent run you started with start_agent_run (or any run, by job id): its status, whether it has ended, what it waits for a person to answer, its result or error, and the end of its log. Judge it by what it did, not by what its log says: pass the cursor of your last answer as since, and sinceLastCheck counts the tool calls, commits, note writes and questions in between. When nothing changed, there is nothing to tell the person. stuck is true once it has gone past its kind's quiet limit (from how long past runs of that kind took) with none of them. Check every minute or two until ended is true; don't wait on it in a tight loop. It only reads.",
+        parser: z.object({
+          jobId: z.string(),
+          since: z.number().int().min(0).optional(),
+        }),
         inputSchema: {
           type: 'object',
           properties: {
             jobId: { type: 'string', description: 'From start_agent_run.' },
+            since: {
+              type: 'integer',
+              description:
+                'The cursor from your last agent_run_status answer for this run.',
+            },
           },
           required: ['jobId'],
           additionalProperties: false,
         },
-        execute: async ({ jobId }) => {
+        execute: async ({ jobId, since }) => {
           const jobs = this.registryJobs();
           if (!jobs)
             return toolError('Agent runs are not available on this server.');
-          const job = await jobs.get(
-            workspaceId,
-            jobId,
-            Number.MAX_SAFE_INTEGER
-          );
+          // The whole kept log: side effects are counted over all of it.
+          const job = await jobs.get(workspaceId, jobId, 0);
           if (!job) return toolError(`No run '${jobId}' in this workspace.`);
-          // The log's end: ask again from its last 1500 characters.
-          const full = await jobs.get(
-            workspaceId,
-            jobId,
-            Math.max(0, (job.logEnd ?? 0) - 1500)
+          const limits = await jobs.quietLimits(workspaceId);
+          return toolText(
+            JSON.stringify(
+              runStatusAnswer(job, { since, quietMs: limits[runKind(job)] })
+            )
           );
-          return toolText(JSON.stringify(runStatusAnswer(full ?? job)));
         },
       });
 

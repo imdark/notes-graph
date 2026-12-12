@@ -1,4 +1,11 @@
 import type { JobDto } from '../../registry/jobs';
+import {
+  minutes,
+  QUIET_MAX_MS,
+  RUN_KIND_NAMES,
+  runKind,
+  sideEffects,
+} from '../../registry/run-progress';
 
 /**
  * `start_agent_run` and `agent_run_status`: an agent starting another agent
@@ -110,13 +117,54 @@ const RESULT_CHARS = 2000;
 const clip = (text: string | null | undefined, chars: number) =>
   !text ? null : text.length > chars ? `${text.slice(0, chars)}…` : text;
 
-/** What `agent_run_status` says about a run, for an agent following it. */
-export function runStatusAnswer(job: JobDto) {
+export interface RunCheck {
+  /** The cursor of the follower's last answer: count side effects after it. */
+  since?: number | null;
+  /** How long a run of this kind may go with no side effects. */
+  quietMs?: number;
+  now?: Date;
+}
+
+/** The job's log from absolute offset `from` (code points, as jobs.ts counts). */
+const logAfter = (job: JobDto, from: number) =>
+  Array.from(job.log ?? '')
+    .slice(Math.max(0, from - (job.logFrom ?? 0)))
+    .join('');
+
+/**
+ * What `agent_run_status` says about a run, for an agent following it. The
+ * run is judged by its side effects (tool calls, commits, note writes,
+ * questions), not by its status text: since the follower's last check, and
+ * since the last one at all against its kind's quiet limit.
+ */
+export function runStatusAnswer(job: JobDto, check: RunCheck = {}) {
   const ended = ['done', 'error', 'cancelled', 'blocked'].includes(job.status);
   const questions = (job.questions ?? [])
     .filter(q => !q.answeredAt)
     .map(q => ({ id: q.id, kind: q.kind, text: q.text }));
   const log = job.log ?? '';
+  const now = check.now ?? new Date();
+  const kind = runKind(job);
+  const quietMs = check.quietMs ?? QUIET_MAX_MS;
+  const lastAt = sideEffects(log, kind).lastAt;
+  const quietSince =
+    lastAt ?? (job.startedAt ? new Date(job.startedAt * 1000) : null);
+  const quietForMs = quietSince ? now.getTime() - quietSince.getTime() : 0;
+  const stuck =
+    job.status === 'running' && !questions.length && quietForMs > quietMs;
+  const fresh =
+    check.since === undefined || check.since === null
+      ? null
+      : sideEffects(logAfter(job, check.since), kind);
+  const sinceLastCheck = fresh && {
+    toolCalls: fresh.toolCalls,
+    commits: fresh.commits,
+    noteWrites: fresh.noteWrites,
+    questions: fresh.questions,
+  };
+  const changed =
+    sinceLastCheck && Object.values(sinceLastCheck).some(n => n > 0);
+  const again = 'check again in a minute or two, passing cursor as since';
   return {
     jobId: job.id,
     title: job.title,
@@ -134,10 +182,24 @@ export function runStatusAnswer(job: JobDto) {
     error: clip(job.error, RESULT_CHARS),
     logTail:
       log.length > LOG_TAIL_CHARS ? `…${log.slice(-LOG_TAIL_CHARS)}` : log,
+    kind: RUN_KIND_NAMES[kind],
+    /** Pass as `since` next time to hear what changed in between. */
+    cursor: job.logEnd ?? null,
+    sinceLastCheck,
+    lastSideEffectAt: lastAt?.toISOString() ?? null,
+    quietFor: quietSince ? minutes(quietForMs) : null,
+    quietLimit: minutes(quietMs),
+    stuck,
     next: ended
       ? 'The run has ended: read its result.'
       : questions.length
         ? 'The run waits for a person to answer in NotesGraph; check again later.'
-        : 'Still running: check again in a minute or two.',
+        : stuck
+          ? `No tool calls, commits, note writes or questions for ${minutes(quietForMs)}, past the ${minutes(quietMs)} a ${RUN_KIND_NAMES[kind]} usually takes: it looks stuck, whatever its log says. Read logTail, then tell the person what you see.`
+          : changed
+            ? `It did things since your last check; ${again}.`
+            : sinceLastCheck
+              ? `Nothing changed since your last check, and nothing to tell the person; ${again}.`
+              : `Still running: ${again}.`,
   };
 }

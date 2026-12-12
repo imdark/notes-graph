@@ -206,6 +206,8 @@ export interface RunningForWatch {
   leaseExpiresAt: Date | null;
   tail: string;
   waiting: boolean;
+  kind: string;
+  model: string | null;
 }
 
 /**
@@ -796,6 +798,7 @@ export class RegistryJobModel extends BaseModel {
         j."agent_name" AS "agentName", j."title", j."created_by" AS "createdBy",
         j."doc_id" AS "docId", j."block_id" AS "blockId",
         j."started_at" AS "startedAt", j."lease_expires_at" AS "leaseExpiresAt",
+        j."kind", j."model",
         RIGHT(j."log", 8000) AS "tail",
         EXISTS (
           SELECT 1 FROM "registry_job_questions" q
@@ -844,6 +847,33 @@ export class RegistryJobModel extends BaseModel {
     return rows.flatMap(({ startedAt, finishedAt }) =>
       startedAt && finishedAt
         ? [finishedAt.getTime() - startedAt.getTime()]
+        : []
+    );
+  }
+
+  /**
+   * How long the workspace's last finished runs took, in ms, with the kind
+   * and model of each: what a kind of run's quiet limit is taken from
+   * (run-progress.ts quietLimits).
+   */
+  async recentRunLengths(
+    workspaceId: string,
+    limit = 200
+  ): Promise<Array<{ kind: string; model: string | null; ms: number }>> {
+    const rows = await this.db.registryJob.findMany({
+      where: {
+        workspaceId,
+        status: 'done',
+        startedAt: { not: null },
+        finishedAt: { not: null },
+      },
+      select: { kind: true, model: true, startedAt: true, finishedAt: true },
+      orderBy: { finishedAt: 'desc' },
+      take: limit,
+    });
+    return rows.flatMap(({ kind, model, startedAt, finishedAt }) =>
+      startedAt && finishedAt
+        ? [{ kind, model, ms: finishedAt.getTime() - startedAt.getTime() }]
         : []
     );
   }
