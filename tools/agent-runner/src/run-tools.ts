@@ -56,6 +56,8 @@ export async function ask(
     detail?: string | null;
     options?: string[];
     attachments?: string[];
+    /** In a plan: the role to ask, or 'user'. */
+    to?: string;
   } = {}
 ): Promise<Question> {
   const question = await ctx.api.ask(ctx.workspaceId, ctx.jobId, {
@@ -211,7 +213,9 @@ export function runServer(ctx: RunContext) {
           'the answer is one of a few choices (yes/no, which of these, go on ' +
           'or stop), pass them as options so they can pick with one click; ' +
           'put your pick first, ending in "(Recommended)". They can still ' +
-          'type something else.',
+          'type something else. In a plan, your instructions say whom your ' +
+          'role may ask: pass another role as `to` and a run of that role ' +
+          'answers; a question to anyone your role may not ask is refused.',
         {
           question: z
             .string()
@@ -229,8 +233,14 @@ export function runServer(ctx: RunContext) {
               'Keys of files you sent with upload_artifact to show with the ' +
                 'question (a preview video, a filmstrip). At most 6.'
             ),
+          to: z
+            .string()
+            .optional()
+            .describe(
+              'In a plan: the role to ask (e.g. "planner"), or "user" (the default).'
+            ),
         },
-        async ({ question, options, attachments }) => {
+        async ({ question, options, attachments, to }) => {
           const asked = question.trim();
           if (!asked) return text('question is required', true);
           try {
@@ -241,6 +251,7 @@ export function runServer(ctx: RunContext) {
                     attachments: attachments.map(a => a.trim()).filter(Boolean),
                   }
                 : {}),
+              ...(to?.trim() ? { to: to.trim() } : {}),
             });
             return await withSteers(ctx, answer.answer ?? '');
           } catch (err) {

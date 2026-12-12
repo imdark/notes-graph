@@ -29,6 +29,12 @@ export const STEER_KIND = 'steer';
  * are only added: a later row corrects an earlier one.
  */
 export const DECISION_KIND = 'decision';
+/**
+ * A plan step's question to another role of its plan: a run of that role
+ * answers it (`answeredBy` is `job:<its id>`), so it is not put to the
+ * person under Needs you. See plans/spec.ts questionRoute.
+ */
+export const HANDOFF_KIND = 'handoff';
 
 /**
  * Where a job can be moved from: running (its runner is told, or its lease
@@ -700,7 +706,7 @@ export class RegistryJobModel extends BaseModel {
   async ask(
     jobId: string,
     input: {
-      kind: QuestionKind;
+      kind: QuestionKind | typeof HANDOFF_KIND;
       text: string;
       detail?: string | null;
       options?: string[];
@@ -784,7 +790,7 @@ export class RegistryJobModel extends BaseModel {
     return this.db.registryJobQuestion.findMany({
       where: {
         answeredAt: null,
-        kind: { not: STEER_KIND },
+        kind: { notIn: [STEER_KIND, HANDOFF_KIND] },
         job: {
           workspaceId,
           status: { in: ['held', 'queued', 'running'] },

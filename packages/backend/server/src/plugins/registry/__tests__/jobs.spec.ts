@@ -866,6 +866,60 @@ test("a question pushes to the starter's phone", async t => {
   t.deepEqual(asked, ['q1']);
 });
 
+test("a plan step's question goes where its role's asks says", async t => {
+  const { push, asked: pushed } = pushStub();
+  const { service, asked, answered } = questionService(
+    storedJob({ createdBy: userId, planRunId: 'r1', planStepId: 'build' }),
+    openQuestion({ kind: 'handoff' })
+  );
+  const routed: any[] = [];
+  const handedOff: any[] = [];
+  const router = {
+    route: async (_job: any, to: string | null) => {
+      routed.push(to);
+      if (to === 'planner') return { handOff: 'planner' };
+      if (to === 'broken') return { handOff: 'broken' };
+      if (to === 'reviewer')
+        return { refuse: 'Your role may not ask reviewer.' };
+      return { to: 'user' as const };
+    },
+    handOff: async (_job: any, question: any, to: string | null) => {
+      if (to === 'broken') throw new Error('no device');
+      handedOff.push([question.id, to]);
+    },
+  };
+  const withPush = new RegistryJobService((service as any).models, push);
+  withPush.routeQuestionsWith(router);
+
+  // To another role: handed off, kept off Needs you, nobody's phone rings.
+  await withPush.ask(workspaceId, 'job-1', { text: 'REST?', to: 'planner' });
+  t.is(asked[0].kind, 'handoff');
+  t.deepEqual(handedOff, [['q1', 'planner']]);
+  // To someone the role may not ask: refused on the spot.
+  await withPush.ask(workspaceId, 'job-1', { text: 'Ok?', to: 'reviewer' });
+  t.like(asked[1], {
+    kind: 'question',
+    refused: 'Your role may not ask reviewer.',
+  });
+  // To the person: asked as ever.
+  await withPush.ask(workspaceId, 'job-1', { text: 'Which repo?' });
+  t.like(asked[2], { kind: 'question' });
+  t.false('refused' in asked[2]);
+  t.deepEqual(routed, ['planner', 'reviewer', null]);
+  t.deepEqual(pushed, ['q1']);
+
+  // A hand-off that can't start is answered at once, so the run goes on.
+  const failed = await withPush.ask(workspaceId, 'job-1', {
+    text: 'GraphQL?',
+    to: 'broken',
+  });
+  t.regex(
+    answered[0].answer,
+    /Couldn't hand the question to broken \(no device\)/
+  );
+  t.truthy(failed.answeredAt);
+});
+
 test('a permission already allowed by "Allow all" pushes nothing', async t => {
   const { push, asked } = pushStub();
   const { service } = questionService(

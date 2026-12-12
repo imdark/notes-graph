@@ -620,6 +620,28 @@ test('checking a plan says what is wrong without running it', t => {
     error: 'The plan has no roles',
   });
   t.true(service.check(PLAN).ok);
+  // Both rules of who-does-what: one owner per lane, and only known asks.
+  const shared = LANES.replace(
+    'writes: [frontend]',
+    'writes: [frontend, backend]'
+  );
+  t.like(service.check(shared), {
+    ok: false,
+    error:
+      'Roles backend-builder and frontend-builder both write the lane backend: a lane has one owning role, so a check\'s "Fix:" goes to one owner. Split the lane, or give it to one role.',
+  });
+  t.like(
+    service.check(
+      PLAN.replace('Write the spec.', 'Write the spec.\n    asks: [boss]')
+    ),
+    {
+      ok: false,
+      error:
+        'Role planner asks boss, which is neither a role of the plan nor the user',
+    }
+  );
+  const checked = service.check(ASKING_PLAN);
+  t.deepEqual(checked.ok && checked.plan.roles.builder.asks, ['planner']);
 });
 
 const LANES = `
@@ -1144,4 +1166,115 @@ test('a device a role may choose has to be one agents may run on', async t => {
     }),
     { message: /Device 'gone'/ }
   );
+});
+
+const ASKING_PLAN = `
+name: Asking
+roles:
+  planner:
+    instructions: Write the spec.
+  builder:
+    access: write
+    instructions: Build it.
+    asks: [planner]
+  writer:
+    instructions: Write it up.
+steps:
+  - id: story
+    role: writer
+  - id: spec
+    role: planner
+    reads: [story]
+  - id: build
+    role: builder
+    reads: [spec]
+`;
+
+test("a step's question to another role is answered by a run of that role", async t => {
+  const { service, start, ends, queued } = setup();
+  const run = await start({ plan: ASKING_PLAN });
+  await ends('story', { result: 'Customers forget to pay.' });
+  await ends('spec', { result: '## Spec\nUse REST.' });
+  const build = queued.find(job => job.origin.plan?.stepId === 'build');
+  const job: any = {
+    id: build.id,
+    workspaceId: 'ws',
+    planRunId: run.id,
+    planStepId: 'build',
+  };
+
+  t.deepEqual(await service.route(job, 'planner'), { handOff: 'planner' });
+  t.like(await service.route(job, null), {
+    refuse:
+      'Your role (builder) may not ask the user. You may ask: planner. Pass that as `to`, or decide and say what you assumed in your document.',
+  });
+  t.is(await service.route({ ...job, planRunId: null }, 'planner'), null);
+
+  await service.handOff(
+    job,
+    { id: 'q1', text: 'REST or GraphQL?', options: [] } as any,
+    'planner'
+  );
+  const answering = queued.at(-1);
+  t.deepEqual(answering.origin, {
+    parentJobId: build.id,
+    answers: { jobId: build.id, questionId: 'q1' },
+  });
+  t.like(answering.body, { access: 'read', model: 'claude-code' });
+  t.regex(
+    answering.body.instructions,
+    /^You are the planner in the plan "Asking"\. The builder, working step build, asks you:\n\nREST or GraphQL\?/
+  );
+  t.regex(
+    answering.body.context,
+    /# Your document: spec\n\n## Spec\nUse REST\./
+  );
+  t.regex(
+    answering.body.context,
+    /# Document: story\n\nCustomers forget to pay\./
+  );
+
+  // Its final message answers the question, even after it moved once.
+  const answered: any[] = [];
+  const models = (service as any).models;
+  models.registryJob.get = async (_ws: string, id: string) =>
+    id === 'job-moved'
+      ? { id, payload: null, movedFrom: answering.id }
+      : id === answering.id
+        ? { id, payload: { answers: answering.origin.answers } }
+        : null;
+  models.registryJob.answer = async (...args: any[]) => answered.push(args);
+  const finished = {
+    workspaceId: 'ws',
+    agentId: answering.body.agentId,
+    deviceKey: 'laptop',
+    kind: 'agent',
+    error: null,
+  };
+  await service.onJobFinished({
+    ...finished,
+    jobId: answering.id,
+    status: 'moved',
+    result: null,
+  });
+  t.deepEqual(answered, []);
+  await service.onJobFinished({
+    ...finished,
+    jobId: 'job-moved',
+    status: 'done',
+    result: 'REST: the spec says so.',
+  });
+  t.deepEqual(answered, [
+    [build.id, 'q1', { answer: 'REST: the spec says so.' }, 'job:job-moved'],
+  ]);
+
+  // A run that fails to answer still answers, so the step is not left waiting.
+  await service.onJobFinished({
+    ...finished,
+    jobId: answering.id,
+    status: 'error',
+    result: null,
+    error: 'out of budget',
+  });
+  t.regex(answered[1][2].answer, /could not \(out of budget\)\. Decide/);
 });

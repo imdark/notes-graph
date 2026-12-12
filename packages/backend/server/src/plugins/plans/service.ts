@@ -1,13 +1,30 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
-import type { PlanStepRun, Prisma } from '@prisma/client';
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
+import type {
+  PlanStepRun,
+  Prisma,
+  RegistryJob,
+  RegistryJobQuestion,
+} from '@prisma/client';
 
 import { ActionForbidden, BadRequest, NotFound, OnEvent } from '../../base';
 import { DocReader, DocWriter } from '../../core/doc';
 import { Models, type PlanRunWithSteps } from '../../models';
-import { AgentPushService, RegistryJobService } from '../registry';
+import {
+  AgentPushService,
+  type QuestionRouter,
+  RegistryJobService,
+  type RoutedQuestion,
+} from '../registry';
 import { allocate, splitInstructions, splitProblem } from './allocate';
 import {
   type AgentStep,
+  answerContext,
+  answerInstructions,
   checkFeedback,
   dependents,
   type GateStep,
@@ -18,6 +35,7 @@ import {
   type PlanRole,
   planSourceOf,
   producer,
+  questionRoute,
   readVerdict,
   readySteps,
   stepContext,
@@ -205,7 +223,7 @@ export function toPlanRunDto(run: PlanRunWithSteps): PlanRunDto {
  * what the plan says, and only the roles are model runs.
  */
 @Injectable()
-export class PlanService {
+export class PlanService implements OnModuleInit, QuestionRouter {
   private readonly logger = new Logger(PlanService.name);
 
   constructor(
@@ -215,6 +233,133 @@ export class PlanService {
     @Optional() private readonly reader?: DocReader,
     @Optional() private readonly writer?: DocWriter
   ) {}
+
+  onModuleInit() {
+    this.jobs.routeQuestionsWith(this);
+  }
+
+  /** The plan run and step a job carries out; null for any other job. */
+  private async stepOf(job: RegistryJob) {
+    if (!job.planRunId || !job.planStepId) return null;
+    const run = await this.models.planRun.get(job.workspaceId, job.planRunId);
+    if (!run) return null;
+    return { run, plan: planNow(run).plan, stepId: job.planStepId };
+  }
+
+  /** Where a step's question goes: what its role's `asks` says. */
+  async route(
+    job: RegistryJob,
+    to: string | null
+  ): Promise<RoutedQuestion | null> {
+    const found = await this.stepOf(job);
+    if (!found) return null;
+    const route = questionRoute(found.plan, found.stepId, to);
+    if ('refuse' in route) return { refuse: route.refuse };
+    return route.to === 'user' ? { to: 'user' } : { handOff: route.role };
+  }
+
+  /**
+   * Start a run of the role a step asked, working from what that role's
+   * step wrote and read; its final message answers the question
+   * (answerHandOff).
+   */
+  async handOff(
+    job: RegistryJob,
+    question: RegistryJobQuestion,
+    to: string | null
+  ): Promise<void> {
+    const found = await this.stepOf(job);
+    if (!found) throw new Error('its plan run is gone');
+    const { run, plan, stepId } = found;
+    const route = questionRoute(plan, stepId, to);
+    if (!('to' in route) || route.to !== 'role') {
+      throw new Error('it is not a question for another role');
+    }
+    const role = plan.roles[route.role];
+    const step = plan.steps.find(s => s.id === route.step) as AgentStep;
+    const documents: Record<string, string> = {};
+    for (const name of [step.produces, ...step.reads]) {
+      const from = producer(plan, name);
+      documents[name] =
+        run.steps.find(other => other.stepId === from?.id)?.output ?? '';
+    }
+    const answering = await this.jobs.enqueue(
+      run.workspaceId,
+      run.createdBy,
+      await this.deviceFor(run, role),
+      {
+        agentId: `plan:${plan.name}:${role.name}`,
+        agentName: `${plan.name}: ${role.name}`,
+        title: `${role.name} answers: ${question.text.split('\n')[0]}`.slice(
+          0,
+          200
+        ),
+        instructions: answerInstructions(plan, role.name, stepId, {
+          text: question.text,
+          options: question.options,
+        }),
+        context: answerContext(step, { goal: run.goal, documents }),
+        // It only reads to answer: a wf task would open a branch.
+        model: role.profile === 'workflow' ? 'claude-code' : role.profile,
+        access: 'read',
+        skills: role.skills,
+        maxCostUsd: role.maxCostUsd ?? undefined,
+        docId: run.docId ?? undefined,
+        blockId: run.blockId ?? undefined,
+      },
+      {
+        parentJobId: job.id,
+        answers: { jobId: job.id, questionId: question.id },
+      }
+    );
+    this.logger.log(
+      `plan run ${run.id}: step ${stepId} asked ${role.name}; job ${answering.id} answers`
+    );
+  }
+
+  /**
+   * The question a hand-off run answers: in its payload, or in that of the
+   * job it went on from when it was moved (a move copies no payload).
+   */
+  private async answersOf(workspaceId: string, jobId: string) {
+    let id: string | null = jobId;
+    for (let hop = 0; id && hop < 5; hop++) {
+      const job = await this.models.registryJob.get(workspaceId, id);
+      const answers = (job?.payload as { answers?: unknown } | null)?.answers;
+      if (
+        answers &&
+        typeof (answers as { jobId?: unknown }).jobId === 'string' &&
+        typeof (answers as { questionId?: unknown }).questionId === 'string'
+      ) {
+        return answers as { jobId: string; questionId: string };
+      }
+      id = job?.movedFrom ?? null;
+    }
+    return null;
+  }
+
+  /** A hand-off run ended: its final message answers the question. */
+  private async answerHandOff(event: Events['registry.job.finished']) {
+    // A moved run goes on as another job, which ends later. Only the
+    // conductor's jobs (agent "plan:…") can answer a hand-off.
+    if (event.status === 'moved' || !event.agentId?.startsWith('plan:')) return;
+    const answers = await this.answersOf(event.workspaceId, event.jobId);
+    if (!answers) return;
+    const result = (event.result ?? '').trim();
+    const answer =
+      event.status === 'done' && result
+        ? result
+        : `The run that was to answer this could not (${event.status === 'done' ? 'it ended without an answer' : (event.error ?? event.status)}). Decide, and say what you assumed in your document.`;
+    await this.models.registryJob.answer(
+      answers.jobId,
+      answers.questionId,
+      { answer },
+      `job:${event.jobId}`
+    );
+    this.logger.log(
+      `job ${event.jobId} answered question ${answers.questionId} of job ${answers.jobId}`
+    );
+  }
 
   /** A plan from what a request names: a template, a note, or the YAML itself. */
   private async planOf(
@@ -690,7 +835,11 @@ export class PlanService {
   @OnEvent('registry.job.finished')
   async onJobFinished(event: Events['registry.job.finished']) {
     const row = await this.models.planRun.findStepByJob(event.jobId);
-    if (!row || row.status !== 'running') return;
+    if (!row) {
+      await this.answerHandOff(event);
+      return;
+    }
+    if (row.status !== 'running') return;
     const run = row.planRun;
     if (!ACTIVE.includes(run.status)) return;
     const stored = await this.models.planRun.get(run.workspaceId, run.id);

@@ -5,6 +5,7 @@
  * thread that found nothing says so (a null result is a finding); then one
  * next move. A plan run is read the same way (plans/catch-up.ts).
  */
+import { HANDOFF_KIND } from '../../models/registry-job';
 import type { JobDto } from './jobs';
 import {
   minutes,
@@ -75,8 +76,12 @@ const jobName = (job: JobDto) => job.title?.trim() || job.agentName || job.id;
 const openQuestions = (job: JobDto) =>
   (job.questions ?? []).filter(question => !question.answeredAt);
 
+/** Open questions put to the person; a hand-off waits on another run. */
+const askingYou = (job: JobDto) =>
+  openQuestions(job).filter(question => question.kind !== HANDOFF_KIND);
+
 function waitingOn(job: JobDto): Waiting[] {
-  return openQuestions(job).map(question => ({
+  return askingYou(job).map(question => ({
     question: question.text,
     pick: pickOf(question.options),
     options: question.options.map(withoutMark),
@@ -124,9 +129,12 @@ export function jobThread(job: JobDto, options: CatchUpOptions = {}): Thread {
           : 'held'
       );
   }
-  const open = openQuestions(job);
+  const open = askingYou(job);
   if (open.length) {
     return thread('waiting on you', `${plural(open.length, 'question')} open`);
+  }
+  if (openQuestions(job).length) {
+    return thread('running', 'waiting on another role to answer its question');
   }
   const kind = runKind(job);
   const now = options.now ?? new Date();

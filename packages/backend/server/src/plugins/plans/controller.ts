@@ -48,7 +48,11 @@ export class PlanController {
     return { templates: TEMPLATES };
   }
 
-  /** Is this YAML a plan? The parsed plan, or what is wrong with it. */
+  /**
+   * Is this YAML a plan? The parsed plan, or what is wrong with it: among
+   * the rest, a lane two roles write (each lane has one owner) and an `asks`
+   * naming neither a role nor the user.
+   */
   @Post('/check')
   async check(
     @CurrentUser() user: CurrentUserType,

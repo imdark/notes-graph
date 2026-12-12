@@ -336,6 +336,15 @@ describe('asking the person', () => {
     expect((await answer).answer).toBe('My son, 7');
   });
 
+  test('in a plan, a question names the role it is for', async () => {
+    const ctx = { api: api(), workspaceId: 'ws-1', jobId: 'j1', pollMs: 5 };
+    const answer = ask(ctx, 'question', 'REST or GraphQL?', { to: 'planner' });
+    await until(() => ng.questions.length === 1);
+    expect(ng.questions[0]).toMatchObject({ to: 'planner' });
+    ng.answer(0, { answer: 'REST' });
+    expect((await answer).answer).toBe('REST');
+  });
+
   test('a stopped run ends the wait', async () => {
     const ctx = { api: api(), workspaceId: 'ws-1', jobId: 'j1', pollMs: 5 };
     const answer = ask(ctx, 'question', 'Who?');

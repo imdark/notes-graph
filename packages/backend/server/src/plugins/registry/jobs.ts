@@ -27,6 +27,7 @@ import { WorkspaceBlobStorage } from '../../core/storage';
 import { Models } from '../../models';
 import {
   DECISION_KIND,
+  HANDOFF_KIND,
   JOB_TERMINAL,
   type JobKind,
   leaseLapseMarker,
@@ -277,6 +278,29 @@ export function toSteerDto(steer: RegistryJobQuestion): SteerDto {
     createdAt: steer.createdAt.getTime() / 1000,
     deliveredAt: steer.answeredAt ? steer.answeredAt.getTime() / 1000 : null,
   };
+}
+
+/** Where a run's question goes, as a QuestionRouter decides. */
+export type RoutedQuestion =
+  | { to: 'user' }
+  | { refuse: string }
+  /** Answered by another run: `by` names who, for the log. */
+  | { handOff: string };
+
+/**
+ * Something that decides where some runs' questions go: the plan conductor,
+ * for its steps (a role says whom it may ask). The registry can't depend on
+ * plans, so the conductor registers itself (routeQuestionsWith).
+ */
+export interface QuestionRouter {
+  /** Where a question from this job goes; null when it is not this router's job. */
+  route(job: RegistryJob, to: string | null): Promise<RoutedQuestion | null>;
+  /** Start the run that answers a handed-off question. */
+  handOff(
+    job: RegistryJob,
+    question: RegistryJobQuestion,
+    to: string | null
+  ): Promise<void>;
 }
 
 /** A row of the run's decision log (see DECISION_KIND). */
@@ -754,6 +778,13 @@ export class RegistryJobService {
     @Optional() private readonly config?: Config
   ) {}
 
+  private router?: QuestionRouter;
+
+  /** Let `router` decide where its runs' questions go (see QuestionRouter). */
+  routeQuestionsWith(router: QuestionRouter) {
+    this.router = router;
+  }
+
   /** Where a run's files go; absent only in tests built without storage. */
   private get blobs(): WorkspaceBlobStorage {
     if (!this.blobStorage) {
@@ -813,6 +844,11 @@ export class RegistryJobService {
        * it is a run of this workspace: it is what a catch-up lists under it.
        */
       parentJobId?: string | null;
+      /**
+       * The question this run answers (a plan hand-off): its final message
+       * is the answer. Kept in the job's payload; only the conductor says so.
+       */
+      answers?: { jobId: string; questionId: string };
     } = {}
   ): Promise<JobDto> {
     const device = await this.models.registryDevice.get(workspaceId, deviceKey);
@@ -897,6 +933,7 @@ export class RegistryJobService {
       planStepId: origin.plan?.stepId ?? null,
       parentJobId: origin.plan?.parentJobId ?? parent?.id ?? null,
       work: origin.plan?.work ?? null,
+      ...(origin.answers ? { payload: { answers: origin.answers } } : {}),
     });
     // Full access is "Allow all" from the start. So is a follow-up of a run
     // that was given Allow all, when the same person asks for it: it builds
@@ -1805,14 +1842,26 @@ export class RegistryJobService {
     const attachments = requested.length
       ? await this.models.registryJob.ownArtifactKeys(jobId, requested)
       : [];
+    // A plan step's question goes where its role's `asks` says: to the
+    // person, to a run of another role (a hand-off), or nowhere.
+    const to =
+      body.to === undefined || body.to === null
+        ? null
+        : String(body.to).trim() || null;
+    const router = this.router;
+    const routed =
+      kind === 'question' && router ? await router.route(job, to) : null;
+    const handOff = routed && 'handOff' in routed ? routed.handOff : null;
+    const why =
+      refused ?? (routed && 'refuse' in routed ? routed.refuse : undefined);
     const question = await this.models.registryJob.ask(jobId, {
-      kind,
+      kind: handOff ? HANDOFF_KIND : kind,
       text: text.slice(0, MAX_QUESTION),
       detail,
       options: kind === 'question' ? parseOptions(body.options) : [],
       attachments,
       ...(allowAll ? { allowedBy: job.createdBy } : {}),
-      ...(refused ? { refused } : {}),
+      ...(why ? { refused: why } : {}),
     });
     this.logger.log(
       `job ${jobId} asked a ${kind}` +
@@ -1822,9 +1871,30 @@ export class RegistryJobService {
             ? ' (allowed: allow all)'
             : refused
               ? ' (refused: read only)'
-              : '')
+              : why
+                ? ' (refused: not whom its role may ask)'
+                : handOff
+                  ? ` (handed to ${handOff})`
+                  : '')
     );
-    if (!allowAll && !refused) {
+    if (handOff && router) {
+      try {
+        await router.handOff(job, question, to);
+      } catch (err) {
+        // The run must not wait on a hand-off that never started.
+        const answered = await this.models.registryJob.answer(
+          jobId,
+          question.id,
+          {
+            answer: `Couldn't hand the question to ${handOff} (${err instanceof Error ? err.message : err}). Decide, and say what you assumed in your document.`,
+          },
+          'server'
+        );
+        return toQuestionDto(answered ?? question);
+      }
+      return toQuestionDto(question);
+    }
+    if (!allowAll && !why) {
       this.notify(push => push.questionAsked(job, question));
     }
     return toQuestionDto(question);

@@ -281,6 +281,8 @@ export class NotesGraphApi {
       options?: string[];
       /** Keys of this job's artifacts to show with the question. */
       attachments?: string[];
+      /** In a plan: the role to ask, or 'user' (the default). */
+      to?: string;
     }
   ): Promise<Question> {
     const { question: asked } = await this.request<{ question: Question }>(
