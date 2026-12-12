@@ -12,15 +12,20 @@ async function subtaskTools(
   opts: { editable?: boolean; indexed?: string } = {}
 ) {
   process.env.NOTESGRAPH_MCP_WRITE_TOOLS = 'true';
-  const enqueued: { device: string; body: Record<string, unknown> }[] = [];
+  const enqueued: {
+    device: string;
+    body: Record<string, unknown>;
+    origin?: { parentJobId?: string | null };
+  }[] = [];
   const jobs = {
     enqueue: async (
       _ws: string,
       _user: string,
       device: string,
-      body: Record<string, unknown>
+      body: Record<string, unknown>,
+      origin?: { parentJobId?: string | null }
     ) => {
-      enqueued.push({ device, body });
+      enqueued.push({ device, body, origin });
       return {
         id: 'job-sub',
         status: 'queued',
@@ -43,7 +48,21 @@ async function subtaskTools(
             error: null,
             questions: [],
             log: 'done',
+            logFrom: 0,
             logEnd: 4,
+          }
+        : null,
+    quietLimits: async () => ({
+      code: 20 * 60_000,
+      research: 12 * 60_000,
+      automation: 10 * 60_000,
+      agent: 30 * 60_000,
+    }),
+    catchUp: async (_ws: string, id: string) =>
+      id === 'job-parent'
+        ? {
+            catchUp: { waiting: [], threads: [], next: 'Read the results.' },
+            text: 'Waiting on you: nothing.',
           }
         : null,
   };
@@ -89,6 +108,9 @@ async function subtaskTools(
   return {
     start: tool('start_agent_run'),
     status: tool('agent_run_status'),
+    catchUp: tool('catch_up'),
+    describe: (name: string) =>
+      String(server.tools.find(item => item.name === name)?.description),
     enqueued,
   };
 }
@@ -124,6 +146,20 @@ test('start_agent_run queues a wf task on the block, on the cloud runner', async
   });
   t.regex(String(enqueued[0].body.context), /^Note: 2026-11-26\n/);
   t.regex(String(enqueued[0].body.context), /\(run job-parent\)/);
+  // Kept on the job too, so a catch-up of the starter lists it.
+  t.is(enqueued[0].origin?.parentJobId, 'job-parent');
+});
+
+test('catch_up answers what a run and the runs it started come to', async t => {
+  const { catchUp, describe } = await subtaskTools();
+  const answer = text((await catchUp({ jobId: 'job-parent' })) as any);
+  t.is(answer.text, 'Waiting on you: nothing.');
+  t.is(answer.catchUp.next, 'Read the results.');
+  t.true((await catchUp({ jobId: 'nope' })).isError);
+  t.regex(
+    describe('catch_up').replace(/\s+/g, ' '),
+    /done, waiting on you, blocked, running, dropped/
+  );
 });
 
 test('start_agent_run takes the kind, device and task text it is given', async t => {
@@ -140,6 +176,25 @@ test('start_agent_run takes the kind, device and task text it is given', async t
     model: 'research',
     title: 'Compare three vendors',
   });
+});
+
+test('a started run gets the worker contract; the starter is told it coordinates', async t => {
+  const { start, describe, enqueued } = await subtaskTools();
+  await start({
+    docId: 'journal',
+    blockId: 'todo-3',
+    task: 'Find why the sync stalls',
+    instructions: 'Read the logs only.',
+  });
+  const instructions = String(enqueued[0].body.instructions);
+  t.true(instructions.startsWith('WORKER CONTRACT'));
+  t.true(instructions.endsWith('Read the logs only.'));
+
+  const description = describe('start_agent_run').replace(/\s+/g, ' ');
+  t.regex(description, /You coordinate it/);
+  t.regex(description, /you alone write what follows from its result/);
+  t.regex(description, /cancel the ticket/);
+  t.regex(description, /no open pull request, task or run already covers/);
 });
 
 test("start_agent_run refuses a note it can't edit, and secrets, without queuing", async t => {
@@ -162,6 +217,17 @@ test('agent_run_status reports how the run ended', async t => {
   const { status } = await subtaskTools();
   const answer = text((await status({ jobId: 'job-sub' })) as any);
   t.like(answer, { status: 'done', ended: true, result: 'Opened #452.' });
+  t.is(answer.cursor, 4);
+  t.is(answer.sinceLastCheck, null);
+
+  // Asked again from that cursor, it counts what came after it.
+  const again = text((await status({ jobId: 'job-sub', since: 4 })) as any);
+  t.deepEqual(again.sinceLastCheck, {
+    toolCalls: 0,
+    commits: 0,
+    noteWrites: 0,
+    questions: 0,
+  });
 
   t.true((await status({ jobId: 'nope' })).isError);
 });

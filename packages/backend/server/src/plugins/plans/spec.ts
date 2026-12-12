@@ -64,7 +64,17 @@ export interface PlanRole {
    * of the repo, whatever its access.
    */
   changesNothing: boolean;
+  /**
+   * Who its agents may ask a question: other roles of the plan, by name,
+   * and/or `user` (the person who started the run). A question to a role is
+   * answered by a run of that role (a hand-off); one to anyone not listed is
+   * refused. `[user]` unless the plan says; `asks: none` for no one.
+   */
+  asks: string[];
 }
+
+/** Who `asks` names for the person who started the run. */
+export const ASK_USER = 'user';
 
 export interface AgentStep {
   kind: 'agent';
@@ -215,6 +225,12 @@ function parseRole(name: string, raw: unknown): PlanRole {
     ...parseDevice(raw.device, what),
     writes: raw.writes === 'none' ? [] : ids(raw.writes, `${what}: writes`),
     changesNothing: raw.writes === 'none',
+    asks:
+      raw.asks === 'none'
+        ? []
+        : raw.asks === undefined || raw.asks === null
+          ? [ASK_USER]
+          : ids(raw.asks, `${what}: asks`),
   };
 }
 
@@ -501,6 +517,29 @@ export function parsePlan(source: string): Plan {
     }
     roles[roleName] = parsed;
   }
+  // One owner per lane, so a check's "Fix: <step>" always goes to one role.
+  const owners = new Map<string, string>();
+  for (const role of Object.values(roles)) {
+    for (const lane of role.writes) {
+      const owner = owners.get(lane);
+      if (owner) {
+        throw new PlanError(
+          `Roles ${owner} and ${role.name} both write the lane ${lane}: a lane has one owning role, so a check's "Fix:" goes to one owner. Split the lane, or give it to one role.`
+        );
+      }
+      owners.set(lane, role.name);
+    }
+    for (const asked of role.asks) {
+      if (asked === role.name) {
+        throw new PlanError(`Role ${role.name} asks itself`);
+      }
+      if (asked !== ASK_USER && !roles[asked]) {
+        throw new PlanError(
+          `Role ${role.name} asks ${asked}, which is neither a role of the plan nor the ${ASK_USER}`
+        );
+      }
+    }
+  }
 
   if (!Array.isArray(raw.steps) || raw.steps.length === 0) {
     throw new PlanError('The plan has no steps');
@@ -672,6 +711,8 @@ export function stepInstructions(
     );
   }
   if (step.check) parts.push(checkInstructions(plan, step.check));
+  const asks = asksInstructions(role);
+  if (asks) parts.push(asks);
   if (extra) parts.push(extra);
   const sections = step.sections.length
     ? ` It must have these headings: ${step.sections.map(s => `"${s}"`).join(', ')}.`
@@ -679,6 +720,110 @@ export function stepInstructions(
   parts.push(
     `Your final message is the document "${step.produces}": it is handed to the agents after you exactly as you write it, so make it complete and leave out talk about yourself.${sections} The other agents do not see anything else you say or do.`
   );
+  return parts.join('\n\n');
+}
+
+/**
+ * Whom a step's agent may ask, when the plan says something other than the
+ * default (the person who started the run, as every agent run may).
+ */
+function asksInstructions(role: PlanRole): string | null {
+  if (role.asks.length === 1 && role.asks[0] === ASK_USER) return null;
+  if (role.asks.length === 0) {
+    return 'You may ask no one: decide, and say what you assumed in your document.';
+  }
+  const whom = role.asks.map((asked, i) => {
+    const name = asked === ASK_USER ? 'the person who started the run' : asked;
+    return i === 0
+      ? `${name} (pass to: "${asked}" to mcp__run__ask_user)`
+      : `${name} (to: "${asked}")`;
+  });
+  return `You may ask: ${whom.join(', ')}. A question to anyone else is refused.`;
+}
+
+/** Where a step's question goes (RegistryJobService.ask consults this). */
+export type QuestionRoute =
+  | { to: 'user' }
+  /** Answered by a run of `role`, working from what `step` wrote and read. */
+  | { to: 'role'; role: string; step: string }
+  | { refuse: string };
+
+/**
+ * Route a question a step's agent asks `to` someone (the user when it names
+ * no one) by its role's `asks`: to that role's step, to the person who
+ * started the run, or refused.
+ */
+export function questionRoute(
+  plan: Plan,
+  stepId: string,
+  to: string | null | undefined
+): QuestionRoute {
+  const step = plan.steps.find(s => s.id === stepId);
+  // Not a step of this plan (an old run's): as before routing, the person.
+  if (!step || step.kind !== 'agent') return { to: 'user' };
+  const role = plan.roles[step.role];
+  const target = to?.trim() || ASK_USER;
+  if (!role.asks.includes(target)) {
+    if (role.asks.length === 0) {
+      return {
+        refuse: `Your role (${role.name}) may ask no one: decide, and say what you assumed in your document.`,
+      };
+    }
+    const whom = target === ASK_USER ? 'the user' : target;
+    const pass = role.asks.length === 1 ? 'that' : 'one of them';
+    return {
+      refuse: `Your role (${role.name}) may not ask ${whom}. You may ask: ${role.asks.join(', ')}. Pass ${pass} as \`to\`, or decide and say what you assumed in your document.`,
+    };
+  }
+  if (target === ASK_USER) return { to: 'user' };
+  // The role's step this one builds on; else its last step in the plan.
+  const earlier = ancestors(plan, stepId);
+  const steps = plan.steps.filter(
+    (s): s is AgentStep => s.kind === 'agent' && s.role === target
+  );
+  const answering = steps.findLast(s => earlier.includes(s.id)) ?? steps.at(-1);
+  if (!answering) {
+    return {
+      refuse: `${target} has no step in this plan, so nobody can answer as ${target}. Ask someone else, or decide and say what you assumed in your document.`,
+    };
+  }
+  return { to: 'role', role: target, step: answering.id };
+}
+
+/** What the run that answers a hand-off question is told. */
+export function answerInstructions(
+  plan: Plan,
+  roleName: string,
+  askingStepId: string,
+  question: { text: string; options?: string[] }
+): string {
+  const role = plan.roles[roleName];
+  const asking = plan.steps.find(s => s.id === askingStepId);
+  const asker = asking?.kind === 'agent' ? asking.role : 'agent';
+  const options = question.options?.length
+    ? `\nOptions: ${question.options.join(' / ')}`
+    : '';
+  return [
+    `You are the ${role.name} in the plan "${plan.name}". The ${asker}, working step ${askingStepId}, asks you:\n\n${question.text.trim()}${options}`,
+    role.instructions,
+    `Answer from your part of the work: what you wrote and what you read are below. Your final message is the answer, handed to the ${asker} exactly as you write it: the answer first, then what it rests on. Change no file and ask no one; if you cannot tell, say so and what would settle it.`,
+  ].join('\n\n');
+}
+
+/** What the answering run works from: the task, its step's document and reads. */
+export function answerContext(
+  step: AgentStep,
+  input: { goal: string; documents: Record<string, string> }
+): string {
+  const parts = [`# The task\n\n${input.goal.trim()}`];
+  for (const name of [step.produces, ...step.reads]) {
+    const text = (input.documents[name] ?? '').trim();
+    const heading =
+      name === step.produces
+        ? `# Your document: ${name}`
+        : `# Document: ${name}`;
+    parts.push(`${heading}\n\n${text || '(not written yet)'}`);
+  }
   return parts.join('\n\n');
 }
 

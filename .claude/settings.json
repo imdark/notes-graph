@@ -9,6 +9,7 @@
       "Bash(node scripts/record-flow.mjs *)",
       "Bash(node scripts/add-i18n.mjs *)",
       "Bash(scripts/debug-local-web-dev.sh*)",
+      "Bash(scripts/verify-app.sh*)",
       "Bash(scripts/typecheck.sh*)",
       "Bash(scripts/lint.sh*)",
       "Bash(scripts/worktree-setup.sh*)",

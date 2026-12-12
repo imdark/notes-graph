@@ -60,7 +60,9 @@ steps:
   `redo <step>`, which sends that step back with what they typed and reruns
   everything built on it. A gate has no timeout.
 
-`POST .../check` with `{plan}` says whether YAML is a plan, or what is wrong.
+`POST .../check` with `{plan}` says whether YAML is a plan, or what is wrong:
+among the rest, a lane two roles write and an `asks` naming no role (see
+below).
 
 ## Code: lanes and branches
 
@@ -82,6 +84,10 @@ roles:
   with more than read access and no `writes` has no limit. A repo's own
   lanes can be sent when a run starts (`lanes` on `POST /runs`); they
   replace the plan's lanes of the same name.
+- **One owner per lane.** Two roles may not `write` the same lane, so a
+  check's `## Fix: <step>` always goes to one owner. The plan check
+  refuses such a plan ("Roles a and b both write the lane x"): split the
+  lane, or give it to one role.
 - **Branches.** A step whose role may change code works on its own branch,
   `plan/<run>/<step>`, started from the runner's base branch. The branches
   of every code-changing step it waits on are merged in first, so steps
@@ -139,6 +145,38 @@ steps:
   access: an edit is refused, and a run that changed one is sent back.
 
 A step sent back, by a gate or a check, has its `retries` to use again.
+
+## Questions: whom a role may ask
+
+```yaml
+roles:
+  planner:
+    instructions: Write the spec...
+  backend-builder:
+    access: full
+    asks: [planner, user] # whom its agents may ask
+    instructions: Build the backend half of the spec...
+```
+
+- `asks` lists other roles of the plan and/or `user`, the person who
+  started the run. A role that leaves it out asks `[user]`, as every agent
+  run may; `asks: none` asks no one. The plan check refuses a role that
+  asks itself or a name that is neither a role nor `user`.
+- A step's agent asks with `mcp__run__ask_user`, passing `to` (a role, or
+  `user`, the default). Its instructions say whom it may ask when that is
+  anything but the default.
+- **To a role:** a run of that role answers, as a hand-off. It works from
+  the task, the document of that role's step this one builds on (else its
+  last step) and what that step read; it only reads, and its final message
+  is the answer. The question waits as `handoff`, off Needs you. A run that
+  fails to answer, or that can't be started, still answers: it says so and
+  tells the step to decide and say what it assumed.
+- **To the user:** the run's starter, under Needs you, as before.
+- **To anyone else:** refused at once, with whom the role may ask.
+
+Known gaps: wf's device runner passes no `to` yet, so its steps ask the
+user (or are refused when their role may not); and a hand-off run is not
+stopped with its plan run.
 
 Known gap in the lane check: it reads the changes the runner reports, which
 name at most a few hundred paths. The cloud runner follows `work`, and so
@@ -206,6 +244,7 @@ All under `/api/plans/workspaces/:workspaceId`:
 | `POST /runs`                        | Start: `{goal, deviceKey, docId?, blockId?}` and one of `template`, `planDocId`, `plan` |
 | `GET /runs`, `GET /runs/:id`        | Runs with each step's status, job and document                                          |
 | `GET /runs/waiting`                 | Runs stopped at a gate; `?mine=1` for those the caller started                          |
+| `GET /runs/:id/catch-up`            | What waits on you first, each step under one tag, one next move                         |
 | `POST /runs/:id/steps/:step/answer` | Answer a gate: `{option, text?}`. Only the run's starter may                            |
 | `POST /runs/:id/stop`               | Stop: cancels the steps going, starts nothing more                                      |
 
@@ -230,7 +269,8 @@ Behind the `enable_plans` flag:
 - The Agents page lists plan runs, each open to its steps. A gate sits
   under Needs you with its question, the documents it shows and a button
   per option; the text box carries words to the step sent back. A question
-  a step's agent asks sits there too.
+  a step's agent asks the user sits there too; one to another role does
+  not.
 - A plan is drawn as a graph: a box per step, an arrow from each step it
   waits on, a dashed arrow back to each step a check or a gate can send
   back. The Plans section draws each shipped plan from its name, and an

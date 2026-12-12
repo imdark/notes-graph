@@ -98,9 +98,12 @@ generated edgeless templates, and copies the Android `local.properties` and
 
 ## Other allowlisted verify/loop scripts
 
+- `scripts/verify-app.sh` — this checkout's own app on its own port and Chrome,
+  checked against `/__checkout` before each step; the `verify-notes-graph`
+  skill says how to prove a UI change with it. Use it from a worktree.
 - `scripts/debug-local-web-dev.sh` — local web dev server + a scripted debug
   Chrome (`up`/`inspect`/`eval`/`type`/`shot`) for CDP verification without the
-  interactive MCP.
+  interactive MCP. Defaults to the shared :8080 and :9333.
 - `scripts/check-syntax.sh` — quick syntax check.
 - `scripts/deploy-watch.sh` — stream deploy milestones (use with the Monitor tool).
 - `scripts/mobile-emulator.sh` — Android emulator up/install/shot.

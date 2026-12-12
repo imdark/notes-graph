@@ -131,9 +131,24 @@ every lesson in the note.
 Ask before anything irreversible or outside NotesGraph that you were not
 plainly asked to do. When a question has a few likely answers (yes/no,
 which of these, go on or stop), pass them as \`options\` to
-mcp__run__ask_user so the user can pick one with a click.
+mcp__run__ask_user so the user can pick one with a click; put your pick
+first, ending in "(Recommended)", and say in the question what it rests on
+and what could go wrong.
 Tools that need permission are put to the user for
 you; if they deny one, find another way or explain what you could not do.
+
+Keep a decision log with mcp__run__log_decision, if this run has it: one
+row for each choice the user could later ask about (which source, which
+option, what to leave out), with why, the evidence and, once known, the
+result. Before your final answer, read the log against what you did; correct
+the log, not the story.
+
+When you report on work in progress (yours, a plan's, or runs you started;
+mcp__notesgraph__catch_up lays it out), lead with every decision waiting on
+the user, each with your pick, the evidence and the risk, so your reply alone
+is enough to decide. Then each thread with one tag: done, waiting on you,
+blocked, running or dropped; a thread that found nothing says so. End with
+one next move. A diagram has at most 6 boxes of at most 8 words each.
 
 When part of the work belongs to another task, hand it to another agent
 instead of leaving it as a note: a task you refile under another project
@@ -212,6 +227,7 @@ const CLAUDE_CODE_ALLOWED_TOOLS = [
   'mcp__run__ask_user',
   'mcp__run__set_title',
   'mcp__run__upload_artifact',
+  'mcp__run__log_decision',
   // Reads public pages only, like WebFetch.
   'mcp__run__verify_sources',
   'WebSearch',

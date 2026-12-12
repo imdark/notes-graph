@@ -18,6 +18,7 @@ import {
   SearchQueryType,
 } from '../../indexer/types';
 import { RegistryJobService } from '../../registry/jobs';
+import { runKind } from '../../registry/run-progress';
 import { CopilotContextService } from '../context/service';
 import {
   filterDocIdsByDates,
@@ -3275,7 +3276,7 @@ export class WorkspaceMcpProvider {
         name: 'start_agent_run',
         title: 'Start Agent Run',
         description:
-          "Start another agent on a task block and get its jobId to follow it with agent_run_status. Use it to hand off a task you refiled under another project (file_task gives its docId and blockId), or to run a subtask in parallel while you go on. kind 'workflow' (default) is a code task in a repo, worked as a wf task on its own branch, ending with a pull request; 'claude-code' is Claude Code in a fresh checkout; 'research' reads and cites sources. It runs on device 'cloud' (the server's runner) unless you name another. It starts at once and does not wait: poll agent_run_status, every minute or two, until ended is true, then read its result. A run you start shows on the Agents page, and its questions go to the person under Needs you. Returns {jobId, status, device}." +
+          "Start another agent on a task block and get its jobId to follow it with agent_run_status. Use it to hand off a task you refiled under another project (file_task gives its docId and blockId), or to run a subtask in parallel while you go on. kind 'workflow' (default) is a code task in a repo, worked as a wf task on its own branch, ending with a pull request; 'claude-code' is Claude Code in a fresh checkout; 'research' reads and cites sources. It runs on device 'cloud' (the server's runner) unless you name another. It starts at once and does not wait: poll agent_run_status, every minute or two, until ended is true, then read its result. A run you start shows on the Agents page, and its questions go to the person under Needs you. You coordinate it: its kickoff opens with a worker contract ahead of your instructions (keep to the brief, don't ask the person, back each finding, leave writing outside its own task and pull request to you), so you alone write what follows from its result to other notes, tasks, tickets and Slack; if you file a ticket and the post meant to follow it fails, cancel the ticket. Before starting one, check that no open pull request, task or run already covers the work. Returns {jobId, status, device}." +
           firstPersonGuidance,
         parser: z.object({
           docId: z.string(),
@@ -3369,7 +3370,8 @@ export class WorkspaceMcpProvider {
               workspaceId,
               userId,
               device?.trim() || 'cloud',
-              body
+              body,
+              { parentJobId: parentJobId?.trim() || null }
             );
             return toolText(
               JSON.stringify({
@@ -3392,12 +3394,53 @@ export class WorkspaceMcpProvider {
         name: 'agent_run_status',
         title: 'Agent Run Status',
         description:
-          "Follow an agent run you started with start_agent_run (or any run, by job id): its status, whether it has ended, what it waits for a person to answer, its result or error, and the end of its log. Check every minute or two until ended is true; don't wait on it in a tight loop. It only reads.",
-        parser: z.object({ jobId: z.string() }),
+          "Follow an agent run you started with start_agent_run (or any run, by job id): its status, whether it has ended, what it waits for a person to answer, its result or error, and the end of its log. Judge it by what it did, not by what its log says: pass the cursor of your last answer as since, and sinceLastCheck counts the tool calls, commits, note writes and questions in between. When nothing changed, there is nothing to tell the person. stuck is true once it has gone past its kind's quiet limit (from how long past runs of that kind took) with none of them. Check every minute or two until ended is true; don't wait on it in a tight loop. It only reads.",
+        parser: z.object({
+          jobId: z.string(),
+          since: z.number().int().min(0).optional(),
+        }),
         inputSchema: {
           type: 'object',
           properties: {
             jobId: { type: 'string', description: 'From start_agent_run.' },
+            since: {
+              type: 'integer',
+              description:
+                'The cursor from your last agent_run_status answer for this run.',
+            },
+          },
+          required: ['jobId'],
+          additionalProperties: false,
+        },
+        execute: async ({ jobId, since }) => {
+          const jobs = this.registryJobs();
+          if (!jobs)
+            return toolError('Agent runs are not available on this server.');
+          // The whole kept log: side effects are counted over all of it.
+          const job = await jobs.get(workspaceId, jobId, 0);
+          if (!job) return toolError(`No run '${jobId}' in this workspace.`);
+          const limits = await jobs.quietLimits(workspaceId);
+          return toolText(
+            JSON.stringify(
+              runStatusAnswer(job, { since, quietMs: limits[runKind(job)] })
+            )
+          );
+        },
+      });
+
+      const catchUpTool = defineTool({
+        name: 'catch_up',
+        title: 'Catch Up',
+        description:
+          "Catch the person up on a run and the runs it started (pass your own run's job id for everything you coordinate). Answers {catchUp, text}: first every decision waiting on the person, each with the pick the asker marked (Recommended), its options and evidence; then each thread under one tag (done, waiting on you, blocked, running, dropped), judged by what it did rather than its status text, where a thread that found nothing says so; then one next move. Relay text as it is, or keep its order: waiting first, threads, one next move. It only reads.",
+        parser: z.object({ jobId: z.string() }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            jobId: {
+              type: 'string',
+              description: 'The run to catch up on, e.g. your own run.',
+            },
           },
           required: ['jobId'],
           additionalProperties: false,
@@ -3406,19 +3449,9 @@ export class WorkspaceMcpProvider {
           const jobs = this.registryJobs();
           if (!jobs)
             return toolError('Agent runs are not available on this server.');
-          const job = await jobs.get(
-            workspaceId,
-            jobId,
-            Number.MAX_SAFE_INTEGER
-          );
-          if (!job) return toolError(`No run '${jobId}' in this workspace.`);
-          // The log's end: ask again from its last 1500 characters.
-          const full = await jobs.get(
-            workspaceId,
-            jobId,
-            Math.max(0, (job.logEnd ?? 0) - 1500)
-          );
-          return toolText(JSON.stringify(runStatusAnswer(full ?? job)));
+          const found = await jobs.catchUp(workspaceId, jobId);
+          if (!found) return toolError(`No run '${jobId}' in this workspace.`);
+          return toolText(JSON.stringify(found));
         },
       });
 
@@ -3442,7 +3475,8 @@ export class WorkspaceMcpProvider {
         createDiagram,
         drawOnCanvasTool,
         startAgentRun,
-        agentRunStatus
+        agentRunStatus,
+        catchUpTool
       );
     }
 

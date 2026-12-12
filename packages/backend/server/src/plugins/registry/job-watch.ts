@@ -1,9 +1,13 @@
 /**
  * Runs that went wrong without failing: the runner vanished, the run went
- * silent, or it has run far longer than its agent's runs usually do. They
- * used to be noticed only when someone opened the run (jobs.ts
+ * silent or idle, or it has run far longer than its agent's runs usually do.
+ * They used to be noticed only when someone opened the run (jobs.ts
  * noteLostRunner); a sweep now finds them and tells whoever started them,
  * once, through the push policy (push-policy.ts).
+ *
+ * A run is judged by its side effects (run-progress.ts), not by its text: one
+ * that keeps writing status lines but calls no tool, commits nothing, writes
+ * no note and asks nothing for its kind's quiet limit is idle.
  *
  * It never stops a run: what to do is the person's call. Adapted from
  * LifeOS's running-job scan, which splits lost jobs from runaways and kills
@@ -17,9 +21,21 @@ import { Models } from '../../models';
 import { RegistryJobService } from './jobs';
 import { AgentPushService } from './push';
 import type { Severity } from './push-policy';
+import {
+  median,
+  minutes,
+  QUIET_MAX_MS,
+  quietLimits,
+  RUN_KIND_NAMES,
+  type RunKind,
+  runKind,
+  sideEffects,
+} from './run-progress';
 
-/** A running job with nothing written to its log for this long is silent. */
-export const SILENT_AFTER_MS = 30 * 60_000;
+export { median };
+
+/** The quiet limit before a kind has past runs to go on (run-progress.ts). */
+export const SILENT_AFTER_MS = QUIET_MAX_MS;
 /** A run this many times its agent's usual length is a runaway... */
 export const LONG_FACTOR = 3;
 /** ...once past this, so a 2-minute agent's 7-minute run says nothing. */
@@ -39,40 +55,40 @@ export interface WatchedJob {
   tail: string;
   /** An unanswered question or permission: the run is waiting on a person. */
   waiting: boolean;
+  /** 'agent' or 'automation', and the agent's model: what kind of run it is. */
+  kind?: string | null;
+  model?: string | null;
 }
 
 export type Trouble =
   | { kind: 'lost'; since: Date }
   | { kind: 'silent'; since: Date }
+  | { kind: 'idle'; since: Date; run: RunKind; limitMs: number }
   | { kind: 'long'; runningMs: number; usualMs: number };
 
 const STAMP = /\[(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)\] /g;
 
-/** When the log last had something written: its last line stamp, if any. */
-export function lastWritten(tail: string): Date | null {
-  let last: string | null = null;
-  for (const match of tail.matchAll(STAMP)) last = match[1];
-  if (!last) return null;
-  const at = new Date(last);
-  return Number.isNaN(at.getTime()) ? null : at;
+function stamps(tail: string): Date[] {
+  return [...tail.matchAll(STAMP)]
+    .map(match => new Date(match[1]))
+    .filter(at => !Number.isNaN(at.getTime()));
 }
 
-/** The middle of the durations; null for none. */
-export function median(values: number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+/** When the log last had something written: its last line stamp, if any. */
+export function lastWritten(tail: string): Date | null {
+  return stamps(tail).at(-1) ?? null;
 }
 
 /**
  * What is wrong with a running job, if anything; the worst first. `usual`
- * holds how long the agent's recent finished runs took.
+ * holds how long the agent's recent finished runs took; `quietMs` how long
+ * a run of its kind may go with no side effects.
  */
 export function trouble(
   job: WatchedJob,
   usual: number[],
-  now: Date
+  now: Date,
+  quietMs = SILENT_AFTER_MS
 ): Trouble | null {
   const lease = job.leaseExpiresAt;
   if (lease && lease.getTime() + LOST_GRACE_MS < now.getTime()) {
@@ -80,9 +96,17 @@ export function trouble(
   }
   // Waiting on a person is not stuck: the question has its own push.
   if (job.waiting) return null;
-  const written = lastWritten(job.tail) ?? job.startedAt;
-  if (written && now.getTime() - written.getTime() > SILENT_AFTER_MS) {
-    return { kind: 'silent', since: written };
+  const run = runKind(job);
+  // With none in the tail, the quiet began no later than the tail's first
+  // line: counting from there never makes a run look idle longer than it is.
+  const quietSince =
+    sideEffects(job.tail, run).lastAt ?? stamps(job.tail)[0] ?? job.startedAt;
+  if (quietSince && now.getTime() - quietSince.getTime() > quietMs) {
+    const written = lastWritten(job.tail) ?? job.startedAt;
+    if (written && now.getTime() - written.getTime() > quietMs) {
+      return { kind: 'silent', since: written };
+    }
+    return { kind: 'idle', since: quietSince, run, limitMs: quietMs };
   }
   const usualMs = usual.length >= LONG_MIN_SAMPLES ? median(usual) : null;
   if (job.startedAt && usualMs) {
@@ -94,11 +118,6 @@ export function trouble(
   return null;
 }
 
-const minutes = (ms: number) => {
-  const m = Math.round(ms / 60_000);
-  return m >= 120 ? `${Math.round(m / 60)} h` : `${m} min`;
-};
-
 /** The push's one line, as the person would read it. */
 export function troubleText(found: Trouble, now: Date): string {
   switch (found.kind) {
@@ -106,6 +125,8 @@ export function troubleText(found: Trouble, now: Date): string {
       return `its runner stopped checking in ${minutes(now.getTime() - found.since.getTime())} ago`;
     case 'silent':
       return `nothing in its log for ${minutes(now.getTime() - found.since.getTime())}`;
+    case 'idle':
+      return `no tool calls, commits, note writes or questions for ${minutes(now.getTime() - found.since.getTime())}, past the ${minutes(found.limitMs)} a ${RUN_KIND_NAMES[found.run]} usually takes`;
     case 'long':
       return `running ${minutes(found.runningMs)}, about ${Math.round(found.runningMs / found.usualMs)}× its usual ${minutes(found.usualMs)}`;
   }
@@ -114,6 +135,7 @@ export function troubleText(found: Trouble, now: Date): string {
 const SEVERITY: Record<Trouble['kind'], Severity> = {
   lost: 'high',
   silent: 'high',
+  idle: 'high',
   long: 'medium',
 };
 
@@ -132,6 +154,7 @@ export class JobWatchCron {
   async sweep(now = new Date()): Promise<number> {
     const running = await this.models.registryJob.listRunningForWatch();
     const usual = new Map<string, number[]>();
+    const quiet = new Map<string, Record<RunKind, number>>();
     let flagged = 0;
     for (const job of running) {
       try {
@@ -145,7 +168,20 @@ export class JobWatchCron {
             )
           );
         }
-        const found = trouble(job, usual.get(key) ?? [], now);
+        if (!quiet.has(job.workspaceId)) {
+          quiet.set(
+            job.workspaceId,
+            quietLimits(
+              await this.models.registryJob.recentRunLengths(job.workspaceId)
+            )
+          );
+        }
+        const found = trouble(
+          job,
+          usual.get(key) ?? [],
+          now,
+          quiet.get(job.workspaceId)?.[runKind(job)]
+        );
         if (!found) continue;
         flagged++;
         // Opening the job writes the lost runner into its log, as a viewer would.

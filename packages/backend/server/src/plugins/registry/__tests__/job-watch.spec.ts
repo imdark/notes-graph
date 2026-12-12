@@ -59,6 +59,44 @@ test('no log line for over 30 minutes is silent, unless it waits on someone', t 
   });
 });
 
+test('a run that only writes text past its quiet limit is idle', t => {
+  // Status lines every few minutes, but no tool call for 25 minutes.
+  const talking = job({
+    startedAt: ago(40),
+    model: 'research',
+    tail:
+      `${stamp(ago(40))}▶ started\n` +
+      `${stamp(ago(25))}→ WebFetch  {"url":"https://example.com"}\n` +
+      `${stamp(ago(24))}  ← <html>…\n` +
+      `${stamp(ago(12))}Still comparing the vendors.\n` +
+      `${stamp(ago(2))}Status: nearly done.\n`,
+  });
+  t.deepEqual(trouble(talking, [], now, 20 * min), {
+    kind: 'idle',
+    since: ago(25),
+    run: 'research',
+    limitMs: 20 * min,
+  });
+  // Inside a longer limit, the same run is fine.
+  t.is(trouble(talking, [], now, 30 * min), null);
+  t.is(
+    troubleText(trouble(talking, [], now, 20 * min)!, now),
+    'no tool calls, commits, note writes or questions for 25 min, past the 20 min a research run usually takes'
+  );
+});
+
+test('a side effect inside the quiet limit keeps a run healthy', t => {
+  const working = job({
+    startedAt: ago(60),
+    model: 'workflow',
+    tail:
+      `${stamp(ago(60))}▶ started\n` +
+      `${stamp(ago(8))}→ Bash  {"command":"git commit -m wip"}\n` +
+      `${stamp(ago(1))}Status: same as before.\n`,
+  });
+  t.is(trouble(working, [], now, 10 * min), null);
+});
+
 test('three times the usual length, past half an hour, is a runaway', t => {
   const usual = [10, 12, 9, 11, 10].map(m => m * min);
   const long = job({ startedAt: ago(40) });
@@ -133,12 +171,17 @@ test('the sweep pushes each troubled run to its starter and notes a lost runner'
   const opened: string[] = [];
   const pushed: any[] = [];
   const durations: string[] = [];
+  const lengths: string[] = [];
   const cron = new JobWatchCron(
     {
       registryJob: {
         listRunningForWatch: async () => rows,
         recentDurations: async (_ws: string, agentId: string) => {
           durations.push(agentId);
+          return [];
+        },
+        recentRunLengths: async (ws: string) => {
+          lengths.push(ws);
           return [];
         },
       },
@@ -156,6 +199,51 @@ test('the sweep pushes each troubled run to its starter and notes a lost runner'
   t.is(pushed[0][2], 'lost');
   t.is(pushed[0][3], 'its runner stopped checking in 30 min ago');
   t.is(pushed[0][4], 'high');
-  // One lookup per agent, not per run.
+  // One lookup per agent, not per run; quiet limits once per workspace.
   t.deepEqual(durations, ['agent:coder', 'monitor:m1']);
+  t.deepEqual(lengths, ['ws']);
+});
+
+test("the sweep holds each run to its kind's quiet limit from past runs", async t => {
+  const talking = {
+    id: 'talky',
+    workspaceId: 'ws',
+    agentId: 'subtask-research',
+    agentName: 'Subtask (research)',
+    createdBy: 'u1',
+    title: 'Compare vendors',
+    docId: 'd',
+    blockId: 'b',
+    deviceKey: 'cloud',
+    ...job({
+      startedAt: ago(20),
+      kind: 'agent',
+      model: 'research',
+      tail:
+        `${stamp(ago(20))}→ WebFetch  {"url":"https://example.com"}\n` +
+        `${stamp(ago(1))}Status: still reading.\n`,
+    }),
+  };
+  const pushed: any[] = [];
+  const cron = new JobWatchCron(
+    {
+      registryJob: {
+        listRunningForWatch: async () => [talking],
+        recentDurations: async () => [],
+        // Research runs here take about 12 minutes.
+        recentRunLengths: async () =>
+          [11, 12, 12, 13, 12].map(m => ({
+            kind: 'agent',
+            model: 'research',
+            ms: m * min,
+          })),
+      },
+    } as any,
+    { get: async () => null } as any,
+    { jobTrouble: async (...args: any[]) => pushed.push(args) } as any
+  );
+  t.is(await cron.sweep(now), 1);
+  t.is(pushed[0][2], 'idle');
+  t.regex(pushed[0][3], /for 20 min, past the 12 min a research run/);
+  t.is(pushed[0][4], 'high');
 });

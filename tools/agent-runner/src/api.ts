@@ -281,6 +281,8 @@ export class NotesGraphApi {
       options?: string[];
       /** Keys of this job's artifacts to show with the question. */
       attachments?: string[];
+      /** In a plan: the role to ask, or 'user' (the default). */
+      to?: string;
     }
   ): Promise<Question> {
     const { question: asked } = await this.request<{ question: Question }>(
@@ -289,6 +291,25 @@ export class NotesGraphApi {
       question
     );
     return asked;
+  }
+
+  /** Add a row to the run's append-only decision log. */
+  async logDecision(
+    workspaceId: string,
+    jobId: string,
+    row: {
+      decision: string;
+      why: string;
+      evidence?: string;
+      result?: string;
+    }
+  ): Promise<{ id: string }> {
+    const { decision } = await this.request<{ decision: { id: string } }>(
+      'POST',
+      `${this.base(workspaceId)}/jobs/${jobId}/decisions`,
+      row
+    );
+    return decision;
   }
 
   /**

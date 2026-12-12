@@ -120,6 +120,9 @@ storageState.json
 # local debug screenshots (scripts/debug-local-web-dev.sh shot)
 .debug-screenshots/
 
+# a checkout's own app run: ports, Chrome profile, logs, evidence (scripts/verify-app.sh)
+/.verify/
+
 # DoorDash crawler output (personal order data — never commit)
 doordash-out/
 

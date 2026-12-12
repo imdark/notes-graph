@@ -22,6 +22,19 @@ export type QuestionKind = (typeof QUESTION_KINDS)[number];
  * is the instruction and `answeredAt` is when the runner took it.
  */
 export const STEER_KIND = 'steer';
+/**
+ * A row of a run's decision log, kept with its questions as steers are:
+ * `text` is the decision, `detail` its why, evidence and result as JSON, and
+ * `answeredAt` is set when it is written, so nothing ever waits on it. Rows
+ * are only added: a later row corrects an earlier one.
+ */
+export const DECISION_KIND = 'decision';
+/**
+ * A plan step's question to another role of its plan: a run of that role
+ * answers it (`answeredBy` is `job:<its id>`), so it is not put to the
+ * person under Needs you. See plans/spec.ts questionRoute.
+ */
+export const HANDOFF_KIND = 'handoff';
 
 /**
  * Where a job can be moved from: running (its runner is told, or its lease
@@ -206,6 +219,8 @@ export interface RunningForWatch {
   leaseExpiresAt: Date | null;
   tail: string;
   waiting: boolean;
+  kind: string;
+  model: string | null;
 }
 
 /**
@@ -279,12 +294,15 @@ export class RegistryJobModel extends BaseModel {
       docId?: string;
       /** Only runs whose title or transcript contains this (any case). */
       text?: string;
+      /** Only runs this one started. */
+      parentJobId?: string;
       limit?: number;
     } = {}
   ): Promise<RegistryJob[]> {
     return this.db.registryJob.findMany({
       where: {
         workspaceId,
+        ...(filter.parentJobId ? { parentJobId: filter.parentJobId } : {}),
         ...(filter.deviceKey ? { deviceKey: filter.deviceKey } : {}),
         ...(filter.agentId ? { agentId: filter.agentId } : {}),
         ...(filter.status ? { status: filter.status } : {}),
@@ -688,7 +706,7 @@ export class RegistryJobModel extends BaseModel {
   async ask(
     jobId: string,
     input: {
-      kind: QuestionKind;
+      kind: QuestionKind | typeof HANDOFF_KIND;
       text: string;
       detail?: string | null;
       options?: string[];
@@ -772,7 +790,7 @@ export class RegistryJobModel extends BaseModel {
     return this.db.registryJobQuestion.findMany({
       where: {
         answeredAt: null,
-        kind: { not: STEER_KIND },
+        kind: { notIn: [STEER_KIND, HANDOFF_KIND] },
         job: {
           workspaceId,
           status: { in: ['held', 'queued', 'running'] },
@@ -796,6 +814,7 @@ export class RegistryJobModel extends BaseModel {
         j."agent_name" AS "agentName", j."title", j."created_by" AS "createdBy",
         j."doc_id" AS "docId", j."block_id" AS "blockId",
         j."started_at" AS "startedAt", j."lease_expires_at" AS "leaseExpiresAt",
+        j."kind", j."model",
         RIGHT(j."log", 8000) AS "tail",
         EXISTS (
           SELECT 1 FROM "registry_job_questions" q
@@ -844,6 +863,33 @@ export class RegistryJobModel extends BaseModel {
     return rows.flatMap(({ startedAt, finishedAt }) =>
       startedAt && finishedAt
         ? [finishedAt.getTime() - startedAt.getTime()]
+        : []
+    );
+  }
+
+  /**
+   * How long the workspace's last finished runs took, in ms, with the kind
+   * and model of each: what a kind of run's quiet limit is taken from
+   * (run-progress.ts quietLimits).
+   */
+  async recentRunLengths(
+    workspaceId: string,
+    limit = 200
+  ): Promise<Array<{ kind: string; model: string | null; ms: number }>> {
+    const rows = await this.db.registryJob.findMany({
+      where: {
+        workspaceId,
+        status: 'done',
+        startedAt: { not: null },
+        finishedAt: { not: null },
+      },
+      select: { kind: true, model: true, startedAt: true, finishedAt: true },
+      orderBy: { finishedAt: 'desc' },
+      take: limit,
+    });
+    return rows.flatMap(({ kind, model, startedAt, finishedAt }) =>
+      startedAt && finishedAt
+        ? [{ kind, model, ms: finishedAt.getTime() - startedAt.getTime() }]
         : []
     );
   }
@@ -915,6 +961,42 @@ export class RegistryJobModel extends BaseModel {
     return this.db.registryJobQuestion.findUnique({
       where: { id: questionId },
     });
+  }
+
+  /**
+   * Add a row to a run's decision log, and a line for it to the transcript,
+   * where the log is later checked against what the run did.
+   */
+  async addDecision(
+    jobId: string,
+    entry: {
+      decision: string;
+      why: string;
+      evidence: string | null;
+      result: string | null;
+    }
+  ): Promise<RegistryJobQuestion> {
+    const row = await this.db.registryJobQuestion.create({
+      data: {
+        jobId,
+        kind: DECISION_KIND,
+        text: entry.decision,
+        detail: JSON.stringify({
+          why: entry.why,
+          evidence: entry.evidence,
+          result: entry.result,
+        }),
+        answeredAt: new Date(),
+      },
+    });
+    const flat = (text: string) => text.replace(/\s*\n\s*/g, ' ');
+    await this.appendLog(
+      jobId,
+      `◆ Decided: ${flat(entry.decision)} (why: ${flat(entry.why)})\n`,
+      Prisma.empty,
+      true
+    );
+    return row;
   }
 
   /** Queue a message for a running job; its runner takes it on its next step. */
