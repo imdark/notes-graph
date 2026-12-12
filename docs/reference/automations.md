@@ -177,34 +177,42 @@ device can call the same endpoint with `NOTESGRAPH_TOKEN`, but without
 
 ## Running one from an agent session
 
-An agent can run an automation too. The workspace's MCP server
-(`/api/workspaces/:id/mcp`) has three tools for it, so they reach every
-session that uses that server: cloud agent runs, runs on a wf device and wf
-terminal sessions.
+Each automation an agent may run is a tool of its own on the workspace's
+MCP server (`/api/workspaces/:id/mcp`), so it reaches every session that
+uses that server: cloud agent runs, runs on a wf device and wf terminal
+sessions. The agent sees them beside its other tools and needs no list.
 
-- `list_automations`: each automation's id, name, runtime, trigger types,
-  `targets`, `docId`, and `runnable` (with `notRunnable` saying why not).
-- `run_automation {automation, input?, target?}`: start it by name or id.
-  Returns `{automationId, runId, status, target}` at once; it does not wait.
-- `automation_run_status {automationId, runId}`: status, `ended`, output,
-  error and the end of the log.
+- **Name**: `automation_` and the automation's name in lower case with
+  underscores ("Morning digest" is `automation_morning_digest`, cut at 40
+  characters). Automations whose names come out the same, or empty, each
+  carry the start of their id (`automation_deploy_abc12345`).
+- **Description**: its name, the note that describes it (`docId`), what
+  else triggers it and the devices it is deployed to.
+- **Arguments**: `input` (any JSON, handed to its code), `target` (one of
+  its devices; default the first) and `wait` (default true).
+- **Answer**: `{automationId, runId, status, ended, target, output, error,
+  logTail?}`. The call waits up to 45 seconds for the run to end. A run
+  still going comes back with `ended: false`; follow it with
+  `automation_run_status {automationId, runId}`.
 
-What an agent may run is what a person may run from Ctrl+K: an automation
-that is on, deployed, and not one with only hook or event triggers. The
-token the session uses must have the right Run now needs (workspace
-admin). The run is the deployed version, on its own device, as the
-automation's creator and with its own secrets, and shows on the Runs list
-as "run by an agent" (trigger type `agent`, with the agent run's `jobId`
-when the session is one).
+What is offered is what a person may run from Ctrl+K: an automation that
+is on, deployed, and not one with only hook or event triggers. None is
+offered unless the session's token has the right Run now needs (workspace
+admin), or where the server offers no MCP write tools. The run is the
+deployed version, on its own device, as the automation's creator and with
+its own secrets, and shows on the Runs list as "run by an agent" (trigger
+type `agent`, with the agent run's `jobId` when the session is one).
+
+The tools are made when a session lists them, which most clients do once,
+at the start: an automation made, renamed or deployed later shows in the
+next session. One deleted meanwhile is refused when called.
 
 An agent run that an automation started cannot run that same automation
 again. Longer loops (A starts an agent that runs B, which starts an agent
 that runs A) are not caught.
 
-`run_automation` is offered where the server offers MCP write tools, and
-is not put to the person for approval first: agents are told to run only
-what the task calls for. The two reading tools are also open to a
-read-only agent.
+The tools are not put to the person for approval first: agents are told to
+run only what the task calls for.
 
 ## Useful endpoints
 

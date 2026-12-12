@@ -41,10 +41,11 @@ import {
   stampPrefix,
 } from './attribution';
 import {
-  automationAnswer,
   automationRunAnswer,
-  findAutomation,
+  automationToolDescription,
+  automationToolNames,
   notRunnableReason,
+  waitForRun,
 } from './automation-tools';
 import {
   CanvasError,
@@ -245,6 +246,13 @@ export function mermaidSource(input: string): string | { error: string } {
   return source;
 }
 
+/**
+ * How long an automation's tool waits for its run before it answers with
+ * the run still going, and how often it looks. Most runs end well inside it.
+ */
+const AUTOMATION_WAIT_MS = 45_000;
+const AUTOMATION_POLL_MS = 1_500;
+
 function abortIfNeeded(
   signal: AbortSignal
 ): WorkspaceMcpToolResult | undefined {
@@ -320,6 +328,124 @@ export class WorkspaceMcpProvider {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * One tool for each automation of the workspace that `userId` may run:
+   * what a person may run from the command palette (on, deployed, not
+   * hook- or event-only), given the right "Run now" asks for. None when
+   * the server has no automations, or the user may not run them.
+   */
+  private async automationTools(
+    userId: string,
+    workspaceId: string,
+    run: string | undefined
+  ): Promise<WorkspaceMcpToolDefinition[]> {
+    const service = this.automations();
+    if (!service) return [];
+    const allowed = await this.ac
+      .user(userId)
+      .workspace(workspaceId)
+      .can('Workspace.Settings.Update');
+    if (!allowed) return [];
+
+    const runnable = (
+      await Promise.all(
+        (await this.models.automation.list(workspaceId)).map(
+          async automation => {
+            const targets = (
+              await this.models.automation.listDeployments(automation.id)
+            ).map(deployment => deployment.target);
+            return notRunnableReason(automation, targets)
+              ? null
+              : { ...automation, targets };
+          }
+        )
+      )
+    ).filter(automation => automation !== null);
+
+    return [...automationToolNames(runnable)].map(([name, automation]) =>
+      defineTool({
+        name,
+        title: `Run "${automation.name}"`,
+        description: automationToolDescription(automation, automation.targets),
+        parser: z.object({
+          input: z.unknown().optional(),
+          target: z.string().max(100).optional(),
+          wait: z.boolean().optional(),
+        }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            input: {
+              description:
+                'What to hand its code: any JSON. Usually an object such as {"text": "...", "docId": "..."}.',
+            },
+            target: {
+              type: 'string',
+              enum: automation.targets,
+              description: `The device to run it on (default ${automation.targets[0]}).`,
+            },
+            wait: {
+              type: 'boolean',
+              description:
+                'false to start it and go on without waiting for it to end (default true).',
+            },
+          },
+          additionalProperties: false,
+        },
+        execute: async ({ input, target, wait }, options) => {
+          // The run making the call, when its runner names one of this
+          // workspace's. An automation that started this agent run is not
+          // run again from inside it: that is a loop.
+          const caller = run
+            ? await this.models.registryJob.get(workspaceId, run)
+            : null;
+          if (caller?.startedByAutomation === automation.id) {
+            return toolError(
+              `"${automation.name}" started this run, so this run can't start it again.`
+            );
+          }
+          // It may have been changed or deleted since the tools were listed.
+          const current = await this.models.automation.get(
+            workspaceId,
+            automation.id
+          );
+          if (!current) {
+            return toolError(`"${automation.name}" no longer exists.`);
+          }
+          try {
+            const started = await service.start(
+              current,
+              {
+                type: 'agent',
+                by: userId,
+                ...(caller ? { jobId: caller.id } : {}),
+              },
+              input ?? null,
+              { target: target?.trim() || undefined }
+            );
+            const ended =
+              wait === false
+                ? started
+                : await waitForRun(
+                    started,
+                    () => this.models.automation.getRun(current.id, started.id),
+                    {
+                      waitMs: AUTOMATION_WAIT_MS,
+                      everyMs: AUTOMATION_POLL_MS,
+                      signal: options.signal,
+                    }
+                  );
+            return toolText(JSON.stringify(automationRunAnswer(ended)));
+          } catch (error) {
+            return toolError(
+              `Couldn't run "${automation.name}": ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+          }
+        },
+      })
+    );
   }
 
   /** A task block's text from the search index, when it is indexed yet. */
@@ -1644,44 +1770,23 @@ export class WorkspaceMcpProvider {
       },
     });
 
-    const listAutomationsTool = defineTool({
-      name: 'list_automations',
-      title: 'List Automations',
-      description:
-        "The workspace's automations: saved pieces of code a person set up to do one job (send a digest, fetch a transcript, deploy something). Each has its id, name, runtime, what triggers it, the devices it is deployed to (targets) and whether you can run it with run_automation (runnable; notRunnable says why not). docId is the note that describes it, when it has one: read it to learn what input it takes. It only reads.",
-      parser: z.object({}),
-      inputSchema: {
-        type: 'object',
-        properties: {},
-        additionalProperties: false,
-      },
-      execute: async () => {
-        const automations = await this.models.automation.list(workspaceId);
-        const listed = await Promise.all(
-          automations.map(async automation =>
-            automationAnswer(
-              automation,
-              (await this.models.automation.listDeployments(automation.id)).map(
-                deployment => deployment.target
-              )
-            )
-          )
-        );
-        return toolText(JSON.stringify({ automations: listed }));
-      },
-    });
-
     const automationRunStatusTool = defineTool({
       name: 'automation_run_status',
       title: 'Automation Run Status',
       description:
-        'Follow a run you started with run_automation: its status (queued, running, succeeded, failed, timed_out, cancelled), whether it has ended, its output or error, and the end of its log. Most runs end within a minute; check every 10 to 30 seconds until ended is true, not in a tight loop. It only reads.',
+        'Follow a run that one of the automation_ tools started and that had not ended when the tool answered: its status (queued, running, succeeded, failed, timed_out, cancelled), whether it has ended, its output or error, and the end of its log. Most runs end within a minute; check every 10 to 30 seconds until ended is true, not in a tight loop. It only reads.',
       parser: z.object({ automationId: z.string(), runId: z.string() }),
       inputSchema: {
         type: 'object',
         properties: {
-          automationId: { type: 'string', description: 'From run_automation.' },
-          runId: { type: 'string', description: 'From run_automation.' },
+          automationId: {
+            type: 'string',
+            description: "From the automation tool's answer.",
+          },
+          runId: {
+            type: 'string',
+            description: "From the automation tool's answer.",
+          },
         },
         required: ['automationId', 'runId'],
         additionalProperties: false,
@@ -1778,7 +1883,6 @@ export class WorkspaceMcpProvider {
       notesHealthTool,
       deployInfoTool,
       listAgentRunsTool,
-      listAutomationsTool,
       automationRunStatusTool,
       slackSearchTool,
     ];
@@ -3495,92 +3599,7 @@ export class WorkspaceMcpProvider {
         },
       });
 
-      const runAutomation = defineTool({
-        name: 'run_automation',
-        title: 'Run Automation',
-        description:
-          "Run one of the workspace's automations, by name or id (list_automations shows them), and get its runId to follow with automation_run_status. Use it when the task calls for a job an automation already does, in place of doing that job by hand. input is passed to its code as it is; the usual shape is {text, docId, blockIds, url}, with only the fields that apply. It runs the version deployed to target, or to its first device when you name none, as the person who made it, with the secrets it was given. It starts at once and does not wait. Run only what the task calls for: an automation can send messages or deploy. Returns {automationId, runId, status, target}.",
-        parser: z.object({
-          automation: z.string().trim().min(1).max(200),
-          input: z.unknown().optional(),
-          target: z.string().max(100).optional(),
-        }),
-        inputSchema: {
-          type: 'object',
-          properties: {
-            automation: {
-              type: 'string',
-              description: "The automation's name or id.",
-            },
-            input: {
-              description:
-                'What to hand its code: any JSON. Usually an object such as {"text": "...", "docId": "..."}.',
-            },
-            target: {
-              type: 'string',
-              description:
-                'The device to run it on, one of its targets (default: its first).',
-            },
-          },
-          required: ['automation'],
-          additionalProperties: false,
-        },
-        execute: async ({ automation: wanted, input, target }) => {
-          const automations = this.automations();
-          if (!automations)
-            return toolError('Automations are not available on this server.');
-          // As "Run now" asks of a person.
-          const allowed = await this.ac
-            .user(userId)
-            .workspace(workspaceId)
-            .can('Workspace.Settings.Update');
-          if (!allowed)
-            return toolError("Can't run automations in this workspace.");
-          const found = findAutomation(
-            await this.models.automation.list(workspaceId),
-            wanted
-          );
-          if ('error' in found) return toolError(found.error);
-          const automation = found.automation;
-          const targets = (
-            await this.models.automation.listDeployments(automation.id)
-          ).map(deployment => deployment.target);
-          const reason = notRunnableReason(automation, targets);
-          if (reason)
-            return toolError(`Can't run "${automation.name}": ${reason}.`);
-          // The run making the call, when its runner names one of this
-          // workspace's. An automation that started this agent run is not
-          // run again from inside it: that is a loop.
-          const caller = run
-            ? await this.models.registryJob.get(workspaceId, run)
-            : null;
-          if (caller?.startedByAutomation === automation.id) {
-            return toolError(
-              `"${automation.name}" started this run, so this run can't start it again.`
-            );
-          }
-          try {
-            const started = await automations.start(
-              automation,
-              {
-                type: 'agent',
-                by: userId,
-                ...(caller ? { jobId: caller.id } : {}),
-              },
-              input ?? null,
-              { target: target?.trim() || undefined }
-            );
-            return toolText(JSON.stringify(automationRunAnswer(started)));
-          } catch (error) {
-            return toolError(
-              `Couldn't run "${automation.name}": ${error instanceof Error ? error.message : 'Unknown error'}`
-            );
-          }
-        },
-      });
-
       tools.push(
-        runAutomation,
         replyToComment,
         createWidget,
         createPlugin,
@@ -3602,6 +3621,7 @@ export class WorkspaceMcpProvider {
         startAgentRun,
         agentRunStatus
       );
+      tools.push(...(await this.automationTools(userId, workspaceId, run)));
     }
 
     return {

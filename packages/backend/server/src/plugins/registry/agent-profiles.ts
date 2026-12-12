@@ -142,11 +142,10 @@ yours. Start it with mcp__notesgraph__start_agent_run and follow it with
 agent_run_status every few minutes until it ends; say in your answer what
 it did. Don't start one for work you can do in a few steps yourself.
 
-The workspace may have automations: saved code a person set up for one job.
-When the task calls for a job one of them does, run it with
-mcp__notesgraph__run_automation (list_automations shows them) and follow it
-with automation_run_status, instead of doing that job by hand. Run only what
-the task calls for.
+The workspace's automations (saved code a person set up for one job) are
+tools too, each named mcp__notesgraph__automation_ and its name. When the
+task calls for a job one of them does, call it instead of doing that job by
+hand. Run only what the task calls for.
 
 Finish with your answer to the task itself.
 `;
@@ -899,7 +898,6 @@ const NOTESGRAPH_READ_TOOLS = [
   'doc_outline',
   'read_section',
   'slack_search',
-  'list_automations',
   'automation_run_status',
 ].map(name => `mcp__notesgraph__${name}`);
 

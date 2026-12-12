@@ -1,69 +1,39 @@
 import test from 'ava';
 
 import { AutomationService } from '../../plugins/automations/service';
+import { automationToolNames } from '../../plugins/copilot/mcp/automation-tools';
 import { WorkspaceMcpProvider } from '../../plugins/copilot/mcp/provider';
 
+const automation = (
+  id: string,
+  name: string,
+  targets: string[],
+  extra: Record<string, unknown> = {}
+) => ({
+  id,
+  name,
+  runtime: 'node',
+  enabled: true,
+  triggers: [] as { type: string }[],
+  docId: null as string | null,
+  lastRunAt: null,
+  targets,
+  ...extra,
+});
+
 const AUTOMATIONS = [
-  {
-    id: 'a-digest',
-    name: 'Morning digest',
-    runtime: 'node',
-    enabled: true,
+  automation('a-digest', 'Morning digest', ['cloud', 'mac'], {
     triggers: [{ type: 'cron' }, { type: 'manual' }],
     docId: 'doc-digest',
-    lastRunAt: null,
-    targets: ['cloud', 'mac'],
-  },
-  {
-    id: 'a-off',
-    name: 'Old import',
-    runtime: 'node',
-    enabled: false,
-    triggers: [],
-    docId: null,
-    lastRunAt: null,
-    targets: ['cloud'],
-  },
-  {
-    id: 'a-hook',
-    name: 'Prestart check',
+  }),
+  automation('a-off', 'Old import', ['cloud'], { enabled: false }),
+  automation('a-hook', 'Prestart check', ['mac'], {
     runtime: 'shell',
-    enabled: true,
     triggers: [{ type: 'hook' }],
-    docId: null,
-    lastRunAt: null,
-    targets: ['mac'],
-  },
-  {
-    id: 'a-draft',
-    name: 'Draft',
-    runtime: 'node',
-    enabled: true,
-    triggers: [],
-    docId: null,
-    lastRunAt: null,
-    targets: [],
-  },
-  {
-    id: 'a-twin-1',
-    name: 'Twin',
-    runtime: 'node',
-    enabled: true,
-    triggers: [],
-    docId: null,
-    lastRunAt: null,
-    targets: ['cloud'],
-  },
-  {
-    id: 'a-twin-2',
-    name: 'twin',
-    runtime: 'node',
-    enabled: true,
-    triggers: [],
-    docId: null,
-    lastRunAt: null,
-    targets: ['cloud'],
-  },
+  }),
+  automation('a-draft', 'Draft', []),
+  automation('a-twin-1', 'Twin', ['cloud']),
+  automation('a-twin-2', 'twin!', ['cloud']),
 ];
 
 const RUN = {
@@ -81,9 +51,9 @@ const RUN = {
 };
 
 /**
- * list_automations, run_automation and automation_run_status of the MCP
- * provider, over an automation service that records what it is asked, found
- * through ModuleRef as the real one is.
+ * The automations' own tools and automation_run_status of the MCP provider,
+ * over an automation service that records what it is asked, found through
+ * ModuleRef as the real one is.
  */
 async function automationTools(
   opts: {
@@ -91,6 +61,7 @@ async function automationTools(
     run?: string;
     startedByAutomation?: string;
     service?: boolean;
+    deleted?: string;
   } = {}
 ) {
   process.env.NOTESGRAPH_MCP_WRITE_TOOLS = 'true';
@@ -100,20 +71,21 @@ async function automationTools(
     input: unknown;
     target?: string;
   }[] = [];
+  let reads = 0;
   const service = {
     start: async (
-      automation: { id: string; name: string },
+      one: { id: string; name: string },
       trigger: Record<string, unknown>,
       input: unknown,
       { target }: { target?: string }
     ) => {
       if (target === 'nowhere') {
-        throw new Error(`"${automation.name}" isn't deployed to nowhere`);
+        throw new Error(`"${one.name}" isn't deployed to nowhere`);
       }
-      started.push({ id: automation.id, trigger, input, target });
+      started.push({ id: one.id, trigger, input, target });
       return {
         ...RUN,
-        automationId: automation.id,
+        automationId: one.id,
         status: 'queued',
         target: target ?? 'cloud',
         output: null,
@@ -147,9 +119,16 @@ async function automationTools(
           target,
         })),
       get: async (_ws: string, id: string) =>
-        AUTOMATIONS.find(a => a.id === id) ?? null,
-      getRun: async (automationId: string, id: string) =>
-        automationId === RUN.automationId && id === RUN.id ? RUN : null,
+        id === opts.deleted
+          ? null
+          : (AUTOMATIONS.find(a => a.id === id) ?? null),
+      // The run as its runner left it: ended, whichever automation's it is.
+      getRun: async (automationId: string, id: string) => {
+        reads += 1;
+        return id === RUN.id && AUTOMATIONS.some(a => a.id === automationId)
+          ? { ...RUN, automationId }
+          : null;
+      },
     },
     registryJob: {
       get: async (_ws: string, id: string) =>
@@ -169,17 +148,21 @@ async function automationTools(
     moduleRef as any
   );
   const server = await provider.for('user', 'ws', { run: opts.run });
+  const find = (name: string) => server.tools.find(item => item.name === name);
   const tool = (name: string) => {
-    const found = server.tools.find(item => item.name === name);
+    const found = find(name);
     if (!found) throw new Error(`${name} is not offered`);
     return (args: Record<string, unknown>) =>
       found.execute(args, { signal: new AbortController().signal });
   };
   return {
-    list: tool('list_automations'),
-    run: tool('run_automation'),
-    status: tool('automation_run_status'),
+    names: server.tools
+      .map(item => item.name)
+      .filter(name => name.startsWith('automation_')),
+    find,
+    tool,
     started,
+    reads: () => reads,
   };
 }
 
@@ -187,36 +170,39 @@ const text = (result: { content: unknown[] }) =>
   (result.content[0] as { text?: string } | undefined)?.text ?? '';
 const json = (result: { content: unknown[] }) => JSON.parse(text(result));
 
-test('list_automations says which automations an agent can run, and why not the rest', async t => {
-  const { list } = await automationTools();
+test('each automation an agent can run is a tool of its own; the rest are not offered', async t => {
+  const { names, find } = await automationTools();
 
-  const { automations } = json(await list({}));
+  t.deepEqual(names.sort(), [
+    'automation_morning_digest',
+    'automation_run_status',
+    'automation_twin_atwin1',
+    'automation_twin_atwin2',
+  ]);
 
-  t.deepEqual(
-    automations.map((a: any) => [a.name, a.runnable, a.notRunnable ?? null]),
-    [
-      ['Morning digest', true, null],
-      ['Old import', false, 'it is turned off'],
-      ['Prestart check', false, 'it only runs as a hook or on an event'],
-      ['Draft', false, "it isn't deployed anywhere"],
-      ['Twin', true, null],
-      ['twin', true, null],
-    ]
-  );
-  t.like(automations[0], {
-    id: 'a-digest',
-    runtime: 'node',
-    triggers: ['cron', 'manual'],
-    targets: ['cloud', 'mac'],
-    docId: 'doc-digest',
-  });
+  const digest = find('automation_morning_digest');
+  t.is(digest?.title, 'Run "Morning digest"');
+  t.regex(digest?.description ?? '', /"Morning digest"/);
+  t.regex(digest?.description ?? '', /note doc-digest describes it/);
+  t.regex(digest?.description ?? '', /also runs by itself \(cron\)/);
+  t.regex(digest?.description ?? '', /runs on cloud unless you name another/);
+  t.deepEqual((digest?.inputSchema as any)?.properties.target.enum, [
+    'cloud',
+    'mac',
+  ]);
 });
 
-test('run_automation starts it by name, with the input, as an agent run', async t => {
-  const { run, started } = await automationTools({ run: 'job-agent' });
+test('no automation tools without the right to run them, or without automations on the server', async t => {
+  for (const opts of [{ manages: false }, { service: false }]) {
+    const { names } = await automationTools(opts);
+    t.deepEqual(names, ['automation_run_status']);
+  }
+});
 
-  const result = await run({
-    automation: 'morning digest',
+test("an automation's tool starts it with the input, as an agent's run, and answers with how it ended", async t => {
+  const { tool, started, reads } = await automationTools({ run: 'job-agent' });
+
+  const result = await tool('automation_morning_digest')({
     input: { text: 'ship it' },
     target: 'mac',
   });
@@ -225,9 +211,9 @@ test('run_automation starts it by name, with the input, as an agent run', async 
   t.like(json(result), {
     automationId: 'a-digest',
     runId: 'run-1',
-    status: 'queued',
-    ended: false,
-    target: 'mac',
+    status: 'succeeded',
+    ended: true,
+    output: { sent: 3 },
   });
   t.deepEqual(started, [
     {
@@ -237,14 +223,20 @@ test('run_automation starts it by name, with the input, as an agent run', async 
       target: 'mac',
     },
   ]);
+  t.is(reads(), 1);
 });
 
-test('run_automation takes an id, and needs no input, target or calling run', async t => {
-  const { run, started } = await automationTools();
+test('wait: false starts it and answers at once, with the run to follow', async t => {
+  const { tool, started, reads } = await automationTools();
 
-  const result = await run({ automation: 'a-twin-2' });
+  const result = await tool('automation_twin_atwin2')({ wait: false });
 
-  t.falsy(result.isError);
+  t.like(json(result), {
+    automationId: 'a-twin-2',
+    runId: 'run-1',
+    status: 'queued',
+    ended: false,
+  });
   t.deepEqual(started, [
     {
       id: 'a-twin-2',
@@ -253,65 +245,48 @@ test('run_automation takes an id, and needs no input, target or calling run', as
       target: undefined,
     },
   ]);
+  t.is(reads(), 0);
 });
 
-test('run_automation refuses what it cannot or should not run, and starts nothing', async t => {
+test("an automation's tool refuses a loop, a deleted automation and what the service refuses", async t => {
   const refused = async (
     opts: Parameters<typeof automationTools>[0],
     args: Record<string, unknown>
   ) => {
-    const { run, started } = await automationTools(opts);
-    const result = await run(args);
+    const { tool, started } = await automationTools(opts);
+    const result = await tool('automation_morning_digest')(args);
     t.true(result.isError);
     t.deepEqual(started, []);
     return text(result);
   };
 
-  t.regex(await refused({}, { automation: 'Nope' }), /No automation "Nope"/);
-  t.regex(
-    await refused({}, { automation: 'Twin' }),
-    /2 automations are named "Twin".*a-twin-1, a-twin-2/
-  );
-  t.regex(await refused({}, { automation: 'Old import' }), /turned off/);
-  t.regex(await refused({}, { automation: 'Prestart check' }), /hook/);
-  t.regex(await refused({}, { automation: 'Draft' }), /isn't deployed/);
-  t.regex(
-    await refused({ manages: false }, { automation: 'Morning digest' }),
-    /Can't run automations/
-  );
-  t.regex(
-    await refused({ service: false }, { automation: 'Morning digest' }),
-    /not available/
-  );
   // The automation that started this agent run: a loop.
   t.regex(
-    await refused(
-      { run: 'job-agent', startedByAutomation: 'a-digest' },
-      { automation: 'Morning digest' }
-    ),
+    await refused({ run: 'job-agent', startedByAutomation: 'a-digest' }, {}),
     /started this run/
   );
-  // What the service refuses comes back as the tool's error.
+  t.regex(await refused({ deleted: 'a-digest' }, {}), /no longer exists/);
   t.regex(
-    await refused({}, { automation: 'Morning digest', target: 'nowhere' }),
+    await refused({}, { target: 'nowhere' }),
     /isn't deployed to nowhere/
   );
 });
 
 test('a run another automation started may still run a different one', async t => {
-  const { run, started } = await automationTools({
+  const { tool, started } = await automationTools({
     run: 'job-agent',
     startedByAutomation: 'a-twin-1',
   });
 
-  const result = await run({ automation: 'Morning digest' });
+  const result = await tool('automation_morning_digest')({});
 
   t.falsy(result.isError);
   t.is(started.length, 1);
 });
 
 test('automation_run_status gives the result and the end of the log', async t => {
-  const { status } = await automationTools();
+  const { tool } = await automationTools();
+  const status = tool('automation_run_status');
 
   const answer = json(
     await status({ automationId: 'a-digest', runId: 'run-1' })
@@ -329,6 +304,30 @@ test('automation_run_status gives the result and the end of the log', async t =>
 
   const missing = await status({ automationId: 'a-digest', runId: 'nope' });
   t.true(missing.isError);
-  const other = await status({ automationId: 'a-off', runId: 'run-1' });
+  const other = await status({ automationId: 'nope', runId: 'run-1' });
   t.true(other.isError);
+});
+
+test('tool names: lower case with underscores, and the id where names collide or are empty', t => {
+  const names = (list: [string, string][]) => [
+    ...automationToolNames(list.map(([id, name]) => ({ id, name }))).keys(),
+  ];
+
+  t.deepEqual(names([['1', 'Send the  Weekly-Digest!']]), [
+    'automation_send_the_weekly_digest',
+  ]);
+  t.deepEqual(
+    names([
+      ['abc-123', 'Deploy'],
+      ['def-456', 'deploy'],
+      ['ghi-789', '日本'],
+    ]),
+    [
+      'automation_deploy_abc123',
+      'automation_deploy_def456',
+      'automation_ghi789',
+    ]
+  );
+  const long = names([['1', 'x'.repeat(90)]])[0];
+  t.is(long.length, 'automation_'.length + 40);
 });
