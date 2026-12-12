@@ -26,6 +26,7 @@ import {
 import { WorkspaceBlobStorage } from '../../core/storage';
 import { Models } from '../../models';
 import {
+  DECISION_KIND,
   JOB_TERMINAL,
   type JobKind,
   leaseLapseMarker,
@@ -167,6 +168,8 @@ export interface JobDto {
   questions?: QuestionDto[];
   /** What the person sent the run while it worked. Single-job reads only. */
   steers?: SteerDto[];
+  /** The run's decision log, oldest first. Single-job reads only. */
+  decisions?: DecisionDto[];
   /** Files the run sent back (previews, renders). Single-job reads only. */
   artifacts?: ArtifactDto[];
   /**
@@ -275,6 +278,34 @@ export function toSteerDto(steer: RegistryJobQuestion): SteerDto {
   };
 }
 
+/** A row of the run's decision log (see DECISION_KIND). */
+export interface DecisionDto {
+  id: string;
+  decision: string;
+  why: string;
+  evidence: string | null;
+  result: string | null;
+  at: number;
+}
+
+export function toDecisionDto(row: RegistryJobQuestion): DecisionDto {
+  let detail: Record<string, unknown> = {};
+  try {
+    detail = JSON.parse(row.detail ?? '{}') ?? {};
+  } catch {
+    // A row is only written by logDecision; a bad one still shows its text.
+  }
+  const text = (value: unknown) => (typeof value === 'string' ? value : null);
+  return {
+    id: row.id,
+    decision: row.text,
+    why: text(detail.why) ?? '',
+    evidence: text(detail.evidence),
+    result: text(detail.result),
+    at: row.createdAt.getTime() / 1000,
+  };
+}
+
 export interface JobDtoOptions {
   /** Include the transcript, starting at this absolute offset (0 = all kept). */
   logFrom?: number;
@@ -332,16 +363,19 @@ export function toJobDto(
     ...(options.logFrom === undefined
       ? {}
       : { ...sliceLog(job, options.logFrom), changes: job.changes ?? null }),
-    // Steers share the questions table but are no question: anything reading
-    // `questions` for what the run waits on must not see them.
+    // Steers and decisions share the questions table but are no question:
+    // anything reading `questions` for what the run waits on must not see them.
     ...(options.questions
       ? {
           questions: options.questions
-            .filter(q => q.kind !== STEER_KIND)
+            .filter(q => q.kind !== STEER_KIND && q.kind !== DECISION_KIND)
             .map(toQuestionDto),
           steers: options.questions
             .filter(q => q.kind === STEER_KIND)
             .map(toSteerDto),
+          decisions: options.questions
+            .filter(q => q.kind === DECISION_KIND)
+            .map(toDecisionDto),
         }
       : {}),
     rating:
@@ -470,6 +504,8 @@ const MAX_OPTIONS = 10;
 const MAX_OPTION = 500;
 /** Most of a rating's note kept: a sentence or two on what went wrong. */
 const MAX_RATING_NOTE = 2000;
+/** Most of each field of a decision-log row kept: one row is a few lines. */
+const MAX_DECISION_FIELD = 2000;
 
 // The run's own tools only talk back to NotesGraph: naming the run or asking
 // the person something. A runner that still puts them to the user (one
@@ -1794,7 +1830,12 @@ export class RegistryJobService {
       questionId
     );
     // A steer is taken by the runner; answering one would mark it delivered.
-    if (!question || question.kind === STEER_KIND) {
+    // A decision is a row of the run's own log, not something it asked.
+    if (
+      !question ||
+      question.kind === STEER_KIND ||
+      question.kind === DECISION_KIND
+    ) {
       throw new NotFound(`No question '${questionId}' on job '${jobId}'`);
     }
     if (question.answeredAt) {
@@ -1881,6 +1922,37 @@ export class RegistryJobService {
     const steer = await this.models.registryJob.steer(jobId, text);
     this.logger.log(`job ${jobId}: message queued`);
     return toSteerDto(steer);
+  }
+
+  /**
+   * A running job adds a row to its decision log: what it decided and why,
+   * with the evidence and what came of it when it has them. The log only
+   * grows; a row that turns out wrong is corrected by a later one.
+   */
+  async logDecision(
+    workspaceId: string,
+    jobId: string,
+    body: Record<string, unknown>
+  ): Promise<DecisionDto> {
+    const job = await this.runningJob(workspaceId, jobId);
+    if (job.status !== 'running') {
+      throw new BadRequest(`Job '${jobId}' is ${job.status}, not running`);
+    }
+    const field = (name: string) => {
+      const value = String(body[name] ?? '').trim();
+      return value ? value.slice(0, MAX_DECISION_FIELD) : null;
+    };
+    const decision = field('decision');
+    if (!decision) throw new BadRequest('decision is required');
+    const why = field('why');
+    if (!why) throw new BadRequest('why is required');
+    const row = await this.models.registryJob.addDecision(jobId, {
+      decision,
+      why,
+      evidence: field('evidence'),
+      result: field('result'),
+    });
+    return toDecisionDto(row);
   }
 
   /**

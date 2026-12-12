@@ -645,6 +645,115 @@ test('messages sent to a run travel apart from its questions', t => {
   ]);
 });
 
+test("a run's decision log travels apart from its questions", t => {
+  const rows = [
+    openQuestion(),
+    openQuestion({
+      id: 'd1',
+      kind: 'decision',
+      text: 'Keep the old route',
+      detail: JSON.stringify({
+        why: 'Two clients call it',
+        evidence: 'rg found 2 callers',
+        result: 'kept',
+      }),
+      answeredAt: new Date(3000),
+      createdAt: new Date(3000),
+    }),
+  ] as any;
+  const dto = toJobDto(storedJob(), { logFrom: 0, questions: rows });
+  t.deepEqual(
+    dto.questions?.map(q => q.id),
+    ['q1']
+  );
+  t.deepEqual(dto.decisions, [
+    {
+      id: 'd1',
+      decision: 'Keep the old route',
+      why: 'Two clients call it',
+      evidence: 'rg found 2 callers',
+      result: 'kept',
+      at: 3,
+    },
+  ]);
+});
+
+function decisionService(job: any) {
+  const logged: any[] = [];
+  const models: any = {
+    registryJob: {
+      get: async () => job,
+      getQuestion: async () =>
+        openQuestion({
+          id: 'd1',
+          kind: 'decision',
+          answeredAt: new Date(1),
+        }),
+      addDecision: async (jobId: string, entry: any) => (
+        logged.push(entry),
+        openQuestion({
+          id: 'd1',
+          jobId,
+          kind: 'decision',
+          text: entry.decision,
+          detail: JSON.stringify(entry),
+          answeredAt: new Date(1000),
+          createdAt: new Date(1000),
+        })
+      ),
+    },
+  };
+  return { service: new RegistryJobService(models), logged };
+}
+
+test('a running job appends a row to its decision log', async t => {
+  const { service, logged } = decisionService(storedJob({ createdBy: userId }));
+  const row = await service.logDecision(workspaceId, 'job-1', {
+    decision: '  Split the migration  ',
+    why: 'The lock would block writes',
+    evidence: 'EXPLAIN shows a table lock',
+  });
+  t.deepEqual(logged, [
+    {
+      decision: 'Split the migration',
+      why: 'The lock would block writes',
+      evidence: 'EXPLAIN shows a table lock',
+      result: null,
+    },
+  ]);
+  t.like(row, { id: 'd1', decision: 'Split the migration', at: 1 });
+});
+
+test('a decision needs what and why, and only a running job keeps a log', async t => {
+  const { service, logged } = decisionService(storedJob({ createdBy: userId }));
+  await t.throwsAsync(
+    service.logDecision(workspaceId, 'job-1', { decision: 'x' }),
+    { message: /why is required/ }
+  );
+  await t.throwsAsync(
+    service.logDecision(workspaceId, 'job-1', { why: 'x' }),
+    { message: /decision is required/ }
+  );
+  const ended = decisionService(storedJob({ status: 'done' }));
+  await t.throwsAsync(
+    ended.service.logDecision(workspaceId, 'job-1', {
+      decision: 'x',
+      why: 'y',
+    }),
+    { message: /not running/ }
+  );
+  t.deepEqual(logged, []);
+  t.deepEqual(ended.logged, []);
+});
+
+test('a decision cannot be answered as if it were a question', async t => {
+  const { service } = decisionService(storedJob({ createdBy: userId }));
+  await t.throwsAsync(
+    service.answer(workspaceId, 'job-1', 'd1', userId, { answer: 'x' }),
+    { message: /No question 'd1'/ }
+  );
+});
+
 function steerService(job: any, waiting: any[] = []) {
   const sent: string[] = [];
   let taken = 0;

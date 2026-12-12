@@ -22,6 +22,13 @@ export type QuestionKind = (typeof QUESTION_KINDS)[number];
  * is the instruction and `answeredAt` is when the runner took it.
  */
 export const STEER_KIND = 'steer';
+/**
+ * A row of a run's decision log, kept with its questions as steers are:
+ * `text` is the decision, `detail` its why, evidence and result as JSON, and
+ * `answeredAt` is set when it is written, so nothing ever waits on it. Rows
+ * are only added: a later row corrects an earlier one.
+ */
+export const DECISION_KIND = 'decision';
 
 /**
  * Where a job can be moved from: running (its runner is told, or its lease
@@ -945,6 +952,42 @@ export class RegistryJobModel extends BaseModel {
     return this.db.registryJobQuestion.findUnique({
       where: { id: questionId },
     });
+  }
+
+  /**
+   * Add a row to a run's decision log, and a line for it to the transcript,
+   * where the log is later checked against what the run did.
+   */
+  async addDecision(
+    jobId: string,
+    entry: {
+      decision: string;
+      why: string;
+      evidence: string | null;
+      result: string | null;
+    }
+  ): Promise<RegistryJobQuestion> {
+    const row = await this.db.registryJobQuestion.create({
+      data: {
+        jobId,
+        kind: DECISION_KIND,
+        text: entry.decision,
+        detail: JSON.stringify({
+          why: entry.why,
+          evidence: entry.evidence,
+          result: entry.result,
+        }),
+        answeredAt: new Date(),
+      },
+    });
+    const flat = (text: string) => text.replace(/\s*\n\s*/g, ' ');
+    await this.appendLog(
+      jobId,
+      `◆ Decided: ${flat(entry.decision)} (why: ${flat(entry.why)})\n`,
+      Prisma.empty,
+      true
+    );
+    return row;
   }
 
   /** Queue a message for a running job; its runner takes it on its next step. */

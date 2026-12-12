@@ -963,6 +963,24 @@ export class RegistryController {
   }
 
   /**
+   * A running job adds a row to its decision log. Workspace.Read, like ask:
+   * the runner's own side of its job.
+   */
+  @Post('/workspaces/:workspaceId/jobs/:jobId/decisions')
+  async logDecision(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('jobId') jobId: string,
+    @Body() body: Record<string, unknown>
+  ) {
+    this.assertEnabled();
+    await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
+    return {
+      decision: await this.jobs.logDecision(workspaceId, jobId, body ?? {}),
+    };
+  }
+
+  /**
    * A running job sends a file back (a preview to approve, a render). The
    * body is the file itself, `application/octet-stream`, up to the raw
    * parser's limit; the name comes in the query. Workspace.Read, like ask.
