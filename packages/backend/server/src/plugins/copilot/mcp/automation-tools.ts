@@ -8,6 +8,7 @@
 interface AutomationRow {
   id: string;
   name: string;
+  description?: string | null;
   runtime: string;
   enabled: boolean;
   triggers: unknown;
@@ -105,7 +106,9 @@ export function automationToolDescription(
     type => type !== 'manual'
   );
   return [
-    `Run the workspace automation "${automation.name}": saved code a person set up to do this one job.`,
+    automation.description?.trim()
+      ? `Run the workspace automation "${automation.name}". ${automation.description.trim()}`
+      : `Run the workspace automation "${automation.name}": saved code a person set up to do this one job.`,
     automation.docId
       ? `The note ${automation.docId} describes it and the input it takes: read it first when you are unsure.`
       : '',

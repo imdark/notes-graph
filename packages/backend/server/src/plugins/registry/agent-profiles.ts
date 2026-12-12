@@ -829,6 +829,14 @@ const CLAUDE_CODE: AgentProfile = {
 
 const PROFILES: Record<string, AgentProfile> = {
   'claude-code': CLAUDE_CODE,
+  // Writes one automation's description from its code (the automations
+  // plugin's describe-run.ts): no repo, no setup, no skills.
+  'describe-automation': {
+    ...CLAUDE_CODE,
+    workdir: 'job',
+    automation: { setup: [], tools: [], teardown: [] },
+    skills: [],
+  },
   // Claude Code started as a wf task (ticket, branch, skills): the same agent.
   workflow: { ...CLAUDE_CODE, automation: WORKFLOW_AUTOMATION },
   research: {

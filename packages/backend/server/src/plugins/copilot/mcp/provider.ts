@@ -10,6 +10,7 @@ import { DocReader, DocWriter } from '../../../core/doc';
 import { PermissionAccess } from '../../../core/permission';
 import { RealtimePublisher } from '../../../core/realtime';
 import { clearEmbeddingChunk, Models } from '../../../models';
+import { cleanDescription } from '../../automations/describe-run';
 import { AutomationService } from '../../automations/service';
 import { IndexerService } from '../../indexer';
 import { SearchTable } from '../../indexer/tables';
@@ -3622,6 +3623,65 @@ export class WorkspaceMcpProvider {
         agentRunStatus
       );
       tools.push(...(await this.automationTools(userId, workspaceId, run)));
+      tools.push(
+        defineTool({
+          name: 'set_automation_description',
+          title: 'Set Automation Description',
+          description:
+            "Save the description of one of the workspace's automations: what it does, the input it takes and what it returns, in two or three plain sentences (at most 600 characters). Agents read it to decide whether to run the automation. It fills in a missing description; one a person wrote is kept unless you pass replace: true, which you do only when asked to rewrite it.",
+          parser: z.object({
+            automationId: z.string(),
+            description: z.string().trim().min(1).max(4000),
+            replace: z.boolean().optional(),
+          }),
+          inputSchema: {
+            type: 'object',
+            properties: {
+              automationId: { type: 'string' },
+              description: { type: 'string' },
+              replace: {
+                type: 'boolean',
+                description:
+                  'true to overwrite a description it already has (default false).',
+              },
+            },
+            required: ['automationId', 'description'],
+            additionalProperties: false,
+          },
+          execute: async ({ automationId, description, replace }) => {
+            const allowed = await this.ac
+              .user(userId)
+              .workspace(workspaceId)
+              .can('Workspace.Settings.Update');
+            if (!allowed) {
+              return toolError("Can't change automations in this workspace.");
+            }
+            const automation = await this.models.automation.get(
+              workspaceId,
+              automationId
+            );
+            if (!automation) {
+              return toolError(`No automation '${automationId}'.`);
+            }
+            if (automation.description?.trim() && !replace) {
+              return toolText(
+                JSON.stringify({
+                  saved: false,
+                  description: automation.description,
+                  note: 'It already has this description, which was kept.',
+                })
+              );
+            }
+            const cleaned = cleanDescription(description);
+            await this.models.automation.update(automation.id, {
+              description: cleaned,
+            });
+            return toolText(
+              JSON.stringify({ saved: true, description: cleaned })
+            );
+          },
+        })
+      );
     }
 
     return {

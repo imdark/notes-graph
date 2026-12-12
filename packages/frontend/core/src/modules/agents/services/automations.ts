@@ -45,6 +45,11 @@ export type AutomationTriggerType = AutomationTrigger['type'];
 export interface Automation {
   id: string;
   name: string;
+  /**
+   * What it does and the input it takes: what an agent reads to choose it.
+   * An agent writes one when it is made without; absent from an older server.
+   */
+  description?: string | null;
   docId: string | null;
   blockId: string | null;
   runtime: AutomationRuntime;
@@ -82,6 +87,7 @@ export interface AutomationRequirement {
 
 export interface AutomationDraft {
   name: string;
+  description?: string;
   runtime?: AutomationRuntime;
   requires?: AutomationRequirement[];
   triggers: AutomationTrigger[];

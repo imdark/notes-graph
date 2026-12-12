@@ -14,6 +14,7 @@ const automation = (
   name,
   runtime: 'node',
   enabled: true,
+  description: null as string | null,
   triggers: [] as { type: string }[],
   docId: null as string | null,
   lastRunAt: null,
@@ -32,7 +33,9 @@ const AUTOMATIONS = [
     triggers: [{ type: 'hook' }],
   }),
   automation('a-draft', 'Draft', []),
-  automation('a-twin-1', 'Twin', ['cloud']),
+  automation('a-twin-1', 'Twin', ['cloud'], {
+    description: 'Copies a note. input.docId is required.',
+  }),
   automation('a-twin-2', 'twin!', ['cloud']),
 ];
 
@@ -72,6 +75,7 @@ async function automationTools(
     target?: string;
   }[] = [];
   let reads = 0;
+  const updates: { id: string; data: Record<string, unknown> }[] = [];
   const service = {
     start: async (
       one: { id: string; name: string },
@@ -122,6 +126,9 @@ async function automationTools(
         id === opts.deleted
           ? null
           : (AUTOMATIONS.find(a => a.id === id) ?? null),
+      update: async (id: string, data: Record<string, unknown>) => {
+        updates.push({ id, data });
+      },
       // The run as its runner left it: ended, whichever automation's it is.
       getRun: async (automationId: string, id: string) => {
         reads += 1;
@@ -162,6 +169,7 @@ async function automationTools(
     find,
     tool,
     started,
+    updates,
     reads: () => reads,
   };
 }
@@ -330,4 +338,76 @@ test('tool names: lower case with underscores, and the id where names collide or
   );
   const long = names([['1', 'x'.repeat(90)]])[0];
   t.is(long.length, 'automation_'.length + 40);
+});
+
+test("a tool's description is the automation's own, when it has one", async t => {
+  const { find } = await automationTools();
+
+  t.regex(
+    find('automation_twin_atwin1')?.description ?? '',
+    /^Run the workspace automation "Twin"\. Copies a note\. input\.docId is required\. /
+  );
+  t.regex(
+    find('automation_morning_digest')?.description ?? '',
+    /saved code a person set up/
+  );
+});
+
+test('set_automation_description fills in a missing description, as one capped paragraph', async t => {
+  const { tool, updates } = await automationTools();
+
+  const result = await tool('set_automation_description')({
+    automationId: 'a-digest',
+    description: '  Sends the\n digest.  ' + 'x'.repeat(900),
+  });
+
+  t.falsy(result.isError);
+  t.true(json(result).saved);
+  t.is(updates.length, 1);
+  t.is(updates[0].id, 'a-digest');
+  const saved = String(updates[0].data.description);
+  t.true(saved.startsWith('Sends the digest. x'));
+  t.is(saved.length, 600);
+});
+
+test('set_automation_description keeps a description already there, unless told to replace it', async t => {
+  const { tool, updates } = await automationTools();
+  const set = tool('set_automation_description');
+
+  const kept = json(
+    await set({ automationId: 'a-twin-1', description: 'Something else.' })
+  );
+  t.false(kept.saved);
+  t.is(kept.description, 'Copies a note. input.docId is required.');
+  t.deepEqual(updates, []);
+
+  const replaced = json(
+    await set({
+      automationId: 'a-twin-1',
+      description: 'Something else.',
+      replace: true,
+    })
+  );
+  t.true(replaced.saved);
+  t.deepEqual(updates, [
+    { id: 'a-twin-1', data: { description: 'Something else.' } },
+  ]);
+});
+
+test('set_automation_description refuses an unknown automation, and a user who may not change them', async t => {
+  const unknown = await (
+    await automationTools()
+  ).tool('set_automation_description')({
+    automationId: 'nope',
+    description: 'x',
+  });
+  t.true(unknown.isError);
+
+  const { tool, updates } = await automationTools({ manages: false });
+  const refused = await tool('set_automation_description')({
+    automationId: 'a-digest',
+    description: 'x',
+  });
+  t.true(refused.isError);
+  t.deepEqual(updates, []);
 });
