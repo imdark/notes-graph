@@ -288,12 +288,15 @@ export class RegistryJobModel extends BaseModel {
       docId?: string;
       /** Only runs whose title or transcript contains this (any case). */
       text?: string;
+      /** Only runs this one started. */
+      parentJobId?: string;
       limit?: number;
     } = {}
   ): Promise<RegistryJob[]> {
     return this.db.registryJob.findMany({
       where: {
         workspaceId,
+        ...(filter.parentJobId ? { parentJobId: filter.parentJobId } : {}),
         ...(filter.deviceKey ? { deviceKey: filter.deviceKey } : {}),
         ...(filter.agentId ? { agentId: filter.agentId } : {}),
         ...(filter.status ? { status: filter.status } : {}),

@@ -3,6 +3,8 @@ import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import type { CurrentUser as CurrentUserType } from '../../core/auth';
 import { CurrentUser } from '../../core/auth';
 import { PermissionAccess } from '../../core/permission';
+import { catchUpText } from '../registry/catch-up';
+import { planCatchUp } from './catch-up';
 import { PlanService, planShape } from './service';
 import { parsePlan } from './spec';
 import { PLAN_TEMPLATES } from './templates';
@@ -112,6 +114,21 @@ export class PlanController {
   ) {
     await this.assertRead(user, workspaceId);
     return { run: await this.plans.get(workspaceId, id) };
+  }
+
+  /**
+   * The run as a catch-up: the gates waiting on the person, each step's
+   * tag, one next move; `text` is the same, written out.
+   */
+  @Get('/runs/:id/catch-up')
+  async catchUp(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('id') id: string
+  ) {
+    await this.assertRead(user, workspaceId);
+    const catchUp = planCatchUp(await this.plans.get(workspaceId, id));
+    return { catchUp, text: catchUpText(catchUp) };
   }
 
   /** Answer a gate: `{option, text?}`. */

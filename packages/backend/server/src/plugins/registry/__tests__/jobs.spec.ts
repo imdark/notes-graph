@@ -555,8 +555,13 @@ test("the run's own tools are allowed without asking", async t => {
     kind: 'permission',
     text: 'Allow Bash?',
   });
+  await service.ask(workspaceId, 'job-1', {
+    kind: 'permission',
+    text: 'Allow mcp__run__log_decision?',
+  });
   t.is(asked[0].allowedBy, userId);
   t.false('allowedBy' in asked[1]);
+  t.is(asked[2].allowedBy, userId);
 });
 
 // A public address, so no test waits on DNS.
@@ -730,10 +735,9 @@ test('a decision needs what and why, and only a running job keeps a log', async 
     service.logDecision(workspaceId, 'job-1', { decision: 'x' }),
     { message: /why is required/ }
   );
-  await t.throwsAsync(
-    service.logDecision(workspaceId, 'job-1', { why: 'x' }),
-    { message: /decision is required/ }
-  );
+  await t.throwsAsync(service.logDecision(workspaceId, 'job-1', { why: 'x' }), {
+    message: /decision is required/,
+  });
   const ended = decisionService(storedJob({ status: 'done' }));
   await t.throwsAsync(
     ended.service.logDecision(workspaceId, 'job-1', {
@@ -1138,6 +1142,17 @@ test('a claimed job carries how to run it, the same for every runner', async t =
   t.deepEqual(code?.profile?.mcpServers, ['notesgraph', 'run']);
   t.is(code?.profile?.workdir, 'repo');
   t.false(code?.profile?.allowedTools.includes('mcp__omniseek'));
+  // Every run keeps a decision log and catches people up the same way.
+  t.true(code?.profile?.allowedTools.includes('mcp__run__log_decision'));
+  const prompt = (code?.profile?.systemPrompt ?? '').replace(/\s+/g, ' ');
+  t.regex(prompt, /mcp__run__log_decision[^.]*: one row for each choice/);
+  t.regex(prompt, /correct the log, not the story/);
+  t.regex(
+    prompt,
+    /lead with every decision waiting on the user, each with your pick, the evidence and the risk/
+  );
+  t.regex(prompt, /done, waiting on you, blocked, running or dropped/);
+  t.regex(prompt, /at most 6 boxes of at most 8 words/);
   // A code task works in its own worktree; tests and typechecks are tools.
   t.deepEqual(
     code?.profile?.automation.setup.map(s => s.name),
@@ -1869,4 +1884,76 @@ test('a running report pushes nothing', async t => {
     logAppend: 'x',
   });
   t.is(finished.length, 0);
+});
+
+test('a run started from another keeps its parent, only when it is a run here', async t => {
+  const { service, created } = makeService({ device: agentTarget });
+  (service as any).models.registryJob.get = async (_ws: string, id: string) =>
+    id === 'job-parent' ? storedJob({ id }) : null;
+  const body = { agentId: 'a1', instructions: 'go' };
+  await service.enqueue(workspaceId, userId, 'laptop', body, {
+    parentJobId: 'job-parent',
+  });
+  await service.enqueue(workspaceId, userId, 'laptop', body, {
+    parentJobId: 'job-elsewhere',
+  });
+  t.deepEqual(
+    created.map(job => job.parentJobId),
+    ['job-parent', null]
+  );
+});
+
+test('a catch-up reads a run and the runs it started, oldest first', async t => {
+  const jobs: Record<string, any> = {
+    'job-1': storedJob({ title: 'Coordinate' }),
+    'job-a': storedJob({
+      id: 'job-a',
+      title: 'Find a hotel',
+      parentJobId: 'job-1',
+      createdAt: new Date(2000),
+    }),
+    'job-b': storedJob({
+      id: 'job-b',
+      title: 'Book the train',
+      status: 'done',
+      result: 'Booked the 9:40.',
+      parentJobId: 'job-1',
+      createdAt: new Date(1000),
+    }),
+  };
+  const listed: any[] = [];
+  const models: any = {
+    registryJob: {
+      get: async (_ws: string, id: string) => jobs[id] ?? null,
+      list: async (_ws: string, filter: any) => {
+        listed.push(filter);
+        return Object.values(jobs)
+          .filter(job => job.parentJobId === filter.parentJobId)
+          .sort((a, b) => b.createdAt - a.createdAt);
+      },
+      listQuestions: async (id: string) =>
+        id === 'job-a'
+          ? [openQuestion({ jobId: id, text: 'Which area?' })]
+          : [],
+      listArtifacts: async () => [],
+      recentRunLengths: async () => [],
+    },
+  };
+  const service = new RegistryJobService(models);
+  const found = await service.catchUp(workspaceId, 'job-1');
+  t.like(listed[0], { parentJobId: 'job-1' });
+  t.deepEqual(
+    found?.catchUp.threads.map(th => [th.name, th.tag]),
+    [
+      ['Coordinate', 'running'],
+      ['Book the train', 'done'],
+      ['Find a hotel', 'waiting on you'],
+    ]
+  );
+  t.deepEqual(
+    found?.catchUp.waiting.map(w => w.question),
+    ['Which area?']
+  );
+  t.true(found?.text.startsWith('Waiting on you (1):'));
+  t.is(await service.catchUp(workspaceId, 'nope'), null);
 });

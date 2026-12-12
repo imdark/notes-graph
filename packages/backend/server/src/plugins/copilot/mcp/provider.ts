@@ -3370,7 +3370,8 @@ export class WorkspaceMcpProvider {
               workspaceId,
               userId,
               device?.trim() || 'cloud',
-              body
+              body,
+              { parentJobId: parentJobId?.trim() || null }
             );
             return toolText(
               JSON.stringify({
@@ -3427,6 +3428,33 @@ export class WorkspaceMcpProvider {
         },
       });
 
+      const catchUpTool = defineTool({
+        name: 'catch_up',
+        title: 'Catch Up',
+        description:
+          "Catch the person up on a run and the runs it started (pass your own run's job id for everything you coordinate). Answers {catchUp, text}: first every decision waiting on the person, each with the pick the asker marked (Recommended), its options and evidence; then each thread under one tag (done, waiting on you, blocked, running, dropped), judged by what it did rather than its status text, where a thread that found nothing says so; then one next move. Relay text as it is, or keep its order: waiting first, threads, one next move. It only reads.",
+        parser: z.object({ jobId: z.string() }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            jobId: {
+              type: 'string',
+              description: 'The run to catch up on, e.g. your own run.',
+            },
+          },
+          required: ['jobId'],
+          additionalProperties: false,
+        },
+        execute: async ({ jobId }) => {
+          const jobs = this.registryJobs();
+          if (!jobs)
+            return toolError('Agent runs are not available on this server.');
+          const found = await jobs.catchUp(workspaceId, jobId);
+          if (!found) return toolError(`No run '${jobId}' in this workspace.`);
+          return toolText(JSON.stringify(found));
+        },
+      });
+
       tools.push(
         replyToComment,
         createWidget,
@@ -3447,7 +3475,8 @@ export class WorkspaceMcpProvider {
         createDiagram,
         drawOnCanvasTool,
         startAgentRun,
-        agentRunStatus
+        agentRunStatus,
+        catchUpTool
       );
     }
 

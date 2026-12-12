@@ -291,6 +291,25 @@ export class NotesGraphApi {
     return asked;
   }
 
+  /** Add a row to the run's append-only decision log. */
+  async logDecision(
+    workspaceId: string,
+    jobId: string,
+    row: {
+      decision: string;
+      why: string;
+      evidence?: string;
+      result?: string;
+    }
+  ): Promise<{ id: string }> {
+    const { decision } = await this.request<{ decision: { id: string } }>(
+      'POST',
+      `${this.base(workspaceId)}/jobs/${jobId}/decisions`,
+      row
+    );
+    return decision;
+  }
+
   /**
    * Send a file the run produced (a preview, a render) back to NotesGraph.
    * The body is the bytes themselves; the server caps the size (100 MB).

@@ -18,6 +18,7 @@ import { runJob, turnLimit } from '../run-job';
 import {
   ask,
   JobCancelled,
+  logDecision,
   permissionPrompt,
   steerHooks,
   steerNote,
@@ -374,6 +375,40 @@ describe('asking the person', () => {
       behavior: 'allow',
       updatedInput: { command: 'ls' },
     });
+  });
+});
+
+describe('the decision log', () => {
+  const ctx = () => ({ api: api(), workspaceId: 'ws-1', jobId: 'j1' });
+
+  test('a row goes to the run, trimmed and numbered', async () => {
+    const reply = await logDecision(
+      ctx(),
+      {
+        decision: '  Use the 2024 price list ',
+        why: 'The 2025 one is a draft',
+        evidence: '',
+      },
+      2
+    );
+    expect(reply).toEqual({
+      content: [{ type: 'text', text: 'Logged as decision 3.' }],
+      isError: false,
+    });
+    expect(ng.decisions).toEqual([
+      { decision: 'Use the 2024 price list', why: 'The 2025 one is a draft' },
+    ]);
+  });
+
+  test('a row needs what and why; a refused row lets the run carry on', async () => {
+    expect(
+      (await logDecision(ctx(), { decision: 'x', why: ' ' }, 0)).isError
+    ).toBe(true);
+    ng.status = 'done';
+    const refused = await logDecision(ctx(), { decision: 'x', why: 'y' }, 0);
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toMatch(/carry on/);
+    expect(ng.decisions).toEqual([]);
   });
 });
 

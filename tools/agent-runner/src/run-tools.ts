@@ -157,11 +157,47 @@ const withSteers = async (ctx: RunContext, value: string) => {
   return text(note ? `${value}\n\n${note}` : value);
 };
 
+export interface DecisionRow {
+  decision: string;
+  why: string;
+  evidence?: string;
+  result?: string;
+}
+
 /**
- * The `run` MCP server: mcp__run__ask_user, set_title, upload_artifact and
- * verify_sources.
+ * Add a row to the run's decision log. `count` is how many rows this run
+ * logged before; the reply numbers the new one so a correction can name it.
+ */
+export async function logDecision(
+  ctx: RunContext,
+  row: DecisionRow,
+  count: number
+) {
+  const clean = (value?: string) => value?.trim() || undefined;
+  const decision = clean(row.decision);
+  const why = clean(row.why);
+  if (!decision) return text('decision is required', true);
+  if (!why) return text('why is required', true);
+  try {
+    await ctx.api.logDecision(ctx.workspaceId, ctx.jobId, {
+      decision,
+      why,
+      evidence: clean(row.evidence),
+      result: clean(row.result),
+    });
+  } catch (err) {
+    if (err instanceof JobCancelled) return stopOr(err);
+    return text(`Could not log the decision (${err}); carry on.`, true);
+  }
+  return withSteers(ctx, `Logged as decision ${count + 1}.`);
+}
+
+/**
+ * The `run` MCP server: mcp__run__ask_user, set_title, upload_artifact,
+ * verify_sources and log_decision.
  */
 export function runServer(ctx: RunContext) {
+  let decisions = 0;
   return createSdkMcpServer({
     name: 'run',
     version: '1',
@@ -174,7 +210,8 @@ export function runServer(ctx: RunContext) {
           'specific question; group closely related unknowns into it. When ' +
           'the answer is one of a few choices (yes/no, which of these, go on ' +
           'or stop), pass them as options so they can pick with one click; ' +
-          'they can still type something else.',
+          'put your pick first, ending in "(Recommended)". They can still ' +
+          'type something else.',
         {
           question: z
             .string()
@@ -319,6 +356,34 @@ export function runServer(ctx: RunContext) {
           } catch (err) {
             return text(`Could not rename the run (${err}); carry on.`, true);
           }
+        }
+      ),
+      tool(
+        'log_decision',
+        "Add a row to this run's decision log, one per choice someone could " +
+          'later ask about: what you picked, why, the evidence it rests on, ' +
+          'and what came of it once you know. The log only grows: to correct ' +
+          'a row, log a new one that names it ("Decision 2 was wrong: ..."). ' +
+          'Before your final answer, read your rows against what you actually ' +
+          'did and correct the log, not the story.',
+        {
+          decision: z
+            .string()
+            .describe('What you decided, e.g. "Use the 2024 price list".'),
+          why: z.string().describe('Why, in a sentence.'),
+          evidence: z
+            .string()
+            .optional()
+            .describe('What it rests on: a note, a URL, a test, a command.'),
+          result: z
+            .string()
+            .optional()
+            .describe('What came of it, once known.'),
+        },
+        async row => {
+          const reply = await logDecision(ctx, row, decisions);
+          if (!reply.isError) decisions += 1;
+          return reply;
         }
       ),
     ],

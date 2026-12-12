@@ -44,6 +44,7 @@ import {
   WEB_READING_MODELS,
 } from './agent-profiles';
 import { AgentRules, withAgentRules } from './agent-rules';
+import { type CatchUp, catchUpText, jobCatchUp } from './catch-up';
 import { JobGates } from './job-gates';
 import { routeModel } from './model-router';
 import { AgentPushService } from './push';
@@ -169,7 +170,7 @@ export interface JobDto {
   /** What the person sent the run while it worked. Single-job reads only. */
   steers?: SteerDto[];
   /** The run's decision log, oldest first. Single-job reads only. */
-  decisions?: DecisionDto[];
+  decisions?: RunDecisionDto[];
   /** Files the run sent back (previews, renders). Single-job reads only. */
   artifacts?: ArtifactDto[];
   /**
@@ -279,7 +280,7 @@ export function toSteerDto(steer: RegistryJobQuestion): SteerDto {
 }
 
 /** A row of the run's decision log (see DECISION_KIND). */
-export interface DecisionDto {
+export interface RunDecisionDto {
   id: string;
   decision: string;
   why: string;
@@ -288,7 +289,7 @@ export interface DecisionDto {
   at: number;
 }
 
-export function toDecisionDto(row: RegistryJobQuestion): DecisionDto {
+export function toRunDecisionDto(row: RegistryJobQuestion): RunDecisionDto {
   let detail: Record<string, unknown> = {};
   try {
     detail = JSON.parse(row.detail ?? '{}') ?? {};
@@ -375,7 +376,7 @@ export function toJobDto(
             .map(toSteerDto),
           decisions: options.questions
             .filter(q => q.kind === DECISION_KIND)
-            .map(toDecisionDto),
+            .map(toRunDecisionDto),
         }
       : {}),
     rating:
@@ -506,13 +507,17 @@ const MAX_OPTION = 500;
 const MAX_RATING_NOTE = 2000;
 /** Most of each field of a decision-log row kept: one row is a few lines. */
 const MAX_DECISION_FIELD = 2000;
+/** Most runs one catch-up reads besides its own: each comes with its log. */
+const MAX_CATCH_UP_RUNS = 20;
 
-// The run's own tools only talk back to NotesGraph: naming the run or asking
-// the person something. A runner that still puts them to the user (one
-// started before they were pre-approved) gets them allowed here instead.
+// The run's own tools only talk back to NotesGraph: naming the run, asking
+// the person something, logging a decision. A runner that still puts them to
+// the user (one started before they were pre-approved) gets them allowed here
+// instead.
 const ALWAYS_ALLOWED_PERMISSIONS = new Set([
   'Allow mcp__run__set_title?',
   'Allow mcp__run__ask_user?',
+  'Allow mcp__run__log_decision?',
 ]);
 
 /**
@@ -803,6 +808,11 @@ export class RegistryJobService {
         parentJobId?: string | null;
         work?: Prisma.InputJsonValue | null;
       };
+      /**
+       * The run that asked for this one with start_agent_run. Kept only when
+       * it is a run of this workspace: it is what a catch-up lists under it.
+       */
+      parentJobId?: string | null;
     } = {}
   ): Promise<JobDto> {
     const device = await this.models.registryDevice.get(workspaceId, deviceKey);
@@ -851,6 +861,9 @@ export class RegistryJobService {
       body.continues
     );
     const continues = followed?.id ?? null;
+    const parent = origin.parentJobId
+      ? await this.models.registryJob.get(workspaceId, origin.parentJobId)
+      : null;
     // A gate (an automation's prestart hook) may need to see the job before
     // any runner can take it.
     const held =
@@ -882,7 +895,7 @@ export class RegistryJobService {
       startedByAutomation: origin.automationId ?? null,
       planRunId: origin.plan?.runId ?? null,
       planStepId: origin.plan?.stepId ?? null,
-      parentJobId: origin.plan?.parentJobId ?? null,
+      parentJobId: origin.plan?.parentJobId ?? parent?.id ?? null,
       work: origin.plan?.work ?? null,
     });
     // Full access is "Allow all" from the start. So is a follow-up of a run
@@ -1053,6 +1066,32 @@ export class RegistryJobService {
     return quietLimits(
       await this.models.registryJob.recentRunLengths(workspaceId)
     );
+  }
+
+  /**
+   * A run and the runs it started, as a catch-up (catch-up.ts): what waits
+   * on the person, each thread's tag, one next move. Null for no such run.
+   */
+  async catchUp(
+    workspaceId: string,
+    jobId: string
+  ): Promise<{ catchUp: CatchUp; text: string } | null> {
+    // Whole logs: a thread's tag comes from its side effects.
+    const job = await this.get(workspaceId, jobId, 0);
+    if (!job) return null;
+    const rows = await this.models.registryJob.list(workspaceId, {
+      parentJobId: jobId,
+      limit: MAX_CATCH_UP_RUNS,
+    });
+    const started: JobDto[] = [];
+    for (const row of rows.reverse()) {
+      const child = await this.get(workspaceId, row.id, 0);
+      if (child) started.push(child);
+    }
+    const catchUp = jobCatchUp(job, started, {
+      quietLimits: await this.quietLimits(workspaceId),
+    });
+    return { catchUp, text: catchUpText(catchUp) };
   }
 
   /**
@@ -1933,7 +1972,7 @@ export class RegistryJobService {
     workspaceId: string,
     jobId: string,
     body: Record<string, unknown>
-  ): Promise<DecisionDto> {
+  ): Promise<RunDecisionDto> {
     const job = await this.runningJob(workspaceId, jobId);
     if (job.status !== 'running') {
       throw new BadRequest(`Job '${jobId}' is ${job.status}, not running`);
@@ -1952,7 +1991,7 @@ export class RegistryJobService {
       evidence: field('evidence'),
       result: field('result'),
     });
-    return toDecisionDto(row);
+    return toRunDecisionDto(row);
   }
 
   /**
