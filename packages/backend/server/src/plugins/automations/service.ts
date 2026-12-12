@@ -42,11 +42,13 @@ export interface RunTrigger {
    * 'install': not a run of its code at all, but of the check for the tools
    * it needs, or their install (see requires.ts).
    */
-  type: Trigger['type'] | 'call' | ToolsRunKind;
+  type: Trigger['type'] | 'call' | 'agent' | ToolsRunKind;
   event?: AutomationEvent;
   hook?: AgentHook;
-  /** Who clicked Run, for a manual run. */
+  /** Who clicked Run, for a manual run; whose agent, for an agent's. */
   by?: string;
+  /** For 'agent' (an agent called run_automation): its run, when known. */
+  jobId?: string;
   /** For a call: the run that made it. */
   callerAutomationId?: string;
   callerRunId?: string;

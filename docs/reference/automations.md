@@ -175,6 +175,37 @@ This is the cloud runner's helper (`tools/agent-runner`). Code run by a wf
 device can call the same endpoint with `NOTESGRAPH_TOKEN`, but without
 `caller` its run counts as a manual one and no cycle check applies.
 
+## Running one from an agent session
+
+An agent can run an automation too. The workspace's MCP server
+(`/api/workspaces/:id/mcp`) has three tools for it, so they reach every
+session that uses that server: cloud agent runs, runs on a wf device and wf
+terminal sessions.
+
+- `list_automations`: each automation's id, name, runtime, trigger types,
+  `targets`, `docId`, and `runnable` (with `notRunnable` saying why not).
+- `run_automation {automation, input?, target?}`: start it by name or id.
+  Returns `{automationId, runId, status, target}` at once; it does not wait.
+- `automation_run_status {automationId, runId}`: status, `ended`, output,
+  error and the end of the log.
+
+What an agent may run is what a person may run from Ctrl+K: an automation
+that is on, deployed, and not one with only hook or event triggers. The
+token the session uses must have the right Run now needs (workspace
+admin). The run is the deployed version, on its own device, as the
+automation's creator and with its own secrets, and shows on the Runs list
+as "run by an agent" (trigger type `agent`, with the agent run's `jobId`
+when the session is one).
+
+An agent run that an automation started cannot run that same automation
+again. Longer loops (A starts an agent that runs B, which starts an agent
+that runs A) are not caught.
+
+`run_automation` is offered where the server offers MCP write tools, and
+is not put to the person for approval first: agents are told to run only
+what the task calls for. The two reading tools are also open to a
+read-only agent.
+
 ## Useful endpoints
 
 - `GET /api/notes/workspaces/:id/docs?q=&limit=1000`: docs by title match

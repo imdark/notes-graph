@@ -157,7 +157,9 @@ const Runs = ({
                 ? `${run.trigger.hook} hook`
                 : run.trigger.type === 'call'
                   ? 'called by another automation'
-                  : (run.trigger.event ?? run.trigger.type)}
+                  : run.trigger.type === 'agent'
+                    ? 'run by an agent'
+                    : (run.trigger.event ?? run.trigger.type)}
               {run.attempt > 1 ? ` · attempt ${run.attempt}` : ''} · on{' '}
               {run.target} · {ago(run.createdAt)}
             </span>

@@ -114,11 +114,20 @@ export interface AutomationRun {
     /**
      * 'call': another automation's run started this one. 'check' and
      * 'install': a check for the tools it needs, or their install.
+     * 'agent': an agent session ran it (the run_automation tool).
      */
-    type: AutomationTriggerType | 'call' | 'check' | 'install' | 'update';
+    type:
+      | AutomationTriggerType
+      | 'call'
+      | 'agent'
+      | 'check'
+      | 'install'
+      | 'update';
     event?: string;
     hook?: string;
     callerAutomationId?: string;
+    /** For 'agent': the agent run that started it, when known. */
+    jobId?: string;
   };
   status: AutomationRunStatus;
   attempt: number;
