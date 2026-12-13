@@ -536,6 +536,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_sidebar_layout_editor: {
+    commit: '',
+    category: 'notesgraph',
+    displayName: 'Sidebar layout editor',
+    description:
+      "Settings → Appearance gets an editor for the sidebar in place of the section switches: drag sections and links into order, make sections of your own with the pages and links you pick, and remove what you don't use. The layout is saved per workspace and syncs to your other devices.",
+    configurable: true,
+    defaultState: true,
+  },
   enable_plans: {
     commit: '500da688a4ee57216b268a53625001c1ccfcdfb4',
     category: 'notesgraph',

@@ -74,6 +74,7 @@ import { WorkspaceNavigator } from '../workspace-selector';
 import { SidebarDocLink } from './doc-link';
 import {
   bottomContainer,
+  pinnedSection as pinnedSectionStyle,
   quickSearchAndNewPage,
   workspaceAndUserWrapper,
   workspaceWrapper,
@@ -449,7 +450,14 @@ const SidebarItems = ({ items }: { items: SidebarItem[] }) =>
     return <Button key={`link:${item.id}`} />;
   });
 
-const SidebarSectionView = ({ section }: { section: SidebarSection }) => {
+const SidebarSectionView = ({
+  section,
+  pinned,
+}: {
+  section: SidebarSection;
+  /** Shown in the top area, which doesn't scroll, rather than below it. */
+  pinned?: boolean;
+}) => {
   if (section.kind === 'panel') {
     const Panel = PANELS[section.id];
     return <Panel />;
@@ -464,7 +472,8 @@ const SidebarSectionView = ({ section }: { section: SidebarSection }) => {
       defaultCollapsed={false}
       title={section.title}
       testId={`sidebar-section-${section.id}`}
-      contentStyle={{ padding: '6px 8px 0 8px' }}
+      className={pinned ? pinnedSectionStyle : undefined}
+      contentStyle={{ padding: pinned ? '6px 6px 0 6px' : '6px 8px 0 8px' }}
     >
       <SidebarItems items={section.items} />
     </CollapsibleSection>
@@ -482,8 +491,16 @@ export const RootAppSidebar = memo((): ReactElement => {
   });
 
   const t = useI18n();
-  const layout = useLiveData(useService(SidebarLayoutService).layout$);
+  const sidebarLayoutService = useService(SidebarLayoutService);
+  const layout = useLiveData(sidebarLayoutService.layout$);
+  const editorEnabled = useLiveData(sidebarLayoutService.editorEnabled$);
   const agentsShown = useMemo(() => shownLinks(layout).has('agents'), [layout]);
+  // Without the layout editor, Operations keeps its old place up top, in
+  // reach however far the notes tree is scrolled.
+  const pinnedSection = editorEnabled
+    ? undefined
+    : layout.sections.find(s => s.id === OPERATIONS_SECTION_ID);
+  const scrollingSections = layout.sections.filter(s => s !== pinnedSection);
   const showSessions = useLiveData(
     useService(FeatureFlagService).flags.enable_sidebar_sessions.$
   );
@@ -599,10 +616,13 @@ export const RootAppSidebar = memo((): ReactElement => {
             {t['com.notesgraph.settingSidebar.title']()}
           </span>
         </MenuItem>
+        {pinnedSection ? (
+          <SidebarSectionView section={pinnedSection} pinned />
+        ) : null}
       </SidebarContainer>
       <SidebarScrollableContainer>
         {showSessions && agentsShown && <NavigationPanelSessions />}
-        {layout.sections.map(section => (
+        {scrollingSections.map(section => (
           <SidebarSectionView key={section.id} section={section} />
         ))}
         <NavigationPanelVirtualViews />

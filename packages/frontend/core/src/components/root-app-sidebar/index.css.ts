@@ -31,3 +31,11 @@ export const workspaceWrapper = style({
 export const bottomContainer = style({
   gap: 8,
 });
+
+/**
+ * The top area is inset 14px and the scrolling area 8px; pull a section
+ * pinned up there out so its header lines up with the section headers below.
+ */
+export const pinnedSection = style({
+  margin: '8px -6px 0 -6px',
+});

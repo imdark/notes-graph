@@ -1,6 +1,7 @@
 import { type Framework } from '@notesgraph/infra';
 
 import { WorkspaceDBService } from '../db';
+import { FeatureFlagService } from '../feature-flag';
 import { GlobalState } from '../storage';
 import { WorkspaceScope } from '../workspace';
 import { AppSidebar } from './entities/app-sidebar';
@@ -27,5 +28,9 @@ export function configureAppSidebarModule(framework: Framework) {
   framework
     .scope(WorkspaceScope)
     .store(SidebarLayoutStore, [WorkspaceDBService])
-    .service(SidebarLayoutService, [SidebarLayoutStore, AppSidebarService]);
+    .service(SidebarLayoutService, [
+      SidebarLayoutStore,
+      AppSidebarService,
+      FeatureFlagService,
+    ]);
 }
