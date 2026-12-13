@@ -1,5 +1,6 @@
 import test, { type ExecutionContext } from 'ava';
 
+import { AiSessionService } from '../ai-sessions';
 import { TerminalGateway } from '../terminal-gateway';
 import { TerminalSessionService } from '../terminal-sessions';
 
@@ -22,11 +23,13 @@ const setup = () => {
     sockets: { adapter: { rooms: new Map() } },
   };
   const sessions = new TerminalSessionService();
+  const aiSessions = new AiSessionService();
   const gateway = new TerminalGateway(
     sessions,
     {} as any,
     { user: () => ({ workspace: () => ({ assert: async () => {} }) }) } as any,
-    { registry: { enabled: true } } as any
+    { registry: { enabled: true } } as any,
+    aiSessions
   );
   (gateway as any).server = server;
   const session = sessions.open({
@@ -44,7 +47,7 @@ const setup = () => {
     data: { terminalDevice: { workspaceId: 'w', deviceKey: 'box' } },
   };
   const ref = { workspaceId: 'w', sessionId: session.id };
-  return { gateway, sessions, sent, session, viewer, device, ref };
+  return { gateway, sessions, aiSessions, sent, session, viewer, device, ref };
 };
 
 const user = { id: 'u' } as any;
@@ -165,4 +168,99 @@ test('output is relayed at the offset the device numbered it', async t => {
     [room, 50, 'later'],
     [room, 55, '!'],
   ]);
+});
+
+// ── sessions people started on a device themselves (`wf ai`) ───────────────
+
+const own = (aiSessions: AiSessionService, deviceKey = 'box') => {
+  aiSessions.report('w', { id: 'own-12345678', harness: 'claude', deviceKey });
+  return { workspaceId: 'w', sessionId: 'own-12345678' };
+};
+
+test("a viewer's signal for a wf ai session reaches its device", async t => {
+  const { gateway, aiSessions, sent, viewer } = setup();
+  const ref = own(aiSessions);
+  const data = { type: 'want', kind: 'terminal' };
+  const ack = await gateway.aiSignal(user, viewer as any, { ...ref, data });
+  t.deepEqual(ack, { data: { ok: true } });
+  t.deepEqual(sent, [
+    {
+      to: 'terminal:device:w:box',
+      event: 'ai:signal',
+      body: { sessionId: 'own-12345678', viewer: 'viewer-1', data },
+    },
+  ]);
+  await refused(
+    t,
+    gateway.aiSignal(user, viewer as any, {
+      workspaceId: 'w',
+      sessionId: 'no-such-session',
+      data,
+    })
+  );
+  t.is(sent.length, 1);
+});
+
+test('the device answers only a viewer that asked it', async t => {
+  const { gateway, aiSessions, sent, viewer, device } = setup();
+  const ref = own(aiSessions);
+  const offer = { type: 'offer', sdp: 'v=0', iceServers: [] };
+
+  // Nobody asked yet.
+  t.deepEqual(
+    await gateway.aiDeviceSignal(user, device as any, {
+      ...ref,
+      viewer: 'viewer-1',
+      data: offer,
+    }),
+    { data: { ok: false } }
+  );
+  t.is(sent.length, 0);
+
+  await gateway.aiSignal(user, viewer as any, {
+    ...ref,
+    data: { type: 'want', kind: 'terminal' },
+  });
+  // Not to another socket than the one that asked.
+  t.deepEqual(
+    await gateway.aiDeviceSignal(user, device as any, {
+      ...ref,
+      viewer: 'someone-else',
+      data: offer,
+    }),
+    { data: { ok: false } }
+  );
+  t.deepEqual(
+    await gateway.aiDeviceSignal(user, device as any, {
+      ...ref,
+      viewer: 'viewer-1',
+      data: offer,
+    }),
+    { data: { ok: true } }
+  );
+  t.deepEqual(sent[1], {
+    to: 'viewer-1',
+    event: 'ai:signal',
+    body: { sessionId: 'own-12345678', data: offer },
+  });
+});
+
+test('only the device a wf ai session runs on signals for it', async t => {
+  const { gateway, aiSessions, sent, viewer, device } = setup();
+  const ref = own(aiSessions);
+  await gateway.aiSignal(user, viewer as any, {
+    ...ref,
+    data: { type: 'want', kind: 'terminal' },
+  });
+  const signal = { ...ref, viewer: 'viewer-1', data: { type: 'offer', sdp: 'v=0' } };
+  const other = {
+    ...device,
+    data: { terminalDevice: { workspaceId: 'w', deviceKey: 'other-box' } },
+  };
+  await refused(t, gateway.aiDeviceSignal(user, other as any, signal));
+  await refused(
+    t,
+    gateway.aiDeviceSignal(user, { ...device, data: {} } as any, signal)
+  );
+  t.is(sent.length, 1);
 });
