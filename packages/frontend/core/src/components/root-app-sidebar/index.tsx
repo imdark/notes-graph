@@ -461,6 +461,7 @@ const SidebarSectionView = ({ section }: { section: SidebarSection }) => {
           ? ['operations']
           : ['custom-section', section.id]
       }
+      defaultCollapsed={false}
       title={section.title}
       testId={`sidebar-section-${section.id}`}
       contentStyle={{ padding: '6px 8px 0 8px' }}

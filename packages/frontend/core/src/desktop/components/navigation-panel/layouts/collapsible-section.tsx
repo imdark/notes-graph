@@ -16,6 +16,8 @@ import { content, header, root } from './collapsible-section.css';
 interface CollapsibleSectionProps extends PropsWithChildren {
   path: string[];
   title: string;
+  /** Whether it starts collapsed before the user opens or closes it. */
+  defaultCollapsed?: boolean;
   actions?: ReactNode;
   alwaysShowActions?: boolean;
 
@@ -33,6 +35,7 @@ interface CollapsibleSectionProps extends PropsWithChildren {
 export const CollapsibleSection = ({
   path,
   title,
+  defaultCollapsed,
   actions,
   alwaysShowActions,
   children,
@@ -49,7 +52,9 @@ export const CollapsibleSection = ({
 }: CollapsibleSectionProps) => {
   const navigationPanelService = useService(NavigationPanelService);
 
-  const collapsed = useLiveData(navigationPanelService.collapsed$(path));
+  const collapsed = useLiveData(
+    navigationPanelService.collapsed$(path, defaultCollapsed)
+  );
 
   const setCollapsed = useCallback(
     (v: boolean) => {

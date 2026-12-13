@@ -551,13 +551,11 @@ export const SidebarLayoutEditor = () => {
   );
   const panelLabels = useMemo<Record<SidebarPanel, string>>(
     () => ({
-      notes: t['com.notesgraph.appearanceSettings.sidebarNotes.title'](),
-      favorites:
-        t['com.notesgraph.appearanceSettings.sidebarFavorites.title'](),
-      tags: t['com.notesgraph.appearanceSettings.sidebarTags.title'](),
-      collections:
-        t['com.notesgraph.appearanceSettings.sidebarCollections.title'](),
-      projects: t['com.notesgraph.appearanceSettings.sidebarProjects.title'](),
+      notes: t['com.notesgraph.rootAppSidebar.notes'](),
+      favorites: t['com.notesgraph.rootAppSidebar.favorites'](),
+      tags: t['com.notesgraph.rootAppSidebar.tags'](),
+      collections: t['com.notesgraph.rootAppSidebar.collections'](),
+      projects: t['com.notesgraph.rootAppSidebar.projects'](),
     }),
     [t]
   );
