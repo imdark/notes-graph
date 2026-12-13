@@ -22,6 +22,7 @@ import type { CurrentUser as CurrentUserType } from '../../core/auth';
 import { CurrentUser, Public } from '../../core/auth';
 import { PermissionAccess } from '../../core/permission';
 import { Models, sha256 } from '../../models';
+import { cleanDescription } from './describe-run';
 import { AUTOMATION_TEMPLATES } from './hooks';
 import {
   parseRequires,
@@ -55,6 +56,7 @@ export const toAutomationDto = (
 ) => ({
   id: automation.id,
   name: automation.name,
+  description: automation.description,
   docId: automation.docId,
   blockId: automation.blockId,
   runtime: automation.runtime,
@@ -94,6 +96,7 @@ export const toRunDto = (run: AutomationRun, withLogs = false) => ({
 export function parseDefinition(body: Record<string, any>, partial: boolean) {
   const out: {
     name?: string;
+    description?: string | null;
     docId?: string | null;
     blockId?: string | null;
     runtime?: AutomationRuntime;
@@ -110,6 +113,9 @@ export function parseDefinition(body: Record<string, any>, partial: boolean) {
       .slice(0, 200);
     if (!name) throw new BadRequest('name is required');
     out.name = name;
+  }
+  if (body.description !== undefined) {
+    out.description = cleanDescription(body.description);
   }
   if (body.docId !== undefined)
     out.docId = body.docId ? String(body.docId) : null;
@@ -260,6 +266,7 @@ export class AutomationController {
     const version = code
       ? await this.models.automation.addVersion(automation.id, code, user.id)
       : null;
+    if (code) await this.automations.describeWithAgent(automation, code);
     return {
       automation: toAutomationDto(automation),
       version: version ? { id: version.id, number: version.number } : null,
@@ -369,12 +376,14 @@ export class AutomationController {
     @Body() body: { code?: unknown }
   ) {
     await this.assertManage(user, workspaceId);
-    await this.automations.getOwned(workspaceId, id);
-    const version = await this.models.automation.addVersion(
-      id,
-      parseCode(body?.code),
-      user.id
-    );
+    const automation = await this.automations.getOwned(workspaceId, id);
+    const code = parseCode(body?.code);
+    const version = await this.models.automation.addVersion(id, code, user.id);
+    // Made without code: its first version is when there is something to
+    // describe.
+    if (version.number === 1) {
+      await this.automations.describeWithAgent(automation, code);
+    }
     return { version: { id: version.id, number: version.number } };
   }
 

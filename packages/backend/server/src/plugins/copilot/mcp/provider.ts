@@ -10,6 +10,8 @@ import { DocReader, DocWriter } from '../../../core/doc';
 import { PermissionAccess } from '../../../core/permission';
 import { RealtimePublisher } from '../../../core/realtime';
 import { clearEmbeddingChunk, Models } from '../../../models';
+import { cleanDescription } from '../../automations/describe-run';
+import { AutomationService } from '../../automations/service';
 import { IndexerService } from '../../indexer';
 import { SearchTable } from '../../indexer/tables';
 import {
@@ -39,6 +41,13 @@ import {
   type StampLink,
   stampPrefix,
 } from './attribution';
+import {
+  automationRunAnswer,
+  automationToolDescription,
+  automationToolNames,
+  notRunnableReason,
+  waitForRun,
+} from './automation-tools';
 import {
   CanvasError,
   canvasSvg,
@@ -238,6 +247,13 @@ export function mermaidSource(input: string): string | { error: string } {
   return source;
 }
 
+/**
+ * How long an automation's tool waits for its run before it answers with
+ * the run still going, and how often it looks. Most runs end well inside it.
+ */
+const AUTOMATION_WAIT_MS = 45_000;
+const AUTOMATION_POLL_MS = 1_500;
+
 function abortIfNeeded(
   signal: AbortSignal
 ): WorkspaceMcpToolResult | undefined {
@@ -304,6 +320,133 @@ export class WorkspaceMcpProvider {
     } catch {
       return null;
     }
+  }
+
+  /** Found as the job service is: the automations module is not imported. */
+  private automations(): AutomationService | null {
+    try {
+      return this.moduleRef?.get(AutomationService, { strict: false }) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * One tool for each automation of the workspace that `userId` may run:
+   * what a person may run from the command palette (on, deployed, not
+   * hook- or event-only), given the right "Run now" asks for. None when
+   * the server has no automations, or the user may not run them.
+   */
+  private async automationTools(
+    userId: string,
+    workspaceId: string,
+    run: string | undefined
+  ): Promise<WorkspaceMcpToolDefinition[]> {
+    const service = this.automations();
+    if (!service) return [];
+    const allowed = await this.ac
+      .user(userId)
+      .workspace(workspaceId)
+      .can('Workspace.Settings.Update');
+    if (!allowed) return [];
+
+    const runnable = (
+      await Promise.all(
+        (await this.models.automation.list(workspaceId)).map(
+          async automation => {
+            const targets = (
+              await this.models.automation.listDeployments(automation.id)
+            ).map(deployment => deployment.target);
+            return notRunnableReason(automation, targets)
+              ? null
+              : { ...automation, targets };
+          }
+        )
+      )
+    ).filter(automation => automation !== null);
+
+    return [...automationToolNames(runnable)].map(([name, automation]) =>
+      defineTool({
+        name,
+        title: `Run "${automation.name}"`,
+        description: automationToolDescription(automation, automation.targets),
+        parser: z.object({
+          input: z.unknown().optional(),
+          target: z.string().max(100).optional(),
+          wait: z.boolean().optional(),
+        }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            input: {
+              description:
+                'What to hand its code: any JSON. Usually an object such as {"text": "...", "docId": "..."}.',
+            },
+            target: {
+              type: 'string',
+              enum: automation.targets,
+              description: `The device to run it on (default ${automation.targets[0]}).`,
+            },
+            wait: {
+              type: 'boolean',
+              description:
+                'false to start it and go on without waiting for it to end (default true).',
+            },
+          },
+          additionalProperties: false,
+        },
+        execute: async ({ input, target, wait }, options) => {
+          // The run making the call, when its runner names one of this
+          // workspace's. An automation that started this agent run is not
+          // run again from inside it: that is a loop.
+          const caller = run
+            ? await this.models.registryJob.get(workspaceId, run)
+            : null;
+          if (caller?.startedByAutomation === automation.id) {
+            return toolError(
+              `"${automation.name}" started this run, so this run can't start it again.`
+            );
+          }
+          // It may have been changed or deleted since the tools were listed.
+          const current = await this.models.automation.get(
+            workspaceId,
+            automation.id
+          );
+          if (!current) {
+            return toolError(`"${automation.name}" no longer exists.`);
+          }
+          try {
+            const started = await service.start(
+              current,
+              {
+                type: 'agent',
+                by: userId,
+                ...(caller ? { jobId: caller.id } : {}),
+              },
+              input ?? null,
+              { target: target?.trim() || undefined }
+            );
+            const ended =
+              wait === false
+                ? started
+                : await waitForRun(
+                    started,
+                    () => this.models.automation.getRun(current.id, started.id),
+                    {
+                      waitMs: AUTOMATION_WAIT_MS,
+                      everyMs: AUTOMATION_POLL_MS,
+                      signal: options.signal,
+                    }
+                  );
+            return toolText(JSON.stringify(automationRunAnswer(ended)));
+          } catch (error) {
+            return toolError(
+              `Couldn't run "${automation.name}": ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+          }
+        },
+      })
+    );
   }
 
   /** A task block's text from the search index, when it is indexed yet. */
@@ -1628,6 +1771,40 @@ export class WorkspaceMcpProvider {
       },
     });
 
+    const automationRunStatusTool = defineTool({
+      name: 'automation_run_status',
+      title: 'Automation Run Status',
+      description:
+        'Follow a run that one of the automation_ tools started and that had not ended when the tool answered: its status (queued, running, succeeded, failed, timed_out, cancelled), whether it has ended, its output or error, and the end of its log. Most runs end within a minute; check every 10 to 30 seconds until ended is true, not in a tight loop. It only reads.',
+      parser: z.object({ automationId: z.string(), runId: z.string() }),
+      inputSchema: {
+        type: 'object',
+        properties: {
+          automationId: {
+            type: 'string',
+            description: "From the automation tool's answer.",
+          },
+          runId: {
+            type: 'string',
+            description: "From the automation tool's answer.",
+          },
+        },
+        required: ['automationId', 'runId'],
+        additionalProperties: false,
+      },
+      execute: async ({ automationId, runId }) => {
+        const automation = await this.models.automation.get(
+          workspaceId,
+          automationId
+        );
+        const found = automation
+          ? await this.models.automation.getRun(automationId, runId)
+          : null;
+        if (!found) return toolError(`No run '${runId}' of that automation.`);
+        return toolText(JSON.stringify(automationRunAnswer(found)));
+      },
+    });
+
     const slackSearchTool = defineTool({
       name: 'slack_search',
       title: 'Search Slack',
@@ -1707,6 +1884,7 @@ export class WorkspaceMcpProvider {
       notesHealthTool,
       deployInfoTool,
       listAgentRunsTool,
+      automationRunStatusTool,
       slackSearchTool,
     ];
 
@@ -3443,6 +3621,66 @@ export class WorkspaceMcpProvider {
         drawOnCanvasTool,
         startAgentRun,
         agentRunStatus
+      );
+      tools.push(...(await this.automationTools(userId, workspaceId, run)));
+      tools.push(
+        defineTool({
+          name: 'set_automation_description',
+          title: 'Set Automation Description',
+          description:
+            "Save the description of one of the workspace's automations: what it does, the input it takes and what it returns, in two or three plain sentences (at most 600 characters). Agents read it to decide whether to run the automation. It fills in a missing description; one a person wrote is kept unless you pass replace: true, which you do only when asked to rewrite it.",
+          parser: z.object({
+            automationId: z.string(),
+            description: z.string().trim().min(1).max(4000),
+            replace: z.boolean().optional(),
+          }),
+          inputSchema: {
+            type: 'object',
+            properties: {
+              automationId: { type: 'string' },
+              description: { type: 'string' },
+              replace: {
+                type: 'boolean',
+                description:
+                  'true to overwrite a description it already has (default false).',
+              },
+            },
+            required: ['automationId', 'description'],
+            additionalProperties: false,
+          },
+          execute: async ({ automationId, description, replace }) => {
+            const allowed = await this.ac
+              .user(userId)
+              .workspace(workspaceId)
+              .can('Workspace.Settings.Update');
+            if (!allowed) {
+              return toolError("Can't change automations in this workspace.");
+            }
+            const automation = await this.models.automation.get(
+              workspaceId,
+              automationId
+            );
+            if (!automation) {
+              return toolError(`No automation '${automationId}'.`);
+            }
+            if (automation.description?.trim() && !replace) {
+              return toolText(
+                JSON.stringify({
+                  saved: false,
+                  description: automation.description,
+                  note: 'It already has this description, which was kept.',
+                })
+              );
+            }
+            const cleaned = cleanDescription(description);
+            await this.models.automation.update(automation.id, {
+              description: cleaned,
+            });
+            return toolText(
+              JSON.stringify({ saved: true, description: cleaned })
+            );
+          },
+        })
       );
     }
 
