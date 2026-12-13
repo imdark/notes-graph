@@ -5,6 +5,7 @@ import {
   titleMiddleware,
 } from '@blocksuite/notesgraph/shared/adapters';
 import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { Keyboard } from '@capacitor/keyboard';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { InAppBrowser } from '@capgo/inappbrowser';
@@ -305,18 +306,40 @@ framework.impl(SpeechToTextProvider, nativeSpeechToText);
     defaultServerService.server;
   return currentServer.baseUrl;
 };
-// Receive content shared into the app from the OS share sheet ("Share to
-// NotesGraph"). Native passes a `{ text, title? }` payload (title comes from
-// EXTRA_SUBJECT — e.g. the article title on Google Feed shares); we create a
-// note (bookmark for URLs, paragraph otherwise) in the current workspace and
-// open it. Returns false when no workspace is available yet (signed-out cold
-// start, mid-login) so the caller can park the payload instead of losing it.
-async function handleSharedContent(payload: {
+type SharePayload = {
   text?: string;
   title?: string;
-}): Promise<boolean> {
-  const text = payload?.text;
-  if (!text) {
+  /** Shared images, copied into the app's cache by native (SharedImages). */
+  images?: { path: string; type: string }[];
+};
+
+// A copy native has since pruned is left out rather than failing the share.
+async function readSharedImages(images: SharePayload['images'] = []) {
+  const blobs: Blob[] = [];
+  for (const { path, type } of images) {
+    try {
+      const response = await fetch(Capacitor.convertFileSrc(path));
+      if (!response.ok) {
+        throw new Error(`Couldn't read the shared image (${response.status})`);
+      }
+      blobs.push(new Blob([await response.arrayBuffer()], { type }));
+    } catch (err) {
+      console.error(err);
+    }
+  }
+  return blobs;
+}
+
+// Receive content shared into the app from the OS share sheet ("Share to
+// NotesGraph"). Native passes a `{ text?, title?, images? }` payload (title
+// comes from EXTRA_SUBJECT — e.g. the article title on Google Feed shares); we
+// create a note (bookmark for URLs, paragraph otherwise, then the images) in
+// the current workspace and open it. Returns false when no workspace is
+// available yet (signed-out cold start, mid-login) so the caller can park the
+// payload instead of losing it.
+async function handleSharedContent(payload: SharePayload): Promise<boolean> {
+  const text = payload?.text ?? '';
+  if (!text && !payload?.images?.length) {
     return true;
   }
   const globalContextService = frameworkProvider.get(GlobalContextService);
@@ -331,10 +354,15 @@ async function handleSharedContent(payload: {
   }
   const { workspace, dispose: disposeWorkspace } = workspaceRef;
   try {
+    const images = await readSharedImages(payload.images);
+    if (!text && !images.length) {
+      return true;
+    }
     const docsService = workspace.scope.get(DocsService);
     const docId = await docsService.createDocFromSharedText(
       text,
-      payload?.title
+      payload?.title,
+      images
     );
     workspace.scope
       .get(JournalService)
@@ -361,14 +389,17 @@ let pendingShareTimer: ReturnType<typeof setInterval> | null = null;
 function drainPendingShare() {
   if (pendingShareTimer) return;
   pendingShareTimer = setInterval(() => {
-    let stored: { at?: number; text?: string; title?: string } | null = null;
+    let stored: (SharePayload & { at?: number }) | null = null;
     try {
       const raw = localStorage.getItem(PENDING_SHARE_KEY);
       stored = raw ? JSON.parse(raw) : null;
     } catch {
       stored = null;
     }
-    if (!stored?.text || Date.now() - (stored.at ?? 0) > PENDING_SHARE_TTL_MS) {
+    if (
+      !(stored?.text || stored?.images?.length) ||
+      Date.now() - (stored.at ?? 0) > PENDING_SHARE_TTL_MS
+    ) {
       localStorage.removeItem(PENDING_SHARE_KEY);
       if (pendingShareTimer) {
         clearInterval(pendingShareTimer);
@@ -392,10 +423,7 @@ function drainPendingShare() {
   }, PENDING_SHARE_RETRY_MS);
 }
 
-(window as any).notesgraphReceiveShare = (payload: {
-  text?: string;
-  title?: string;
-}) => {
+(window as any).notesgraphReceiveShare = (payload: SharePayload) => {
   handleSharedContent(payload)
     .then(created => {
       if (!created) {

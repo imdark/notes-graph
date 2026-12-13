@@ -64,7 +64,9 @@ export async function writeSharedContent(
   noteId: string,
   segments: SharedSegment[],
   images: Blob[] = [],
-  readSize: (image: Blob) => Promise<{ width: number; height: number }> = readImageSize
+  readSize: (
+    image: Blob
+  ) => Promise<{ width: number; height: number }> = readImageSize
 ) {
   for (const segment of segments) {
     if (segment.type === 'url') {
