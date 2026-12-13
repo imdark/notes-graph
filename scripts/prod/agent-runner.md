@@ -125,6 +125,32 @@ uv tool install --python 3.13 "headroom-ai[proxy]"
 HEADROOM_TELEMETRY=off headroom proxy --port 8787
 ```
 
+## Interactive terminals
+
+Beside its jobs the runner serves terminals, as `wf terminal serve` does on a
+Mac: "New session" in the app (or the editor) can open Claude Code on
+**Cloud (server)** and type into it live, with every Mac off.
+
+- **Code:** `tools/agent-runner/terminal-serve.py`, started by `start.sh`
+  next to the job runner and started again if it stops. It runs wf's own
+  server loop with the runner's NotesGraph token, for each of
+  `RUNNER_WORKSPACES`, as the runner's device.
+- **Claude:** the same binary the Agent SDK brings, as `claude`, signed in by
+  the same `CLAUDE_CODE_OAUTH_TOKEN` (or API key) and given the workspace's
+  NotesGraph MCP tools. Codex and Gemini are not installed here.
+- **Where a session starts:** `/work/terminal/<repo>`, a clone of
+  `RUNNER_REPO` made on first start. It is never pulled or reset by the
+  runner: it is a working copy, and what a session leaves in it stays.
+- **What a session can reach:** everything the container can. Unlike a job's
+  setup steps, a terminal session's environment holds the runner's secrets
+  (the Claude token, the NotesGraph token, `GH_TOKEN`). Opening one needs
+  workspace settings access, the same as on a Mac.
+- **Settings:** `RUNNER_TERMINALS=0` turns terminals off;
+  `RUNNER_TERMINAL_SHELL=1` also serves a plain shell.
+- **Check:** `docker logs notesgraph_agent_runner | grep terminal-serve` says
+  `serving terminals for cloud in <workspace>`, and the device shows as
+  connected under Sessions.
+
 ## 3. Apply
 
 ```sh

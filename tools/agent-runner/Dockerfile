@@ -54,6 +54,12 @@ RUN node -e "const d=require('/tmp/runner-package.json').dependencies; \
  && npm cache clean --force \
  && rm /tmp/deps /tmp/runner-package.json
 COPY --from=build /agent-runner.mjs /app/agent-runner.mjs
+# Interactive terminals (terminal-serve.py) run the same Claude Code the SDK
+# brought, as `claude`, beside the job runner (start.sh).
+RUN arch="$(uname -m | sed -e s/x86_64/x64/ -e s/aarch64/arm64/)" \
+ && ln -s "/app/node_modules/@anthropic-ai/claude-agent-sdk-linux-${arch}/claude" /usr/local/bin/claude \
+ && claude --version
+COPY tools/agent-runner/terminal-serve.py tools/agent-runner/start.sh /app/
 
 USER node
 # The image's source hash (scripts/prod/sidecar-hash.sh), which the runner
@@ -64,4 +70,4 @@ ARG RUNNER_VERSION=dev
 ENV HOME=/work/home \
     RUNNER_WORK_ROOT=/work \
     RUNNER_VERSION=$RUNNER_VERSION
-CMD ["node", "/app/agent-runner.mjs"]
+CMD ["/app/start.sh"]
