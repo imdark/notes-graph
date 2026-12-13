@@ -74,8 +74,8 @@ internal object NoteWidgets {
         val error: String?,
         /** The day's calendar events, for a journal widget. */
         val events: List<Event> = emptyList(),
-        /** A journal widget's weather line, such as "☀ 12° Clear". */
-        val weather: String? = null,
+        /** A journal widget's weather, for the sky across its top. */
+        val weather: NoteWidgetWeather.Now? = null,
     )
 
     fun widgetIds(context: Context): IntArray =
@@ -178,7 +178,9 @@ internal object NoteWidgets {
             docId = json.optString("docId").takeIf { it.isNotEmpty() },
             date = json.optString("date").takeIf { it.isNotEmpty() },
             error = json.optString("error").takeIf { it.isNotEmpty() },
-            weather = json.optString("weather").takeIf { it.isNotEmpty() },
+            // (An older copy kept a line of text under "weather"; the next
+            // refresh replaces it.)
+            weather = NoteWidgetWeather.fromJson(json.optJSONObject("weatherNow")),
             events = json.optJSONArray("events")?.let { events ->
                 (0 until events.length()).map { i ->
                     val event = events.getJSONObject(i)
@@ -204,7 +206,7 @@ internal object NoteWidgets {
                 .put("docId", content.docId ?: "")
                 .put("date", content.date ?: "")
                 .put("error", content.error ?: "")
-                .put("weather", content.weather ?: "")
+                .apply { content.weather?.let { put("weatherNow", NoteWidgetWeather.toJson(it)) } }
                 .put(
                     "events",
                     JSONArray(content.events.map { event ->

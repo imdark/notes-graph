@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
 import android.text.SpannableString
@@ -335,14 +336,24 @@ internal object NoteWidgetViews {
             else -> config.title.ifBlank { context.getString(R.string.note_widget_untitled) }
         }
         views.setTextViewText(R.id.note_widget_title, title)
-        // Beside the date, in its line: the widget is no taller for it.
+        // Across the top, as on the journal page: the sky of the weather
+        // behind the title, the temperature large on it.
         // Yesterday's weather is not today's, if the copy is from yesterday.
         val weather = content?.takeIf { config.journal && it.date == today }?.weather
         if (weather != null) {
-            views.setTextViewText(R.id.note_widget_weather, weather)
-            views.setTextViewTextSize(
-                R.id.note_widget_weather, TypedValue.COMPLEX_UNIT_SP, config.style.textSize.sp - 1
+            val sky = NoteWidgetWeather.sky(NoteWidgetWeather.kind(weather.code), weather.day)
+            views.setImageViewBitmap(R.id.note_widget_sky, NoteWidgetSky.draw(sky, weather.day))
+            views.setViewVisibility(R.id.note_widget_sky, View.VISIBLE)
+            views.setTextViewText(
+                R.id.note_widget_weather_temperature, NoteWidgetWeather.degrees(weather.temperature)
             )
+            views.setTextViewText(R.id.note_widget_weather_condition, NoteWidgetWeather.condition(weather))
+            val range = NoteWidgetWeather.range(weather)
+            views.setTextViewText(R.id.note_widget_weather_range, range ?: "")
+            views.setViewVisibility(
+                R.id.note_widget_weather_range, if (range == null) View.GONE else View.VISIBLE
+            )
+            views.setContentDescription(R.id.note_widget_weather, NoteWidgetWeather.line(weather))
             views.setViewVisibility(R.id.note_widget_weather, View.VISIBLE)
         }
 
@@ -409,6 +420,11 @@ internal object NoteWidgetViews {
             )
         }
         colors?.let { applyColors(views, it) }
+        if (weather != null) {
+            // What sits on the sky is white in either theme, as on the page.
+            views.setTextColor(R.id.note_widget_title, Color.WHITE)
+            views.setInt(R.id.note_widget_refresh, "setColorFilter", Color.WHITE)
+        }
         update(context, widgetId, views)
     }
 
@@ -433,7 +449,6 @@ internal object NoteWidgetViews {
         views.setInt(R.id.note_widget_root, "setBackgroundResource", colors.background)
         views.setTextColor(R.id.note_widget_title, colors.text)
         views.setTextColor(R.id.note_widget_status, colors.secondary)
-        views.setTextColor(R.id.note_widget_weather, colors.secondary)
         views.setTextColor(R.id.note_widget_empty, colors.secondary)
         views.setInt(R.id.note_widget_refresh, "setColorFilter", colors.secondary)
     }

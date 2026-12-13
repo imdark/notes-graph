@@ -1,105 +1,163 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The root clips to its background's rounded corners (Android 12 and up),
+     so the sky across the top of a journal widget takes them too. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/note_widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/note_widget_background"
-    android:orientation="vertical"
-    android:paddingStart="14dp"
-    android:paddingTop="6dp"
-    android:paddingEnd="4dp"
-    android:paddingBottom="12dp">
+    android:clipToOutline="true">
+
+    <!-- A journal's weather: the sky of it, behind the title and the
+         temperature, fading into the widget (NoteWidgetSky). Its height is
+         the picture's. -->
+    <ImageView
+        android:id="@+id/note_widget_sky"
+        android:layout_width="match_parent"
+        android:layout_height="128dp"
+        android:layout_gravity="top"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingStart="14dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="12dp">
 
-        <!-- The title and, on a journal, the weather beside it: one line.
-             A long title takes the room; the weather gives way first. -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/note_widget_title"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="@color/note_widget_text"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/note_widget_weather"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/note_widget_secondary"
-                android:textSize="13sp"
+            <ImageView
+                android:id="@+id/note_widget_refresh"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:contentDescription="@string/note_widget_refresh"
+                android:padding="11dp"
+                android:src="@drawable/ic_note_widget_refresh" />
+
+            <!-- In the refresh button's place while a refresh runs. -->
+            <ProgressBar
+                android:id="@+id/note_widget_refreshing"
+                style="?android:attr/progressBarStyleSmall"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:contentDescription="@string/note_widget_refreshing"
+                android:indeterminate="true"
+                android:indeterminateTint="@color/note_widget_secondary"
+                android:padding="12dp"
                 android:visibility="gone" />
         </LinearLayout>
 
-        <ImageView
-            android:id="@+id/note_widget_refresh"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:contentDescription="@string/note_widget_refresh"
-            android:padding="11dp"
-            android:src="@drawable/ic_note_widget_refresh" />
-
-        <!-- In the refresh button's place while a refresh runs. -->
-        <ProgressBar
-            android:id="@+id/note_widget_refreshing"
-            style="?android:attr/progressBarStyleSmall"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:contentDescription="@string/note_widget_refreshing"
-            android:indeterminate="true"
-            android:indeterminateTint="@color/note_widget_secondary"
-            android:padding="12dp"
-            android:visibility="gone" />
-    </LinearLayout>
-
-    <TextView
-        android:id="@+id/note_widget_status"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginEnd="10dp"
-        android:layout_marginBottom="4dp"
-        android:textColor="@color/note_widget_secondary"
-        android:textSize="12sp"
-        android:visibility="gone" />
-
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <ListView
-            android:id="@+id/note_widget_lines"
+        <!-- On the sky, under the title: the temperature large, then what
+             the weather is and the day's range. White, as on the page. -->
+        <LinearLayout
+            android:id="@+id/note_widget_weather"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:divider="@null"
-            android:dividerHeight="0dp"
-            android:paddingEnd="10dp"
-            android:scrollbarStyle="outsideOverlay" />
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="10dp"
+            android:layout_marginBottom="18dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/note_widget_weather_temperature"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:shadowColor="#99000000"
+                android:shadowDy="1"
+                android:shadowRadius="4"
+                android:textColor="#FFFFFFFF"
+                android:textSize="34sp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/note_widget_weather_condition"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:shadowColor="#99000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="4"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/note_widget_weather_range"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:shadowColor="#99000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="4"
+                    android:textColor="#E6FFFFFF"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
 
         <TextView
-            android:id="@+id/note_widget_empty"
+            android:id="@+id/note_widget_status"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:layout_marginEnd="10dp"
-            android:gravity="center"
-            android:text="@string/note_widget_loading"
+            android:layout_marginBottom="4dp"
             android:textColor="@color/note_widget_secondary"
-            android:textSize="14sp" />
-    </FrameLayout>
-</LinearLayout>
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <ListView
+                android:id="@+id/note_widget_lines"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:divider="@null"
+                android:dividerHeight="0dp"
+                android:paddingEnd="10dp"
+                android:scrollbarStyle="outsideOverlay" />
+
+            <TextView
+                android:id="@+id/note_widget_empty"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="10dp"
+                android:gravity="center"
+                android:text="@string/note_widget_loading"
+                android:textColor="@color/note_widget_secondary"
+                android:textSize="14sp" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>
