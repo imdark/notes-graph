@@ -1,7 +1,10 @@
+import { Text } from '@blocksuite/store';
 import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 
 import {
   type GoalTaggableText,
+  goalTitle,
   hasGoalTag,
   toggleGoalTag,
 } from '../../utils/goal-tag';
@@ -50,6 +53,26 @@ describe('hasGoalTag', () => {
   });
 });
 
+describe('goalTitle', () => {
+  it('is the first line, without the #goal tag', () => {
+    expect(goalTitle('Run a marathon #goal')).toBe('Run a marathon');
+    expect(goalTitle('#GOAL learn rust')).toBe('learn rust');
+    expect(goalTitle('Fix recycle bin #goal \nMon - Fri 8 am - 5pm\n555')).toBe(
+      'Fix recycle bin'
+    );
+  });
+
+  it('skips blank lines before the words', () => {
+    expect(goalTitle('\n  \nWrite a book #goal')).toBe('Write a book');
+  });
+
+  it('leaves other tags alone', () => {
+    expect(goalTitle('Save #goals #goal:2027 #goal')).toBe(
+      'Save #goals #goal:2027'
+    );
+  });
+});
+
 describe('toggleGoalTag', () => {
   it('tags a task at the end of its words', () => {
     const text = new FakeText([{ insert: 'Run a marathon' }]);
@@ -91,5 +114,51 @@ describe('toggleGoalTag', () => {
     toggleGoalTag(text);
     toggleGoalTag(text);
     expect(text.toString()).toBe('Write a book');
+  });
+});
+
+describe('toggleGoalTag on a real text', () => {
+  const textOf = (ops: Op[]) => {
+    const yText = new Y.Doc().getText('t');
+    yText.applyDelta(ops);
+    return new Text(yText);
+  };
+
+  // Yjs gives text inserted without attributes the formatting on its left,
+  // so a space after a chip became part of the chip and never showed.
+  for (const [what, chip] of [
+    ['tag', { insert: '#home', attributes: { orgTag: 'home' } }],
+    ['mention', { insert: '@claude', attributes: { orgMention: 'claude' } }],
+    ['link', { insert: 'door', attributes: { link: 'https://x.test' } }],
+  ] as const) {
+    it(`puts a plain space between a ${what} and the tag`, () => {
+      const text = textOf([{ insert: 'Fix the ' }, chip]);
+      toggleGoalTag(text);
+      expect(text.toString()).toBe(`Fix the ${chip.insert} #goal`);
+      expect(text.toDelta()).toEqual([
+        { insert: 'Fix the ' },
+        chip,
+        { insert: ' ' },
+        { insert: '#goal', attributes: { orgTag: 'goal' } },
+      ]);
+    });
+  }
+
+  it('keeps both spaces plain when a badge follows the chip', () => {
+    const claim = { insert: '@claude', attributes: { orgMention: 'claude' } };
+    const started = {
+      insert: 'S',
+      attributes: { orgTimestamp: 'STARTED: [2026-12-12]' },
+    };
+    const text = textOf([{ insert: 'Fix ' }, claim, started]);
+    toggleGoalTag(text);
+    expect(text.toDelta()).toEqual([
+      { insert: 'Fix ' },
+      claim,
+      { insert: ' ' },
+      { insert: '#goal', attributes: { orgTag: 'goal' } },
+      { insert: ' ' },
+      started,
+    ]);
   });
 });

@@ -29,6 +29,18 @@ export function hasGoalTag(text: string): boolean {
 }
 
 /**
+ * The goal as a list shows it: its first line, without the `#goal` tag.
+ * Lines under it (opening hours, a phone number) are notes on the goal.
+ */
+export function goalTitle(text: string): string {
+  const firstLine = text.split('\n').find(line => line.trim()) ?? '';
+  return firstLine
+    .replace(new RegExp(GOAL_TOKEN_RE.source, 'gi'), ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
  * Where a new tag goes: after the words, before the STARTED/SCHEDULED badges
  * at the end of the line, so the tag reads as part of the task.
  */
@@ -63,9 +75,12 @@ export function toggleGoalTag(text: GoalTaggableText): boolean {
 
   const index = tagInsertIndex(text);
   const after = plain.slice(index);
+  // Spaces go in with explicit empty attributes: without them Yjs copies the
+  // formatting on the left, and a space after a tag chip, mention or link
+  // joins that chip and never shows as a gap.
   // Whitespace the trim stepped over is reused as the separator after the tag.
-  if (after.length > 0 && !/^\s/.test(after)) text.insert(' ', index);
+  if (after.length > 0 && !/^\s/.test(after)) text.insert(' ', index, {});
   text.insert(GOAL_TOKEN, index, { orgTag: GOAL_TAG });
-  if (index > 0) text.insert(' ', index);
+  if (index > 0) text.insert(' ', index, {});
   return true;
 }
