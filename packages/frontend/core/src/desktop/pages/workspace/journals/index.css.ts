@@ -20,9 +20,19 @@ export const body = style({
   width: '100%',
   height: '100%',
   borderTop: `0.5px solid ${cssVarV2.layer.insideBorder.border}`,
+  // The day's events and goals can be taller than the window, and the
+  // create button is below them: the page scrolls, as a created journal's
+  // does, and ends with room under the button.
+  overflowY: 'auto',
+  paddingBottom: 64,
   selectors: {
     '&[data-mobile]': {
       borderTop: 'none',
+    },
+    // The phone app scrolls the document, not this box.
+    '&[data-mobile="true"]': {
+      height: 'auto',
+      overflowY: 'visible',
     },
   },
   // Same phone padding the mobile note page gives the calendar sections.
