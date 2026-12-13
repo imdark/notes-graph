@@ -546,7 +546,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_sidebar_search: {
-    commit: '',
+    commit: '2f7113534161c31e27609ff36629c7a68dd775a5',
     category: 'notesgraph',
     displayName: 'Search in the sidebar',
     description:
