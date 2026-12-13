@@ -52,7 +52,10 @@ import com.getcapacitor.BridgeActivity
 import com.getcapacitor.WebViewListener
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
 import javax.inject.Inject
@@ -299,33 +302,53 @@ class MainActivity : BridgeActivity(), AIButtonPlugin.Callback, NotesGraphThemeP
     }
 
     /**
-     * "Share to NotesGraph": when another app shares text/a URL to us, hand it
-     * to the web layer (window.notesgraphReceiveShare) which turns it into a
-     * note. Guarded so a config change doesn't re-process the same share.
+     * "Share to NotesGraph": when another app shares text, a URL or images to
+     * us, hand it to the web layer (window.notesgraphReceiveShare) which turns
+     * it into a note. Guarded so a config change doesn't re-process the same
+     * share.
      */
     private fun handleShareIntent(intent: Intent?) {
         Log.i("NGShare", "handleShareIntent action=${intent?.action} type=${intent?.type}")
-        if (intent?.action != Intent.ACTION_SEND) return
-        if (intent.type?.startsWith("text/") != true) return
+        if (intent?.action != Intent.ACTION_SEND && intent?.action != Intent.ACTION_SEND_MULTIPLE) return
         if (intent.getBooleanExtra("ng_share_handled", false)) return
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
-        if (text.isNullOrEmpty()) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.ifEmpty { null }
         // Google Feed / Chrome / news apps put the article title in
         // EXTRA_SUBJECT (some use EXTRA_TITLE) and only the URL in EXTRA_TEXT.
         val title = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()
             ?.ifEmpty { null }
             ?: intent.getStringExtra(Intent.EXTRA_TITLE)?.trim()?.ifEmpty { null }
+        if (SharedImages.isImageShare(intent.action, intent.type)) {
+            intent.putExtra("ng_share_handled", true)
+            val uris = SharedImages.uris(intent)
+            val type = intent.type
+            lifecycleScope.launch {
+                val images = withContext(Dispatchers.IO) {
+                    SharedImages.copy(this@MainActivity, uris, type)
+                }
+                Log.i("NGShare", "delivering ${images.size} of ${uris.size} shared images")
+                if (images.isEmpty() && text == null) return@launch
+                deliverShare(sharePayload(text, title, images), 0)
+            }
+            return
+        }
+        if (intent.action != Intent.ACTION_SEND) return
+        if (intent.type?.startsWith("text/") != true) return
+        if (text == null) return
         intent.putExtra("ng_share_handled", true)
         Log.i("NGShare", "delivering shared text len=${text.length} title=${title != null}")
-        deliverShareText(text, title, 0)
+        deliverShare(sharePayload(text, title, emptyList()), 0)
     }
+
+    private fun sharePayload(text: String?, title: String?, images: List<JSONObject>) =
+        JSONObject()
+            .apply { if (text != null) put("text", text) }
+            .apply { if (title != null) put("title", title) }
+            .apply { if (images.isNotEmpty()) put("images", JSONArray(images)) }
+            .toString()
 
     // The web handler is registered only after the bundle boots, so poll until
     // it exists (cold start via the share sheet) before delivering.
-    private fun deliverShareText(text: String, title: String?, attempt: Int) {
-        val payload = JSONObject().put("text", text)
-            .apply { if (title != null) put("title", title) }
-            .toString()
+    private fun deliverShare(payload: String, attempt: Int) {
         val js =
             "(function(){if(window.notesgraphReceiveShare){" +
                 "window.notesgraphReceiveShare($payload);return true;}return false;})()"
@@ -336,7 +359,7 @@ class MainActivity : BridgeActivity(), AIButtonPlugin.Callback, NotesGraphThemeP
                         Log.i("NGShare", "poll attempt=$attempt result=$result")
                     }
                     bridge.webView.postDelayed(
-                        { deliverShareText(text, title, attempt + 1) },
+                        { deliverShare(payload, attempt + 1) },
                         500
                     )
                 } else {
