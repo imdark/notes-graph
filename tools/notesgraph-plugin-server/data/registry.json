@@ -5,15 +5,54 @@
     "name": "Hello Plugin",
     "description": "Minimal NotesGraph dev plugin: a command that greets and counts.",
     "author": "NotesGraph",
-    "platforms": ["web", "desktop", "mobile"],
-    "permissions": ["ui", "storage", "docs", "backend"],
+    "platforms": [
+      "web",
+      "desktop",
+      "mobile"
+    ],
+    "permissions": [
+      "ui",
+      "storage",
+      "docs",
+      "backend"
+    ],
     "clientEntry": "index.js",
     "serverEntry": "server.js",
     "hasServer": true,
-    "files": ["manifest.json", "index.js", "server.js"],
+    "files": [
+      "manifest.json",
+      "index.js",
+      "server.js"
+    ],
     "status": "approved",
     "signature": "+ZJEu2Qc5uoov7jlD4aui7EdDDkwyk6WZyZldRDnU2tMigh/9RXXlxt0yRqRICLHoa122Y+7dfUCulT74APIDg==",
-    "publishedAt": 1782426508885
+    "publishedAt": 1797146274824
+  },
+  {
+    "id": "com.notesgraph.logseq-flashcards",
+    "version": "0.1.0",
+    "name": "Logseq Flashcards",
+    "description": "Turn a note's questions and answers into Logseq #card blocks you can paste into Logseq or save as a page file.",
+    "author": "NotesGraph",
+    "platforms": [
+      "web",
+      "desktop",
+      "mobile"
+    ],
+    "permissions": [
+      "ui",
+      "docs",
+      "hooks"
+    ],
+    "clientEntry": "index.js",
+    "hasServer": false,
+    "files": [
+      "manifest.json",
+      "index.js"
+    ],
+    "status": "approved",
+    "signature": "ypLG6WQMiDJF7WkhubNJihMiuWRlT9KNK2Pn+JEGTT5jk1Y9TKlUQsi+6WLIeuOG8YbfGEdyOdVhrnNSlAuoDg==",
+    "publishedAt": 1797146274838
   },
   {
     "id": "com.notesgraph.notes-graph-import",
@@ -21,13 +60,101 @@
     "name": "Notes Graph Import",
     "description": "Import a mind-link notes-graph export ({ nodes, links } JSON) as NotesGraph docs with links.",
     "author": "NotesGraph",
-    "platforms": ["web", "desktop"],
-    "permissions": ["ui", "docs"],
+    "platforms": [
+      "web",
+      "desktop"
+    ],
+    "permissions": [
+      "ui",
+      "docs"
+    ],
     "clientEntry": "index.js",
     "hasServer": false,
-    "files": ["manifest.json", "index.js"],
+    "files": [
+      "manifest.json",
+      "index.js"
+    ],
     "status": "approved",
-    "signature": "ZRxJzuVXMiC9ymOo1wvR39q7bvsAuh+8myOD8zYeRxtlp/pqRN/k5/LBIF+nd7ALNxVgpO99ZERKbQDRAFO4DQ==",
-    "publishedAt": 1782426508887
+    "signature": "0YlnYkOxFsRrJyj9B5mxWuFXhufJN2H9qQQwtNEoT4gZ/vh+rCtOgHz+b561j1b41i370KTfNhoEt5/luo4lAw==",
+    "publishedAt": 1797146274841
+  },
+  {
+    "id": "com.notesgraph.ponytail",
+    "version": "0.1.0",
+    "name": "Ponytail",
+    "description": "Ponytail code reviews from a note: the Ponytail review agent reads the change the note names and writes a plain-English report back into it.",
+    "author": "NotesGraph",
+    "platforms": [
+      "web",
+      "desktop",
+      "mobile"
+    ],
+    "permissions": [
+      "ui",
+      "docs",
+      "agents"
+    ],
+    "clientEntry": "index.js",
+    "hasServer": false,
+    "files": [
+      "manifest.json",
+      "index.js"
+    ],
+    "status": "approved",
+    "signature": "/YZvxH2hb625t6zESJSujZMZcqb21WP7/hR4nNxbdCMlaliCcnbwRcH1mjSpjKZEtxxiGyXOo4lD1tlfyk7QCg==",
+    "publishedAt": 1797146274864
+  },
+  {
+    "id": "com.notesgraph.registry",
+    "version": "0.2.0",
+    "name": "Machine Registry",
+    "description": "Machines and folders registered as deployment and agent-execution targets: health, registration and removal.",
+    "author": "NotesGraph",
+    "platforms": [
+      "web",
+      "desktop"
+    ],
+    "permissions": [
+      "ui",
+      "net",
+      "workspace"
+    ],
+    "clientEntry": "index.js",
+    "hasServer": false,
+    "files": [
+      "manifest.json",
+      "index.js"
+    ],
+    "status": "approved",
+    "signature": "A0JzUX6Pt+Wg4y00VjMONdMi9sJ8P+f6flkFfNnQmuWA4zpaYdy5QuZHBIg4roOs59mVa3830MYjrR+/GqoFCQ==",
+    "publishedAt": 1797146274878
+  },
+  {
+    "id": "com.notesgraph.video-editor",
+    "version": "0.1.0",
+    "name": "Video Editor",
+    "description": "Edit videos by conversation: a project note, the Video editor agent on your Mac, previews answered from your phone.",
+    "author": "NotesGraph",
+    "platforms": [
+      "web",
+      "desktop",
+      "mobile"
+    ],
+    "permissions": [
+      "ui",
+      "docs",
+      "workspace",
+      "storage",
+      "agents"
+    ],
+    "clientEntry": "index.js",
+    "hasServer": false,
+    "files": [
+      "manifest.json",
+      "index.js"
+    ],
+    "status": "approved",
+    "signature": "2Z9ODSK64PN/2T+gkaeQxHAXcEyMBLFyt3bRGcc1y5RHkMLcUnyFtRZNp98DrwCmHt7dxc1AOi5379iBVMcMBg==",
+    "publishedAt": 1797146274896
   }
 ]
