@@ -545,6 +545,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_sidebar_search: {
+    commit: '',
+    category: 'notesgraph',
+    displayName: 'Search in the sidebar',
+    description:
+      'A Search button at the top of the left menu, beside New page, on web and desktop. It opens the same search as Ctrl/Cmd+K.',
+    configurable: true,
+    defaultState: true,
+  },
   enable_plans: {
     commit: '500da688a4ee57216b268a53625001c1ccfcdfb4',
     category: 'notesgraph',

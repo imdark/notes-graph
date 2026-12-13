@@ -38,6 +38,7 @@ import {
   AppSidebar,
   MenuItem,
   MenuLinkItem,
+  QuickSearchInput,
   SidebarContainer,
   SidebarScrollableContainer,
 } from '@notesgraph/core/modules/app-sidebar/views';
@@ -69,12 +70,14 @@ import {
   NavigationPanelVirtualViews,
 } from '../../desktop/components/navigation-panel';
 import { useDuplicateGroups } from '../../desktop/pages/workspace/duplicates/use-duplicate-groups';
+import { CMDKQuickSearchService } from '../../modules/quicksearch/services/cmdk';
 import { WorkbenchService } from '../../modules/workbench';
 import { WorkspaceNavigator } from '../workspace-selector';
 import { SidebarDocLink } from './doc-link';
 import {
   bottomContainer,
   pinnedSection as pinnedSectionStyle,
+  quickSearch,
   quickSearchAndNewPage,
   workspaceAndUserWrapper,
   workspaceWrapper,
@@ -516,6 +519,15 @@ export const RootAppSidebar = memo((): ReactElement => {
     [workbench]
   );
 
+  const showSearch = useLiveData(
+    useService(FeatureFlagService).flags.enable_sidebar_search.$
+  );
+  const cmdkQuickSearchService = useService(CMDKQuickSearchService);
+  const onOpenQuickSearchModal = useCallback(() => {
+    cmdkQuickSearchService.toggle();
+    track.$.navigationPanel.$.quickSearch();
+  }, [cmdkQuickSearchService]);
+
   const onOpenSettingModal = useCallback(() => {
     workspaceDialogService.open('setting', {
       activeTab: 'appearance',
@@ -598,8 +610,13 @@ export const RootAppSidebar = memo((): ReactElement => {
           <UserInfo />
         </div>
         <div className={quickSearchAndNewPage}>
-          {/* Quick-search removed: the notes/all-docs view has its own search
-              bar on top, so the sidebar search is redundant. */}
+          {showSearch ? (
+            <QuickSearchInput
+              className={quickSearch}
+              data-testid="slider-bar-quick-search-button"
+              onClick={onOpenQuickSearchModal}
+            />
+          ) : null}
           <AddPageButton />
         </div>
         <RunReconciler />
