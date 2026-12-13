@@ -178,7 +178,9 @@ export const SplitView = ({
 
         if (
           dropTarget?.at === 'workbench:resize-handle' &&
-          entity?.type !== 'custom-property'
+          entity?.type !== 'custom-property' &&
+          entity?.type !== 'sidebar-section' &&
+          entity?.type !== 'sidebar-item'
         ) {
           const { edge, viewId } = dropTarget;
           const index = views.findIndex(v => v.id === viewId);

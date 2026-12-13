@@ -1,0 +1,254 @@
+import { describe, expect, test } from 'vitest';
+
+import {
+  addCustomSection,
+  addLink,
+  addPanel,
+  hiddenLinks,
+  hiddenPanels,
+  landingIndex,
+  layoutFromLegacy,
+  type LegacySidebarFlags,
+  moveItem,
+  moveSection,
+  normalizeLayout,
+  OPERATIONS_SECTION_ID,
+  removeItem,
+  removeSection,
+  renameSection,
+  setSectionDocs,
+  type SidebarLayout,
+  TOP_LINKS,
+} from '../layout';
+
+const defaults: LegacySidebarFlags = {
+  showNotes: true,
+  showFavorites: false,
+  showTags: false,
+  showCollections: false,
+  showProjects: true,
+  showOperations: true,
+  hiddenButtons: [],
+};
+
+const ids = (layout: SidebarLayout) => layout.sections.map(s => s.id);
+const linkIds = (layout: SidebarLayout) => layout.links.map(l => l.id);
+
+describe('layoutFromLegacy', () => {
+  test('default switches give the sidebar as it always was', () => {
+    const layout = layoutFromLegacy(defaults, 'Operations');
+    expect(linkIds(layout)).toEqual(['graph', 'discover', 'journals']);
+    expect(ids(layout)).toEqual([OPERATIONS_SECTION_ID, 'notes', 'projects']);
+    const operations = layout.sections[0];
+    expect(operations.kind === 'custom' && operations.title).toBe('Operations');
+    expect(
+      operations.kind === 'custom' && operations.items.map(i => i.id)
+    ).toEqual([
+      'agents',
+      'automations',
+      'deployments',
+      'monitoring',
+      'secrets',
+    ]);
+  });
+
+  test('keeps hidden buttons hidden and operations in the top list when off', () => {
+    const layout = layoutFromLegacy(
+      {
+        ...defaults,
+        showOperations: false,
+        showTags: true,
+        showNotes: false,
+        hiddenButtons: ['discover', 'secrets'],
+      },
+      'Operations'
+    );
+    expect(linkIds(layout)).toEqual([
+      'graph',
+      'journals',
+      'agents',
+      'automations',
+      'deployments',
+      'monitoring',
+    ]);
+    expect(ids(layout)).toEqual(['tags', 'projects']);
+    expect(hiddenLinks(layout)).toEqual(['discover', 'secrets']);
+    expect(hiddenPanels(layout)).toEqual(['notes', 'favorites', 'collections']);
+  });
+
+  test('no Operations section when every operations button is hidden', () => {
+    const layout = layoutFromLegacy(
+      {
+        ...defaults,
+        hiddenButtons: [
+          'agents',
+          'automations',
+          'deployments',
+          'monitoring',
+          'secrets',
+        ],
+      },
+      'Operations'
+    );
+    expect(ids(layout)).toEqual(['notes', 'projects']);
+  });
+});
+
+describe('normalizeLayout', () => {
+  test('rejects what is not a layout', () => {
+    expect(normalizeLayout(undefined)).toBeNull();
+    expect(normalizeLayout({ links: [] })).toBeNull();
+    expect(normalizeLayout('x')).toBeNull();
+  });
+
+  test('drops unknown entries and repeats', () => {
+    const layout = normalizeLayout({
+      links: [
+        { type: 'link', id: 'graph' },
+        { type: 'link', id: 'nope' },
+        { type: 'link', id: 'graph' },
+        { type: 'doc', id: 'd1' },
+        { type: 'doc', id: 'd1' },
+      ],
+      sections: [
+        { kind: 'panel', id: 'notes' },
+        { kind: 'panel', id: 'notes' },
+        { kind: 'panel', id: 'bogus' },
+        {
+          kind: 'custom',
+          id: 's1',
+          title: 'Reading',
+          items: [
+            { type: 'link', id: 'graph' },
+            { type: 'link', id: 'agents' },
+            { type: 'doc', id: 'd1' },
+          ],
+        },
+        { kind: 'custom', id: 'top', title: 'clash', items: [] },
+      ],
+    });
+    expect(layout).toEqual({
+      links: [
+        { type: 'link', id: 'graph' },
+        { type: 'doc', id: 'd1' },
+      ],
+      sections: [
+        { kind: 'panel', id: 'notes' },
+        {
+          kind: 'custom',
+          id: 's1',
+          title: 'Reading',
+          items: [
+            { type: 'link', id: 'agents' },
+            { type: 'doc', id: 'd1' },
+          ],
+        },
+      ],
+    });
+  });
+});
+
+describe('editing', () => {
+  const base = () => layoutFromLegacy(defaults, 'Operations');
+
+  test('moveSection reorders', () => {
+    const layout = moveSection(base(), 0, 2);
+    expect(ids(layout)).toEqual(['notes', 'projects', OPERATIONS_SECTION_ID]);
+    expect(moveSection(layout, 5, 0)).toBe(layout);
+  });
+
+  test('moveItem within a list and across lists', () => {
+    let layout = moveItem(
+      base(),
+      { container: TOP_LINKS, index: 2 },
+      { container: TOP_LINKS, index: 0 }
+    );
+    expect(linkIds(layout)).toEqual(['journals', 'graph', 'discover']);
+
+    layout = moveItem(
+      layout,
+      { container: OPERATIONS_SECTION_ID, index: 0 },
+      { container: TOP_LINKS, index: 1 }
+    );
+    expect(linkIds(layout)).toEqual([
+      'journals',
+      'agents',
+      'graph',
+      'discover',
+    ]);
+    const operations = layout.sections[0];
+    expect(
+      operations.kind === 'custom' && operations.items.map(i => i.id)
+    ).toEqual(['automations', 'deployments', 'monitoring', 'secrets']);
+  });
+
+  test('moveItem will not put the same page twice in a section', () => {
+    let layout = addCustomSection(base(), 's1', 'Reading');
+    layout = setSectionDocs(layout, 's1', ['d1']);
+    layout = setSectionDocs(layout, OPERATIONS_SECTION_ID, ['d1']);
+    const before = layout;
+    layout = moveItem(
+      layout,
+      { container: OPERATIONS_SECTION_ID, index: 5 },
+      { container: 's1', index: 0 }
+    );
+    expect(layout).toBe(before);
+  });
+
+  test('custom sections: add, rename, pages, remove', () => {
+    let layout = addCustomSection(base(), 's1', 'Reading');
+    expect(ids(layout)).toEqual([
+      OPERATIONS_SECTION_ID,
+      'notes',
+      'projects',
+      's1',
+    ]);
+    layout = renameSection(layout, 's1', 'To read');
+    layout = setSectionDocs(layout, 's1', ['a', 'b']);
+    layout = addLink(removeItem(layout, TOP_LINKS, 0), 's1', 'graph');
+    layout = setSectionDocs(layout, 's1', ['b', 'c']);
+    const section = layout.sections[3];
+    expect(section).toEqual({
+      kind: 'custom',
+      id: 's1',
+      title: 'To read',
+      items: [
+        { type: 'doc', id: 'b' },
+        { type: 'link', id: 'graph' },
+        { type: 'doc', id: 'c' },
+      ],
+    });
+    layout = removeSection(layout, 's1');
+    expect(hiddenLinks(layout)).toEqual(['graph']);
+  });
+
+  test('addLink does not show a link twice', () => {
+    const layout = base();
+    expect(addLink(layout, 's-missing', 'secrets')).toBe(layout);
+    expect(addLink(layout, TOP_LINKS, 'agents')).toBe(layout);
+  });
+
+  test('landingIndex accounts for the dragged entry leaving its place', () => {
+    // dragging the first of three below the last: gap 3 → index 2
+    expect(landingIndex(true, 0, 3)).toBe(2);
+    // dragging the last above the first: gap 0 → index 0
+    expect(landingIndex(true, 2, 0)).toBe(0);
+    // into another list, the gap is the index
+    expect(landingIndex(false, 0, 3)).toBe(3);
+    const layout = moveSection(base(), 0, landingIndex(true, 0, 3));
+    expect(ids(layout)).toEqual(['notes', 'projects', OPERATIONS_SECTION_ID]);
+  });
+
+  test('pages can go in the top links too', () => {
+    const layout = setSectionDocs(base(), TOP_LINKS, ['d1']);
+    expect(layout.links.at(-1)).toEqual({ type: 'doc', id: 'd1' });
+  });
+
+  test('a removed panel can be added back at the end', () => {
+    let layout = removeSection(base(), 'notes');
+    expect(hiddenPanels(layout)).toContain('notes');
+    layout = addPanel(layout, 'notes');
+    expect(ids(layout)).toEqual([OPERATIONS_SECTION_ID, 'projects', 'notes']);
+    expect(addPanel(layout, 'notes')).toBe(layout);
+  });
+});

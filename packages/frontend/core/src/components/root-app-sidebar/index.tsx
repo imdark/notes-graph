@@ -24,9 +24,13 @@ import {
   AgentRunsStore,
 } from '@notesgraph/core/modules/agents';
 import {
-  AppSidebarService,
-  OPERATIONS_BUTTONS,
+  OPERATIONS_SECTION_ID,
+  shownLinks,
   type SidebarButton,
+  type SidebarItem,
+  SidebarLayoutService,
+  type SidebarPanel,
+  type SidebarSection,
 } from '@notesgraph/core/modules/app-sidebar';
 import {
   AddPageButton,
@@ -50,7 +54,7 @@ import { useI18n } from '@notesgraph/i18n';
 import { useLiveData, useService, useServices } from '@notesgraph/infra';
 import { track } from '@notesgraph/track';
 import { cssVarV2 } from '@toeverything/theme/v2';
-import type { ReactElement } from 'react';
+import type { ComponentType, ReactElement } from 'react';
 import { memo, useCallback, useEffect, useMemo } from 'react';
 
 import {
@@ -67,9 +71,10 @@ import {
 import { useDuplicateGroups } from '../../desktop/pages/workspace/duplicates/use-duplicate-groups';
 import { WorkbenchService } from '../../modules/workbench';
 import { WorkspaceNavigator } from '../workspace-selector';
+import { SidebarDocLink } from './doc-link';
 import {
   bottomContainer,
-  operationsSection,
+  pinnedSection as pinnedSectionStyle,
   quickSearchAndNewPage,
   workspaceAndUserWrapper,
   workspaceWrapper,
@@ -410,6 +415,71 @@ const AIChatButton = () => {
   );
 };
 
+const LINK_BUTTONS: Record<SidebarButton, ComponentType> = {
+  graph: GraphButton,
+  discover: DiscoverButton,
+  journals: AppSidebarJournalButton,
+  agents: AgentsButton,
+  automations: AutomationsButton,
+  deployments: DeploymentsButton,
+  monitoring: MonitoringButton,
+  secrets: SecretsButton,
+};
+
+const FavoritesPanel = () => (
+  <>
+    <NavigationPanelFavorites />
+    <NavigationPanelMigrationFavorites />
+  </>
+);
+
+const PANELS: Record<SidebarPanel, ComponentType> = {
+  notes: NavigationPanelNotes,
+  favorites: FavoritesPanel,
+  tags: NavigationPanelTags,
+  collections: NavigationPanelCollections,
+  projects: NavigationPanelProjects,
+};
+
+const SidebarItems = ({ items }: { items: SidebarItem[] }) =>
+  items.map(item => {
+    if (item.type === 'doc') {
+      return <SidebarDocLink key={`doc:${item.id}`} docId={item.id} />;
+    }
+    const Button = LINK_BUTTONS[item.id];
+    return <Button key={`link:${item.id}`} />;
+  });
+
+const SidebarSectionView = ({
+  section,
+  pinned,
+}: {
+  section: SidebarSection;
+  /** Shown in the top area, which doesn't scroll, rather than below it. */
+  pinned?: boolean;
+}) => {
+  if (section.kind === 'panel') {
+    const Panel = PANELS[section.id];
+    return <Panel />;
+  }
+  return (
+    <CollapsibleSection
+      path={
+        section.id === OPERATIONS_SECTION_ID
+          ? ['operations']
+          : ['custom-section', section.id]
+      }
+      defaultCollapsed={false}
+      title={section.title}
+      testId={`sidebar-section-${section.id}`}
+      className={pinned ? pinnedSectionStyle : undefined}
+      contentStyle={{ padding: pinned ? '6px 6px 0 6px' : '6px 8px 0 8px' }}
+    >
+      <SidebarItems items={section.items} />
+    </CollapsibleSection>
+  );
+};
+
 /**
  * This is for the whole notesgraph app sidebar.
  * This component wraps the app sidebar in `@notesgraph/component` with logic and data.
@@ -421,26 +491,18 @@ export const RootAppSidebar = memo((): ReactElement => {
   });
 
   const t = useI18n();
-  const appSidebar = useService(AppSidebarService).sidebar;
-  const showFavorites = useLiveData(appSidebar.showFavorites$);
-  const showTags = useLiveData(appSidebar.showTags$);
-  const showCollections = useLiveData(appSidebar.showCollections$);
-  const showNotes = useLiveData(appSidebar.showNotes$);
-  const showProjects = useLiveData(appSidebar.showProjects$);
-  const showOperations = useLiveData(appSidebar.showOperations$);
-  const hiddenButtons = useLiveData(appSidebar.hiddenButtons$);
+  const sidebarLayoutService = useService(SidebarLayoutService);
+  const layout = useLiveData(sidebarLayoutService.layout$);
+  const editorEnabled = useLiveData(sidebarLayoutService.editorEnabled$);
+  const agentsShown = useMemo(() => shownLinks(layout).has('agents'), [layout]);
+  // Without the layout editor, Operations keeps its old place up top, in
+  // reach however far the notes tree is scrolled.
+  const pinnedSection = editorEnabled
+    ? undefined
+    : layout.sections.find(s => s.id === OPERATIONS_SECTION_ID);
+  const scrollingSections = layout.sections.filter(s => s !== pinnedSection);
   const showSessions = useLiveData(
     useService(FeatureFlagService).flags.enable_sidebar_sessions.$
-  );
-  const shown = (button: SidebarButton) => !hiddenButtons.includes(button);
-  const operationsButtons = (
-    <>
-      {shown('agents') && <AgentsButton />}
-      {shown('automations') && <AutomationsButton />}
-      {shown('deployments') && <DeploymentsButton />}
-      {shown('monitoring') && <MonitoringButton />}
-      {shown('secrets') && <SecretsButton />}
-    </>
   );
   const workspaceDialogService = useService(WorkspaceDialogService);
   const workspace = useService(WorkspaceService).workspace;
@@ -543,10 +605,7 @@ export const RootAppSidebar = memo((): ReactElement => {
         <RunReconciler />
         <RunAdopter />
         <AllDocsButton />
-        {shown('graph') && <GraphButton />}
-        {shown('discover') && <DiscoverButton />}
-        {shown('journals') && <AppSidebarJournalButton />}
-        {!showOperations && operationsButtons}
+        <SidebarItems items={layout.links} />
         <DuplicatesButton />
         <MenuItem
           data-testid="slider-bar-workspace-setting-button"
@@ -557,28 +616,15 @@ export const RootAppSidebar = memo((): ReactElement => {
             {t['com.notesgraph.settingSidebar.title']()}
           </span>
         </MenuItem>
-        {/* Up here, not in the scrolling area below: the operations stay in
-            reach however far the notes tree is scrolled. */}
-        {showOperations && OPERATIONS_BUTTONS.some(shown) && (
-          <CollapsibleSection
-            path={['operations']}
-            title={t['com.notesgraph.rootAppSidebar.operations']()}
-            testId="sidebar-operations-section"
-            className={operationsSection}
-            contentStyle={{ padding: '6px 6px 0 6px' }}
-          >
-            {operationsButtons}
-          </CollapsibleSection>
-        )}
+        {pinnedSection ? (
+          <SidebarSectionView section={pinnedSection} pinned />
+        ) : null}
       </SidebarContainer>
       <SidebarScrollableContainer>
-        {showSessions && shown('agents') && <NavigationPanelSessions />}
-        {showNotes && <NavigationPanelNotes />}
-        {showFavorites && <NavigationPanelFavorites />}
-        {showFavorites && <NavigationPanelMigrationFavorites />}
-        {showTags && <NavigationPanelTags />}
-        {showCollections && <NavigationPanelCollections />}
-        {showProjects && <NavigationPanelProjects />}
+        {showSessions && agentsShown && <NavigationPanelSessions />}
+        {scrollingSections.map(section => (
+          <SidebarSectionView key={section.id} section={section} />
+        ))}
         <NavigationPanelVirtualViews />
         <CollapsibleSection
           path={['others']}

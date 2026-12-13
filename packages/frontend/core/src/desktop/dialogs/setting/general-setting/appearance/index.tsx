@@ -21,6 +21,7 @@ import { useCallback, useMemo } from 'react';
 
 import { useAppSettingHelper } from '../../../../../components/hooks/notesgraph/use-app-setting-helper';
 import { OpenInAppLinksMenu } from './links';
+import { SidebarLayoutEditor } from './sidebar-layout-editor';
 import { settingWrapper } from './style.css';
 import { ThemeEditorSetting } from './theme-editor-setting';
 import { ThemesGallery } from './themes-gallery';
@@ -324,6 +325,9 @@ export const AppearanceSettings = () => {
   const enableThemeEditor = useLiveData(
     featureFlagService.flags.enable_theme_editor.$
   );
+  const enableLayoutEditor = useLiveData(
+    featureFlagService.flags.enable_sidebar_layout_editor.$
+  );
   const { appSettings, updateSettings } = useAppSettingHelper();
 
   return (
@@ -453,9 +457,9 @@ export const AppearanceSettings = () => {
             }
           />
         </SettingRow>
-        <SidebarSectionsSetting />
+        {enableLayoutEditor ? null : <SidebarSectionsSetting />}
       </SettingWrapper>
-      <SidebarButtonsSetting />
+      {enableLayoutEditor ? <SidebarLayoutEditor /> : <SidebarButtonsSetting />}
 
       {BUILD_CONFIG.isElectron ? <MenubarSetting /> : null}
     </>

@@ -20,6 +20,19 @@ export type NotesGraphDNDEntity =
   | {
       type: 'custom-property';
       id: string;
+    }
+  | {
+      // a section in the sidebar layout editor, by its index in the list
+      type: 'sidebar-section';
+      id: string;
+      index: number;
+    }
+  | {
+      // a link or page in the sidebar layout editor, by list and index
+      type: 'sidebar-item';
+      id: string;
+      container: string;
+      index: number;
     };
 
 export interface NotesGraphDNDData extends DNDData {
@@ -76,6 +89,9 @@ export interface NotesGraphDNDData extends DNDData {
       | {
           at: 'doc-property:manager';
           workspaceId: string;
+        }
+      | {
+          at: 'setting:sidebar-layout';
         }
       | {
           at: 'doc-detail:header';
