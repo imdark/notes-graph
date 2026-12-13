@@ -14,15 +14,57 @@ interface DocKeywordSearchToolCall {
   type: 'tool-call';
   toolCallId: string;
   toolName: string;
-  args: { query: string };
+  args: DocSearchArgs;
 }
 
 interface DocKeywordSearchToolResult {
   type: 'tool-result';
   toolCallId: string;
   toolName: string;
-  args: { query: string };
-  result: Array<{ title: string; docId: string }> | ToolError | null;
+  args: DocSearchArgs;
+  result: DocHit[] | DocList | ToolError | null;
+}
+
+interface DocHit {
+  title: string;
+  docId: string;
+}
+
+/** What doc_list answers: every match counted, the first of them listed. */
+interface DocList {
+  total: number;
+  notes: DocHit[];
+}
+
+/** doc_keyword_search sends a query; doc_list a title filter, or neither. */
+interface DocSearchArgs {
+  query?: string;
+  title?: string;
+  untitled?: boolean;
+}
+
+/** The card's words for a call and for its result. */
+export function docSearchLabels(
+  toolName: string,
+  args: DocSearchArgs | undefined,
+  found?: { total: number; shown: number }
+) {
+  if (toolName !== 'doc_list') {
+    return {
+      call: `Searching workspace documents for "${args?.query ?? ''}"`,
+      result: `Found ${found?.total ?? 0} pages for "${args?.query ?? ''}"`,
+    };
+  }
+  const kind = args?.untitled ? 'untitled notes' : 'notes';
+  const titled = args?.title?.trim() ? ` titled "${args.title.trim()}"` : '';
+  const total = found?.total ?? 0;
+  const count =
+    total === 1 ? `1 ${kind.replace(/s$/, '')}` : `${total} ${kind}`;
+  const shown = found && found.shown < total ? `, showing ${found.shown}` : '';
+  return {
+    call: `Listing ${kind}${titled}`,
+    result: `Found ${count}${titled}${shown}`,
+  };
 }
 
 export class DocKeywordSearchResult extends WithDisposable(ShadowlessElement) {
@@ -40,7 +82,7 @@ export class DocKeywordSearchResult extends WithDisposable(ShadowlessElement) {
 
   renderToolCall() {
     return html`<tool-call-card
-      .name=${`Searching workspace documents for "${this.data.args.query}"`}
+      .name=${docSearchLabels(this.data.toolName, this.data.args).call}
       .icon=${SearchIcon()}
       .width=${this.width}
     ></tool-call-card>`;
@@ -64,9 +106,11 @@ export class DocKeywordSearchResult extends WithDisposable(ShadowlessElement) {
         .icon=${SearchIcon()}
       ></tool-call-failed>`;
     }
+    const hits = Array.isArray(result) ? result : (result.notes ?? []);
+    const total = Array.isArray(result) ? result.length : result.total;
     let results: ToolResult[] = [];
     try {
-      results = result.map(item => ({
+      results = hits.map(item => ({
         title: item.title,
         icon: PageIcon(),
         onClick: () => {
@@ -82,7 +126,10 @@ export class DocKeywordSearchResult extends WithDisposable(ShadowlessElement) {
       console.error('Failed to parse result', err);
     }
     return html`<tool-result-card
-      .name=${`Found ${result.length} pages for "${this.data.args.query}"`}
+      .name=${docSearchLabels(this.data.toolName, this.data.args, {
+        total,
+        shown: hits.length,
+      }).result}
       .icon=${SearchIcon()}
       .width=${this.width}
       .results=${results}

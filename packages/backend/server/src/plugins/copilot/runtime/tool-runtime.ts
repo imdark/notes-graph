@@ -16,6 +16,7 @@ import {
   buildDocContentGetter,
   buildDocCreateHandler,
   buildDocKeywordSearchGetter,
+  buildDocListGetter,
   buildDocOutlineGetter,
   buildDocSearchGetter,
   buildDocUpdateHandler,
@@ -28,6 +29,7 @@ import {
   createDocComposeTool,
   createDocCreateTool,
   createDocKeywordSearchTool,
+  createDocListTool,
   createDocOutlineTool,
   createDocReadSectionTool,
   createDocReadTool,
@@ -133,6 +135,15 @@ export class ToolRuntime {
           );
           tools.doc_semantic_search = createDocSemanticSearchTool(
             searchDocs.bind(null, options)
+          );
+          // listing notes by title (untitled ones too) rides on the same
+          // "search the workspace" switch: no search can find a note by the
+          // title it does not have
+          tools.doc_list = createDocListTool(
+            buildDocListGetter(this.ac, this.docReader, this.models).bind(
+              null,
+              options
+            )
           );
           break;
         }
