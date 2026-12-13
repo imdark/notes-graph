@@ -203,6 +203,36 @@ describe('reading a forecast', () => {
     expect(dayWeather(FORECAST, '2026-12-10')?.kind).toBe('clear');
   });
 
+  test('the whole day hour by hour, past hours of today included', () => {
+    const today = dayWeather(FORECAST, '2026-12-11');
+    expect(today?.dayHours).toHaveLength(24);
+    expect(today?.dayHours[0]).toMatchObject({
+      time: '2026-12-11T00:00',
+      temperature: 12,
+      kind: 'cloudy',
+      day: false,
+      precipitation: 40,
+    });
+    expect(today?.dayHours[23].time).toBe('2026-12-11T23:00');
+    // Another day: its own 24 hours, not the few shown beside it.
+    const tomorrow = dayWeather(FORECAST, '2026-12-12');
+    expect(tomorrow?.dayHours.map(hour => hour.time.slice(0, 10))).toEqual(
+      Array.from({ length: 24 }, () => '2026-12-12')
+    );
+    expect(tomorrow?.dayHours[0].kind).toBe('snow');
+    // The reader's today is the place's: its hours are the place's day.
+    expect(
+      dayWeather(FORECAST, '2026-12-10', '2026-12-10')?.dayHours[0].time
+    ).toBe('2026-12-11T00:00');
+  });
+
+  test('the hour in progress is the one now falls in', () => {
+    expect(dayWeather(FORECAST, '2026-12-11')?.nowHour).toBe(
+      '2026-12-11T14:00'
+    );
+    expect(dayWeather(FORECAST, '2026-12-12')?.nowHour).toBeNull();
+  });
+
   test('the reader’s today is the place’s today, whatever its calendar says', () => {
     // Evening of the 10th for the reader; already the 11th at the place.
     const weather = dayWeather(FORECAST, '2026-12-10', '2026-12-10');

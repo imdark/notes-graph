@@ -51,6 +51,10 @@ export interface DayWeather {
   now: { temperature: number; feelsLike: number | null; wind: number } | null;
   /** Today: the coming hours. Another day: a few through its daytime. */
   hours: WeatherHour[];
+  /** Every hour of the day, midnight to midnight, past ones too. */
+  dayHours: WeatherHour[];
+  /** Today: the hour now falls in, `YYYY-MM-DDTHH:00`. Another day: null. */
+  nowHour: string | null;
 }
 
 /** Days kept on each side of today; a journal further off shows no weather. */
@@ -271,16 +275,13 @@ export function dayWeather(
       },
     ];
   });
+  const dayHours = hoursOfDay.filter(hour => hour.time.slice(0, 10) === date);
   const hours = today
     ? hoursOfDay
         // The hour in progress is "now" already; show what comes after it.
         .filter(hour => hour.time > placeNow)
         .slice(0, HOURS_SHOWN)
-    : hoursOfDay.filter(
-        hour =>
-          hour.time.slice(0, 10) === date &&
-          DAY_HOURS.has(Number(hour.time.slice(11, 13)))
-      );
+    : dayHours.filter(hour => DAY_HOURS.has(Number(hour.time.slice(11, 13))));
 
   const hasNow = today && current?.temperature_2m != null;
   return {
@@ -304,6 +305,8 @@ export function dayWeather(
         }
       : null,
     hours,
+    dayHours,
+    nowHour: today ? `${placeNow.slice(0, 13)}:00` : null,
   };
 }
 
