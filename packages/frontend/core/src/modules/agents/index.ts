@@ -475,6 +475,10 @@ export {
   COMPILE_SOURCE_TEMPLATE,
   DEAL_MONITOR_TEMPLATE,
 } from './services/agent-templates';
+export {
+  AiSessionConnection,
+  type AiSessionViewState,
+} from './services/ai-session-view';
 export { type AiSessionInfo, AiSessionsService } from './services/ai-sessions';
 export {
   COMPILE_AGENT_NAME,
