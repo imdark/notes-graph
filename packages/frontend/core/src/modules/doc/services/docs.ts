@@ -18,7 +18,10 @@ import { DocScope } from '../scopes/doc';
 import type { DocPropertiesStore } from '../stores/doc-properties';
 import type { DocsStore } from '../stores/docs';
 import type { DocCreateOptions } from '../types';
-import { scaffoldJournalSections } from '../utils/journal-sections';
+import {
+  journalInboxParentId,
+  scaffoldJournalSections,
+} from '../utils/journal-sections';
 import { DocService } from './doc';
 import { getDuplicatedDocTitle } from './duplicate-title';
 
@@ -193,7 +196,16 @@ export class DocsService extends Service {
     return docRecord;
   }
 
-  async addLinkedDoc(targetDocId: string, linkedDocId: string) {
+  /**
+   * Add a line linking `linkedDocId` to the target doc: at the end of the
+   * page, or with `journalInbox` under the day's Inbox heading (see
+   * journalInboxParentId).
+   */
+  async addLinkedDoc(
+    targetDocId: string,
+    linkedDocId: string,
+    options: { journalInbox?: boolean } = {}
+  ) {
     const { doc, release } = this.open(targetDocId);
     const disposePriorityLoad = doc.addPriorityLoad(10);
     await doc.waitForSyncReady();
@@ -210,12 +222,15 @@ export class DocsService extends Service {
       },
     ] as DeltaInsert<NotesGraphTextAttributes>[]);
     const [frame] = doc.blockSuiteDoc.getBlocksByFlavour('notesgraph:note');
-    frame &&
+    if (frame) {
       doc.blockSuiteDoc.addBlock(
         'notesgraph:paragraph' as never, // TODO(eyhn): fix type
         { text },
-        frame.id
+        options.journalInbox
+          ? journalInboxParentId(doc.blockSuiteDoc, frame.id)
+          : frame.id
       );
+    }
     release();
   }
 

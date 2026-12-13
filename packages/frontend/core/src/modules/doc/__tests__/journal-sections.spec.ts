@@ -3,7 +3,10 @@ import { TestWorkspace } from '@blocksuite/notesgraph/store/test';
 import { getStoreManager } from '@notesgraph/core/blocksuite/manager/store';
 import { beforeEach, describe, expect, test } from 'vitest';
 
-import { scaffoldJournalSections } from '../utils/journal-sections';
+import {
+  journalInboxParentId,
+  scaffoldJournalSections,
+} from '../utils/journal-sections';
 
 const extensions = getStoreManager().config.init().value.get('store');
 const PROJECTS = [
@@ -107,5 +110,29 @@ describe('scaffoldJournalSections', () => {
     const once = outline();
     scaffoldJournalSections(store, noteId, PROJECTS);
     expect(outline()).toEqual(once);
+  });
+});
+
+describe('journalInboxParentId', () => {
+  const addLine = (text: string) =>
+    store.addBlock(
+      'notesgraph:paragraph',
+      { text: new Text(text) },
+      journalInboxParentId(store, noteId)
+    );
+
+  test('a captured line goes under Inbox, after its lines', () => {
+    scaffoldJournalSections(store, noteId, PROJECTS);
+    addLine('Captured note');
+    expect(outline().slice(-2)).toEqual([
+      'Inbox\n  - \n  - Captured note',
+      '[todos: no project]',
+    ]);
+  });
+
+  test('a day with no Inbox takes it at the end of the page', () => {
+    heading('Work');
+    addLine('Captured note');
+    expect(outline()).toEqual(['Work', 'Captured note']);
   });
 });

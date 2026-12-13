@@ -97,7 +97,7 @@ export class JournalService extends Service {
     else if (
       this.templateDocService.setting.enableJournalProjectSections$.value
     ) {
-      this.applyProjectSections(docRecord.id).catch(console.error);
+      this.applyProjectSections(docRecord.id);
     }
     this.setJournalDate(docRecord.id, title);
     return docRecord;
@@ -110,7 +110,21 @@ export class JournalService extends Service {
    * on mobile (where the Projects sidebar that would warm it isn't mounted)
    * silently produced an empty list and skipped the per-project headers.
    */
-  private async applyProjectSections(docId: string) {
+  private applyProjectSections(docId: string) {
+    const done = this.scaffoldProjectSections(docId)
+      .catch(console.error)
+      .finally(() => {
+        if (this.pendingSections.get(docId) === done) {
+          this.pendingSections.delete(docId);
+        }
+      });
+    this.pendingSections.set(docId, done);
+  }
+
+  /** Journals whose sections are still being added, by doc id. */
+  private readonly pendingSections = new Map<string, Promise<void>>();
+
+  private async scaffoldProjectSections(docId: string) {
     const projects = this.projectsService.projects;
     // Kick a load for cloud workspaces (local ones use a live watch already).
     projects.revalidate().catch(() => {});
@@ -127,13 +141,19 @@ export class JournalService extends Service {
   }
 
   /**
-   * Link a freshly captured note from the journal of today, creating that
-   * journal if the day has none yet. Never links a journal to itself.
+   * Link a freshly captured note from the journal of today, under its Inbox,
+   * creating that journal if the day has none yet. A new day's sections are
+   * added asynchronously (they wait for the project list), so the link waits
+   * for them: added first, it would sit above them. Never links a journal to
+   * itself.
    */
   async addToTodayJournal(docId: string) {
     const journal = this.ensureJournalByDate(new Date());
     if (journal.id === docId) return;
-    await this.docsService.addLinkedDoc(journal.id, docId);
+    await this.pendingSections.get(journal.id);
+    await this.docsService.addLinkedDoc(journal.id, docId, {
+      journalInbox: true,
+    });
   }
 
   ensureJournalByDate(maybeDate: MaybeDate) {
@@ -159,7 +179,7 @@ export class JournalService extends Service {
     if (!page || this.journalDate$(page.id).value) return null;
     this.setJournalDate(page.id, title);
     if (this.usesProjectSections()) {
-      this.applyProjectSections(page.id).catch(console.error);
+      this.applyProjectSections(page.id);
     }
     return page;
   }

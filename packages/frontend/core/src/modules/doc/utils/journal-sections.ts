@@ -9,6 +9,25 @@ type Scope = { projectId?: string; noProject?: boolean };
 
 const nameKey = (name: string) => name.toLowerCase().replace(/[\s_-]+/g, '');
 
+const findHeading = (note: BlockModel, name: string) =>
+  note.children.find(
+    child =>
+      child.flavour === 'notesgraph:paragraph' &&
+      (child.props as { type?: string }).type === 'h2' &&
+      nameKey(child.text?.toString() ?? '') === nameKey(name)
+  );
+
+/**
+ * Where a line filed into a journal day without a project goes (a captured
+ * note's link): nested under the "Inbox" heading, after its lines. A day
+ * with no Inbox (one made from a template) takes it at the end of the page.
+ */
+export function journalInboxParentId(store: Store, noteId: string) {
+  const note = store.getModelById(noteId);
+  if (!note) return noteId;
+  return findHeading(note, 'Inbox')?.id ?? noteId;
+}
+
 /**
  * Give a journal day one section per project, then "Inbox": an `H2` heading
  * (the project name) with an empty to-do under it, followed by that
@@ -40,13 +59,7 @@ export function scaffoldJournalSections(
   const note = store.getModelById(noteId);
   if (!note) return;
 
-  const headingFor = (name: string) =>
-    note.children.find(
-      child =>
-        child.flavour === 'notesgraph:paragraph' &&
-        (child.props as { type?: string }).type === 'h2' &&
-        nameKey(child.text?.toString() ?? '') === nameKey(name)
-    );
+  const headingFor = (name: string) => findHeading(note, name);
   const hasTaskList = (scope: Scope) =>
     store.getBlocksByFlavour('notesgraph:database').some(block => {
       const props = block.model.props as {
