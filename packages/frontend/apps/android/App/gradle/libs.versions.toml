@@ -26,6 +26,8 @@ hilt                       = "2.56.2"
 hilt-ext                   = "1.2.0"
 jna                        = "5.17.0"
 junit                      = "4.13.2"
+# The real org.json for unit tests: the one in android.jar is stubs that throw.
+json                       = "20240303"
 kotlin                     = "2.1.20"
 kotlinx-coroutines         = "1.10.2"
 kotlinx-datetime           = "0.6.2"
@@ -87,6 +89,7 @@ hilt-ext-compiler                        = { module = "androidx.hilt:hilt-compil
 hilt-ext-work                            = { module = "androidx.hilt:hilt-work", version.ref = "hilt-ext" }
 jna                                      = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 junit                                    = { module = "junit:junit", version.ref = "junit" }
+json                                     = { module = "org.json:json", version.ref = "json" }
 kotlinx-coroutines-android               = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinx-coroutines" }
 kotlinx-datetime                         = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinx-datetime" }
 kotlinx-serialization-json               = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization-json" }
