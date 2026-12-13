@@ -1,4 +1,6 @@
+import { Text } from '@blocksuite/store';
 import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 
 import {
   type GoalTaggableText,
@@ -112,5 +114,51 @@ describe('toggleGoalTag', () => {
     toggleGoalTag(text);
     toggleGoalTag(text);
     expect(text.toString()).toBe('Write a book');
+  });
+});
+
+describe('toggleGoalTag on a real text', () => {
+  const textOf = (ops: Op[]) => {
+    const yText = new Y.Doc().getText('t');
+    yText.applyDelta(ops);
+    return new Text(yText);
+  };
+
+  // Yjs gives text inserted without attributes the formatting on its left,
+  // so a space after a chip became part of the chip and never showed.
+  for (const [what, chip] of [
+    ['tag', { insert: '#home', attributes: { orgTag: 'home' } }],
+    ['mention', { insert: '@claude', attributes: { orgMention: 'claude' } }],
+    ['link', { insert: 'door', attributes: { link: 'https://x.test' } }],
+  ] as const) {
+    it(`puts a plain space between a ${what} and the tag`, () => {
+      const text = textOf([{ insert: 'Fix the ' }, chip]);
+      toggleGoalTag(text);
+      expect(text.toString()).toBe(`Fix the ${chip.insert} #goal`);
+      expect(text.toDelta()).toEqual([
+        { insert: 'Fix the ' },
+        chip,
+        { insert: ' ' },
+        { insert: '#goal', attributes: { orgTag: 'goal' } },
+      ]);
+    });
+  }
+
+  it('keeps both spaces plain when a badge follows the chip', () => {
+    const claim = { insert: '@claude', attributes: { orgMention: 'claude' } };
+    const started = {
+      insert: 'S',
+      attributes: { orgTimestamp: 'STARTED: [2026-12-12]' },
+    };
+    const text = textOf([{ insert: 'Fix ' }, claim, started]);
+    toggleGoalTag(text);
+    expect(text.toDelta()).toEqual([
+      { insert: 'Fix ' },
+      claim,
+      { insert: ' ' },
+      { insert: '#goal', attributes: { orgTag: 'goal' } },
+      { insert: ' ' },
+      started,
+    ]);
   });
 });
