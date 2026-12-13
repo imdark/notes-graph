@@ -26,6 +26,8 @@ import {
 import { WorkspaceBlobStorage } from '../../core/storage';
 import { Models } from '../../models';
 import {
+  DECISION_KIND,
+  HANDOFF_KIND,
   JOB_TERMINAL,
   type JobKind,
   leaseLapseMarker,
@@ -43,9 +45,11 @@ import {
   WEB_READING_MODELS,
 } from './agent-profiles';
 import { AgentRules, withAgentRules } from './agent-rules';
+import { type CatchUp, catchUpText, jobCatchUp } from './catch-up';
 import { JobGates } from './job-gates';
 import { routeModel } from './model-router';
 import { AgentPushService } from './push';
+import { quietLimits, type RunKind } from './run-progress';
 import { isSessionLimit, sessionLimitRunAfter } from './session-limit';
 import { SkillNoteService } from './skill-notes';
 import { JobTaskClaims } from './task-claims';
@@ -166,6 +170,8 @@ export interface JobDto {
   questions?: QuestionDto[];
   /** What the person sent the run while it worked. Single-job reads only. */
   steers?: SteerDto[];
+  /** The run's decision log, oldest first. Single-job reads only. */
+  decisions?: RunDecisionDto[];
   /** Files the run sent back (previews, renders). Single-job reads only. */
   artifacts?: ArtifactDto[];
   /**
@@ -274,6 +280,57 @@ export function toSteerDto(steer: RegistryJobQuestion): SteerDto {
   };
 }
 
+/** Where a run's question goes, as a QuestionRouter decides. */
+export type RoutedQuestion =
+  | { to: 'user' }
+  | { refuse: string }
+  /** Answered by another run: `by` names who, for the log. */
+  | { handOff: string };
+
+/**
+ * Something that decides where some runs' questions go: the plan conductor,
+ * for its steps (a role says whom it may ask). The registry can't depend on
+ * plans, so the conductor registers itself (routeQuestionsWith).
+ */
+export interface QuestionRouter {
+  /** Where a question from this job goes; null when it is not this router's job. */
+  route(job: RegistryJob, to: string | null): Promise<RoutedQuestion | null>;
+  /** Start the run that answers a handed-off question. */
+  handOff(
+    job: RegistryJob,
+    question: RegistryJobQuestion,
+    to: string | null
+  ): Promise<void>;
+}
+
+/** A row of the run's decision log (see DECISION_KIND). */
+export interface RunDecisionDto {
+  id: string;
+  decision: string;
+  why: string;
+  evidence: string | null;
+  result: string | null;
+  at: number;
+}
+
+export function toRunDecisionDto(row: RegistryJobQuestion): RunDecisionDto {
+  let detail: Record<string, unknown> = {};
+  try {
+    detail = JSON.parse(row.detail ?? '{}') ?? {};
+  } catch {
+    // A row is only written by logDecision; a bad one still shows its text.
+  }
+  const text = (value: unknown) => (typeof value === 'string' ? value : null);
+  return {
+    id: row.id,
+    decision: row.text,
+    why: text(detail.why) ?? '',
+    evidence: text(detail.evidence),
+    result: text(detail.result),
+    at: row.createdAt.getTime() / 1000,
+  };
+}
+
 export interface JobDtoOptions {
   /** Include the transcript, starting at this absolute offset (0 = all kept). */
   logFrom?: number;
@@ -331,16 +388,19 @@ export function toJobDto(
     ...(options.logFrom === undefined
       ? {}
       : { ...sliceLog(job, options.logFrom), changes: job.changes ?? null }),
-    // Steers share the questions table but are no question: anything reading
-    // `questions` for what the run waits on must not see them.
+    // Steers and decisions share the questions table but are no question:
+    // anything reading `questions` for what the run waits on must not see them.
     ...(options.questions
       ? {
           questions: options.questions
-            .filter(q => q.kind !== STEER_KIND)
+            .filter(q => q.kind !== STEER_KIND && q.kind !== DECISION_KIND)
             .map(toQuestionDto),
           steers: options.questions
             .filter(q => q.kind === STEER_KIND)
             .map(toSteerDto),
+          decisions: options.questions
+            .filter(q => q.kind === DECISION_KIND)
+            .map(toRunDecisionDto),
         }
       : {}),
     rating:
@@ -469,13 +529,19 @@ const MAX_OPTIONS = 10;
 const MAX_OPTION = 500;
 /** Most of a rating's note kept: a sentence or two on what went wrong. */
 const MAX_RATING_NOTE = 2000;
+/** Most of each field of a decision-log row kept: one row is a few lines. */
+const MAX_DECISION_FIELD = 2000;
+/** Most runs one catch-up reads besides its own: each comes with its log. */
+const MAX_CATCH_UP_RUNS = 20;
 
-// The run's own tools only talk back to NotesGraph: naming the run or asking
-// the person something. A runner that still puts them to the user (one
-// started before they were pre-approved) gets them allowed here instead.
+// The run's own tools only talk back to NotesGraph: naming the run, asking
+// the person something, logging a decision. A runner that still puts them to
+// the user (one started before they were pre-approved) gets them allowed here
+// instead.
 const ALWAYS_ALLOWED_PERMISSIONS = new Set([
   'Allow mcp__run__set_title?',
   'Allow mcp__run__ask_user?',
+  'Allow mcp__run__log_decision?',
 ]);
 
 /**
@@ -712,6 +778,13 @@ export class RegistryJobService {
     @Optional() private readonly config?: Config
   ) {}
 
+  private router?: QuestionRouter;
+
+  /** Let `router` decide where its runs' questions go (see QuestionRouter). */
+  routeQuestionsWith(router: QuestionRouter) {
+    this.router = router;
+  }
+
   /** Where a run's files go; absent only in tests built without storage. */
   private get blobs(): WorkspaceBlobStorage {
     if (!this.blobStorage) {
@@ -766,6 +839,16 @@ export class RegistryJobService {
         parentJobId?: string | null;
         work?: Prisma.InputJsonValue | null;
       };
+      /**
+       * The run that asked for this one with start_agent_run. Kept only when
+       * it is a run of this workspace: it is what a catch-up lists under it.
+       */
+      parentJobId?: string | null;
+      /**
+       * The question this run answers (a plan hand-off): its final message
+       * is the answer. Kept in the job's payload; only the conductor says so.
+       */
+      answers?: { jobId: string; questionId: string };
     } = {}
   ): Promise<JobDto> {
     const device = await this.models.registryDevice.get(workspaceId, deviceKey);
@@ -814,6 +897,9 @@ export class RegistryJobService {
       body.continues
     );
     const continues = followed?.id ?? null;
+    const parent = origin.parentJobId
+      ? await this.models.registryJob.get(workspaceId, origin.parentJobId)
+      : null;
     // A gate (an automation's prestart hook) may need to see the job before
     // any runner can take it.
     const held =
@@ -845,8 +931,9 @@ export class RegistryJobService {
       startedByAutomation: origin.automationId ?? null,
       planRunId: origin.plan?.runId ?? null,
       planStepId: origin.plan?.stepId ?? null,
-      parentJobId: origin.plan?.parentJobId ?? null,
+      parentJobId: origin.plan?.parentJobId ?? parent?.id ?? null,
       work: origin.plan?.work ?? null,
+      ...(origin.answers ? { payload: { answers: origin.answers } } : {}),
     });
     // Full access is "Allow all" from the start. So is a follow-up of a run
     // that was given Allow all, when the same person asks for it: it builds
@@ -1006,6 +1093,42 @@ export class RegistryJobService {
         ? undefined
         : await this.models.registryJob.listArtifacts(id);
     return toJobDto(job, { logFrom, questions, artifacts });
+  }
+
+  /**
+   * How long each kind of run may go here with no side effects, from the
+   * workspace's past runs (run-progress.ts).
+   */
+  async quietLimits(workspaceId: string): Promise<Record<RunKind, number>> {
+    return quietLimits(
+      await this.models.registryJob.recentRunLengths(workspaceId)
+    );
+  }
+
+  /**
+   * A run and the runs it started, as a catch-up (catch-up.ts): what waits
+   * on the person, each thread's tag, one next move. Null for no such run.
+   */
+  async catchUp(
+    workspaceId: string,
+    jobId: string
+  ): Promise<{ catchUp: CatchUp; text: string } | null> {
+    // Whole logs: a thread's tag comes from its side effects.
+    const job = await this.get(workspaceId, jobId, 0);
+    if (!job) return null;
+    const rows = await this.models.registryJob.list(workspaceId, {
+      parentJobId: jobId,
+      limit: MAX_CATCH_UP_RUNS,
+    });
+    const started: JobDto[] = [];
+    for (const row of rows.reverse()) {
+      const child = await this.get(workspaceId, row.id, 0);
+      if (child) started.push(child);
+    }
+    const catchUp = jobCatchUp(job, started, {
+      quietLimits: await this.quietLimits(workspaceId),
+    });
+    return { catchUp, text: catchUpText(catchUp) };
   }
 
   /**
@@ -1719,14 +1842,26 @@ export class RegistryJobService {
     const attachments = requested.length
       ? await this.models.registryJob.ownArtifactKeys(jobId, requested)
       : [];
+    // A plan step's question goes where its role's `asks` says: to the
+    // person, to a run of another role (a hand-off), or nowhere.
+    const to =
+      body.to === undefined || body.to === null
+        ? null
+        : String(body.to).trim() || null;
+    const router = this.router;
+    const routed =
+      kind === 'question' && router ? await router.route(job, to) : null;
+    const handOff = routed && 'handOff' in routed ? routed.handOff : null;
+    const why =
+      refused ?? (routed && 'refuse' in routed ? routed.refuse : undefined);
     const question = await this.models.registryJob.ask(jobId, {
-      kind,
+      kind: handOff ? HANDOFF_KIND : kind,
       text: text.slice(0, MAX_QUESTION),
       detail,
       options: kind === 'question' ? parseOptions(body.options) : [],
       attachments,
       ...(allowAll ? { allowedBy: job.createdBy } : {}),
-      ...(refused ? { refused } : {}),
+      ...(why ? { refused: why } : {}),
     });
     this.logger.log(
       `job ${jobId} asked a ${kind}` +
@@ -1736,9 +1871,30 @@ export class RegistryJobService {
             ? ' (allowed: allow all)'
             : refused
               ? ' (refused: read only)'
-              : '')
+              : why
+                ? ' (refused: not whom its role may ask)'
+                : handOff
+                  ? ` (handed to ${handOff})`
+                  : '')
     );
-    if (!allowAll && !refused) {
+    if (handOff && router) {
+      try {
+        await router.handOff(job, question, to);
+      } catch (err) {
+        // The run must not wait on a hand-off that never started.
+        const answered = await this.models.registryJob.answer(
+          jobId,
+          question.id,
+          {
+            answer: `Couldn't hand the question to ${handOff} (${err instanceof Error ? err.message : err}). Decide, and say what you assumed in your document.`,
+          },
+          'server'
+        );
+        return toQuestionDto(answered ?? question);
+      }
+      return toQuestionDto(question);
+    }
+    if (!allowAll && !why) {
       this.notify(push => push.questionAsked(job, question));
     }
     return toQuestionDto(question);
@@ -1783,7 +1939,12 @@ export class RegistryJobService {
       questionId
     );
     // A steer is taken by the runner; answering one would mark it delivered.
-    if (!question || question.kind === STEER_KIND) {
+    // A decision is a row of the run's own log, not something it asked.
+    if (
+      !question ||
+      question.kind === STEER_KIND ||
+      question.kind === DECISION_KIND
+    ) {
       throw new NotFound(`No question '${questionId}' on job '${jobId}'`);
     }
     if (question.answeredAt) {
@@ -1870,6 +2031,37 @@ export class RegistryJobService {
     const steer = await this.models.registryJob.steer(jobId, text);
     this.logger.log(`job ${jobId}: message queued`);
     return toSteerDto(steer);
+  }
+
+  /**
+   * A running job adds a row to its decision log: what it decided and why,
+   * with the evidence and what came of it when it has them. The log only
+   * grows; a row that turns out wrong is corrected by a later one.
+   */
+  async logDecision(
+    workspaceId: string,
+    jobId: string,
+    body: Record<string, unknown>
+  ): Promise<RunDecisionDto> {
+    const job = await this.runningJob(workspaceId, jobId);
+    if (job.status !== 'running') {
+      throw new BadRequest(`Job '${jobId}' is ${job.status}, not running`);
+    }
+    const field = (name: string) => {
+      const value = String(body[name] ?? '').trim();
+      return value ? value.slice(0, MAX_DECISION_FIELD) : null;
+    };
+    const decision = field('decision');
+    if (!decision) throw new BadRequest('decision is required');
+    const why = field('why');
+    if (!why) throw new BadRequest('why is required');
+    const row = await this.models.registryJob.addDecision(jobId, {
+      decision,
+      why,
+      evidence: field('evidence'),
+      result: field('result'),
+    });
+    return toRunDecisionDto(row);
   }
 
   /**

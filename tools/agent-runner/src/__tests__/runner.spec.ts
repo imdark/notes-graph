@@ -18,6 +18,7 @@ import { runJob, turnLimit } from '../run-job';
 import {
   ask,
   JobCancelled,
+  logDecision,
   permissionPrompt,
   steerHooks,
   steerNote,
@@ -335,6 +336,15 @@ describe('asking the person', () => {
     expect((await answer).answer).toBe('My son, 7');
   });
 
+  test('in a plan, a question names the role it is for', async () => {
+    const ctx = { api: api(), workspaceId: 'ws-1', jobId: 'j1', pollMs: 5 };
+    const answer = ask(ctx, 'question', 'REST or GraphQL?', { to: 'planner' });
+    await until(() => ng.questions.length === 1);
+    expect(ng.questions[0]).toMatchObject({ to: 'planner' });
+    ng.answer(0, { answer: 'REST' });
+    expect((await answer).answer).toBe('REST');
+  });
+
   test('a stopped run ends the wait', async () => {
     const ctx = { api: api(), workspaceId: 'ws-1', jobId: 'j1', pollMs: 5 };
     const answer = ask(ctx, 'question', 'Who?');
@@ -374,6 +384,40 @@ describe('asking the person', () => {
       behavior: 'allow',
       updatedInput: { command: 'ls' },
     });
+  });
+});
+
+describe('the decision log', () => {
+  const ctx = () => ({ api: api(), workspaceId: 'ws-1', jobId: 'j1' });
+
+  test('a row goes to the run, trimmed and numbered', async () => {
+    const reply = await logDecision(
+      ctx(),
+      {
+        decision: '  Use the 2024 price list ',
+        why: 'The 2025 one is a draft',
+        evidence: '',
+      },
+      2
+    );
+    expect(reply).toEqual({
+      content: [{ type: 'text', text: 'Logged as decision 3.' }],
+      isError: false,
+    });
+    expect(ng.decisions).toEqual([
+      { decision: 'Use the 2024 price list', why: 'The 2025 one is a draft' },
+    ]);
+  });
+
+  test('a row needs what and why; a refused row lets the run carry on', async () => {
+    expect(
+      (await logDecision(ctx(), { decision: 'x', why: ' ' }, 0)).isError
+    ).toBe(true);
+    ng.status = 'done';
+    const refused = await logDecision(ctx(), { decision: 'x', why: 'y' }, 0);
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toMatch(/carry on/);
+    expect(ng.decisions).toEqual([]);
   });
 });
 

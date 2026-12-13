@@ -23,6 +23,8 @@ export class FakeNotesGraph {
   reports: Array<{ jobId: string; fields: Record<string, any> }> = [];
   questions: StoredQuestion[] = [];
   titles: string[] = [];
+  /** Rows of the run's decision log, as sent. */
+  decisions: Record<string, unknown>[] = [];
   /** Instructions sent to the run and not yet taken. */
   steers: Array<{ id: string; text: string; createdAt: number }> = [];
   devices: Record<string, any>[] = [];
@@ -90,6 +92,15 @@ export class FakeNotesGraph {
         if ((m = path.match(/\/jobs\/([^/]+)\/title$/))) {
           this.titles.push(data.title);
           return reply({ job: { id: m[1], title: data.title } });
+        }
+        if (req.method === 'POST' && path.endsWith('/decisions')) {
+          if (this.status !== 'running') {
+            return reply({ message: `Job is ${this.status}` }, 400);
+          }
+          this.decisions.push(data);
+          return reply({
+            decision: { id: `d${this.decisions.length}`, ...data },
+          });
         }
         if (req.method === 'POST' && path.endsWith('/steer/take')) {
           return reply({

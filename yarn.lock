@@ -10280,6 +10280,7 @@ __metadata:
     tsx: "npm:^4.21.0"
     typanion: "npm:^3.14.0"
     typescript: "npm:^5.9.3"
+    vitest: "npm:^4.1.8"
   bin:
     notesgraph: ./bin/cli.js
     r: ./bin/runner.js

@@ -1,13 +1,16 @@
 import test from 'ava';
 
 import {
+  type AgentStep,
   ancestors,
+  answerInstructions,
   dependents,
   missingSections,
   outsideLane,
   parsePlan,
   PlanError,
   planSourceOf,
+  questionRoute,
   readVerdict,
   readySteps,
   stepContext,
@@ -77,6 +80,7 @@ test('a plan is read with its defaults', t => {
     writes: [],
     changesNothing: false,
     deviceFrom: null,
+    asks: ['user'],
   });
   t.deepEqual(plan.lanes, {});
   t.like(plan.roles.builder, {
@@ -320,6 +324,104 @@ steps:
       parsePlan(plan('  r:\n    instructions: x', 'lanes:\n  api: [/etc/**]')),
     { message: /path inside the repo/ }
   );
+});
+
+test('lanes: each lane has one owner, so a "Fix:" goes to one role', t => {
+  const plan = `
+name: P
+lanes:
+  api: [src/api/**]
+  web: [src/web/**]
+roles:
+  back:
+    access: write
+    writes: [api]
+    instructions: x
+  front:
+    access: write
+    writes: [web, api]
+    instructions: x
+steps:
+  - id: a
+    role: back
+`;
+  t.regex(
+    bad(plan),
+    /Roles back and front both write the lane api: a lane has one owning role/
+  );
+});
+
+const ASKS_PLAN = (asks: string) => `
+name: P
+roles:
+  planner:
+    instructions: Plan it.
+  builder:
+    access: write
+    instructions: Build it.
+${asks}
+  reviewer:
+    instructions: Review it.
+steps:
+  - id: spec
+    role: planner
+  - id: build
+    role: builder
+  - id: review
+    role: reviewer
+`;
+
+test('asks: a role says who it may ask; the user unless it says', t => {
+  const plan = parsePlan(ASKS_PLAN('    asks: [planner, user]'));
+  t.deepEqual(plan.roles.builder.asks, ['planner', 'user']);
+  t.deepEqual(plan.roles.planner.asks, ['user']);
+  t.deepEqual(parsePlan(ASKS_PLAN('    asks: none')).roles.builder.asks, []);
+  t.regex(
+    bad(ASKS_PLAN('    asks: [designer]')),
+    /Role builder asks designer, which is neither a role of the plan nor the user/
+  );
+  t.regex(bad(ASKS_PLAN('    asks: [builder]')), /Role builder asks itself/);
+});
+
+test("a question goes to a listed role's step, to the user, or nowhere", t => {
+  const plan = parsePlan(ASKS_PLAN('    asks: [planner]'));
+  t.deepEqual(questionRoute(plan, 'build', 'planner'), {
+    to: 'role',
+    role: 'planner',
+    step: 'spec',
+  });
+  t.deepEqual(questionRoute(plan, 'spec', undefined), { to: 'user' });
+  t.deepEqual(questionRoute(plan, 'build', 'user'), {
+    refuse:
+      'Your role (builder) may not ask the user. You may ask: planner. Pass that as `to`, or decide and say what you assumed in your document.',
+  });
+  t.deepEqual(questionRoute(plan, 'build', 'reviewer'), {
+    refuse:
+      'Your role (builder) may not ask reviewer. You may ask: planner. Pass that as `to`, or decide and say what you assumed in your document.',
+  });
+  const silent = parsePlan(ASKS_PLAN('    asks: none'));
+  t.regex(
+    (questionRoute(silent, 'build', 'user') as { refuse: string }).refuse,
+    /may ask no one: decide/
+  );
+});
+
+test('a step is told whom it may ask, and a hand-off run what it answers', t => {
+  const plan = parsePlan(ASKS_PLAN('    asks: [planner, user]'));
+  const build = plan.steps[1] as AgentStep;
+  t.regex(
+    stepInstructions(plan, build),
+    /You may ask: planner \(pass to: "planner" to mcp__run__ask_user\), the person who started the run \(to: "user"\)\. A question to anyone else is refused\./
+  );
+  const handOff = answerInstructions(plan, 'planner', 'build', {
+    text: 'REST or GraphQL?',
+    options: ['REST', 'GraphQL'],
+  });
+  t.regex(
+    handOff,
+    /You are the planner in the plan "P"\. The builder, working step build, asks you:\n\nREST or GraphQL\?\nOptions: REST \/ GraphQL/
+  );
+  t.regex(handOff, /Your final message is the answer/);
 });
 
 test('outsideLane: ** spans folders, * stays in one', t => {
