@@ -22,6 +22,11 @@ import {
   journalInboxParentId,
   scaffoldJournalSections,
 } from '../utils/journal-sections';
+import {
+  sharedContentTitle,
+  sharedTextSegments,
+  writeSharedContent,
+} from '../utils/shared-content';
 import { DocService } from './doc';
 import { getDuplicatedDocTitle } from './duplicate-title';
 
@@ -236,54 +241,22 @@ export class DocsService extends Service {
 
   /**
    * Create a note from content shared into the app via the OS share sheet
-   * ("Share to NotesGraph"). A URL becomes a bookmark card; any other text
-   * becomes a paragraph. `sharedTitle` (EXTRA_SUBJECT on Android — the
-   * article title when sharing from Google Feed/Chrome, where EXTRA_TEXT is
-   * only the URL) wins over the derived title. Returns the new doc id so the
-   * caller can open it.
+   * ("Share to NotesGraph"). A URL becomes a bookmark card, any other text a
+   * paragraph, and each shared image an image block under the text.
+   * `sharedTitle` (EXTRA_SUBJECT on Android — the article title when sharing
+   * from Google Feed/Chrome, where EXTRA_TEXT is only the URL) wins over the
+   * derived title. Returns the new doc id so the caller can open it.
    */
   async createDocFromSharedText(
     rawText: string,
-    sharedTitle?: string
+    sharedTitle?: string,
+    images: Blob[] = []
   ): Promise<string> {
-    const text = rawText.trim();
-    const URL_RE = /https?:\/\/[^\s<>"']+/gi;
-
-    // Split into segments: web links become bookmark cards, everything else
-    // stays as paragraphs. Shares from browsers/apps are usually
-    // "some text\nhttps://..." — the link is the payload, so card it.
-    const segments: Array<{ type: 'text' | 'url'; value: string }> = [];
-    for (const line of text.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      let last = 0;
-      for (const match of trimmed.matchAll(URL_RE)) {
-        const before = trimmed.slice(last, match.index).trim();
-        if (before) segments.push({ type: 'text', value: before });
-        segments.push({ type: 'url', value: match[0] });
-        last = (match.index ?? 0) + match[0].length;
-      }
-      const rest = trimmed.slice(last).trim();
-      if (rest) segments.push({ type: 'text', value: rest });
+    const segments = sharedTextSegments(rawText);
+    if (segments.length === 0 && images.length === 0) {
+      segments.push({ type: 'text', value: rawText.trim() });
     }
-    if (segments.length === 0) {
-      segments.push({ type: 'text', value: text });
-    }
-
-    const firstText = segments.find(s => s.type === 'text')?.value;
-    const firstUrl = segments.find(s => s.type === 'url')?.value;
-    let title = (firstText ?? text).slice(0, 80) || 'Shared note';
-    if (!firstText && firstUrl) {
-      try {
-        title = new URL(firstUrl).hostname || firstUrl;
-      } catch {
-        title = firstUrl;
-      }
-    }
-    const explicitTitle = sharedTitle?.trim();
-    if (explicitTitle) {
-      title = explicitTitle.slice(0, 200);
-    }
+    const title = sharedContentTitle(segments, images.length, sharedTitle);
 
     const record = this.createDoc({ title });
     const { doc, release } = this.open(record.id);
@@ -293,21 +266,7 @@ export class DocsService extends Service {
       disposePriorityLoad();
       const [note] = doc.blockSuiteDoc.getBlocksByFlavour('notesgraph:note');
       if (note) {
-        for (const segment of segments) {
-          if (segment.type === 'url') {
-            doc.blockSuiteDoc.addBlock(
-              'notesgraph:bookmark' as never, // TODO(eyhn): fix type
-              { url: segment.value },
-              note.id
-            );
-          } else {
-            doc.blockSuiteDoc.addBlock(
-              'notesgraph:paragraph' as never, // TODO(eyhn): fix type
-              { text: new Text(segment.value) },
-              note.id
-            );
-          }
-        }
+        await writeSharedContent(doc.blockSuiteDoc, note.id, segments, images);
       }
     } finally {
       release();
