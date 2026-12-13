@@ -15,6 +15,22 @@ export {
 } from './services/journal';
 export { JournalDocService } from './services/journal-doc';
 export { suggestJournalDate } from './suggest-journal-date';
+export { SkyScene } from './weather/sky-scene';
+export { searchPlaces, useForecast } from './weather/use-weather';
+export {
+  type DayWeather,
+  dayWeather,
+  degrees,
+  hourLabel,
+  resolveWeatherUnit,
+  skyFor,
+  WEATHER_WORDS,
+  weatherGlyph,
+  weatherLine,
+  type WeatherPlace,
+  type WeatherUnit,
+  type WeatherUnitSetting,
+} from './weather/weather';
 
 export function configureJournalModule(framework: Framework) {
   framework

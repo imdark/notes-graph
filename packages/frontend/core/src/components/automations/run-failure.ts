@@ -29,7 +29,9 @@ const startedBy = (run: AutomationRun) =>
     ? `the ${run.trigger.hook} hook`
     : run.trigger.type === 'call'
       ? 'another automation'
-      : (run.trigger.event ?? run.trigger.type);
+      : run.trigger.type === 'agent'
+        ? 'an agent'
+        : (run.trigger.event ?? run.trigger.type);
 
 /**
  * A failed automation run as a failure for the Fix it agent. From the runs

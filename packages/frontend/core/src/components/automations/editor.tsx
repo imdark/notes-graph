@@ -273,6 +273,8 @@ export const AutomationEditor = ({
   const existing = start.automation;
   const deployedTo = existing?.deployments[0]?.target ?? '';
   const [name, setName] = useState(start.name);
+  const startDescription = existing?.description ?? '';
+  const [description, setDescription] = useState(startDescription);
   const [enabled, setEnabled] = useState(existing?.enabled ?? true);
   const [triggers, setTriggers] = useState<AutomationTrigger[]>(start.triggers);
   const [code, setCode] = useState(start.code);
@@ -328,6 +330,11 @@ export const AutomationEditor = ({
     setSaving(true);
     const draft = {
       name: name.trim(),
+      // Sent only when changed here: an agent may be writing one meanwhile,
+      // and an untouched empty field must not wipe it.
+      ...(!existing || description.trim() !== startDescription.trim()
+        ? { description: description.trim() }
+        : {}),
       runtime,
       ...(listsTools ? { requires: tools.requires } : {}),
       triggers,
@@ -377,6 +384,8 @@ export const AutomationEditor = ({
     existing,
     listsTools,
     name,
+    description,
+    startDescription,
     onSaved,
     retries,
     runtime,
@@ -463,6 +472,17 @@ export const AutomationEditor = ({
           </span>
         ) : null}
       </div>
+
+      <label className={styles.field}>
+        Description
+        <Input
+          value={description}
+          onChange={setDescription}
+          placeholder="What it does and the input it takes. Left empty, an agent writes one."
+          maxLength={600}
+          data-testid="automation-description"
+        />
+      </label>
 
       <label className={styles.field}>
         Written in

@@ -175,6 +175,63 @@ This is the cloud runner's helper (`tools/agent-runner`). Code run by a wf
 device can call the same endpoint with `NOTESGRAPH_TOKEN`, but without
 `caller` its run counts as a manual one and no cycle check applies.
 
+## Running one from an agent session
+
+Each automation an agent may run is a tool of its own on the workspace's
+MCP server (`/api/workspaces/:id/mcp`), so it reaches every session that
+uses that server: cloud agent runs, runs on a wf device and wf terminal
+sessions. The agent sees them beside its other tools and needs no list.
+
+- **Name**: `automation_` and the automation's name in lower case with
+  underscores ("Morning digest" is `automation_morning_digest`, cut at 40
+  characters). Automations whose names come out the same, or empty, each
+  carry the start of their id (`automation_deploy_abc12345`).
+- **Description**: its name and its own description (below), then the
+  note that describes it (`docId`), what else triggers it and the devices
+  it is deployed to.
+- **Arguments**: `input` (any JSON, handed to its code), `target` (one of
+  its devices; default the first) and `wait` (default true).
+- **Answer**: `{automationId, runId, status, ended, target, output, error,
+logTail?}`. The call waits up to 45 seconds for the run to end. A run
+  still going comes back with `ended: false`; follow it with
+  `automation_run_status {automationId, runId}`.
+
+What is offered is what a person may run from Ctrl+K: an automation that
+is on, deployed, and not one with only hook or event triggers. None is
+offered unless the session's token has the right Run now needs (workspace
+admin), or where the server offers no MCP write tools. The run is the
+deployed version, on its own device, as the automation's creator and with
+its own secrets, and shows on the Runs list as "run by an agent" (trigger
+type `agent`, with the agent run's `jobId` when the session is one).
+
+The tools are made when a session lists them, which most clients do once,
+at the start: an automation made, renamed or deployed later shows in the
+next session. One deleted meanwhile is refused when called.
+
+An agent run that an automation started cannot run that same automation
+again. Longer loops (A starts an agent that runs B, which starts an agent
+that runs A) are not caught.
+
+The tools are not put to the person for approval first: agents are told to
+run only what the task calls for.
+
+### Its description
+
+An automation has a `description` (at most 600 characters, one paragraph):
+what it does, the input it takes and what it returns. It is the Description
+field of the editor and `description` on the create and update endpoints.
+
+One made without a description gets one from an agent. When its first code
+is saved, the server queues an agent run on the `cloud` device, as the
+person who made it ("Describe <name>" on the Agents page, profile
+`describe-automation`: Claude Code with no repo, setup or skills). The run
+is given the code, writes the description and saves it with the MCP tool
+`set_automation_description {automationId, description, replace?}`. That
+tool fills in a missing description and keeps one already there unless
+`replace` is true, so a description typed while the run is going is not
+overwritten. A workspace with no `cloud` device gets no run, and the
+description stays empty. Emptying the field later does not start another.
+
 ## Useful endpoints
 
 - `GET /api/notes/workspaces/:id/docs?q=&limit=1000`: docs by title match

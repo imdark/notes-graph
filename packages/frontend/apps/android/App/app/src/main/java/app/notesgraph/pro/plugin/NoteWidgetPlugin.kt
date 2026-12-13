@@ -1,5 +1,6 @@
 package app.notesgraph.pro.plugin
 
+import app.notesgraph.pro.widget.NoteWidgetWeather
 import app.notesgraph.pro.widget.NoteWidgetWorker
 import app.notesgraph.pro.widget.NoteWidgets
 import com.getcapacitor.JSObject
@@ -29,6 +30,27 @@ class NoteWidgetPlugin : Plugin() {
                 else NoteWidgets.Workspace(server, workspaceId),
             )
             if (NoteWidgets.widgetIds(context).isNotEmpty()) NoteWidgetWorker.refresh(context)
+            call.resolve(JSObject().put("ok", true))
+        }
+    }
+
+    /**
+     * The journal's weather setting, for the journal widget's weather line:
+     * `{ latitude, longitude, fahrenheit }`, or nothing when it is off.
+     */
+    @PluginMethod
+    fun setWeather(call: PluginCall) {
+        val latitude = call.getDouble("latitude")
+        val longitude = call.getDouble("longitude")
+        val fahrenheit = call.getBoolean("fahrenheit", false) ?: false
+        launch(Dispatchers.IO) {
+            val place =
+                if (latitude == null || longitude == null) null
+                else NoteWidgetWeather.Place(latitude, longitude, fahrenheit)
+            if (place != NoteWidgets.weatherPlace(context)) {
+                NoteWidgets.setWeatherPlace(context, place)
+                if (NoteWidgets.widgetIds(context).isNotEmpty()) NoteWidgetWorker.refresh(context)
+            }
             call.resolve(JSObject().put("ok", true))
         }
     }

@@ -2219,6 +2219,8 @@ model Automation {
   workspaceId      String    @map("workspace_id") @db.VarChar
   createdBy        String    @map("created_by") @db.VarChar
   name             String    @db.VarChar
+  /// What it does and the input it takes, for an agent choosing a tool; an agent writes one when it is made without.
+  description      String?   @db.VarChar
   /// The note block the automation was made from, if any.
   docId            String?   @map("doc_id") @db.VarChar
   blockId          String?   @map("block_id") @db.VarChar

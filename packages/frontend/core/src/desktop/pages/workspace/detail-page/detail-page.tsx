@@ -90,6 +90,7 @@ import { DayScheduleSection } from './day-schedule-section';
 import * as styles from './detail-page.css';
 import { DetailPageHeader } from './detail-page-header';
 import { DetailPageWrapper } from './detail-page-wrapper';
+import { JournalWeatherBand } from './journal-weather-band';
 import { EditorAdapterPanel } from './tabs/adapter';
 import { EditorAnalyticsPanel } from './tabs/analytics';
 import { EditorFramePanel } from './tabs/frame';
@@ -462,6 +463,7 @@ const DetailPageImpl = memo(function DetailPageImpl() {
                     </div>
                   </div>
                 ) : null}
+                {journalDate ? <JournalWeatherBand date={journalDate} /> : null}
                 {journalDate ? <DayCalendarSection date={journalDate} /> : null}
                 {journalDate ? <DayScheduleSection date={journalDate} /> : null}
                 <PageDetailEditor onLoad={onLoad} readonly={readonly} />
