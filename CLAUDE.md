@@ -98,6 +98,9 @@ generated edgeless templates, and copies the Android `local.properties` and
 
 ## Other allowlisted verify/loop scripts
 
+- `scripts/debug-local-server.sh` — local backend on :3010 (`up`/`token`/
+  `workspace`/`stop`): Postgres + Redis in Docker, migrations, the server.
+  Use it, not `yarn notesgraph server init`, which hangs at a prompt.
 - `scripts/debug-local-web-dev.sh` — local web dev server + a scripted debug
   Chrome (`up`/`inspect`/`eval`/`type`/`shot`) for CDP verification without the
   interactive MCP.
