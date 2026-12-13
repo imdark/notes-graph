@@ -1,7 +1,11 @@
 import { I18n } from '@notesgraph/i18n';
 import { LiveData, Service } from '@notesgraph/infra';
 
-import { layoutFromLegacy, normalizeLayout, type SidebarLayout } from '../layout';
+import {
+  layoutFromLegacy,
+  normalizeLayout,
+  type SidebarLayout,
+} from '../layout';
 import type { SidebarLayoutStore } from '../stores/sidebar-layout';
 import type { AppSidebarService } from './app-sidebar';
 

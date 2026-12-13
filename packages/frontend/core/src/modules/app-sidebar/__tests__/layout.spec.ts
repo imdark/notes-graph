@@ -6,6 +6,7 @@ import {
   addPanel,
   hiddenLinks,
   hiddenPanels,
+  landingIndex,
   layoutFromLegacy,
   type LegacySidebarFlags,
   moveItem,
@@ -39,12 +40,16 @@ describe('layoutFromLegacy', () => {
     expect(linkIds(layout)).toEqual(['graph', 'discover', 'journals']);
     expect(ids(layout)).toEqual([OPERATIONS_SECTION_ID, 'notes', 'projects']);
     const operations = layout.sections[0];
-    expect(operations.kind === 'custom' && operations.title).toBe(
-      'Operations'
-    );
+    expect(operations.kind === 'custom' && operations.title).toBe('Operations');
     expect(
       operations.kind === 'custom' && operations.items.map(i => i.id)
-    ).toEqual(['agents', 'automations', 'deployments', 'monitoring', 'secrets']);
+    ).toEqual([
+      'agents',
+      'automations',
+      'deployments',
+      'monitoring',
+      'secrets',
+    ]);
   });
 
   test('keeps hidden buttons hidden and operations in the top list when off', () => {
@@ -200,11 +205,7 @@ describe('editing', () => {
     ]);
     layout = renameSection(layout, 's1', 'To read');
     layout = setSectionDocs(layout, 's1', ['a', 'b']);
-    layout = addLink(
-      removeItem(layout, TOP_LINKS, 0),
-      's1',
-      'graph'
-    );
+    layout = addLink(removeItem(layout, TOP_LINKS, 0), 's1', 'graph');
     layout = setSectionDocs(layout, 's1', ['b', 'c']);
     const section = layout.sections[3];
     expect(section).toEqual({
@@ -225,6 +226,22 @@ describe('editing', () => {
     const layout = base();
     expect(addLink(layout, 's-missing', 'secrets')).toBe(layout);
     expect(addLink(layout, TOP_LINKS, 'agents')).toBe(layout);
+  });
+
+  test('landingIndex accounts for the dragged entry leaving its place', () => {
+    // dragging the first of three below the last: gap 3 → index 2
+    expect(landingIndex(true, 0, 3)).toBe(2);
+    // dragging the last above the first: gap 0 → index 0
+    expect(landingIndex(true, 2, 0)).toBe(0);
+    // into another list, the gap is the index
+    expect(landingIndex(false, 0, 3)).toBe(3);
+    const layout = moveSection(base(), 0, landingIndex(true, 0, 3));
+    expect(ids(layout)).toEqual(['notes', 'projects', OPERATIONS_SECTION_ID]);
+  });
+
+  test('pages can go in the top links too', () => {
+    const layout = setSectionDocs(base(), TOP_LINKS, ['d1']);
+    expect(layout.links.at(-1)).toEqual({ type: 'doc', id: 'd1' });
   });
 
   test('a removed panel can be added back at the end', () => {

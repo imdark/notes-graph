@@ -1,6 +1,6 @@
 import { MenuLinkItem } from '@notesgraph/core/modules/app-sidebar/views';
-import { DocDisplayMetaService } from '@notesgraph/core/modules/doc-display-meta';
 import { DocsService } from '@notesgraph/core/modules/doc';
+import { DocDisplayMetaService } from '@notesgraph/core/modules/doc-display-meta';
 import { GlobalContextService } from '@notesgraph/core/modules/global-context';
 import { useLiveData, useService } from '@notesgraph/infra';
 

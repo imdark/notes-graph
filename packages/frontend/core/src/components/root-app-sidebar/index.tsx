@@ -25,12 +25,12 @@ import {
 } from '@notesgraph/core/modules/agents';
 import {
   OPERATIONS_SECTION_ID,
+  shownLinks,
   type SidebarButton,
   type SidebarItem,
   SidebarLayoutService,
   type SidebarPanel,
   type SidebarSection,
-  shownLinks,
 } from '@notesgraph/core/modules/app-sidebar';
 import {
   AddPageButton,

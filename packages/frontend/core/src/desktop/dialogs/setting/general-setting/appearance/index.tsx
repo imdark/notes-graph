@@ -6,11 +6,6 @@ import {
   SettingWrapper,
 } from '@notesgraph/component/setting-components';
 import { LanguageMenu } from '@notesgraph/core/components/notesgraph/language-menu';
-import {
-  AppSidebarService,
-  SIDEBAR_BUTTONS,
-  type SidebarButton,
-} from '@notesgraph/core/modules/app-sidebar';
 import { TraySettingService } from '@notesgraph/core/modules/editor-setting/services/tray-settings';
 import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { useI18n } from '@notesgraph/i18n';
@@ -20,6 +15,7 @@ import { useCallback, useMemo } from 'react';
 
 import { useAppSettingHelper } from '../../../../../components/hooks/notesgraph/use-app-setting-helper';
 import { OpenInAppLinksMenu } from './links';
+import { SidebarLayoutEditor } from './sidebar-layout-editor';
 import { settingWrapper } from './style.css';
 import { ThemeEditorSetting } from './theme-editor-setting';
 import { ThemesGallery } from './themes-gallery';
@@ -157,131 +153,6 @@ const MenubarSetting = () => {
   );
 };
 
-const SidebarSectionsSetting = () => {
-  const t = useI18n();
-  const appSidebar = useService(AppSidebarService).sidebar;
-  const showNotes = useLiveData(appSidebar.showNotes$);
-  const showFavorites = useLiveData(appSidebar.showFavorites$);
-  const showTags = useLiveData(appSidebar.showTags$);
-  const showCollections = useLiveData(appSidebar.showCollections$);
-  const showProjects = useLiveData(appSidebar.showProjects$);
-  const showOperations = useLiveData(appSidebar.showOperations$);
-
-  return (
-    <>
-      <SettingRow
-        name={t['com.notesgraph.appearanceSettings.sidebarNotes.title']()}
-        desc={t['com.notesgraph.appearanceSettings.sidebarNotes.description']()}
-        data-testid="sidebar-notes-trigger"
-      >
-        <Switch
-          checked={showNotes}
-          onChange={checked => appSidebar.setShowNotes(checked)}
-        />
-      </SettingRow>
-      <SettingRow
-        name={t['com.notesgraph.appearanceSettings.sidebarFavorites.title']()}
-        desc={t[
-          'com.notesgraph.appearanceSettings.sidebarFavorites.description'
-        ]()}
-        data-testid="sidebar-favorites-trigger"
-      >
-        <Switch
-          checked={showFavorites}
-          onChange={checked => appSidebar.setShowFavorites(checked)}
-        />
-      </SettingRow>
-      <SettingRow
-        name={t['com.notesgraph.appearanceSettings.sidebarTags.title']()}
-        desc={t['com.notesgraph.appearanceSettings.sidebarTags.description']()}
-        data-testid="sidebar-tags-trigger"
-      >
-        <Switch
-          checked={showTags}
-          onChange={checked => appSidebar.setShowTags(checked)}
-        />
-      </SettingRow>
-      <SettingRow
-        name={t['com.notesgraph.appearanceSettings.sidebarCollections.title']()}
-        desc={t[
-          'com.notesgraph.appearanceSettings.sidebarCollections.description'
-        ]()}
-        data-testid="sidebar-collections-trigger"
-      >
-        <Switch
-          checked={showCollections}
-          onChange={checked => appSidebar.setShowCollections(checked)}
-        />
-      </SettingRow>
-      <SettingRow
-        name={t['com.notesgraph.appearanceSettings.sidebarProjects.title']()}
-        desc={t[
-          'com.notesgraph.appearanceSettings.sidebarProjects.description'
-        ]()}
-        data-testid="sidebar-projects-trigger"
-      >
-        <Switch
-          checked={showProjects}
-          onChange={checked => appSidebar.setShowProjects(checked)}
-        />
-      </SettingRow>
-      <SettingRow
-        name={t['com.notesgraph.appearanceSettings.sidebarOperations.title']()}
-        desc={t[
-          'com.notesgraph.appearanceSettings.sidebarOperations.description'
-        ]()}
-        data-testid="sidebar-operations-trigger"
-      >
-        <Switch
-          checked={showOperations}
-          onChange={checked => appSidebar.setShowOperations(checked)}
-        />
-      </SettingRow>
-    </>
-  );
-};
-
-const SidebarButtonsSetting = () => {
-  const t = useI18n();
-  const appSidebar = useService(AppSidebarService).sidebar;
-  const hiddenButtons = useLiveData(appSidebar.hiddenButtons$);
-
-  // Agents, Deployments, Monitoring and Secrets have no translations in the
-  // sidebar either, so they use the same English labels here.
-  const labels: Record<SidebarButton, string> = {
-    graph: t['com.notesgraph.workspaceSubPath.graph'](),
-    discover: t['com.notesgraph.discover.title'](),
-    journals: t['com.notesgraph.journal.app-sidebar-title'](),
-    agents: 'Agents',
-    automations: 'Automations',
-    deployments: 'Deployments',
-    monitoring: 'Monitoring',
-    secrets: 'Secrets',
-  };
-
-  return (
-    <SettingWrapper
-      title={t['com.notesgraph.appearanceSettings.sidebarButtons.title']()}
-    >
-      {SIDEBAR_BUTTONS.map(button => (
-        <SettingRow
-          key={button}
-          name={labels[button]}
-          desc={t[
-            'com.notesgraph.appearanceSettings.sidebarButtons.description'
-          ]()}
-          data-testid={`sidebar-button-${button}-trigger`}
-        >
-          <Switch
-            checked={!hiddenButtons.includes(button)}
-            onChange={checked => appSidebar.setButtonShown(button, checked)}
-          />
-        </SettingRow>
-      ))}
-    </SettingWrapper>
-  );
-};
-
 export const AppearanceSettings = () => {
   const t = useI18n();
 
@@ -416,9 +287,8 @@ export const AppearanceSettings = () => {
             }
           />
         </SettingRow>
-        <SidebarSectionsSetting />
       </SettingWrapper>
-      <SidebarButtonsSetting />
+      <SidebarLayoutEditor />
 
       {BUILD_CONFIG.isElectron ? <MenubarSetting /> : null}
     </>

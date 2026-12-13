@@ -59,7 +59,8 @@ export function layoutFromLegacy(
   flags: LegacySidebarFlags,
   operationsTitle: string
 ): SidebarLayout {
-  const shown = (button: SidebarButton) => !flags.hiddenButtons.includes(button);
+  const shown = (button: SidebarButton) =>
+    !flags.hiddenButtons.includes(button);
   const link = (id: SidebarButton): SidebarItem => ({ type: 'link', id });
   const topButtons = SIDEBAR_BUTTONS.filter(
     b => !OPERATIONS_BUTTONS.includes(b)
@@ -212,6 +213,19 @@ function move<T>(list: readonly T[], from: number, to: number): T[] {
 }
 
 /**
+ * Where a dragged entry lands when dropped into gap `slot` (0 is before the
+ * first entry, length is after the last): within its own list, taking it out
+ * first shifts the gaps after it up by one.
+ */
+export function landingIndex(
+  sameList: boolean,
+  from: number,
+  slot: number
+): number {
+  return sameList && from < slot ? slot - 1 : slot;
+}
+
+/**
  * Moves the section at `from` so it ends at `to` (indexes into the list as it
  * is before the move).
  */
@@ -276,30 +290,28 @@ export function addLink(
 ): SidebarLayout {
   const items = itemsOf(layout, container);
   if (!items || shownLinks(layout).has(button)) return layout;
-  return withItems(layout, container, [
-    ...items,
-    { type: 'link', id: button },
-  ]);
+  return withItems(layout, container, [...items, { type: 'link', id: button }]);
 }
 
 /**
- * Sets which pages a custom section holds: pages it keeps stay where they
- * are, dropped ones go, new ones are added at the end. Links are untouched.
+ * Sets which pages a list holds (the top links or a custom section): pages it
+ * keeps stay where they are, dropped ones go, new ones are added at the end.
+ * Links are untouched.
  */
 export function setSectionDocs(
   layout: SidebarLayout,
-  sectionId: string,
+  container: ItemContainer,
   docIds: readonly string[]
 ): SidebarLayout {
-  const items = itemsOf(layout, sectionId);
-  if (!items || sectionId === TOP_LINKS) return layout;
+  const items = itemsOf(layout, container);
+  if (!items) return layout;
   const wanted = new Set(docIds);
   const kept = items.filter(i => i.type === 'link' || wanted.has(i.id));
   const present = new Set(kept.filter(i => i.type === 'doc').map(i => i.id));
   const added: SidebarItem[] = [...wanted]
     .filter(id => !present.has(id))
     .map(id => ({ type: 'doc', id }));
-  return withItems(layout, sectionId, [...kept, ...added]);
+  return withItems(layout, container, [...kept, ...added]);
 }
 
 export function addCustomSection(
