@@ -4,6 +4,11 @@
 # wait / stop" checks are one allowlisted command instead of inline curl
 # loops and backgrounded yarn commands.
 #
+# Every command is about THIS checkout's server. When the port belongs to
+# another checkout's server (or one whose checkout is gone), status/start/up
+# say whose it is and fail, and stop leaves it alone. To serve beside it:
+#   DEV_PORT=8081 scripts/debug-local-web-dev.sh up
+#
 #   scripts/debug-local-web-dev.sh status        # HTTP code + up/down (exit 1 if down)
 #   scripts/debug-local-web-dev.sh start         # start the web dev server, detached
 #   scripts/debug-local-web-dev.sh wait [secs]   # block until :8080 answers 200 (default 90s)
@@ -24,14 +29,17 @@
 #                                                  # the repo so it can be Read
 #                                                  # without an out-of-tree prompt.
 #
-# Overridable: DEV_PORT (8080), DEV_LOG (/tmp/notesgraph-dev.log),
+# Overridable: DEV_PORT (8080), DEV_LOG (/tmp/notesgraph-dev.log, or
+# /tmp/notesgraph-dev-<port>.log for another port),
 # DEV_APP (@notesgraph/web), CDP_PORT (9222), CHROME (auto-detected),
 # SHOT_DIR (.debug-screenshots).
 set -euo pipefail
-cd "$(cd "$(dirname "$0")/.." && pwd)"
+cd "$(cd "$(dirname "$0")/.." && pwd -P)"
+ROOT="$(pwd -P)"
 
 PORT="${DEV_PORT:-8080}"
-LOG="${DEV_LOG:-/tmp/notesgraph-dev.log}"
+if [ "$PORT" = "8080" ]; then DEFAULT_LOG=/tmp/notesgraph-dev.log; else DEFAULT_LOG="/tmp/notesgraph-dev-${PORT}.log"; fi
+LOG="${DEV_LOG:-$DEFAULT_LOG}"
 APP="${DEV_APP:-@notesgraph/web}"
 # Screenshots land inside the repo (gitignored) so tools can Read them without
 # a permission prompt for an outside path like /tmp.
@@ -48,13 +56,45 @@ CHROME_LOG="${CHROME_LOG:-${CHROME_PROFILE}.log}"
 WS_FILE="${CHROME_PROFILE}.ws"
 
 http_code() {
-  curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$URL" 2>/dev/null || echo 000
+  curl -s -o /dev/null -w '%{http_code}' --max-time 5 "${1:-$URL}" 2>/dev/null || echo 000
 }
-running() { [ "$(http_code)" = "200" ]; }
+# Up means the app's script is served, not only that something answers: a
+# server whose checkout was deleted still answers 200 with a build error page.
+running() { [ "$(http_code)" = "200" ] && [ "$(http_code "$URL/js/index.js")" = "200" ]; }
+
+# The process listening on the port, and the directory it runs from.
+listener_pid() { lsof -nP -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | head -1; }
+listener_dir() { lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1; }
+is_ours() { case "$1/" in "$ROOT"/*) return 0 ;; *) return 1 ;; esac; }
+
+# Fails, saying whose it is, when another checkout's server holds the port.
+port_is_free_or_ours() {
+  local pid dir
+  pid="$(listener_pid)"
+  [ -n "$pid" ] || return 0
+  dir="$(listener_dir "$pid")"
+  is_ours "$dir" && return 0
+  {
+    if [ -n "$dir" ] && [ ! -d "$dir" ]; then
+      echo "port $PORT is held by pid $pid, a server from a checkout that is gone: $dir"
+    else
+      echo "port $PORT is held by pid $pid, running from another checkout: ${dir:-unknown}"
+    fi
+    echo "it is not this checkout's server ($ROOT). Serve beside it with:"
+    echo "  DEV_PORT=$((PORT + 1)) scripts/debug-local-web-dev.sh up"
+  } >&2
+  return 3
+}
 
 start_server() {
+  port_is_free_or_ours || return $?
   if running; then echo "already up ($URL)"; return 0; fi
+  if [ -n "$(listener_pid)" ]; then echo "already starting ($URL)"; return 0; fi
   : > "$LOG"
+  # DEV_PORT pins the server to this port (it fails if the port is taken,
+  # where it would otherwise drift to the next free one) and points live
+  # reload at it.
+  export DEV_PORT="$PORT"
   # macOS has no setsid; nohup (ignores SIGHUP) + disown detaches there.
   if command -v setsid >/dev/null 2>&1; then
     setsid nohup yarn notesgraph dev -p "$APP" >>"$LOG" 2>&1 </dev/null &
@@ -62,7 +102,7 @@ start_server() {
     nohup yarn notesgraph dev -p "$APP" >>"$LOG" 2>&1 </dev/null &
   fi
   disown 2>/dev/null || true
-  echo "starting dev server for $APP (log: $LOG)"
+  echo "starting dev server for $APP on :$PORT (log: $LOG)"
 }
 
 wait_up() {
@@ -75,12 +115,20 @@ wait_up() {
   return 1
 }
 
+# Stops this checkout's server on the port, and only that: a name match
+# (pkill "dev -p <app>") stopped every checkout's server.
 stop_server() {
-  # Match on the unique "dev -p <app>" invocation signature. The CLI entry is
-  # run as `notesgraph.ts dev -p <app>` (tsx), so a `notesgraph dev` pattern
-  # misses it (the `.ts` breaks the match) and restart never kills the server.
-  if pkill -f "dev -p ${APP}" 2>/dev/null; then echo "stopped"; else echo "not running"; fi
-  pkill -f "rspack.*${APP}" 2>/dev/null || true
+  local pid i
+  pid="$(listener_pid)"
+  if [ -z "$pid" ]; then echo "not running"; return 0; fi
+  port_is_free_or_ours || return $?
+  kill "$pid" 2>/dev/null || true
+  for ((i = 0; i < 20; i++)); do
+    [ -z "$(listener_pid)" ] && { echo "stopped (pid $pid)"; return 0; }
+    sleep 0.5
+  done
+  echo "pid $pid did not stop" >&2
+  return 1
 }
 
 find_chrome() {
@@ -162,12 +210,14 @@ case "${1:-status}" in
   status)
     c="$(http_code)"
     echo "dev web $URL -> HTTP $c"
+    port_is_free_or_ours || exit $?
     [ "$c" = "200" ] || exit 1
+    running || { echo "it answers, but $URL/js/index.js is not served (see $LOG)" >&2; exit 1; }
     ;;
   start) start_server ;;
   wait) wait_up "${2:-45}" ;;
-  up) start_server; wait_up "${2:-45}" ;;
-  restart) stop_server; start_server ;;
+  up) start_server || exit $?; wait_up "${2:-45}" ;;
+  restart) stop_server || exit $?; start_server ;;
   stop) stop_server ;;
   inspect) inspect "${2:-/}" ;;
   cdp)
