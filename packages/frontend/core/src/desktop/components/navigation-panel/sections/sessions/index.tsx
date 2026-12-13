@@ -20,13 +20,13 @@ import { NavigationPanelEmptySection } from '../../layouts/empty-section';
 import { NewSessionDialog } from './new-session-dialog';
 import * as styles from './styles.css';
 
-/** A row's tooltip: all of what it shows, and what a click can't do. */
+/** A row's tooltip: all of what it shows, and where it runs. */
 const rowTip = (row: SessionRow) =>
   [
     row.title,
     row.detail,
     row.kind === 'ai'
-      ? `running in a terminal${row.session.cwd ? ` in ${row.session.cwd}` : ''}; nothing to open here`
+      ? `running in a terminal${row.session.cwd ? ` in ${row.session.cwd}` : ''}; click to see it`
       : '',
   ]
     .filter(Boolean)
@@ -36,7 +36,8 @@ const rowTip = (row: SessionRow) =>
  * What is going on the workspace's machines now, under the machine each is
  * on: agent runs and terminal sessions, each a click from its log or its
  * screen on the Agents page, the `wf ai` sessions running in people's own
- * terminals (listed, with nothing here to open), and "+" to start another.
+ * terminals (their screens too, over a direct channel to the machine), and
+ * "+" to start another.
  * A new sidebar section starts collapsed (see
  * NavigationPanelService.collapsed$), which is what this one wants: the
  * lists are only asked for while it is open.
@@ -77,6 +78,10 @@ export const NavigationPanelSessions = () => {
       } else if (row.kind === 'terminal') {
         // The terminal on the Agents page attaches to it.
         terminalService.wanted$.setValue(row.session);
+        workbench.open('/agents');
+      } else {
+        // The same terminal reaches it on its own machine.
+        terminalService.wantedAi$.setValue(row.session);
         workbench.open('/agents');
       }
     },

@@ -1,5 +1,6 @@
 import { Button } from '@notesgraph/component';
 import {
+  AiSessionConnection,
   sessionLabel as sessionName,
   TERMINAL_HARNESSES,
   type TerminalConnection,
@@ -29,7 +30,7 @@ const sessionLabel = (s: TerminalSessionInfo) =>
 const TerminalScreenView = ({
   connection,
 }: {
-  connection: TerminalConnection;
+  connection: TerminalConnection | AiSessionConnection;
 }) => {
   const ref = useRef<HTMLDivElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
@@ -100,8 +101,9 @@ const TerminalScreenView = ({
         </span>
         {session.status === 'starting' ? (
           <span className={styles.note}>
-            Waiting for {session.deviceKey} to start{' '}
-            {harnessName(session.harness)}…
+            {connection instanceof AiSessionConnection
+              ? `Connecting to the session on ${session.deviceKey}…`
+              : `Waiting for ${session.deviceKey} to start ${harnessName(session.harness)}…`}
           </span>
         ) : null}
         {rows.map((spans, y) => (
@@ -241,7 +243,9 @@ export const RemoteTerminal = ({
   const [sessions, setSessions] = useState<TerminalSessionInfo[]>([]);
   const [device, setDevice] = useState(fixedDevice ?? '');
   const [harness, setHarness] = useState<string>('claude');
-  const [connection, setConnection] = useState<TerminalConnection | null>(null);
+  const [connection, setConnection] = useState<
+    TerminalConnection | AiSessionConnection | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -336,6 +340,26 @@ export const RemoteTerminal = ({
     root.current?.scrollIntoView({ block: 'start' });
   }, [wanted, fixedDevice, terminals]);
 
+  // A session in a terminal of its own, picked in the sidebar: the same
+  // screen, over a channel to its machine.
+  const wantedAi = useLiveData(terminals.wantedAi$);
+  useEffect(() => {
+    if (!wantedAi) return;
+    if (fixedDevice && wantedAi.deviceKey !== fixedDevice) return;
+    terminals.wantedAi$.setValue(null);
+    try {
+      setConnection(terminals.attachAi(wantedAi));
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    root.current?.scrollIntoView({ block: 'start' });
+  }, [wantedAi, fixedDevice, terminals]);
+
+  const ai = connection instanceof AiSessionConnection ? connection : null;
+  const aiState = useLiveData(ai?.state$ ?? NO_AI_STATE$);
+  const aiProblem = useLiveData(ai?.problem$ ?? NO_PROBLEM$);
+
   const session = useLiveData(connection?.session$ ?? EMPTY_SESSION$);
   const connected = useLiveData(connection?.connected$ ?? NOT_CONNECTED$);
   const direct = useLiveData(connection?.direct$ ?? NOT_CONNECTED$);
@@ -394,28 +418,40 @@ export const RemoteTerminal = ({
         <span className={styles.spacer} />
         {connection ? (
           <>
-            <span>
+            <span data-testid="remote-terminal-status">
+              {ai ? `${sessionLabel(session)} · ` : ''}
               {session.status === 'exited'
                 ? `Ended${session.exitCode !== null ? ` (${session.exitCode})` : ''}`
-                : direct
-                  ? 'Live, direct'
-                  : connected
-                    ? 'Live'
-                    : 'Reconnecting…'}
+                : ai && aiState === 'failed'
+                  ? 'Not connected'
+                  : ai && aiState === 'connecting'
+                    ? 'Connecting…'
+                    : direct
+                      ? 'Live, direct'
+                      : connected
+                        ? 'Live'
+                        : 'Reconnecting…'}
             </span>
+            {ai && aiState === 'failed' ? (
+              <Button onClick={() => ai.retry()}>Try again</Button>
+            ) : null}
             <Button onClick={() => setConnection(null)}>Detach</Button>
-            <Button
-              disabled={busy}
-              onClick={() => {
-                run(async () => {
-                  await connection.close();
-                  if (session.status === 'exited') setConnection(null);
-                  await refresh();
-                }).catch(() => {});
-              }}
-            >
-              {session.status === 'exited' ? 'Remove' : 'End'}
-            </Button>
+            {/* Its own terminal ends it; there is nothing to end from here. */}
+            {ai ? null : (
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  run(async () => {
+                    if (connection instanceof AiSessionConnection) return;
+                    await connection.close();
+                    if (session.status === 'exited') setConnection(null);
+                    await refresh();
+                  }).catch(() => {});
+                }}
+              >
+                {session.status === 'exited' ? 'Remove' : 'End'}
+              </Button>
+            )}
           </>
         ) : null}
       </div>
@@ -437,6 +473,11 @@ export const RemoteTerminal = ({
         </div>
       ) : null}
       {error ? <div className={styles.error}>{error}</div> : null}
+      {ai && aiProblem ? (
+        <div className={styles.error} data-testid="remote-terminal-problem">
+          {aiProblem}
+        </div>
+      ) : null}
       {connection ? (
         <TerminalScreenView connection={connection} />
       ) : (
@@ -463,3 +504,7 @@ const NO_SESSION = {
 } satisfies TerminalSessionInfo as TerminalSessionInfo;
 const EMPTY_SESSION$ = new LiveData<TerminalSessionInfo>(NO_SESSION);
 const NOT_CONNECTED$ = new LiveData(false);
+const NO_AI_STATE$ = new LiveData<AiSessionConnection['state$']['value']>(
+  'connecting'
+);
+const NO_PROBLEM$ = new LiveData<string | null>(null);

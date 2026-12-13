@@ -3,6 +3,8 @@ import { io, type Socket } from 'socket.io-client';
 
 import type { WorkspaceServerService } from '../../cloud';
 import type { WorkspaceService } from '../../workspace';
+import { AiSessionConnection } from './ai-session-view';
+import type { AiSessionInfo } from './ai-sessions';
 import {
   browserPeer,
   DirectChannel,
@@ -315,6 +317,7 @@ export class TerminalService extends Service {
 
   private socket: Socket | null = null;
   private readonly connections = new Map<string, TerminalConnection>();
+  private readonly aiConnections = new Map<string, AiSessionConnection>();
 
   get hasServer(): boolean {
     return !!this.workspaceServerService.server;
@@ -399,6 +402,12 @@ export class TerminalService extends Service {
    */
   readonly wanted$ = new LiveData<TerminalSessionInfo | null>(null);
 
+  /**
+   * The same for a session someone started in a terminal of their own
+   * (`wf ai`): the view shows it with {@link attachAi}.
+   */
+  readonly wantedAi$ = new LiveData<AiSessionInfo | null>(null);
+
   /** Keep {@link sessions$} and {@link devices$} current until called off. */
   follow(): () => void {
     if (this.followers++ === 0 && this.hasServer) {
@@ -468,6 +477,22 @@ export class TerminalService extends Service {
     return connection;
   }
 
+  /**
+   * Watch a session running in a terminal of its own on some machine, over
+   * a direct channel to it. Returns at once; the connection's `state$` says
+   * how the channel is doing.
+   */
+  attachAi(session: AiSessionInfo): AiSessionConnection {
+    this.aiConnections.get(session.id)?.detach();
+    const connection = new AiSessionConnection(
+      this.getSocket(),
+      this.workspaceId,
+      session
+    );
+    this.aiConnections.set(session.id, connection);
+    return connection;
+  }
+
   private connect(session: TerminalSessionInfo) {
     this.connections.get(session.id)?.detach();
     const connection = new TerminalConnection(
@@ -482,6 +507,8 @@ export class TerminalService extends Service {
   override dispose() {
     this.connections.forEach(c => c.detach());
     this.connections.clear();
+    this.aiConnections.forEach(c => c.detach());
+    this.aiConnections.clear();
     this.stopFollowing?.();
     this.stopFollowing = null;
     this.socket?.disconnect();

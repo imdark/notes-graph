@@ -245,7 +245,7 @@ interface SessionRowBase {
 export type SessionRow =
   | (SessionRowBase & { kind: 'run'; run: AgentRun })
   | (SessionRowBase & { kind: 'terminal'; session: TerminalSessionInfo })
-  /** A `wf ai` session in someone's own terminal: listed, not opened. */
+  /** A `wf ai` session in someone's own terminal, opened over a direct channel. */
   | (SessionRowBase & { kind: 'ai'; session: AiSessionInfo });
 
 const harnessName = (id: string) =>
