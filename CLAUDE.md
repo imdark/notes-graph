@@ -106,7 +106,8 @@ generated edgeless templates, and copies the Android `local.properties` and
   Use it, not `yarn notesgraph server init`, which hangs at a prompt.
 - `scripts/debug-local-web-dev.sh` — local web dev server + a scripted debug
   Chrome (`up`/`inspect`/`eval`/`type`/`shot`) for CDP verification without the
-  interactive MCP. Defaults to the shared :8080 and :9333.
+  interactive MCP. It serves this checkout only: when another checkout holds
+  :8080 it says so and fails, and `DEV_PORT=8081 ... up` serves beside it. Defaults to the shared :8080 and :9333.
 - `scripts/check-syntax.sh` — quick syntax check.
 - `scripts/deploy-watch.sh` — stream deploy milestones (use with the Monitor tool).
 - `scripts/mobile-emulator.sh` — Android emulator up/install/shot.
