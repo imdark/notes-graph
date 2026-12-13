@@ -11,6 +11,7 @@ import {
   SIDEBAR_BUTTONS,
   type SidebarButton,
 } from '@notesgraph/core/modules/app-sidebar';
+import { EditorSettingService } from '@notesgraph/core/modules/editor-setting';
 import { TraySettingService } from '@notesgraph/core/modules/editor-setting/services/tray-settings';
 import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { useI18n } from '@notesgraph/i18n';
@@ -282,6 +283,40 @@ const SidebarButtonsSetting = () => {
   );
 };
 
+const JournalWeatherSetting = () => {
+  const on = useLiveData(
+    useService(FeatureFlagService).flags.enable_journal_weather.$
+  );
+  const editorSetting = useService(EditorSettingService).editorSetting;
+  const shown = useLiveData(
+    editorSetting.settings$.selector(s => s.journalWeather)
+  );
+  const place = useLiveData(
+    editorSetting.settings$.selector(s => s.journalWeatherPlace)
+  );
+  if (!on) return null;
+  return (
+    <SettingWrapper title="Journal">
+      <SettingRow
+        name="Weather on the journal"
+        desc={
+          shown
+            ? place
+              ? `Showing ${place.name}. Change the place, the unit and the moving sky from the place name on a journal page.`
+              : 'Open a journal page and choose a place on the sky at its top.'
+            : 'The day\u2019s weather as a sky across the top of a journal page, and beside the date on the phone widget.'
+        }
+      >
+        <Switch
+          checked={!!shown}
+          onChange={checked => editorSetting.set('journalWeather', checked)}
+          data-testid="journal-weather-switch"
+        />
+      </SettingRow>
+    </SettingWrapper>
+  );
+};
+
 export const AppearanceSettings = () => {
   const t = useI18n();
 
@@ -332,6 +367,8 @@ export const AppearanceSettings = () => {
         {enableThemeEditor ? <ThemesGallery /> : null}
         {enableThemeEditor ? <ThemeEditorSetting /> : null}
       </SettingWrapper>
+
+      <JournalWeatherSetting />
 
       <SettingWrapper
         title={t['com.notesgraph.appearanceSettings.images.title']()}

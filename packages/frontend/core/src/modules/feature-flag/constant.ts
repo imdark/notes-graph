@@ -626,6 +626,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_journal_weather: {
+    commit: 'e624cdb84fa7cc337f87f998dfa4cb11a4525362',
+    category: 'notesgraph',
+    displayName: 'Weather on the journal',
+    description:
+      'A journal page can show its day\u2019s weather as a sky across the top that fades into the page, and the phone widget shows it beside the date. Turn it on and pick the place under Settings, Appearance. The forecast comes from Open-Meteo; only the place is sent to it.',
+    configurable: true,
+    defaultState: true,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare
