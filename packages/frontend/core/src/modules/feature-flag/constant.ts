@@ -537,7 +537,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_sidebar_layout_editor: {
-    commit: '',
+    commit: '84fb730b64bfa6b49035deaf00f64aae225d7bb7',
     category: 'notesgraph',
     displayName: 'Sidebar layout editor',
     description:
