@@ -122,6 +122,7 @@ export class ChatContentStreamObjects extends WithDisposable(
           .peekViewService=${this.peekViewService}
         ></doc-semantic-search-result>`;
       case 'doc_keyword_search':
+      case 'doc_list':
         return html`<doc-keyword-search-result
           .data=${streamObject}
           .width=${this.width}
@@ -220,6 +221,7 @@ export class ChatContentStreamObjects extends WithDisposable(
           .onOpenDoc=${this.onOpenDoc}
         ></doc-semantic-search-result>`;
       case 'doc_keyword_search':
+      case 'doc_list':
         return html`<doc-keyword-search-result
           .data=${streamObject}
           .width=${this.width}

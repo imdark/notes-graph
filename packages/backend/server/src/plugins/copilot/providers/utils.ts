@@ -178,6 +178,10 @@ export class TextStreamParser {
             result += `\nSearching the keyword "${chunk.input.query}"\n`;
             break;
           }
+          case 'doc_list': {
+            result += `\nListing notes\n`;
+            break;
+          }
           case 'doc_read': {
             result += `\nReading the doc "${chunk.input.doc_id}"\n`;
             break;
@@ -225,6 +229,13 @@ export class TextStreamParser {
             if (Array.isArray(output)) {
               result += `\nFound ${output.length} document${output.length !== 1 ? 's' : ''} related to “${chunk.input.query}”.\n`;
               result += `\n${this.getKeywordSearchLinks(output)}\n`;
+            }
+            break;
+          }
+          case 'doc_list': {
+            const total = asRecord(chunk.output)?.total;
+            if (typeof total === 'number') {
+              result += `\nFound ${total} note${total !== 1 ? 's' : ''}.\n`;
             }
             break;
           }
