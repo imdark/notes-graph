@@ -29,6 +29,18 @@ export function hasGoalTag(text: string): boolean {
 }
 
 /**
+ * The goal as a list shows it: its first line, without the `#goal` tag.
+ * Lines under it (opening hours, a phone number) are notes on the goal.
+ */
+export function goalTitle(text: string): string {
+  const firstLine = text.split('\n').find(line => line.trim()) ?? '';
+  return firstLine
+    .replace(new RegExp(GOAL_TOKEN_RE.source, 'gi'), ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
  * Where a new tag goes: after the words, before the STARTED/SCHEDULED badges
  * at the end of the line, so the tag reads as part of the task.
  */

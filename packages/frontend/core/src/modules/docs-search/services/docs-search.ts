@@ -1,5 +1,5 @@
 import type { ReferenceParams } from '@blocksuite/notesgraph/model';
-import { GOAL_TAG } from '@blocksuite/notesgraph/shared/utils';
+import { GOAL_TAG, goalTitle } from '@blocksuite/notesgraph/shared/utils';
 import { toDocSearchParams } from '@notesgraph/core/modules/navigation';
 import { fromPromise, LiveData, Service } from '@notesgraph/infra';
 import type {
@@ -198,10 +198,8 @@ export class DocsSearchService extends Service {
             .map(node => ({
               docId: indexTokens(node.fields.docId)[0] ?? '',
               blockId: indexTokens(node.fields.blockId)[0] ?? '',
-              text: normalizeSearchText(
-                (indexTokens(node.fields.content)[0] ?? '')
-                  .replace(/(^|\s)#goal(?=\s|$)/gi, ' ')
-                  .trim()
+              text: goalTitle(
+                normalizeSearchText(indexTokens(node.fields.content)[0] ?? '')
               ),
             }))
         )

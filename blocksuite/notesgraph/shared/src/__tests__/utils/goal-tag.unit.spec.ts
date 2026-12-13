@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   type GoalTaggableText,
+  goalTitle,
   hasGoalTag,
   toggleGoalTag,
 } from '../../utils/goal-tag';
@@ -47,6 +48,26 @@ describe('hasGoalTag', () => {
     expect(hasGoalTag('my #goals')).toBe(false);
     expect(hasGoalTag('a#goal')).toBe(false);
     expect(hasGoalTag('#goal:2027')).toBe(false);
+  });
+});
+
+describe('goalTitle', () => {
+  it('is the first line, without the #goal tag', () => {
+    expect(goalTitle('Run a marathon #goal')).toBe('Run a marathon');
+    expect(goalTitle('#GOAL learn rust')).toBe('learn rust');
+    expect(goalTitle('Fix recycle bin #goal \nMon - Fri 8 am - 5pm\n555')).toBe(
+      'Fix recycle bin'
+    );
+  });
+
+  it('skips blank lines before the words', () => {
+    expect(goalTitle('\n  \nWrite a book #goal')).toBe('Write a book');
+  });
+
+  it('leaves other tags alone', () => {
+    expect(goalTitle('Save #goals #goal:2027 #goal')).toBe(
+      'Save #goals #goal:2027'
+    );
   });
 });
 
