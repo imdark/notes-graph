@@ -2,6 +2,7 @@ import { Popover, Switch } from '@notesgraph/component';
 import { EditorSettingService } from '@notesgraph/core/modules/editor-setting';
 import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import {
+  type DayWeather,
   dayWeather,
   degrees,
   hourLabel,
@@ -153,6 +154,83 @@ const WeatherSettings = ({ place }: { place: WeatherPlace | null }) => {
   );
 };
 
+/** `Fri, Dec 12` for a journal's `YYYY-MM-DD`, as the reader's locale says it. */
+const dayLabel = (date: string) => {
+  const [year, month, day] = date.split('-').map(Number);
+  try {
+    return new Intl.DateTimeFormat(navigator.language, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    }).format(new Date(year, month - 1, day));
+  } catch {
+    return date;
+  }
+};
+
+/**
+ * The whole day, hour by hour, opened from the weather on the band. Today's
+ * hours gone by are dimmed, and the list opens at the hour now falls in.
+ */
+const DayHours = ({ weather }: { weather: DayWeather }) => {
+  const list = useRef<HTMLOListElement>(null);
+  const nowRow = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    const box = list.current;
+    const row = nowRow.current;
+    // The list scrolls itself only: the page under the popover stays put.
+    if (box && row) {
+      box.scrollTop = row.offsetTop - (box.clientHeight - row.offsetHeight) / 2;
+    }
+  }, []);
+
+  return (
+    <div className={styles.dayPanel} data-testid="journal-weather-day">
+      <span className={styles.panelLabel}>
+        {weather.today ? 'Today' : dayLabel(weather.date)}, hour by hour
+      </span>
+      {weather.dayHours.length ? (
+        <ol ref={list} className={styles.dayList}>
+          {weather.dayHours.map(hour => {
+            const isNow = hour.time === weather.nowHour;
+            const past = !!weather.nowHour && hour.time < weather.nowHour;
+            return (
+              <li
+                key={hour.time}
+                ref={isNow ? nowRow : undefined}
+                className={styles.dayRow}
+                data-now={isNow || undefined}
+                data-past={past || undefined}
+                data-testid="journal-weather-day-hour"
+              >
+                <span className={styles.dayTime}>
+                  {isNow ? 'Now' : hourLabel(hour.time, navigator.language)}
+                </span>
+                <span className={styles.dayGlyph} aria-hidden="true">
+                  {weatherGlyph(hour.kind, hour.day ? 'day' : 'night')}
+                </span>
+                <span className={styles.dayWords}>
+                  {WEATHER_WORDS[hour.kind]}
+                </span>
+                <span className={styles.dayWet}>
+                  {hour.precipitation ? `${hour.precipitation}%` : ''}
+                </span>
+                <span className={styles.dayTemp}>
+                  {degrees(hour.temperature)}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <span className={styles.panelNote}>
+          The forecast has no hours for this day.
+        </span>
+      )}
+    </div>
+  );
+};
+
 /** The sky's moving parts, drawn while the band is on screen. */
 const Sky = ({
   kind,
@@ -267,39 +345,64 @@ export const JournalWeatherBand = ({ date }: { date: string }) => {
       </div>
       <div className={styles.content}>
         {weather ? (
-          <div
-            className={styles.now}
-            aria-label={`Weather: ${WEATHER_WORDS[weather.kind]}`}
-          >
-            <span
-              className={styles.temperature}
-              data-testid="journal-weather-temp"
+          <Popover content={<DayHours weather={weather} />}>
+            <button
+              className={styles.weather}
+              aria-label={`Weather: ${WEATHER_WORDS[weather.kind]}. Show the day hour by hour`}
+              data-testid="journal-weather-open-day"
             >
-              {weather.now
-                ? degrees(weather.now.temperature)
-                : degrees(weather.high)}
-            </span>
-            <span className={styles.words}>
-              <span className={styles.condition}>
-                {weatherGlyph(weather.kind, weather.phase)}{' '}
-                {WEATHER_WORDS[weather.kind]}
+              <span className={styles.now}>
+                <span
+                  className={styles.temperature}
+                  data-testid="journal-weather-temp"
+                >
+                  {weather.now
+                    ? degrees(weather.now.temperature)
+                    : degrees(weather.high)}
+                </span>
+                <span className={styles.words}>
+                  <span className={styles.condition}>
+                    {weatherGlyph(weather.kind, weather.phase)}{' '}
+                    {WEATHER_WORDS[weather.kind]}
+                  </span>
+                  <span className={styles.detail}>
+                    {[
+                      weather.now ? `H ${degrees(weather.high)}` : null,
+                      `L ${degrees(weather.low)}`,
+                      weather.now?.feelsLike != null
+                        ? `feels ${degrees(weather.now.feelsLike)}`
+                        : null,
+                      weather.precipitation
+                        ? `${weather.precipitation}% wet`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </span>
               </span>
-              <span className={styles.detail}>
-                {[
-                  weather.now ? `H ${degrees(weather.high)}` : null,
-                  `L ${degrees(weather.low)}`,
-                  weather.now?.feelsLike != null
-                    ? `feels ${degrees(weather.now.feelsLike)}`
-                    : null,
-                  weather.precipitation
-                    ? `${weather.precipitation}% wet`
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-            </span>
-          </div>
+              {weather.hours.length ? (
+                <span
+                  className={styles.hours}
+                  data-testid="journal-weather-hours"
+                >
+                  {weather.hours.map(hour => (
+                    <span key={hour.time} className={styles.hour}>
+                      <span className={styles.hourTime}>
+                        {hourLabel(hour.time, navigator.language)}
+                      </span>
+                      <span aria-hidden="true">
+                        {weatherGlyph(hour.kind, hour.day ? 'day' : 'night')}
+                      </span>
+                      <span className={styles.hourTemp}>
+                        {degrees(hour.temperature)}
+                      </span>
+                    </span>
+                  ))}
+                </span>
+              ) : null}
+            </button>
+          </Popover>
         ) : (
           <span className={styles.note}>
             {!place
@@ -309,23 +412,6 @@ export const JournalWeatherBand = ({ date }: { date: string }) => {
                 : ''}
           </span>
         )}
-        {weather?.hours.length ? (
-          <div className={styles.hours} data-testid="journal-weather-hours">
-            {weather.hours.map(hour => (
-              <span key={hour.time} className={styles.hour}>
-                <span className={styles.hourTime}>
-                  {hourLabel(hour.time, navigator.language)}
-                </span>
-                <span aria-hidden="true">
-                  {weatherGlyph(hour.kind, hour.day ? 'day' : 'night')}
-                </span>
-                <span className={styles.hourTemp}>
-                  {degrees(hour.temperature)}
-                </span>
-              </span>
-            ))}
-          </div>
-        ) : null}
         <Popover content={settings}>
           <button
             className={styles.place}

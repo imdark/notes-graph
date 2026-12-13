@@ -77,12 +77,40 @@ export const content = style({
   },
 });
 
+/** The weather and its next hours: one button that opens the whole day. */
+export const weather = style({
+  display: 'flex',
+  alignItems: 'flex-start',
+  gap: 20,
+  flex: 1,
+  minWidth: 0,
+  margin: '-4px -6px',
+  padding: '4px 6px',
+  border: 'none',
+  borderRadius: 8,
+  background: 'transparent',
+  color: 'inherit',
+  font: 'inherit',
+  textAlign: 'left',
+  textShadow: 'inherit',
+  cursor: 'pointer',
+  pointerEvents: 'auto',
+  WebkitTapHighlightColor: 'transparent',
+  selectors: {
+    '&:hover, &[data-state="open"]': { background: 'rgba(0,0,0,0.18)' },
+    '&:active': { background: 'rgba(0,0,0,0.28)' },
+    '&:focus-visible': { outline: '2px solid #fff', outlineOffset: 2 },
+  },
+  '@media': {
+    [narrow]: { gap: 12 },
+  },
+});
+
 export const now = style({
   display: 'flex',
   alignItems: 'center',
   gap: 12,
   minWidth: 0,
-  pointerEvents: 'auto',
 });
 
 export const temperature = style({
@@ -119,9 +147,8 @@ export const hours = style({
   display: 'flex',
   gap: 14,
   marginLeft: 'auto',
-  pointerEvents: 'auto',
   '@media': {
-    // A phone has room for the day, not for its hours.
+    // A phone has room for the day, not for its hours: a tap opens them.
     'screen and (max-width: 520px)': { display: 'none' },
   },
 });
@@ -155,15 +182,10 @@ export const place = style({
   cursor: 'pointer',
   pointerEvents: 'auto',
   selectors: {
-    // Beside the hours it needs no pushing of its own.
-    [`${hours} + &`]: { marginLeft: 0 },
     '&:hover': { background: 'rgba(0,0,0,0.45)' },
     '&:focus-visible': { outline: '2px solid #fff', outlineOffset: 2 },
   },
   '@media': {
-    'screen and (max-width: 520px)': {
-      selectors: { [`${hours} + &`]: { marginLeft: 'auto' } },
-    },
     [narrow]: { maxWidth: 130 },
   },
 });
@@ -285,6 +307,64 @@ export const hide = style({
     '&:hover': { color: cssVarV2('text/primary'), textDecoration: 'underline' },
   },
 });
+
+/* The day hour by hour, in a popover: the page's own colours. */
+
+export const dayPanel = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 6,
+  width: 300,
+  maxWidth: 'calc(100vw - 32px)',
+  padding: 4,
+  boxSizing: 'border-box',
+  color: cssVarV2('text/primary'),
+});
+
+export const dayList = style({
+  position: 'relative',
+  maxHeight: 'min(384px, 55vh)',
+  margin: 0,
+  padding: 0,
+  listStyle: 'none',
+  overflowY: 'auto',
+  overscrollBehavior: 'contain',
+});
+
+export const dayRow = style({
+  display: 'grid',
+  gridTemplateColumns: '52px 22px 1fr auto 40px',
+  alignItems: 'center',
+  gap: 8,
+  height: 36,
+  padding: '0 8px',
+  borderRadius: 6,
+  fontVariantNumeric: 'tabular-nums',
+  selectors: {
+    '&[data-past]': { color: cssVarV2('text/secondary') },
+    '&[data-now]': {
+      background: cssVarV2('layer/background/hoverOverlay'),
+      fontWeight: 600,
+    },
+  },
+});
+
+export const dayTime = style({ fontSize: cssVar('fontXs') });
+
+export const dayGlyph = style({ textAlign: 'center' });
+
+export const dayWords = style({
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+});
+
+export const dayWet = style({
+  fontSize: cssVar('fontXs'),
+  color: cssVarV2('text/secondary'),
+});
+
+export const dayTemp = style({ fontWeight: 600, textAlign: 'right' });
 
 export const panelNote = style({
   fontSize: cssVar('fontXs'),
