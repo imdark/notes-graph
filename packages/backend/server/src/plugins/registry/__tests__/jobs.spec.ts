@@ -1691,6 +1691,23 @@ test('a job’s chosen skills replace the model’s defaults, catalog names only
   t.is(profileFor('some-other-model', ['antislop']), null);
 });
 
+test('a research run briefs helpers with a hit line and NO HIT, and lists dropped ideas', t => {
+  const prompt = profileFor('research')!.systemPrompt.replace(/\s+/g, ' ');
+  // Each helper agent knows what a hit looks like and how to report a miss.
+  t.regex(prompt, /helper agent[^.]*what a hit looks like/);
+  t.regex(prompt, /write literally NO HIT and briefly say what you tried/);
+  // A miss lands in the gap ledger as the helper wrote it.
+  t.regex(prompt, /every NO HIT line[^.]*into the gap ledger/);
+  // What was found and left out gets its own short section.
+  t.regex(prompt, /"Dropped ideas"[^.]*200 words/);
+  t.regex(prompt, /the gap ledger and the dropped ideas into the note/);
+  // Code runs don't get the research method.
+  t.notRegex(
+    profileFor('claude-code')!.systemPrompt.replace(/\s+/g, ' '),
+    /NO HIT|Dropped ideas/
+  );
+});
+
 test('ponytail’s skills are opt-in, pinned to a release', t => {
   t.false(
     profileFor('claude-code')!.skills.some(s => s.name.startsWith('ponytail'))
