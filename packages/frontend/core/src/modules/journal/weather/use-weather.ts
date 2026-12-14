@@ -26,8 +26,11 @@ interface Kept {
 let kept: Kept | null = null;
 const pending = new Map<string, Promise<unknown>>();
 
+/** Raised when the forecast asks for more, so one kept from before is asked again. */
+const FORECAST_VERSION = 2;
+
 const keyOf = (place: WeatherPlace, unit: WeatherUnit) =>
-  `${place.latitude.toFixed(2)},${place.longitude.toFixed(2)},${unit}`;
+  `${FORECAST_VERSION}:${place.latitude.toFixed(2)},${place.longitude.toFixed(2)},${unit}`;
 
 function readKept(key: string): Kept | null {
   if (kept?.key === key) return kept;

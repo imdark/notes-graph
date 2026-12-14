@@ -1,7 +1,12 @@
-import * as Y from 'yjs';
 import { z } from 'zod';
 
 import type { DocReader } from '../../../core/doc';
+import {
+  matchDocEntries,
+  rootDocEntries,
+  type RootDocEntry,
+  type RootDocQuery,
+} from '../../../core/doc/root-entries';
 import type { PermissionAccess } from '../../../core/permission';
 import type { Models } from '../../../models';
 import { workspaceSyncRequiredError } from './doc-sync';
@@ -19,19 +24,9 @@ import type { CopilotChatOptions } from './types';
 export const DOC_LIST_DEFAULT_LIMIT = 50;
 export const DOC_LIST_MAX_LIMIT = 200;
 
-export interface RootDocEntry {
-  docId: string;
-  /** As stored: empty for a note nobody titled. */
-  title: string;
-  createdAt: number | null;
-  updatedAt: number | null;
-}
+export { matchDocEntries, rootDocEntries, type RootDocEntry };
 
-export interface DocListQuery {
-  /** Only notes whose title contains this, ignoring case. */
-  title?: string;
-  /** Only notes with no title. */
-  untitled?: boolean;
+export interface DocListQuery extends RootDocQuery {
   limit?: number;
 }
 
@@ -45,48 +40,6 @@ export interface DocListAnswer {
     createdAt: string | null;
     updatedAt: string | null;
   }[];
-}
-
-const time = (value: unknown) =>
-  typeof value === 'number' && Number.isFinite(value) ? value : null;
-
-/** The notes listed in a workspace root doc, leaving out those in the trash. */
-export function rootDocEntries(root: Uint8Array): RootDocEntry[] {
-  const doc = new Y.Doc();
-  Y.applyUpdate(doc, root);
-  const pages = doc.getMap('meta').get('pages');
-  if (!(pages instanceof Y.Array)) return [];
-  const entries: RootDocEntry[] = [];
-  for (const page of pages.toArray()) {
-    if (!(page instanceof Y.Map)) continue;
-    const docId = page.get('id');
-    if (typeof docId !== 'string' || page.get('trash') === true) continue;
-    const title = page.get('title');
-    const createdAt = time(page.get('createDate'));
-    entries.push({
-      docId,
-      title: typeof title === 'string' ? title : '',
-      createdAt,
-      updatedAt: time(page.get('updatedDate')) ?? createdAt,
-    });
-  }
-  return entries;
-}
-
-/** The entries a query asks for, most recently edited first. */
-export function matchDocEntries(
-  entries: RootDocEntry[],
-  query: DocListQuery
-): RootDocEntry[] {
-  const wanted = query.title?.trim().toLowerCase();
-  return entries
-    .filter(entry => {
-      const title = entry.title.trim();
-      if (query.untitled && title) return false;
-      if (wanted && !title.toLowerCase().includes(wanted)) return false;
-      return true;
-    })
-    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 }
 
 export function docListLimit(limit: number | undefined) {

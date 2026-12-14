@@ -563,6 +563,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_plan_cost_estimate: {
+    commit: '6a453e84277b86a33a508d473b2c3faa42169e0c',
+    category: 'notesgraph',
+    displayName: 'Plans: cost estimate before a run starts',
+    description:
+      "Starting a plan from a line's menu first shows what a run is likely to cost, from what its roles cost in past runs and what past runs of the plan cost in all. Start or cancel from there.",
+    configurable: true,
+    defaultState: true,
+  },
   enable_automation_tools: {
     commit: '9f29450c2ef7064dca12dfc8fa379020162e1cd0',
     category: 'notesgraph',

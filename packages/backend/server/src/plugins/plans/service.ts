@@ -22,6 +22,11 @@ import {
 } from '../registry';
 import { allocate, splitInstructions, splitProblem } from './allocate';
 import {
+  estimatePlanCost,
+  type PlanCostEstimate,
+  type RoleSamples,
+} from './estimate';
+import {
   type AgentStep,
   answerContext,
   answerInstructions,
@@ -53,6 +58,9 @@ const MAX_GOAL = 20_000;
 const MAX_SHOWN = 20_000;
 /** A document mirrored into the task's note has at most this many lines. */
 const MAX_NOTE_LINES = 400;
+/** A role's newest step runs a cost estimate reads, and a plan's past runs. */
+const ESTIMATE_SAMPLES = 20;
+const ESTIMATE_RUNS = 10;
 
 const seconds = (date: Date | null) => (date ? date.getTime() / 1000 : null);
 
@@ -412,6 +420,50 @@ export class PlanService implements OnModuleInit, QuestionRouter {
     }
   }
 
+  /**
+   * What a run of the plan a request names is likely to cost, from what its
+   * roles' past step runs cost and what its past runs cost in all. Shown
+   * before a run starts; it starts nothing.
+   */
+  async estimate(
+    workspaceId: string,
+    body: Record<string, unknown>
+  ): Promise<PlanCostEstimate> {
+    const { plan } = await this.planOf(workspaceId, body);
+    const roles = [
+      ...new Set(
+        plan.steps.flatMap(step => (step.kind === 'agent' ? [step.role] : []))
+      ),
+    ];
+    const samples: Record<string, RoleSamples> = {};
+    for (const role of roles) {
+      const own = await this.models.planRun.stepCosts(
+        workspaceId,
+        { agentId: `plan:${plan.name}:${role}` },
+        ESTIMATE_SAMPLES
+      );
+      if (own.length) {
+        samples[role] = { costs: own, from: 'plan' };
+        continue;
+      }
+      const elsewhere = await this.models.planRun.stepCosts(
+        workspaceId,
+        { role },
+        ESTIMATE_SAMPLES
+      );
+      samples[role] = {
+        costs: elsewhere,
+        from: elsewhere.length ? 'other-plans' : null,
+      };
+    }
+    const totals = await this.models.planRun.finishedRunCosts(
+      workspaceId,
+      plan.name,
+      ESTIMATE_RUNS
+    );
+    return estimatePlanCost(plan, samples, totals);
+  }
+
   async start(
     workspaceId: string,
     userId: string,
@@ -686,6 +738,8 @@ export class PlanService implements OnModuleInit, QuestionRouter {
             // Sent back, it works from what it wrote before.
             previous: row.feedback || row.error ? row.output : null,
             problem: row.error,
+            // A check that sent work back retests what it objected to.
+            retest: step.check ? row.objections : null,
           }),
           model: role.profile,
           access: role.access,
@@ -928,6 +982,8 @@ export class PlanService implements OnModuleInit, QuestionRouter {
         error: null,
         branch,
         discard: false,
+        // A check that passed has nothing left to retest.
+        ...(step.check ? { objections: null } : {}),
         finishedAt: new Date(),
       });
     } else if (row.attempt <= step.retries) {
@@ -976,9 +1032,12 @@ export class PlanService implements OnModuleInit, QuestionRouter {
       return;
     }
     // Only this caller sends back: a second report of the same job is late.
+    // Its verdict is kept apart from its document, which the reset below
+    // clears: when it runs again, it retests these objections first.
     const took = await this.models.planRun.moveStep(row.id, 'running', {
       status: 'pending',
       rounds: { increment: 1 },
+      objections: document,
     });
     if (!took) return;
     this.logger.log(

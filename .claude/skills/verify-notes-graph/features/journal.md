@@ -22,7 +22,11 @@ scripts/verify-app.sh eval "localStorage.setItem('global-state:editor-setting', 
 
 A journal page then shows the sky (`journal-weather`). Tapping the weather
 (`journal-weather-open-day`) opens the day hour by hour
-(`journal-weather-day`). The band hides its hours strip at 520px and under. To
+(`journal-weather-day`). On today's and later pages, a row under the weather
+says what to wear (`journal-weather-wear`); it opens the same day, with what to
+wear and why at the top (`journal-weather-wear-why`). Not yet checked in the
+app (added 2026-12-14 on a host with no dev server). The band hides its hours
+strip at 520px and under. To
 see that phone layout in the desktop-width debug Chrome, load the page in a
 390px iframe and drive `document.querySelector('iframe').contentDocument`:
 

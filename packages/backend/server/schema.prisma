@@ -1977,6 +1977,9 @@ model PlanStepRun {
   branch     String?   @db.VarChar
   /// For a check: how many times it has sent work back.
   rounds     Int       @default(0)
+  /// For a check: the verdict it last sent work back with, retested first
+  /// when it runs again; cleared once it passes.
+  objections String?   @db.Text
   /// The last attempt's work was rejected: the next starts its branch again.
   discard    Boolean   @default(false)
   error      String?   @db.Text

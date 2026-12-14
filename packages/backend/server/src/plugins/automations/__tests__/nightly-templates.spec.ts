@@ -139,9 +139,8 @@ test('titling names untitled notes from their body and trashes empty ones', asyn
 });
 
 test('titling also names notes whose title is the word Untitled', async t => {
-  // A workspace with over 1000 notes: the plain listing is sorted by title
-  // and cut at 1000, so "Untitled" falls past the cut. Only a search for the
-  // word finds them.
+  // An older server answers untitled=1 with the plain list, where a note
+  // nobody titled shows as "Untitled".
   const bodies: Record<string, string> = {
     blank: 'From a blank title.',
     u1: '* Note app on Android does not currently allow sharing images\n',
@@ -154,12 +153,10 @@ test('titling also names notes whose title is the word Untitled', async t => {
   const { output, calls } = await run(
     TITLE_UNTITLED_NOTES_TEMPLATE,
     (method, path) => {
-      if (path === '/api/notes/workspaces/ws1/docs?limit=1000') {
-        return { docs: [{ docId: 'blank', title: '' }] };
-      }
-      if (path === '/api/notes/workspaces/ws1/docs?q=untitled&limit=1000') {
+      if (path === '/api/notes/workspaces/ws1/docs?untitled=1&limit=1000') {
         return {
           docs: [
+            { docId: 'blank', title: '' },
             { docId: 'u1', title: 'Untitled' },
             { docId: 'u2', title: ' untitled ' },
             { docId: 'u3', title: 'Untitled' },
@@ -192,6 +189,52 @@ test('titling also names notes whose title is the word Untitled', async t => {
     unnamed: [],
   });
   t.false(calls.some(c => c.path.includes('/kept')));
+});
+
+test('titling asks for the untitled notes, not the first 1000 by title', async t => {
+  // As prod answers: the title-sorted list stores a note nobody titled as
+  // "Untitled" and cuts off at 1000, so it misses them; untitled=1 lists
+  // them from the app's own note list, trashed ones left out.
+  const { output, calls } = await run(
+    TITLE_UNTITLED_NOTES_TEMPLATE,
+    (method, path) => {
+      if (path === '/api/notes/workspaces/ws1/docs?untitled=1&limit=1000') {
+        return { docs: [{ docId: 'bed', title: '' }] };
+      }
+      if (path.startsWith('/api/notes/workspaces/ws1/docs?')) {
+        return {
+          docs: [
+            { docId: 'trashed', title: '' },
+            { docId: 'bed', title: 'Untitled' },
+          ],
+        };
+      }
+      if (path.endsWith('/docs/bed/markdown')) {
+        return { title: '', markdown: '- [ ] Get a better bed cover #goal\n' };
+      }
+      if (method === 'PUT') return { ok: true };
+      throw new Error(`unexpected ${method} ${path}`);
+    }
+  );
+  t.deepEqual(
+    calls.filter(c => c.method !== 'GET').map(c => [c.method, c.path]),
+    [['PUT', '/api/notes/workspaces/ws1/docs/bed']]
+  );
+  t.is(
+    (output as { summary: string }).summary,
+    '1 titled, 0 empty trashed, 0 left of 1 untitled'
+  );
+});
+
+test('titling leaves a titled note alone even if the server ignores untitled=1', async t => {
+  // An older server answers untitled=1 with the plain list.
+  const { calls } = await run(TITLE_UNTITLED_NOTES_TEMPLATE, (method, path) => {
+    if (path.startsWith('/api/notes/workspaces/ws1/docs?')) {
+      return { docs: [{ docId: 'titled', title: 'Has one' }] };
+    }
+    throw new Error(`unexpected ${method} ${path}`);
+  });
+  t.false(calls.some(c => c.method !== 'GET'));
 });
 
 test('learn finds a stuck run and writes the proposals note under ai / proposals', async t => {

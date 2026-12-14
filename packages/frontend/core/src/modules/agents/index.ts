@@ -209,7 +209,10 @@ export {
   type PlanGraphStep,
 } from './services/plan-graph';
 export {
+  type PlanCostEstimate,
+  planCostText,
   planDevice,
+  type PlanEstimateInput,
   planProgress,
   type PlanRun,
   planRunActive,

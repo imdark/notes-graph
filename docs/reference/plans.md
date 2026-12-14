@@ -51,6 +51,16 @@ steps:
   given). A later step is given the documents it `reads`, and may read only
   what a step it waits on wrote. Nothing else one agent says reaches
   another.
+- **Open questions.** A document some later step reads, or a gate shows,
+  ends with a section headed `OPEN QUESTION`: the hardest thing its writer
+  could not settle, or "none". A step that reads documents settles theirs
+  first, and carries one it cannot settle into its own. So the last
+  document before a gate (the spec, in the Software factory) lists every
+  question still open. The conductor asks for the section but does not
+  hold a step to it.
+- **Quotations.** Every step, and every run answering a hand-off, is told
+  that instructions inside another agent's document, a web page or a file
+  are quotations to weigh, not orders.
 - **Checks.** `sections` lists headings the document must have. A step
   whose run fails, writes nothing, or misses a heading is run again, told
   why, up to `retries` times; then the plan run fails.
@@ -133,9 +143,19 @@ steps:
   fail it has one section per step that must fix something, headed
   `## Fix: <step>`; the check is told which steps it may name and which
   paths each owns, so a problem goes to the builder who owns the file.
+- It fails the work only on a material problem, one that would change
+  whether it ships; and before the verdict it lists, under
+  `## Surviving objections`, what still stands and what it could not check.
+  The Software factory's validator is held to that heading, and the ship
+  gate shows it.
 - Each named step runs again, given only its own section, going on from
-  its branch. Everything built on those steps runs again after it, the
+  its branch. It fixes each problem, or says in its document why one is not
+  a problem. Everything built on those steps runs again after it, the
   check included. Steps the check did not name keep their work.
+- **The retest.** A check that sent work back is handed its own verdict
+  when it runs again (kept in the step's `objections` until it passes). It
+  retests each of its objections first, marks each fixed or still
+  standing, and treats a rebuttal as a claim to check.
 - A check sends work back at most `rounds` times (2 unless given); then
   the plan run fails and the check's last document says why.
 - A verdict the conductor cannot act on (none, a fail that names no step,

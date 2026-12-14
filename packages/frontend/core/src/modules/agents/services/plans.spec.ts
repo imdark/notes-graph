@@ -7,6 +7,8 @@ import { Framework } from '@notesgraph/infra';
 import { describe, expect, test } from 'vitest';
 
 import {
+  type PlanCostEstimate,
+  planCostText,
   planDevice,
   planProgress,
   type PlanRun,
@@ -67,6 +69,26 @@ const run = (over: Partial<PlanRun> = {}): PlanRun => ({
   ...over,
 });
 
+const ESTIMATE: PlanCostEstimate = {
+  plan: 'Mini factory',
+  steps: 4,
+  roles: [
+    { role: 'writer', steps: 1, samples: 3, medianUsd: 0.2, from: 'plan' },
+    {
+      role: 'planner',
+      steps: 1,
+      samples: 1,
+      medianUsd: 0.5,
+      from: 'other-plans',
+    },
+    { role: 'builder', steps: 2, samples: 2, medianUsd: 1.5, from: 'plan' },
+  ],
+  onePassUsd: 3.7,
+  unknownRoles: [],
+  pastRuns: { count: 3, medianUsd: 4.2, maxUsd: 5.05 },
+  splits: false,
+};
+
 /** A service over a fake server answering with `respond`. */
 const setup = (
   respond: (path: string, init: any) => { status?: number; body: unknown }
@@ -124,6 +146,62 @@ describe('plans', () => {
     });
   });
 
+  test('the cost estimate in words: the sum, what it leaves out, past runs', () => {
+    expect(planCostText(ESTIMATE)).toBe(
+      'About $3.70 for 4 agent steps, each run once at the middle of what its role cost before. ' +
+        'The cost for planner is from other plans. ' +
+        'A retry or work sent back costs extra. ' +
+        'Its last 3 finished runs cost $4.20 in the middle and $5.05 at most.'
+    );
+    expect(
+      planCostText({
+        ...ESTIMATE,
+        roles: [
+          {
+            role: 'writer',
+            steps: 1,
+            samples: 2,
+            medianUsd: 0.004,
+            from: 'plan',
+          },
+          {
+            role: 'planner',
+            steps: 1,
+            samples: 0,
+            medianUsd: null,
+            from: null,
+          },
+          {
+            role: 'builder',
+            steps: 2,
+            samples: 0,
+            medianUsd: null,
+            from: null,
+          },
+        ],
+        onePassUsd: 0.004,
+        unknownRoles: ['planner', 'builder'],
+        pastRuns: { count: 1, medianUsd: 0.5, maxUsd: 0.5 },
+        splits: true,
+      })
+    ).toBe(
+      'Under $0.01 for 1 agent step, each run once at the middle of what its role cost before. ' +
+        'No past cost for planner and builder, so their steps are not counted. ' +
+        'A retry, work sent back, or a step that splits into more costs extra. ' +
+        'Its one finished run cost $0.50.'
+    );
+    expect(
+      planCostText({
+        ...ESTIMATE,
+        onePassUsd: null,
+        unknownRoles: ['writer', 'planner', 'builder'],
+        pastRuns: null,
+      })
+    ).toBe(
+      'None of its roles has a past run with a cost, so there is no estimate yet.'
+    );
+  });
+
   test('a plan runs in the cloud when it is up, else on a machine that is', () => {
     const devices = [
       { key: 'laptop', agentTarget: true },
@@ -178,6 +256,20 @@ describe('PlansService', () => {
       blockId: 'b1',
     });
     expect(service.runs$.value.map(r => r.id)).toEqual(['new']);
+  });
+
+  test('estimates a plan by the template it names, and starts nothing', async () => {
+    const { service, calls } = setup(() => ({ body: { estimate: ESTIMATE } }));
+    const estimate = await service.estimate({ template: 'software-factory' });
+    expect(estimate.onePassUsd).toBe(3.7);
+    expect(calls.map(call => call.path)).toEqual([
+      '/api/plans/workspaces/ws/estimate',
+    ]);
+    expect(calls[0].init.method).toBe('POST');
+    expect(JSON.parse(calls[0].init.body)).toEqual({
+      template: 'software-factory',
+    });
+    expect(service.runs$.value).toEqual([]);
   });
 
   test('an answered gate stops waiting; words go only when there are some', async () => {

@@ -42,21 +42,12 @@ function generateTitle(body) {
   return (lastSpace > 20 ? cut.slice(0, lastSpace) : cut).replace(/[.,;:\s]+$/, '') + '…';
 }
 
-// A note with no title is listed with an empty one, or with the word
-// "Untitled" when that is what got saved as its title. The listing is sorted
-// by title and stops at 1000, so in a big workspace "Untitled" falls past
-// the end: those are found by searching for the word.
+// untitled=1 lists the notes the app shows as untitled, trash left out. The
+// title check also keeps titled notes safe on a server that ignores it, whose
+// plain list shows a note nobody titled as "Untitled".
 const isUntitled = title => !title.trim() || title.trim().toLowerCase() === 'untitled';
-const docsUrl = '/api/notes/workspaces/' + ws + '/docs?';
-const listed = await notesgraph.fetch(docsUrl + 'limit=1000');
-const searched = await notesgraph.fetch(docsUrl + 'q=untitled&limit=1000');
-const untitled = [];
-const seen = new Set([ws]);
-for (const doc of listed.docs.concat(searched.docs)) {
-  if (seen.has(doc.docId) || !isUntitled(doc.title || '')) continue;
-  seen.add(doc.docId);
-  untitled.push(doc);
-}
+const { docs } = await notesgraph.fetch('/api/notes/workspaces/' + ws + '/docs?untitled=1&limit=1000');
+const untitled = docs.filter(doc => isUntitled(doc.title || '') && doc.docId !== ws);
 const titled = [];
 const empty = [];
 const trashed = [];

@@ -168,6 +168,63 @@ export class PlanRunModel extends BaseModel {
     );
   }
 
+  /**
+   * What the newest step runs of a plan role that finished cost (USD), for
+   * those that reported a cost. `agentId` is the role in one plan
+   * (`plan:<plan>:<role>`); `role` alone is a role of that name in any plan.
+   */
+  async stepCosts(
+    workspaceId: string,
+    of: { agentId: string } | { role: string },
+    take: number
+  ): Promise<number[]> {
+    const rows = await this.db.registryJob.findMany({
+      where: {
+        workspaceId,
+        // A plan step's own run, not a hand-off answering its question.
+        planStepId: { not: null },
+        status: 'done',
+        costUsd: { not: null },
+        ...('agentId' in of
+          ? { agentId: of.agentId }
+          : { agentId: { startsWith: 'plan:', endsWith: `:${of.role}` } }),
+      },
+      select: { costUsd: true },
+      orderBy: { createdAt: 'desc' },
+      take,
+    });
+    return rows.flatMap(row => (row.costUsd === null ? [] : [row.costUsd]));
+  }
+
+  /**
+   * What the newest finished runs of a plan cost in all (USD): the sum of
+   * their step runs, for the runs whose every step run reported a cost.
+   */
+  async finishedRunCosts(
+    workspaceId: string,
+    name: string,
+    take: number
+  ): Promise<number[]> {
+    const runs = await this.db.planRun.findMany({
+      where: { workspaceId, name, status: 'done' },
+      select: { id: true },
+      orderBy: { createdAt: 'desc' },
+      take,
+    });
+    if (runs.length === 0) return [];
+    const groups = await this.db.registryJob.groupBy({
+      by: ['planRunId'],
+      where: { workspaceId, planRunId: { in: runs.map(run => run.id) } },
+      _sum: { costUsd: true },
+      _count: { _all: true, costUsd: true },
+    });
+    return groups.flatMap(group =>
+      group._sum.costUsd !== null && group._count.costUsd === group._count._all
+        ? [group._sum.costUsd]
+        : []
+    );
+  }
+
   /** The step a job carries out, when that job is its latest attempt. */
   async findStepByJob(
     jobId: string
