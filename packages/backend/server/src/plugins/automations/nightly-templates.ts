@@ -34,7 +34,9 @@ function generateTitle(body) {
   return (lastSpace > 20 ? cut.slice(0, lastSpace) : cut).replace(/[.,;:\s]+$/, '') + '…';
 }
 
-const { docs } = await notesgraph.fetch('/api/notes/workspaces/' + ws + '/docs?limit=1000');
+// untitled=1 lists the notes the app shows as untitled, trash left out. The
+// title check also keeps titled notes safe on a server that ignores it.
+const { docs } = await notesgraph.fetch('/api/notes/workspaces/' + ws + '/docs?untitled=1&limit=1000');
 const untitled = docs.filter(doc => !doc.title.trim() && doc.docId !== ws);
 const titled = [];
 const empty = [];
