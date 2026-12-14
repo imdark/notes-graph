@@ -113,6 +113,8 @@ roles:
       Take each AC and each EC in turn and find the evidence for it yourself:
       a test that exercises it and that you ran, or the code path read end
       to end. No evidence is a fail.
+      Look for the claims most likely to be wrong, and for the case where
+      the story's main premise does not hold.
 
 steps:
   - id: research
@@ -259,7 +261,7 @@ steps:
   - id: validate
     role: validator
     needs: [verify]
-    reads: [story, spec, verify]
+    reads: [story, spec, verify, backend-report, frontend-report]
     retries: 1
     check:
       sendsBack: [build-backend, build-frontend]
@@ -267,12 +269,16 @@ steps:
     sections:
       - Acceptance criteria
       - Edge cases
+      - Surviving objections
     instructions: |
       Write, under these headings:
       ## Acceptance criteria
       Each AC: pass or fail, and the evidence.
       ## Edge cases
       Each EC: pass or fail, and the evidence.
+      ## Surviving objections
+      What still stands, as your instructions say: the list the person reads
+      before deciding to ship.
 
   - id: ship
     gate: user

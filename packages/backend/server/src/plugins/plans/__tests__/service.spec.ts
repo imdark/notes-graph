@@ -123,6 +123,7 @@ function setup({
           branch: null,
           discard: false,
           rounds: 0,
+          objections: null,
           startedAt: null,
           finishedAt: null,
           ...step,
@@ -191,6 +192,7 @@ function setup({
             branch: null,
             discard: false,
             rounds: 0,
+            objections: null,
             startedAt: null,
             finishedAt: null,
             ...step,
@@ -894,6 +896,34 @@ test('a check that fails sends each problem to the step that owns it', async t =
   );
   await ends('verify', { result: 'VERDICT: PASS' });
   t.like(await status(run.id), { verify: 'done', ship: 'waiting' });
+});
+
+test('a check run again retests the objections it sent back', async t => {
+  const { run, ends, status, queued, runs } = await built();
+  const verifyRow = () =>
+    runs[0].steps.find((row: any) => row.stepId === 'verify');
+  t.notRegex(lastJob(queued, 'verify').body.context, /Your last verdict/);
+  await ends('verify', {
+    result:
+      '## Fix: backend\n\nGET /items returns 500: server/a.ts:12 reads a null.\n\nVERDICT: FAIL',
+  });
+  await ends('backend');
+  // The same check, in a new run, is handed what it objected to.
+  const retest = lastJob(queued, 'verify');
+  t.regex(retest.body.context, /# Your last verdict/);
+  t.regex(retest.body.context, /GET \/items returns 500/);
+  // A retest that fails again replaces what it is handed next time.
+  await ends('verify', {
+    result: '## Fix: backend\n\nPOST /items drops the body.\n\nVERDICT: FAIL',
+  });
+  await ends('backend');
+  const second = lastJob(queued, 'verify');
+  t.regex(second.body.context, /POST \/items drops the body/);
+  t.notRegex(second.body.context, /GET \/items returns 500/);
+  // Once it passes, nothing is left to retest.
+  await ends('verify', { result: 'VERDICT: PASS' });
+  t.like(await status(run.id), { verify: 'done', ship: 'waiting' });
+  t.is(verifyRow().objections, null);
 });
 
 test('out of rounds, the plan run fails with the last verdict', async t => {
