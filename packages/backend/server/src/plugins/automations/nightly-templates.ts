@@ -13,17 +13,25 @@
  * literals and backticks: it is embedded in String.raw below.
  */
 
-/** Titles untitled notes from their first sentence; trashes empty ones. */
+/**
+ * Titles untitled notes from their first sentence; trashes empty ones. A
+ * saved automation keeps the code of the version it was saved with: a change
+ * here reaches it only as a new version.
+ */
 export const TITLE_UNTITLED_NOTES_TEMPLATE = String.raw`// Every note with no title gets one from the first sentence of its body
 // (up to 60 characters, cut at a word). A note with no body either is moved
 // to the trash (restorable). A body with nothing to title it by is left alone.
 const MAX_TITLE = 60;
 const ws = notesgraph.workspaceId;
+// What a line starts with that is not its words: heading, quote and list
+// marks, checkboxes ticked or not, and a task's status keyword.
+const LEAD = /^(?:[\s#>*\-•\d.)]+|\[[ xX]?\]\s*)+/;
+const STATUS = /^(?:TODO|DONE|STARTED|IN-PROGRESS|QUEUED|COMMITTED|MERGED|DEPLOYED|BLOCKED|FAILED|WAITING|CANCELLED)\s+/;
 
 function generateTitle(body) {
   const firstLine = body
     .split(/\r?\n/)
-    .map(line => line.replace(/^[\s#>*\-•\d.)\]\[]+/, '').trim())
+    .map(line => line.replace(LEAD, '').replace(STATUS, '').trim())
     .find(Boolean);
   if (!firstLine) return null;
   const sentence = firstLine.split(/(?<=[.!?])\s/)[0].replace(/[.!?:,;\s]+$/, '');
@@ -35,9 +43,11 @@ function generateTitle(body) {
 }
 
 // untitled=1 lists the notes the app shows as untitled, trash left out. The
-// title check also keeps titled notes safe on a server that ignores it.
+// title check also keeps titled notes safe on a server that ignores it, whose
+// plain list shows a note nobody titled as "Untitled".
+const isUntitled = title => !title.trim() || title.trim().toLowerCase() === 'untitled';
 const { docs } = await notesgraph.fetch('/api/notes/workspaces/' + ws + '/docs?untitled=1&limit=1000');
-const untitled = docs.filter(doc => !doc.title.trim() && doc.docId !== ws);
+const untitled = docs.filter(doc => isUntitled(doc.title || '') && doc.docId !== ws);
 const titled = [];
 const empty = [];
 const trashed = [];

@@ -138,6 +138,59 @@ test('titling names untitled notes from their body and trashes empty ones', asyn
   t.true(log.some(line => line.includes('2 titled, 1 empty trashed')));
 });
 
+test('titling also names notes whose title is the word Untitled', async t => {
+  // An older server answers untitled=1 with the plain list, where a note
+  // nobody titled shows as "Untitled".
+  const bodies: Record<string, string> = {
+    blank: 'From a blank title.',
+    u1: '* Note app on Android does not currently allow sharing images\n',
+    u2: '- [ ] Get a better bed cover #goal\n',
+    u3: '\n\n',
+    // a ticked to-do and a task line with its status keyword
+    u4: '- [x] [X] Ng capture the microphone is orange\n',
+    u5: '* MERGED If I open the Capture app from a cold start\n',
+  };
+  const { output, calls } = await run(
+    TITLE_UNTITLED_NOTES_TEMPLATE,
+    (method, path) => {
+      if (path === '/api/notes/workspaces/ws1/docs?untitled=1&limit=1000') {
+        return {
+          docs: [
+            { docId: 'blank', title: '' },
+            { docId: 'u1', title: 'Untitled' },
+            { docId: 'u2', title: ' untitled ' },
+            { docId: 'u3', title: 'Untitled' },
+            { docId: 'u4', title: 'Untitled' },
+            { docId: 'u5', title: 'Untitled' },
+            { docId: 'kept', title: 'Untitled ideas for the garden' },
+          ],
+        };
+      }
+      const md = /\/docs\/([^/?]+)\/markdown$/.exec(path);
+      if (md) return { markdown: bodies[md[1]] };
+      if (method === 'PUT' || method === 'DELETE') return { ok: true };
+      throw new Error(`unexpected ${method} ${path}`);
+    }
+  );
+  t.deepEqual(output, {
+    summary: '5 titled, 1 empty trashed, 0 left of 6 untitled',
+    titled: [
+      { docId: 'blank', title: 'From a blank title' },
+      {
+        docId: 'u1',
+        title: 'Note app on Android does not currently allow sharing images',
+      },
+      { docId: 'u2', title: 'Get a better bed cover #goal' },
+      { docId: 'u4', title: 'Ng capture the microphone is orange' },
+      { docId: 'u5', title: 'If I open the Capture app from a cold start' },
+    ],
+    empty: ['u3'],
+    trashed: ['u3'],
+    unnamed: [],
+  });
+  t.false(calls.some(c => c.path.includes('/kept')));
+});
+
 test('titling asks for the untitled notes, not the first 1000 by title', async t => {
   // As prod answers: the title-sorted list stores a note nobody titled as
   // "Untitled" and cuts off at 1000, so it misses them; untitled=1 lists
