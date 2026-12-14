@@ -495,18 +495,29 @@ export const OUTFIT_EXTRA_WORDS: Record<OutfitExtra, string> = {
   sun: 'sunglasses, sunscreen',
 };
 
+/** The garments in the order the day wears them: one, or two for layers. */
+export const outfitGarments = ({
+  garment,
+  lighter,
+  coldest,
+  warmest,
+}: Outfit): Garment[] =>
+  !lighter
+    ? [garment]
+    : coldest.time < warmest.time
+      ? [garment, lighter]
+      : [lighter, garment];
+
 /**
  * The line beside the garments: `Coat · umbrella`, or with layers the
  * garment the day starts in and the one it turns to, by when.
  */
 export function outfitLine(outfit: Outfit, locale?: string): string {
-  const { garment, lighter, coldest, warmest } = outfit;
-  const words = GARMENT_WORDS;
-  const dress = !lighter
-    ? words[garment]
-    : coldest.time < warmest.time
-      ? `Layers: ${words[garment]}, ${words[lighter]} by ${hourLabel(warmest.time, locale)}`
-      : `Layers: ${words[lighter]}, ${words[garment]} by ${hourLabel(coldest.time, locale)}`;
+  const [first, then] = outfitGarments(outfit);
+  const by = then === outfit.lighter ? outfit.warmest : outfit.coldest;
+  const dress = then
+    ? `Layers: ${GARMENT_WORDS[first]}, ${GARMENT_WORDS[then]} by ${hourLabel(by.time, locale)}`
+    : GARMENT_WORDS[first];
   return [
     dress[0].toUpperCase() + dress.slice(1),
     ...outfit.extras.map(extra => OUTFIT_EXTRA_WORDS[extra]),

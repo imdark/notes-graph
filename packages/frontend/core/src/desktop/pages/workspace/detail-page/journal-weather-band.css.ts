@@ -12,6 +12,12 @@ export const skyBottom = createVar();
  * band is taller than its text, and its lower part, already nearly gone,
  * lies under whatever the page has next.
  */
+/**
+ * The row of what to wear, and the gap above it: the band grows by this much
+ * when it has one, and its sky stays solid that much further down.
+ */
+const WEAR_ROW = 34;
+
 export const band = style({
   position: 'relative',
   width: '100%',
@@ -20,10 +26,27 @@ export const band = style({
   flexShrink: 0,
   // Above it nothing; under it the page's own sections, which stay usable.
   pointerEvents: 'none',
+  selectors: {
+    '&[data-outfit]': { height: 148 + WEAR_ROW },
+  },
   '@media': {
-    [narrow]: { height: 116, marginBottom: -24 },
+    [narrow]: {
+      height: 116,
+      marginBottom: -24,
+      selectors: {
+        '&[data-outfit]': { height: 116 + WEAR_ROW },
+      },
+    },
   },
 });
+
+/** The sky's fade, in px: solid down to `solid`, gone by `gone`. */
+const fade = (solid: number, gone: number) =>
+  `linear-gradient(to bottom, #000 0, #000 ${solid}px, transparent ${gone}px)`;
+/** The shade behind the text, in px: as strong to `strong`, gone by `gone`. */
+const shadeTo = (strong: number, gone: number) =>
+  `linear-gradient(to bottom, rgba(8,14,30,0.5) 0, rgba(8,14,30,0.42) ${strong}px, rgba(8,14,30,0) ${gone}px)`;
+const withOutfit = `${band}[data-outfit] &`;
 
 // A local workspace's warning bar lies over the top of the page (it is
 // absolute, so it pushes nothing down). The sky starts under it, not behind.
@@ -38,6 +61,24 @@ export const sky = style({
   maskImage: 'linear-gradient(to bottom, #000 0%, #000 40%, transparent 82%)',
   WebkitMaskImage:
     'linear-gradient(to bottom, #000 0%, #000 40%, transparent 82%)',
+  // With what to wear: the same fade, a row lower (40% and 82% of the band
+  // without it, plus the row).
+  selectors: {
+    [withOutfit]: {
+      maskImage: fade(59 + WEAR_ROW, 121 + WEAR_ROW),
+      WebkitMaskImage: fade(59 + WEAR_ROW, 121 + WEAR_ROW),
+    },
+  },
+  '@media': {
+    [narrow]: {
+      selectors: {
+        [withOutfit]: {
+          maskImage: fade(46 + WEAR_ROW, 95 + WEAR_ROW),
+          WebkitMaskImage: fade(46 + WEAR_ROW, 95 + WEAR_ROW),
+        },
+      },
+    },
+  },
 });
 
 export const canvas = style({
@@ -58,13 +99,24 @@ export const shade = style({
   background:
     'linear-gradient(to bottom, rgba(8,14,30,0.5) 0%, rgba(8,14,30,0.42) 46%, rgba(8,14,30,0) 76%)',
   pointerEvents: 'none',
+  selectors: {
+    [withOutfit]: { background: shadeTo(68 + WEAR_ROW, 112 + WEAR_ROW) },
+  },
+  '@media': {
+    [narrow]: {
+      selectors: {
+        [withOutfit]: { background: shadeTo(53 + WEAR_ROW, 88 + WEAR_ROW) },
+      },
+    },
+  },
 });
 
 export const content = style({
   position: 'relative',
   display: 'flex',
+  flexWrap: 'wrap',
   alignItems: 'flex-start',
-  gap: 20,
+  gap: '6px 20px',
   width: '100%',
   maxWidth: cssVar('--notesgraph-editor-width'),
   margin: '0 auto',
@@ -73,7 +125,7 @@ export const content = style({
   color: '#fff',
   textShadow: '0 1px 2px rgba(0,0,0,0.55), 0 2px 10px rgba(0,0,0,0.4)',
   '@media': {
-    [narrow]: { padding: '10px 16px 0', gap: 12 },
+    [narrow]: { padding: '10px 16px 0', gap: '6px 12px' },
   },
 });
 
@@ -201,6 +253,73 @@ export const note = style({
   pointerEvents: 'auto',
 });
 
+/**
+ * What to wear: a row of its own under the weather, the band's full width,
+ * so a phone has room for the line. It opens the same day as the weather.
+ */
+export const wear = style({
+  position: 'relative',
+  display: 'flex',
+  alignItems: 'center',
+  gap: 10,
+  // Its own line, as wide as the band's text with the hover edge outside it.
+  flex: '1 0 calc(100% + 12px)',
+  minWidth: 0,
+  height: 28,
+  margin: '0 -6px',
+  padding: '0 6px',
+  boxSizing: 'border-box',
+  border: 'none',
+  borderRadius: 8,
+  background: 'transparent',
+  color: 'inherit',
+  font: 'inherit',
+  textAlign: 'left',
+  textShadow: 'inherit',
+  cursor: 'pointer',
+  pointerEvents: 'auto',
+  WebkitTapHighlightColor: 'transparent',
+  // Drawn 28px high; a finger gets 44.
+  '::after': {
+    content: '""',
+    position: 'absolute',
+    inset: '-8px 0',
+  },
+  selectors: {
+    '&:hover, &[data-state="open"]': { background: 'rgba(0,0,0,0.18)' },
+    '&:active': { background: 'rgba(0,0,0,0.28)' },
+    '&:focus-visible': { outline: '2px solid #fff', outlineOffset: 2 },
+  },
+});
+
+export const wearIcons = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  flexShrink: 0,
+  // SVG takes no text shadow: the same lift, so a white outline holds over
+  // a pale cloud.
+  filter:
+    'drop-shadow(0 1px 1px rgba(0,0,0,0.55)) drop-shadow(0 2px 6px rgba(0,0,0,0.3))',
+});
+
+export const wearGroup = style({
+  display: 'flex',
+  gap: 2,
+});
+
+export const wearLine = style({
+  minWidth: 0,
+  fontSize: cssVar('fontSm'),
+  fontWeight: 500,
+  whiteSpace: 'nowrap',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  '@media': {
+    [narrow]: { fontSize: cssVar('fontXs') },
+  },
+});
+
 /* The settings, in a popover over the page: the page's own colours. */
 
 export const panel = style({
@@ -319,6 +438,31 @@ export const dayPanel = style({
   padding: 4,
   boxSizing: 'border-box',
   color: cssVarV2('text/primary'),
+});
+
+export const wearPanel = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 4,
+  padding: '0 8px 10px',
+  marginBottom: 4,
+  borderBottom: `1px solid ${cssVarV2('layer/insideBorder/border')}`,
+});
+
+export const wearAdvice = style({
+  fontSize: cssVar('fontSm'),
+  fontWeight: 600,
+});
+
+export const wearReasons = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 2,
+  margin: 0,
+  padding: 0,
+  listStyle: 'none',
+  fontSize: cssVar('fontXs'),
+  color: cssVarV2('text/secondary'),
 });
 
 export const dayList = style({
