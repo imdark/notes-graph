@@ -13,17 +13,25 @@
  * literals and backticks: it is embedded in String.raw below.
  */
 
-/** Titles untitled notes from their first sentence; trashes empty ones. */
+/**
+ * Titles untitled notes from their first sentence; trashes empty ones. A
+ * saved automation keeps the code of the version it was saved with: a change
+ * here reaches it only as a new version.
+ */
 export const TITLE_UNTITLED_NOTES_TEMPLATE = String.raw`// Every note with no title gets one from the first sentence of its body
 // (up to 60 characters, cut at a word). A note with no body either is moved
 // to the trash (restorable). A body with nothing to title it by is left alone.
 const MAX_TITLE = 60;
 const ws = notesgraph.workspaceId;
+// What a line starts with that is not its words: heading, quote and list
+// marks, checkboxes ticked or not, and a task's status keyword.
+const LEAD = /^(?:[\s#>*\-•\d.)]+|\[[ xX]?\]\s*)+/;
+const STATUS = /^(?:TODO|DONE|STARTED|IN-PROGRESS|QUEUED|COMMITTED|MERGED|DEPLOYED|BLOCKED|FAILED|WAITING|CANCELLED)\s+/;
 
 function generateTitle(body) {
   const firstLine = body
     .split(/\r?\n/)
-    .map(line => line.replace(/^[\s#>*\-•\d.)\]\[]+/, '').trim())
+    .map(line => line.replace(LEAD, '').replace(STATUS, '').trim())
     .find(Boolean);
   if (!firstLine) return null;
   const sentence = firstLine.split(/(?<=[.!?])\s/)[0].replace(/[.!?:,;\s]+$/, '');
@@ -34,8 +42,21 @@ function generateTitle(body) {
   return (lastSpace > 20 ? cut.slice(0, lastSpace) : cut).replace(/[.,;:\s]+$/, '') + '…';
 }
 
-const { docs } = await notesgraph.fetch('/api/notes/workspaces/' + ws + '/docs?limit=1000');
-const untitled = docs.filter(doc => !doc.title.trim() && doc.docId !== ws);
+// A note with no title is listed with an empty one, or with the word
+// "Untitled" when that is what got saved as its title. The listing is sorted
+// by title and stops at 1000, so in a big workspace "Untitled" falls past
+// the end: those are found by searching for the word.
+const isUntitled = title => !title.trim() || title.trim().toLowerCase() === 'untitled';
+const docsUrl = '/api/notes/workspaces/' + ws + '/docs?';
+const listed = await notesgraph.fetch(docsUrl + 'limit=1000');
+const searched = await notesgraph.fetch(docsUrl + 'q=untitled&limit=1000');
+const untitled = [];
+const seen = new Set([ws]);
+for (const doc of listed.docs.concat(searched.docs)) {
+  if (seen.has(doc.docId) || !isUntitled(doc.title || '')) continue;
+  seen.add(doc.docId);
+  untitled.push(doc);
+}
 const titled = [];
 const empty = [];
 const trashed = [];
