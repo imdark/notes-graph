@@ -80,7 +80,20 @@ function noteUrl(clip) {
   return `${clip.appBase}/workspace/${encodeURIComponent(id)}/${encodeURIComponent(clip.docId)}`;
 }
 
-/** What the line under the pickers says about filing the note. */
+/**
+ * The note takes its parent's project, which the app names in `project`;
+ * with no parent it is in the Inbox. An app from before that leaves
+ * `project` out.
+ */
+function savedText(clip) {
+  if (clip.project && clip.project.name) {
+    return `Saved, in the ${clip.project.name} project.`;
+  }
+  if (clip.project === null && !clip.parentId) return 'Saved, in the Inbox.';
+  return 'Saved.';
+}
+
+/** What the line under the parent picker says about filing the note. */
 function filingStatus(clip) {
   if (!clip) return { text: '', cls: '' };
   if (!clip.docId && Object.keys(clip.want || {}).length) {
@@ -90,7 +103,7 @@ function filingStatus(clip) {
     case 'saving':
       return { text: 'Saving…', cls: '' };
     case 'saved':
-      return { text: 'Saved.', cls: 'ok' };
+      return { text: savedText(clip), cls: 'ok' };
     case 'failed':
       return {
         text: `Not saved: ${clip.filingError || 'unknown error'}`,

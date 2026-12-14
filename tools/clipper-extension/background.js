@@ -11,7 +11,8 @@
  *
  * The popup starts a clip when it opens and shows it from `clip` in
  * chrome.storage.session, which this worker keeps up to date. A parent note
- * or project picked there is sent to the app as a request (askApp).
+ * picked there is sent to the app as a request (askApp), and the app puts
+ * the note in that parent's project.
  */
 
 /* global importScripts, youtubeVideoId, requestYoutubeVideo,
@@ -706,7 +707,7 @@ async function noteCreated(clipId, created) {
       targetsCache: { appBase: clip.appBase, ...answer.targets },
     });
   }
-  // A parent or project picked before the note existed.
+  // A parent picked before the note existed.
   const waiting = await storedClip();
   if (waiting && waiting.id === clipId && Object.keys(waiting.want).length) {
     await updateClip(clipId, { want: {} });
@@ -718,9 +719,10 @@ async function noteCreated(clipId, created) {
 let filings = Promise.resolve();
 
 /**
- * Files a clip's note. `choice` holds `parentId` and/or `projectId`, each a
- * note or project id, or null for none. `newParentTitle` set means a parent
- * of that title, which the app makes if no note has it.
+ * Files a clip's note. `choice` holds `parentId`, a note id or null for none;
+ * the app moves the note into that parent's project, or into none with no
+ * parent. `newParentTitle` set means a parent of that title, which the app
+ * makes if no note has it.
  */
 function fileClip(clipId, choice) {
   const filed = filings.then(() => fileClipNow(clipId, choice));
@@ -772,6 +774,11 @@ async function fileClipNow(clipId, choice) {
     const saved = { filing: 'saved' };
     if ('parentId' in filing) saved.parentId = filing.parentId || null;
     if ('projectId' in filing) saved.projectId = filing.projectId || null;
+    // The parent's project, which the app put the note in; null for none.
+    if ('project' in answer) {
+      saved.project = answer.project || null;
+      saved.projectId = answer.project ? answer.project.id : null;
+    }
     if (!filing.newParentTitle) {
       await updateClip(clipId, saved);
       return;
@@ -861,6 +868,7 @@ async function clipActiveTab({ tabId, again = false } = {}) {
     // { parents, projects } it can be filed under.
     targets: null,
     // What it is filed under now, and what was picked before it existed.
+    // `project` is the parent's, once the app has said: { id, name } or null.
     parentId: null,
     projectId: null,
     want: {},

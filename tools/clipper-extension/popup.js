@@ -3,7 +3,8 @@
 
 // Opening the popup clips the page. The background worker keeps the clip in
 // chrome.storage.session; this page shows it and sends the worker the parent
-// note and project picked here.
+// note picked here. The note joins that parent's project; with no parent it
+// stays in the Inbox.
 
 const statusEl = document.getElementById('status');
 const filingEl = document.getElementById('filing');
@@ -13,8 +14,6 @@ const clipAgainBtn = document.getElementById('clip-again');
 const parentField = document.getElementById('parent-field');
 const parentInput = document.getElementById('parent');
 const parentOptions = document.getElementById('parent-options');
-const projectField = document.getElementById('project-field');
-const projectSelect = document.getElementById('project');
 const transcriptField = document.getElementById('transcript-field');
 const transcriptBox = document.getElementById('transcript');
 const transcriptHintEl = document.getElementById('transcript-hint');
@@ -23,13 +22,14 @@ const transcriptHintEl = document.getElementById('transcript-hint');
 // reads the page after that, so this is only reached if the worker is stuck.
 const START_MS = 10_000;
 const PARENTS_SHOWN = 50;
+const NO_PARENT = 'No parent (Inbox)';
 
 // e2e-popup.mjs opens this page in a tab of its own, where the active tab
 // is the popup itself, and names the tab to clip.
 const forcedTabId =
   Number(new URLSearchParams(window.location.search).get('tabId')) || undefined;
 
-let settings = { showParent: true, showProject: true };
+let settings = { showParent: true };
 // The lists of the clip before this one, shown until this clip has its own.
 let cache = null;
 let clipId = null;
@@ -40,7 +40,6 @@ let picked = {};
 // The parent picker's open list: its rows and the highlighted one.
 let shown = null;
 let active = 0;
-let projectsDrawn = '';
 
 function setLine(el, { text, cls }) {
   el.textContent = text;
@@ -83,31 +82,17 @@ function render() {
   openNoteLink.hidden = !url;
   if (url) openNoteLink.href = url;
 
-  // The pickers need the note: one being made, or one the app told us of. A
+  // The picker needs the note: one being made, or one the app told us of. A
   // note clipped before is filed already, as the user left it.
   const canFile =
     !!clip && !existing && (!!clip.docId || clip.phase === 'starting');
   const lists = targets();
   parentField.hidden = !(settings.showParent && canFile);
-  projectField.hidden = !(settings.showProject && canFile);
   setLine(filingEl, canFile ? filingStatus(clip) : { text: '', cls: '' });
 
   parentInput.disabled = !lists;
-  parentInput.placeholder = lists ? 'No parent' : 'Loading notes…';
+  parentInput.placeholder = lists ? NO_PARENT : 'Loading notes…';
   if (!shown) parentInput.value = parentTitle();
-
-  projectSelect.disabled = !lists;
-  const drawn = JSON.stringify(lists ? lists.projects : null);
-  if (drawn !== projectsDrawn) {
-    projectsDrawn = drawn;
-    projectSelect.replaceChildren(
-      new Option(lists ? 'No project' : 'Loading projects…', ''),
-      ...(lists ? lists.projects : []).map(
-        project => new Option(project.name, project.id)
-      )
-    );
-  }
-  projectSelect.value = current('projectId') || '';
 }
 
 function file(choice) {
@@ -152,7 +137,7 @@ function openParentOptions(query) {
   // has picks that note, and makes one only when nothing matches.
   const create = newParentTitle(lists.parents, query);
   if (!query.trim()) {
-    shown = [{ id: null, title: 'No parent', none: true }, ...matches];
+    shown = [{ id: null, title: NO_PARENT, none: true }, ...matches];
   } else if (create) {
     shown = [...matches, { id: null, title: `Create “${create}”`, create }];
   } else {
@@ -209,12 +194,6 @@ parentInput.addEventListener('keydown', event => {
     event.preventDefault();
     closeParentOptions();
   }
-});
-
-projectSelect.addEventListener('change', () => {
-  picked.projectId = projectSelect.value || null;
-  file({ projectId: picked.projectId });
-  render();
 });
 
 // ---- A YouTube video's transcript: a box that is remembered ----
@@ -307,14 +286,11 @@ document.getElementById('opts').addEventListener('click', e => {
 });
 
 Promise.all([
-  chrome.storage.sync.get(['showParentPicker', 'showProjectPicker']),
+  chrome.storage.sync.get('showParentPicker'),
   chrome.storage.local.get('targetsCache'),
 ])
   .then(([sync, local]) => {
-    settings = {
-      showParent: sync.showParentPicker !== false,
-      showProject: sync.showProjectPicker !== false,
-    };
+    settings = { showParent: sync.showParentPicker !== false };
     cache = local.targetsCache || null;
   })
   .catch(console.error)

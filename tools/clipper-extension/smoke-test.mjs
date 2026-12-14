@@ -549,12 +549,32 @@ console.log('facebook title smoke test: PASS');
 
   assert.strictEqual(filingStatus({ filing: 'idle', want: {} }).text, '');
   assert.match(
-    filingStatus({ filing: 'idle', docId: null, want: { projectId: 'p' } })
-      .text,
+    filingStatus({ filing: 'idle', docId: null, want: { parentId: 'p' } }).text,
     /once the note is made/
   );
+  // An app from before the project followed the parent says nothing of it.
   assert.strictEqual(
     filingStatus({ filing: 'saved', docId: 'd', want: {} }).text,
+    'Saved.'
+  );
+  // The parent's project, or the Inbox when there is no parent.
+  assert.strictEqual(
+    filingStatus({
+      filing: 'saved',
+      docId: 'd',
+      parentId: 'p',
+      project: { id: 'pr1', name: 'Alpha' },
+    }).text,
+    'Saved, in the Alpha project.'
+  );
+  assert.strictEqual(
+    filingStatus({ filing: 'saved', docId: 'd', parentId: null, project: null })
+      .text,
+    'Saved, in the Inbox.'
+  );
+  assert.strictEqual(
+    filingStatus({ filing: 'saved', docId: 'd', parentId: 'p', project: null })
+      .text,
     'Saved.'
   );
   assert.deepStrictEqual(

@@ -96,7 +96,20 @@ export interface ClipFiling {
   newParentTitle?: string;
   /** The parent an earlier choice for this clip linked it under. */
   previousParentId?: string | null;
+  /**
+   * Sent only by clippers from before the project followed the parent. Left
+   * out, a new parent puts the clip in that parent's project, and no parent
+   * leaves it in none: the Inbox.
+   */
   projectId?: string | null;
+}
+
+/** What filing a clip did that the clipper didn't choose itself. */
+export interface ClipFiled {
+  /** The note a `newParentTitle` named. */
+  parentId?: string;
+  /** The project the parent put the clip in, null for none. */
+  project?: { id: string; name: string } | null;
 }
 
 /** How long a clip's note may take to show up in a reopened workspace. */
@@ -236,17 +249,17 @@ export class ImportClipperService extends Service {
   }
 
   /**
-   * Links a clipped note under a parent note and puts it in a project.
-   * Resolves with the parent's id when it was asked for by title.
+   * Links a clipped note under a parent note, and puts it in the parent's
+   * project (or none) unless the filing names a project.
    */
   async fileClippedDoc(
     workspaceMetadata: WorkspaceMetadata,
     docId: string,
     filing: ClipFiling
-  ): Promise<{ parentId?: string }> {
+  ): Promise<ClipFiled> {
     return this.withClippedDoc(workspaceMetadata, docId, async workspace => {
       const docsService = workspace.scope.get(DocsService);
-      const { previousParentId, projectId } = filing;
+      const { previousParentId } = filing;
       let parentId = filing.parentId;
       const newParentTitle = filing.newParentTitle?.trim();
       if (newParentTitle) {
@@ -291,19 +304,31 @@ export class ImportClipperService extends Service {
           await workspace.engine.doc.waitForSynced(id);
         }
       }
-      if (projectId !== undefined) {
-        const projectsService = workspace.scope.get(ProjectsService);
-        if (projectId) {
-          await projectsService.assignDocToProject(docId, projectId);
-        } else {
-          await projectsService.projects.revalidate();
-          const current = projectsService.getProjectForDoc(docId);
-          if (current) {
-            await projectsService.removeDocFromProject(current.id, docId);
-          }
-        }
+      const filed: ClipFiled = newParentTitle && parentId ? { parentId } : {};
+      let projectId = filing.projectId;
+      if (projectId === undefined && parentId === undefined) return filed;
+      const projectsService = workspace.scope.get(ProjectsService);
+      await projectsService.projects.revalidate();
+      if (projectId === undefined) {
+        // A note is in a project by being one of its notes, as the sidebar
+        // shows it; the parent's own project is the one the clip joins.
+        const parentProject = parentId
+          ? projectsService.getProjectForDoc(parentId)
+          : undefined;
+        filed.project = parentProject
+          ? { id: parentProject.id, name: parentProject.name }
+          : null;
+        projectId = parentProject?.id ?? null;
       }
-      return newParentTitle && parentId ? { parentId } : {};
+      const current = projectsService.getProjectForDoc(docId);
+      if (projectId) {
+        if (current?.id !== projectId) {
+          await projectsService.assignDocToProject(docId, projectId);
+        }
+      } else if (current) {
+        await projectsService.removeDocFromProject(current.id, docId);
+      }
+      return filed;
     });
   }
 

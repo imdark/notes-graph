@@ -1,7 +1,8 @@
 // Loads the clipper extension into a throwaway Chromium and drives its popup
 // against a stand-in for the NotesGraph app: opening the popup clips the
-// page, the parent and project dropdowns fill from the app, a pick is filed,
-// and the settings hide a dropdown. Exits 1 when a check fails.
+// page, the parent dropdown fills from the app, a pick is filed and the
+// popup names the parent's project, and the settings hide the dropdown.
+// Exits 1 when a check fails.
 //
 // usage, from the repo root:
 //   node tools/clipper-extension/e2e-popup.mjs
@@ -25,6 +26,11 @@ const extDir = path.dirname(fileURLToPath(import.meta.url));
 
 const APP_PAGE = `<!doctype html><title>stand-in app</title><script>
   const answered = new Set();
+  // The project each parent is in; the clip joins its parent's.
+  const PROJECT_OF = {
+    p2: { id: 'pr1', name: 'Alpha' },
+    p3: { id: 'pr2', name: 'Beta' },
+  };
   window.addEventListener('message', async event => {
     const data = event.data || {};
     const port = event.ports[0];
@@ -77,10 +83,13 @@ const APP_PAGE = `<!doctype html><title>stand-in app</title><script>
         });
       } else {
         await fetch('/filed', { method: 'POST', body: JSON.stringify(request) });
+        const made = request.filing.newParentTitle ? 'made1' : undefined;
+        const parent = made || request.filing.parentId;
         port.postMessage({
           type: 'notesgraph-clipper:answer',
           ok: true,
-          parentId: request.filing.newParentTitle ? 'made1' : undefined,
+          parentId: made,
+          project: PROJECT_OF[parent] || null,
         });
       }
     }
@@ -192,8 +201,8 @@ try {
   }, `${base}/article`);
   const popupUrl = `chrome-extension://${extensionId}/popup.html?tabId=${tabId}`;
   const lastFiling = () => filed.at(-1) && filed.at(-1).filing;
-  const saved = popup =>
-    popup.locator('#filing', { hasText: 'Saved.' }).waitFor({ timeout: 45000 });
+  const saved = (popup, text = 'Saved.') =>
+    popup.locator('#filing', { hasText: text }).waitFor({ timeout: 45000 });
 
   // 1. Opening the popup clips the page: no button to press.
   const popup = await context.newPage();
@@ -211,27 +220,26 @@ try {
   assert.ok(await popup.locator('#open-note').isVisible());
   console.log('PASS the popup links to the clipped note');
 
-  // 2. The dropdowns list what the app offered.
-  assert.deepStrictEqual(
-    await popup.locator('#project option').allTextContents(),
-    ['No project', 'Alpha', 'Beta']
-  );
+  // 2. The parent dropdown lists what the app offered; there is no project
+  //    dropdown, as the project follows the parent.
+  assert.strictEqual(await popup.locator('#project').count(), 0);
   await popup.locator('#parent').click();
   assert.deepStrictEqual(
     await popup.locator('#parent-options li').allTextContents(),
-    ['No parent', 'Reading list', 'Security notes', 'Recipes']
+    ['No parent (Inbox)', 'Reading list', 'Security notes', 'Recipes']
   );
   await shot(popup, 'parent-list-open');
-  console.log('PASS the dropdowns list the notes and projects');
+  console.log('PASS the dropdown lists the notes');
 
   // 3. Search for a parent and pick it. The clip's tab has closed by now.
+  //    The clip joins the parent's project, and the popup says which.
   await popup.locator('#parent').fill('sec');
   assert.deepStrictEqual(
     await popup.locator('#parent-options li').allTextContents(),
     ['Security notes', 'Create “sec”']
   );
   await popup.locator('#parent').press('Enter');
-  await saved(popup);
+  await saved(popup, 'Saved, in the Alpha project.');
   assert.deepStrictEqual(lastFiling(), { parentId: 'p2' });
   assert.strictEqual(filed.at(-1).docId, 'clip1');
   assert.deepStrictEqual(filed.at(-1).workspace, {
@@ -242,34 +250,35 @@ try {
     await popup.locator('#parent').inputValue(),
     'Security notes'
   );
-  console.log('PASS a parent picked after the clip is filed');
-
-  // 4. Pick a project.
-  await popup.locator('#project').selectOption('pr2');
-  await expectFiled(2);
-  assert.deepStrictEqual(lastFiling(), { projectId: 'pr2' });
-  await saved(popup);
   await shot(popup, 'filed');
-  console.log('PASS a project is filed');
+  console.log('PASS a parent picked after the clip is filed, in its project');
 
-  // 5. Another parent replaces the first; "No parent" takes it out.
+  // 4. Another parent replaces the first and its project; "No parent" takes
+  //    the clip out to the Inbox.
   await popup.locator('#parent').click();
   await popup.locator('#parent-options li', { hasText: 'Recipes' }).click();
-  await expectFiled(3);
+  await expectFiled(2);
   assert.deepStrictEqual(lastFiling(), {
     parentId: 'p3',
     previousParentId: 'p2',
   });
+  await saved(popup, 'Saved, in the Beta project.');
   await popup.locator('#parent').click();
   await popup.locator('#parent-options li', { hasText: 'No parent' }).click();
-  await expectFiled(4);
+  await expectFiled(3);
   assert.deepStrictEqual(lastFiling(), {
     parentId: '',
     previousParentId: 'p3',
   });
-  console.log('PASS changing and clearing the parent');
+  await saved(popup, 'Saved, in the Inbox.');
+  assert.strictEqual(
+    await popup.locator('#parent').getAttribute('placeholder'),
+    'No parent (Inbox)'
+  );
+  await shot(popup, 'inbox');
+  console.log('PASS changing and clearing the parent moves the project');
 
-  // 5b. A name no note has offers to make that note, under the matches.
+  // 4b. A name no note has offers to make that note, under the matches.
   await popup.locator('#parent').fill('rec');
   assert.deepStrictEqual(
     await popup.locator('#parent-options li').allTextContents(),
@@ -287,7 +296,7 @@ try {
   );
   await shot(popup, 'parent-create');
   await popup.locator('#parent').press('Enter');
-  await expectFiled(5);
+  await expectFiled(4);
   assert.deepStrictEqual(lastFiling(), { newParentTitle: 'Travel plans' });
   await saved(popup);
   assert.strictEqual(
@@ -303,7 +312,7 @@ try {
   await popup.locator('#parent').press('Escape');
   await popup.locator('#parent').click();
   await popup.locator('#parent-options li', { hasText: 'Recipes' }).click();
-  await expectFiled(6);
+  await expectFiled(5);
   assert.deepStrictEqual(lastFiling(), {
     parentId: 'p3',
     previousParentId: 'made1',
@@ -311,55 +320,42 @@ try {
   console.log('PASS a parent that did not exist is made');
   await popup.close();
 
-  // 6. A pick made before the note exists (from the lists the last clip
+  // 5. A pick made before the note exists (from the lists the last clip
   //    left) is filed once it does, in the clip's own tab.
   const early = await context.newPage();
   await early.goto(popupUrl);
-  await early.locator('#project:not([disabled])').waitFor();
+  await early.locator('#parent:not([disabled])').waitFor();
   assert.match(
     await early.locator('#status').textContent(),
     /Creating the note/
   );
-  await early.locator('#project').selectOption('pr1');
+  await early.locator('#parent').click();
+  await early.locator('#parent-options li', { hasText: 'Recipes' }).click();
   await early
     .locator('#filing', { hasText: 'Will be set once the note is made.' })
     .waitFor();
-  await expectFiled(7);
-  assert.deepStrictEqual(lastFiling(), { projectId: 'pr1' });
-  await saved(early);
+  await expectFiled(6);
+  assert.deepStrictEqual(lastFiling(), { parentId: 'p3' });
+  await saved(early, 'Saved, in the Beta project.');
   console.log('PASS a pick made before the note exists is filed');
   await early
     .locator('#status', { hasText: 'Clipped to NotesGraph.' })
     .waitFor({ timeout: 30000 });
   await early.close();
 
-  // 7. The settings hide a dropdown.
-  await sw.evaluate(() =>
-    chrome.storage.sync.set({ showProjectPicker: false })
-  );
+  // 6. The settings hide the dropdown.
+  await sw.evaluate(() => chrome.storage.sync.set({ showParentPicker: false }));
   const hidden = await context.newPage();
   await hidden.goto(popupUrl);
-  await hidden.locator('#parent-field').waitFor({ state: 'visible' });
-  assert.strictEqual(await hidden.locator('#project-field').isVisible(), false);
-  await sw.evaluate(() =>
-    chrome.storage.sync.set({
-      showParentPicker: false,
-      showProjectPicker: true,
-    })
-  );
-  await hidden.reload();
-  await hidden.locator('#project-field').waitFor({ state: 'visible' });
-  assert.strictEqual(await hidden.locator('#parent-field').isVisible(), false);
-  console.log('PASS the settings hide each dropdown');
   await hidden
     .locator('#status', { hasText: 'Clipped to NotesGraph.' })
     .waitFor({ timeout: 30000 });
+  assert.strictEqual(await hidden.locator('#parent-field').isVisible(), false);
+  console.log('PASS the settings hide the dropdown');
   await hidden.close();
-  await sw.evaluate(() =>
-    chrome.storage.sync.set({ showParentPicker: true, showProjectPicker: true })
-  );
+  await sw.evaluate(() => chrome.storage.sync.set({ showParentPicker: true }));
 
-  // 8. A page clipped before isn't clipped again: the popup links to the
+  // 7. A page clipped before isn't clipped again: the popup links to the
   //    note it made, sends no content, and offers to clip it again.
   rememberClips = true;
   const lastNote = `clip${notesMade}`;
@@ -376,7 +372,6 @@ try {
   );
   assert.ok(await again.locator('#clip-again').isVisible());
   assert.strictEqual(await again.locator('#parent-field').isVisible(), false);
-  assert.strictEqual(await again.locator('#project-field').isVisible(), false);
   await shot(again, 'clipped-before');
   // Its tab closes without the page's content being sent.
   const deadline = Date.now() + 10000;
@@ -395,7 +390,7 @@ try {
   assert.strictEqual(fullClips, fullBefore, 'no content sent');
   console.log('PASS a page clipped before links to that note');
 
-  // 9. "Clip again" makes a new note.
+  // 8. "Clip again" makes a new note.
   await again.locator('#clip-again').click();
   await again
     .locator('#status', { hasText: 'Clipped to NotesGraph.' })
@@ -411,7 +406,7 @@ try {
   await shot(again, 'clipped-again');
   console.log('PASS clip again makes a new note');
 
-  // 10. A YouTube video page has the transcript box, and an article doesn't.
+  // 9. A YouTube video page has the transcript box, and an article doesn't.
   assert.strictEqual(
     await again.locator('#transcript-field').isVisible(),
     false
@@ -443,7 +438,7 @@ try {
   assert.doesNotMatch(lastMarkdown, /Transcript/i);
   console.log('PASS the transcript box shows on a YouTube page, off');
 
-  // 11. Ticked after the note is made, it is for the next clip, and says so.
+  // 10. Ticked after the note is made, it is for the next clip, and says so.
   await video.locator('#transcript').check();
   await video
     .locator('#transcript-hint', { hasText: 'next video' })

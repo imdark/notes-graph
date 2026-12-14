@@ -4,6 +4,7 @@ import { WorkspacesService } from '../workspace';
 import { ImportClipperService } from './services/import';
 
 export {
+  type ClipFiled,
   type ClipFiling,
   type ClipperInput,
   type ClipTargets,

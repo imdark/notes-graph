@@ -33,21 +33,26 @@ last-used workspace), the tab is brought to the front so you can finish there.
 The app must be deployed with `pending` support before this extension is used:
 an older app would save the title-and-link note as the whole clip.
 
-## Parent note and project
+## Parent note, and its project
 
 Clicking the toolbar button clips the page at once: the popup has no button to
-press. While the page is clipped, and after, the popup has two dropdowns:
+press. While the page is clipped, and after, the popup has one dropdown:
 
 - **Parent note** searches the workspace's notes by title (most recently
   edited first; journal pages and agent conversations are left out). Picking
-  one links the clip under it; picking another moves it; "No parent" takes it
-  out. A name no note has adds "Create “name”" under the matches, as the
-  app's quick search does: picking it makes that note and files the clip
+  one links the clip under it; picking another moves it; "No parent (Inbox)"
+  takes it out. A name no note has adds "Create “name”" under the matches, as
+  the app's quick search does: picking it makes that note and files the clip
   under it (the app needs to be from after this was added).
-- **Project** puts the clip in one of the workspace's projects, or in none.
 
-Either can be hidden in the extension's **Settings** ("Show the parent note
-dropdown", "Show the project dropdown").
+The clip joins its parent's project, the project that note is one of, and
+leaves any other; a parent in no project, or no parent, leaves the clip in
+no project, so with no parent it is in the Inbox. The line under the
+dropdown names the project. An app from before this sends no project back,
+and files only the parent.
+
+The dropdown can be hidden in the extension's **Settings** ("Show the parent
+note dropdown").
 
 How it works: once the note exists, `background.js` asks the app tab for the
 lists (`notesgraph-clipper:request`, action `targets`) and sends each pick as

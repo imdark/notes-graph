@@ -6,6 +6,7 @@ import { useWorkspaceName } from '@notesgraph/core/components/hooks/use-workspac
 import { WorkspaceSelector } from '@notesgraph/core/components/workspace-selector';
 import { AuthService, ServerService } from '@notesgraph/core/modules/cloud';
 import {
+  type ClipFiled,
   type ClipFiling,
   type ClipperInput,
   type ClipTargets,
@@ -62,8 +63,9 @@ interface ClipperRequest {
   filing?: ClipFiling;
 }
 type ClipperAnswer =
-  // `parentId`: the note a `file` request asked for by title.
-  | { ok: true; targets?: ClipTargets; parentId?: string }
+  // `parentId`: the note a `file` request asked for by title. `project`: the
+  // parent's project the clip went into, null for none (see ClipFiled).
+  | ({ ok: true; targets?: ClipTargets } & ClipFiled)
   | { ok: false; error: string };
 
 // The clipper repeats a request until it is answered, each time with a new
@@ -218,12 +220,12 @@ export const Component = () => {
         );
         return { ok: true, targets };
       }
-      const { parentId } = await importClipperService.fileClippedDoc(
+      const filed = await importClipperService.fileClippedDoc(
         request.workspace,
         request.docId,
         request.filing ?? {}
       );
-      return { ok: true, parentId };
+      return { ok: true, ...filed };
     };
     for (const request of waitingRequests.splice(0)) startRequest(request);
     return () => {
