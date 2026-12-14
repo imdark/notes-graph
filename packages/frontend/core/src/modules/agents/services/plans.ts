@@ -103,6 +103,88 @@ export interface StartPlanInput {
   blockId?: string;
 }
 
+/** Which plan an estimate is for: the same as starting one names. */
+export type PlanEstimateInput = Pick<StartPlanInput, 'template' | 'planDocId'>;
+
+/** What a run of a plan is likely to cost, from the server's past runs. */
+export interface PlanCostEstimate {
+  plan: string;
+  /** Agent steps in the plan as written. */
+  steps: number;
+  roles: {
+    role: string;
+    steps: number;
+    samples: number;
+    medianUsd: number | null;
+    from: 'plan' | 'other-plans' | null;
+  }[];
+  /** Each agent step once at its role's past median; null with none known. */
+  onePassUsd: number | null;
+  /** Roles with no past cost, left out of `onePassUsd`. */
+  unknownRoles: string[];
+  pastRuns: { count: number; medianUsd: number; maxUsd: number } | null;
+  splits: boolean;
+}
+
+const usd = (value: number) =>
+  value < 0.01 ? 'under $0.01' : `$${value.toFixed(2)}`;
+
+const listed = (names: string[]) =>
+  names.length < 2
+    ? names.join('')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** The estimate in sentences, for the dialog shown before a run starts. */
+export function planCostText(estimate: PlanCostEstimate): string {
+  const lines: string[] = [];
+  if (estimate.onePassUsd === null) {
+    lines.push(
+      `None of its roles has a past run with a cost, so there is no estimate yet.`
+    );
+  } else {
+    const counted =
+      estimate.steps -
+      estimate.roles
+        .filter(role => role.medianUsd === null)
+        .reduce((sum, role) => sum + role.steps, 0);
+    const sum =
+      estimate.onePassUsd < 0.01
+        ? 'Under $0.01'
+        : `About ${usd(estimate.onePassUsd)}`;
+    lines.push(
+      `${sum} for ${plural(counted, 'agent step')}, each run once at the middle of what its role cost before.`
+    );
+    if (estimate.unknownRoles.length) {
+      lines.push(
+        `No past cost for ${listed(estimate.unknownRoles)}, so ${estimate.unknownRoles.length === 1 ? 'its' : 'their'} steps are not counted.`
+      );
+    }
+    const borrowed = estimate.roles
+      .filter(role => role.from === 'other-plans')
+      .map(role => role.role);
+    if (borrowed.length) {
+      lines.push(`The cost for ${listed(borrowed)} is from other plans.`);
+    }
+    lines.push(
+      estimate.splits
+        ? 'A retry, work sent back, or a step that splits into more costs extra.'
+        : 'A retry or work sent back costs extra.'
+    );
+  }
+  if (estimate.pastRuns) {
+    const { count, medianUsd, maxUsd } = estimate.pastRuns;
+    lines.push(
+      count === 1
+        ? `Its one finished run cost ${usd(medianUsd)}.`
+        : `Its last ${count} finished runs cost ${usd(medianUsd)} in the middle and ${usd(maxUsd)} at most.`
+    );
+  }
+  return lines.join(' ');
+}
+
 export const planRunActive = (run: Pick<PlanRun, 'status'>) =>
   run.status === 'running' || run.status === 'waiting';
 
@@ -295,6 +377,15 @@ export class PlansService extends Service {
     );
     this.templates$.setValue(templates);
     return templates;
+  }
+
+  /** What a run of a plan is likely to cost. Starts nothing. */
+  async estimate(input: PlanEstimateInput): Promise<PlanCostEstimate> {
+    const { estimate } = await this.json<{ estimate: PlanCostEstimate }>(
+      '/estimate',
+      { method: 'POST', body: JSON.stringify(input) }
+    );
+    return estimate;
   }
 
   async start(input: StartPlanInput): Promise<PlanRun> {

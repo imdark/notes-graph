@@ -76,10 +76,12 @@ export function estimatePlanCost(
     };
   });
 
-  const known = roles.filter(role => role.medianUsd !== null);
-  const onePassUsd = known.length
-    ? cents(known.reduce((sum, role) => sum + role.medianUsd! * role.steps, 0))
-    : null;
+  let onePass: number | null = null;
+  for (const role of roles) {
+    if (role.medianUsd === null) continue;
+    onePass = (onePass ?? 0) + role.medianUsd * role.steps;
+  }
+  const onePassUsd = onePass === null ? null : cents(onePass);
 
   const totals = runTotals.filter(Number.isFinite);
   const middleRun = median(totals);
