@@ -87,6 +87,12 @@ port_is_free_or_ours() {
 }
 
 start_server() {
+  # Hosts that cannot afford a dev server (the cloud agent runner, which
+  # shares the production box) set this; the CLI refuses too.
+  case "${NOTESGRAPH_NO_DEV_SERVER:-}" in
+    ""|0|false) ;;
+    *) echo "dev servers are turned off here (NOTESGRAPH_NO_DEV_SERVER); check with tests, typecheck and lint, and say it was not seen in a browser" >&2; return 4 ;;
+  esac
   port_is_free_or_ours || return $?
   if running; then echo "already up ($URL)"; return 0; fi
   if [ -n "$(listener_pid)" ]; then echo "already starting ($URL)"; return 0; fi

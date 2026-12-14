@@ -55,10 +55,14 @@ agent-runner:
     # Job directories, and the repo mirror kept between jobs.
     - /opt/notesgraph/data/agent-runner:/work
   networks: [agents]
-  # tsc on packages/frontend/core peaks at ~2.5 GB, and two jobs can run at
-  # once. At 2g a core typecheck swapped for 10+ minutes (2026-11-28). The
-  # box has 7.8 GB, so a full runner squeezes the server into swap.
-  mem_limit: 6g
+  # The box has 7.8 GB and the app, search and embeddings need about 4 of
+  # them, so the runner gets 4 GB and no swap: when a job goes over, the job
+  # is what the kernel stops, not the app. At 6g with swap (2026-11-28 to
+  # 2026-12-14) a job's two dev servers filled RAM and all 8 GB of swap and
+  # the app answered 502. tsc on packages/frontend/core peaks at ~2.5 GB, so
+  # there is room for one at a time: keep RUNNER_MAX_JOBS=1.
+  mem_limit: 4g
+  memswap_limit: 4g
   pids_limit: 512
   restart: unless-stopped
   depends_on: [notesgraph]
@@ -96,8 +100,12 @@ RUNNER_REPO=https://github.com/imdark/notes-graph
 GH_TOKEN=<fine-grained token>
 OMNISEEK_URL=http://omniseek:8765
 OMNISEEK_TOKEN=<from /opt/notesgraph/data/omniseek/credentials/omniseek_http.json>
-# Optional
-RUNNER_MAX_JOBS=2
+# One job at a time: two typechecks do not fit in the runner's 4 GB.
+RUNNER_MAX_JOBS=1
+# No web/mobile dev servers on this box (`yarn notesgraph dev` and
+# scripts/debug-local-web-dev.sh refuse): one takes 1-2.5 GB. Jobs check with
+# tests, typecheck and lint, and say the change was not seen in a browser.
+NOTESGRAPH_NO_DEV_SERVER=the cloud runner shares the production host
 # The Headroom proxy Claude Code goes through when the server's Headroom
 # plugin has agentRuns on (see "Headroom" below). Default http://127.0.0.1:8787.
 # RUNNER_HEADROOM_URL=http://headroom:8787
