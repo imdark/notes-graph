@@ -10,6 +10,7 @@ import {
   popupTargetFromElement,
 } from '@blocksuite/notesgraph/components/context-menu';
 import { focusTextModel } from '@blocksuite/notesgraph/rich-text';
+import { NotificationProvider } from '@blocksuite/notesgraph/shared/services';
 import type { BlockStdScope } from '@blocksuite/notesgraph/std';
 import type { BlockModel } from '@blocksuite/notesgraph/store';
 import { IconType, notify } from '@notesgraph/component';
@@ -26,6 +27,7 @@ import {
   FleetService,
   modelTextWithLinks,
   onDownDevice,
+  planCostText,
   planDevice,
   PlansService,
   type PlanTemplate,
@@ -149,6 +151,36 @@ export function runAutomationOnBlock(
 const planMark = html`<span style="opacity:0.6;font-size:12px">Plan</span>`;
 
 /**
+ * Before a plan starts, what a run of it is likely to cost, with Start and
+ * Cancel. True to start. With the flag off, or no dialog to show it in, the
+ * plan starts as it did before.
+ */
+async function confirmPlanCost(
+  framework: FrameworkProvider,
+  std: BlockStdScope,
+  template: PlanTemplate
+): Promise<boolean> {
+  if (!framework.get(FeatureFlagService).flags.enable_plan_cost_estimate.value)
+    return true;
+  const dialog = std.getOptional(NotificationProvider);
+  if (!dialog) return true;
+  const message = await framework
+    .get(PlansService)
+    .estimate({ template: template.id })
+    .then(planCostText)
+    .catch(
+      (err: unknown) =>
+        `Couldn't estimate what it costs: ${err instanceof Error ? err.message : String(err)}`
+    );
+  return dialog.confirm({
+    title: `Start ${template.name}?`,
+    message,
+    confirmText: 'Start',
+    cancelText: 'Cancel',
+  });
+}
+
+/**
  * Start a plan on a line: the line's text and links are the task, and the
  * run shows under the line. It runs in the cloud when that runner is up,
  * else on the first machine that is, unless the plan's roles say where.
@@ -176,16 +208,21 @@ export function startPlanOnBlock(
     });
     return;
   }
-  framework
-    .get(PlansService)
-    .start({
-      goal,
-      deviceKey,
-      template: template.id,
-      docId: std.store.id,
-      blockId: model.id,
-    })
-    .then(() => {
+  const plans = framework.get(PlansService);
+  confirmPlanCost(framework, std, template)
+    .then(go =>
+      go
+        ? plans.start({
+            goal,
+            deviceKey,
+            template: template.id,
+            docId: std.store.id,
+            blockId: model.id,
+          })
+        : null
+    )
+    .then(run => {
+      if (!run) return;
       notify.success({
         title: `Started ${template.name}`,
         message: 'It stops for you at each gate, under Needs you.',

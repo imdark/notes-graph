@@ -64,6 +64,20 @@ export class PlanController {
   }
 
   /**
+   * What a run of a plan is likely to cost, before starting one: the same
+   * `template`, `planDocId` or `plan` as starting it takes.
+   */
+  @Post('/estimate')
+  async estimate(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Body() body: Record<string, unknown>
+  ) {
+    await this.assertRead(user, workspaceId);
+    return { estimate: await this.plans.estimate(workspaceId, body ?? {}) };
+  }
+
+  /**
    * Start a plan: `{goal, deviceKey, docId?, blockId?}` and one of
    * `template` (a shipped plan's id), `planDocId` (a plan note) or `plan`
    * (the YAML itself).
