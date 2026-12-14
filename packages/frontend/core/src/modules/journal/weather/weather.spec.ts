@@ -37,11 +37,19 @@ const FORECAST = {
       ...hoursOf('2026-12-12'),
     ],
     temperature_2m: Array.from({ length: 72 }, (_, i) => i / 2),
+    apparent_temperature: Array.from({ length: 72 }, (_, i) =>
+      // One hour the forecast leaves out.
+      i === 25 ? null : i / 2 - 2
+    ),
     weather_code: Array.from({ length: 72 }, (_, i) => (i < 48 ? 3 : 71)),
     precipitation_probability: Array.from({ length: 72 }, () => 40),
     // The sun is up from 08:00 to 15:59.
     is_day: Array.from({ length: 72 }, (_, i) =>
       i % 24 >= 8 && i % 24 < 16 ? 1 : 0
+    ),
+    wind_speed_10m: Array.from({ length: 72 }, () => 12),
+    uv_index: Array.from({ length: 72 }, (_, i) =>
+      i % 24 >= 8 && i % 24 < 16 ? 2 : 0
     ),
   },
   daily: {
@@ -70,6 +78,14 @@ describe('what is asked of Open-Meteo', () => {
     expect(url.searchParams.get('wind_speed_unit')).toBe('mph');
     expect(url.searchParams.get('past_days')).toBe('7');
     expect(url.searchParams.get('timezone')).toBe('auto');
+    // What to wear needs each hour's feels-like, wind and UV.
+    expect(url.searchParams.get('hourly')?.split(',')).toEqual(
+      expect.arrayContaining([
+        'apparent_temperature',
+        'wind_speed_10m',
+        'uv_index',
+      ])
+    );
     // The place's name never leaves.
     expect(url.search).not.toContain('Home');
   });
@@ -212,7 +228,12 @@ describe('reading a forecast', () => {
       kind: 'cloudy',
       day: false,
       precipitation: 40,
+      feelsLike: 10,
+      wind: 12,
+      uv: 0,
     });
+    // An hour the forecast has no feels-like for says so.
+    expect(today?.dayHours[1].feelsLike).toBeNull();
     expect(today?.dayHours[23].time).toBe('2026-12-11T23:00');
     // Another day: its own 24 hours, not the few shown beside it.
     const tomorrow = dayWeather(FORECAST, '2026-12-12');
@@ -249,6 +270,16 @@ describe('reading a forecast', () => {
     });
     // The same calendar on both sides changes nothing.
     expect(dayWeather(FORECAST, '2026-12-11', '2026-12-11')?.today).toBe(true);
+  });
+
+  test('a day before the place’s today is past', () => {
+    expect(dayWeather(FORECAST, '2026-12-10')?.past).toBe(true);
+    expect(dayWeather(FORECAST, '2026-12-11')?.past).toBe(false);
+    expect(dayWeather(FORECAST, '2026-12-12')?.past).toBe(false);
+    // Without a "now" nothing can be told past.
+    expect(
+      dayWeather({ ...FORECAST, current: undefined }, '2026-12-10')?.past
+    ).toBe(false);
   });
 
   test('a day the forecast does not reach has no weather', () => {

@@ -36,12 +36,19 @@ export interface WeatherHour {
   day: boolean;
   /** Chance of rain or snow, 0–100; null when the forecast has none. */
   precipitation: number | null;
+  /** What the air feels like, wind and damp counted; null when not given. */
+  feelsLike: number | null;
+  /** Wind at 10 m, in km/h, or mph when the unit is Fahrenheit. */
+  wind: number | null;
+  uv: number | null;
 }
 
 export interface DayWeather {
   date: string;
   /** True for the place's own today: `now` is then set. */
   today: boolean;
+  /** A day before the place's today: its weather is a record, not a plan. */
+  past: boolean;
   kind: WeatherKind;
   phase: DayPhase;
   high: number | null;
@@ -82,7 +89,8 @@ export function forecastUrl(place: WeatherPlace, unit: WeatherUnit): string {
     longitude: String(coordinate(place.longitude)),
     current:
       'temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m',
-    hourly: 'temperature_2m,weather_code,precipitation_probability,is_day',
+    hourly:
+      'temperature_2m,apparent_temperature,weather_code,precipitation_probability,is_day,wind_speed_10m,uv_index',
     daily:
       'weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max',
     timezone: 'auto',
@@ -205,9 +213,12 @@ interface ForecastBody {
   hourly?: {
     time?: string[];
     temperature_2m?: (number | null)[];
+    apparent_temperature?: (number | null)[];
     weather_code?: (number | null)[];
     precipitation_probability?: (number | null)[];
     is_day?: (number | null)[];
+    wind_speed_10m?: (number | null)[];
+    uv_index?: (number | null)[];
   };
   daily?: {
     time?: string[];
@@ -272,6 +283,9 @@ export function dayWeather(
         kind: weatherKind(hourly?.weather_code?.[i]),
         day: hourly?.is_day?.[i] !== 0,
         precipitation: hourly?.precipitation_probability?.[i] ?? null,
+        feelsLike: hourly?.apparent_temperature?.[i] ?? null,
+        wind: hourly?.wind_speed_10m?.[i] ?? null,
+        uv: hourly?.uv_index?.[i] ?? null,
       },
     ];
   });
@@ -287,6 +301,7 @@ export function dayWeather(
   return {
     date: journalDate,
     today,
+    past: !!placeNow && date < placeNow.slice(0, 10),
     kind: weatherKind(
       hasNow ? current?.weather_code : daily.weather_code?.[index]
     ),
