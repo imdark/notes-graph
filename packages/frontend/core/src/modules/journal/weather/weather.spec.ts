@@ -642,6 +642,14 @@ describe('what to wear', () => {
       'Feels like 4° at 07:00, 13° at 10:00',
       'Rain likely 15:00 to 17:00',
     ]);
+    // A day that cools: the warm hour is said first, as it comes first.
+    const cooling = outfitFor(
+      dayOf(hour => ({ feelsLike: hour >= 18 ? 5 : 15 })),
+      'celsius'
+    );
+    expect(outfitReasons(cooling!, 'celsius', 'en-GB')).toEqual([
+      'Feels like 15° at 07:00, 5° at 18:00',
+    ]);
     expect(
       outfitReasons(outfitFor(feeling(80), 'fahrenheit')!, 'fahrenheit')
     ).toEqual(['Feels like 80°']);

@@ -3,6 +3,7 @@ import { cssVarV2 } from '@toeverything/theme/v2';
 import { createVar, globalStyle, style } from '@vanilla-extract/css';
 
 const narrow = 'screen and (max-width: 640px)';
+const subgrid = '(grid-template-columns: subgrid)';
 
 export const skyTop = createVar();
 export const skyBottom = createVar();
@@ -87,7 +88,20 @@ export const content = style({
   color: '#fff',
   textShadow: '0 1px 2px rgba(0,0,0,0.55), 0 2px 10px rgba(0,0,0,0.4)',
   '@media': {
-    [narrow]: { padding: '10px 16px 0', gap: 12 },
+    [narrow]: {
+      padding: '10px 16px 0',
+      gap: 12,
+      // A phone is too narrow to write what to wear beside the place: the
+      // weather takes the band's whole width, the place lies over its top
+      // right, and the weather's top row keeps clear of it (a subgrid).
+      '@supports': {
+        [subgrid]: {
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0, 1fr) auto',
+          alignItems: 'start',
+        },
+      },
+    },
   },
 });
 
@@ -119,7 +133,17 @@ export const weather = style({
     '&:focus-visible': { outline: '2px solid #fff', outlineOffset: 2 },
   },
   '@media': {
-    [narrow]: { gap: 6 },
+    [narrow]: {
+      gap: 6,
+      '@supports': {
+        [subgrid]: {
+          display: 'grid',
+          gridColumn: '1 / -1',
+          gridRow: '1',
+          gridTemplateColumns: 'subgrid',
+        },
+      },
+    },
   },
 });
 
@@ -129,7 +153,10 @@ export const weatherTop = style({
   gap: 20,
   minWidth: 0,
   '@media': {
-    [narrow]: { gap: 12 },
+    [narrow]: {
+      gap: 12,
+      '@supports': { [subgrid]: { gridColumn: '1' } },
+    },
   },
 });
 
@@ -201,6 +228,9 @@ export const outfit = style({
   fontSize: cssVar('fontXs'),
   lineHeight: '16px',
   fontWeight: 500,
+  '@media': {
+    [narrow]: { '@supports': { [subgrid]: { gridColumn: '1 / -1' } } },
+  },
 });
 
 export const outfitIcons = style({
@@ -248,7 +278,12 @@ export const place = style({
     '&:focus-visible': { outline: '2px solid #fff', outlineOffset: 2 },
   },
   '@media': {
-    [narrow]: { maxWidth: 130 },
+    [narrow]: {
+      maxWidth: 130,
+      '@supports': {
+        [subgrid]: { gridColumn: '2', gridRow: '1', position: 'relative' },
+      },
+    },
   },
 });
 

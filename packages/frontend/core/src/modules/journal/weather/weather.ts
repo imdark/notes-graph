@@ -583,10 +583,13 @@ export function outfitReasons(
 ): string[] {
   const at = (time: string) => clockLabel(time, locale);
   const { coldest, warmest } = outfit;
+  // In the order the day goes.
+  const [first, second] =
+    coldest.time <= warmest.time ? [coldest, warmest] : [warmest, coldest];
   const reasons = [
     degrees(coldest.feelsLike) === degrees(warmest.feelsLike)
       ? `Feels like ${degrees(coldest.feelsLike)}`
-      : `Feels like ${degrees(coldest.feelsLike)} at ${at(coldest.time)}, ${degrees(warmest.feelsLike)} at ${at(warmest.time)}`,
+      : `Feels like ${degrees(first.feelsLike)} at ${at(first.time)}, ${degrees(second.feelsLike)} at ${at(second.time)}`,
   ];
   if (outfit.wet.length) {
     const runs = outfit.wet.map(run =>
