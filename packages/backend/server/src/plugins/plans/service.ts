@@ -686,6 +686,8 @@ export class PlanService implements OnModuleInit, QuestionRouter {
             // Sent back, it works from what it wrote before.
             previous: row.feedback || row.error ? row.output : null,
             problem: row.error,
+            // A check that sent work back retests what it objected to.
+            retest: step.check ? row.objections : null,
           }),
           model: role.profile,
           access: role.access,
@@ -928,6 +930,8 @@ export class PlanService implements OnModuleInit, QuestionRouter {
         error: null,
         branch,
         discard: false,
+        // A check that passed has nothing left to retest.
+        ...(step.check ? { objections: null } : {}),
         finishedAt: new Date(),
       });
     } else if (row.attempt <= step.retries) {
@@ -976,9 +980,12 @@ export class PlanService implements OnModuleInit, QuestionRouter {
       return;
     }
     // Only this caller sends back: a second report of the same job is late.
+    // Its verdict is kept apart from its document, which the reset below
+    // clears: when it runs again, it retests these objections first.
     const took = await this.models.planRun.moveStep(row.id, 'running', {
       status: 'pending',
       rounds: { increment: 1 },
+      objections: document,
     });
     if (!took) return;
     this.logger.log(
