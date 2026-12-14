@@ -405,7 +405,7 @@ const SUNNY_UV = 6;
 /** What is worn with nothing over it to keep the wind out. */
 const NO_OUTER_LAYER = new Set<Garment>(['long-sleeves', 't-shirt', 'shorts']);
 
-export const garmentFor = (celsius: number): Garment =>
+const garmentFor = (celsius: number): Garment =>
   BANDS.find(([below]) => celsius < below)?.[1] ?? 'shorts';
 
 const highest = (values: (number | null)[]) => {
@@ -478,7 +478,7 @@ export function outfitFor(day: DayWeather, unit: WeatherUnit): Outfit | null {
   };
 }
 
-export const GARMENT_WORDS: Record<Garment, string> = {
+const GARMENT_WORDS: Record<Garment, string> = {
   shorts: 'shorts and T-shirt',
   't-shirt': 'T-shirt',
   'long-sleeves': 'long sleeves',
@@ -488,7 +488,7 @@ export const GARMENT_WORDS: Record<Garment, string> = {
   'heavy-coat': 'heavy coat',
 };
 
-export const OUTFIT_EXTRA_WORDS: Record<OutfitExtra, string> = {
+const OUTFIT_EXTRA_WORDS: Record<OutfitExtra, string> = {
   'hat-gloves': 'hat and gloves',
   umbrella: 'umbrella',
   wind: 'wind layer',
