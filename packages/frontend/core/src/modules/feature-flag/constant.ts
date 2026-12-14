@@ -564,7 +564,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_plan_cost_estimate: {
-    commit: '',
+    commit: '6a453e84277b86a33a508d473b2c3faa42169e0c',
     category: 'notesgraph',
     displayName: 'Plans: cost estimate before a run starts',
     description:
