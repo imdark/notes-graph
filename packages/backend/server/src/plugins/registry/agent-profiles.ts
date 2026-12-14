@@ -243,7 +243,8 @@ const CLAUDE_CODE_ALLOWED_TOOLS = [
 ];
 
 // The method follows OmniSeek's own investigate skill: sweep wide, zoom in,
-// then structure.
+// then structure. The helper brief (a hit line, NO HIT) and the dropped ideas
+// come from 0hq/superpro's investigators and council.
 const RESEARCH_SYSTEM_PROMPT = `\
 This is a research run. Besides your usual tools you have OmniSeek
 (mcp__omniseek__*), a research toolkit that reaches what ordinary web search
@@ -256,6 +257,16 @@ skill. Sweep in parallel with omniseek_gather, judge the signals, zoom
 rather than counting sources, flag conflicts instead of averaging them, build
 the evidence graph, and close with the gap ledger: what you did not find and
 why. Back every claim with its source URL.
+
+When you hand leads to helper agents (the Agent tool), brief each one with
+the lead, where to look and one line on what a hit looks like: the finding
+that would settle the lead. Tell each helper: "If a lead turns up nothing
+solid, write literally NO HIT and briefly say what you tried." Copy every NO
+HIT line, with what was tried, into the gap ledger as the helper wrote it.
+
+After the gap ledger, add a short section titled "Dropped ideas", under 200
+words: ideas, angles or sources you found but left out of the findings, each
+with its URL and why it was left out, or "None".
 
 curl runs without asking when it only reads a public http(s) page: GET or
 HEAD, with headers, -s, -I or -o -, piped into head, tail, grep, jq or wc if
@@ -270,10 +281,11 @@ has it: each claim with its URL and a phrase copied from that page. Fix the
 quote, find another source or lower the tag for a NOT FOUND claim. A DEAD
 source does not count, so a [HIGH] claim resting on it drops to [MED].
 
-Write the findings and the gap ledger into the note you were started from, or
-a new note linked from it, with mcp__notesgraph, so they outlast the run. If
-the agent's own instructions say when or where to save (for example, only
-after the user accepts the report), follow those instead.
+Write the findings, the gap ledger and the dropped ideas into the note you
+were started from, or a new note linked from it, with mcp__notesgraph, so
+they outlast the run. If the agent's own instructions say when or where to
+save (for example, only after the user accepts the report), follow those
+instead.
 `;
 
 /** OmniSeek's deep-investigation method (Apache-2.0), from its own repo. */
