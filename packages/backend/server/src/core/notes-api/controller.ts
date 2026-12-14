@@ -27,6 +27,7 @@ import {
   BlockNotFoundError,
   type UnderBlockItem,
 } from '../doc/blocksuite-headless';
+import { matchDocEntries, rootDocEntries } from '../doc/root-entries';
 import { PermissionAccess } from '../permission';
 
 const MAX_UNDER_BLOCK_ITEMS = 50;
@@ -262,19 +263,40 @@ export class NotesApiController {
     res.send(doc.bin);
   }
 
-  /** Readable docs whose title contains `q`, for a note picker. */
+  /**
+   * Readable docs whose title contains `q`, for a note picker. With
+   * `untitled=1`, the notes with no title instead, most recently edited
+   * first, trashed ones left out.
+   */
   @Get('/workspaces/:workspaceId/docs')
   async findDocs(
     @CurrentUser() user: CurrentUserType,
     @Param('workspaceId') workspaceId: string,
     @Query('q') q?: string,
     /** Most docs to return; 50 unless asked, never more than 1000. */
-    @Query('limit') limit?: string
+    @Query('limit') limit?: string,
+    @Query('untitled') untitled?: string
   ) {
     await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
     const take = limit ? Number(limit) : 50;
     if (!(Number.isInteger(take) && take > 0)) {
       throw new BadRequestException('limit must be a positive integer');
+    }
+    if (untitled === '1' || untitled === 'true') {
+      // From the root doc: workspace_pages stores these as "Untitled".
+      const root = await this.docReader.getDoc(workspaceId, workspaceId);
+      const entries = root?.bin?.byteLength
+        ? matchDocEntries(rootDocEntries(root.bin), { untitled: true })
+        : [];
+      const docs = await this.ac
+        .user(user.id)
+        .workspace(workspaceId)
+        .docs(entries, 'Doc.Read');
+      return {
+        docs: docs
+          .slice(0, Math.min(take, 1000))
+          .map(doc => ({ docId: doc.docId, title: '' })),
+      };
     }
     const found = await this.models.doc.findByTitleMatch(
       workspaceId,
