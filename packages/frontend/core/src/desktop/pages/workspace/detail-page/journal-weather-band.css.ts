@@ -10,18 +10,22 @@ export const skyBottom = createVar();
 /**
  * Not a card: a sky across the top of the page that fades out into it. The
  * band is taller than its text, and its lower part, already nearly gone,
- * lies under whatever the page has next.
+ * lies under whatever the page has next. It grows with its text (what to
+ * wear is a second row), and the fade is measured from its bottom, so the
+ * text always sits on the sky, not on the fade.
  */
 export const band = style({
   position: 'relative',
   width: '100%',
-  height: 148,
+  minHeight: 148,
+  paddingBottom: 82,
+  boxSizing: 'border-box',
   marginBottom: -28,
   flexShrink: 0,
   // Above it nothing; under it the page's own sections, which stay usable.
   pointerEvents: 'none',
   '@media': {
-    [narrow]: { height: 116, marginBottom: -24 },
+    [narrow]: { minHeight: 116, paddingBottom: 70, marginBottom: -24 },
   },
 });
 
@@ -31,13 +35,18 @@ globalStyle(`[data-testid="local-demo-tips"] ~ * ${band}`, {
   marginTop: 52,
 });
 
+const fade = (solid: number, gone: number) =>
+  `linear-gradient(to bottom, #000 0, #000 calc(100% - ${solid}px), transparent calc(100% - ${gone}px))`;
+
 export const sky = style({
   position: 'absolute',
   inset: 0,
   background: `linear-gradient(to bottom, ${skyTop}, ${skyBottom})`,
-  maskImage: 'linear-gradient(to bottom, #000 0%, #000 40%, transparent 82%)',
-  WebkitMaskImage:
-    'linear-gradient(to bottom, #000 0%, #000 40%, transparent 82%)',
+  maskImage: fade(89, 27),
+  WebkitMaskImage: fade(89, 27),
+  '@media': {
+    [narrow]: { maskImage: fade(70, 21), WebkitMaskImage: fade(70, 21) },
+  },
 });
 
 export const canvas = style({
@@ -52,12 +61,17 @@ export const canvas = style({
  * the text lies, strongest at the top and gone before the sky itself fades,
  * so the words read over the brightest cloud.
  */
+const shading = (strong: number, gone: number) =>
+  `linear-gradient(to bottom, rgba(8,14,30,0.5) 0, rgba(8,14,30,0.42) calc(100% - ${strong}px), rgba(8,14,30,0) calc(100% - ${gone}px))`;
+
 export const shade = style({
   position: 'absolute',
   inset: 0,
-  background:
-    'linear-gradient(to bottom, rgba(8,14,30,0.5) 0%, rgba(8,14,30,0.42) 46%, rgba(8,14,30,0) 76%)',
+  background: shading(80, 36),
   pointerEvents: 'none',
+  '@media': {
+    [narrow]: { background: shading(63, 28) },
+  },
 });
 
 export const content = style({
@@ -77,11 +91,14 @@ export const content = style({
   },
 });
 
-/** The weather and its next hours: one button that opens the whole day. */
+/**
+ * The weather, its next hours and what to wear: one button that opens the
+ * whole day.
+ */
 export const weather = style({
   display: 'flex',
-  alignItems: 'flex-start',
-  gap: 20,
+  flexDirection: 'column',
+  gap: 8,
   flex: 1,
   minWidth: 0,
   margin: '-4px -6px',
@@ -101,6 +118,16 @@ export const weather = style({
     '&:active': { background: 'rgba(0,0,0,0.28)' },
     '&:focus-visible': { outline: '2px solid #fff', outlineOffset: 2 },
   },
+  '@media': {
+    [narrow]: { gap: 6 },
+  },
+});
+
+export const weatherTop = style({
+  display: 'flex',
+  alignItems: 'flex-start',
+  gap: 20,
+  minWidth: 0,
   '@media': {
     [narrow]: { gap: 12 },
   },
@@ -164,6 +191,41 @@ export const hour = style({
 
 export const hourTime = style({ opacity: 0.85 });
 export const hourTemp = style({ fontWeight: 600 });
+
+/** What to wear: the garments drawn, then the advice in a few words. */
+export const outfit = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  minWidth: 0,
+  fontSize: cssVar('fontXs'),
+  lineHeight: '16px',
+  fontWeight: 500,
+});
+
+export const outfitIcons = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  flexShrink: 0,
+});
+
+export const outfitGroup = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 2,
+});
+
+/** Drawn in the text's white, with the text's shadow to read over clouds. */
+export const outfitIcon = style({
+  display: 'block',
+  width: 20,
+  height: 20,
+  filter:
+    'drop-shadow(0 1px 1px rgba(0,0,0,0.5)) drop-shadow(0 1px 4px rgba(0,0,0,0.3))',
+});
+
+export const outfitLine = style({ minWidth: 0 });
 
 export const place = style({
   display: 'inline-flex',
@@ -319,6 +381,43 @@ export const dayPanel = style({
   padding: 4,
   boxSizing: 'border-box',
   color: cssVarV2('text/primary'),
+});
+
+export const wear = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 6,
+  padding: '4px 8px 10px',
+  borderBottom: `1px solid ${cssVarV2('layer/insideBorder/border')}`,
+});
+
+export const wearAdvice = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+});
+
+export const wearIcon = style({
+  display: 'block',
+  width: 22,
+  height: 22,
+  color: cssVarV2('text/primary'),
+});
+
+export const wearLine = style({
+  fontSize: cssVar('fontSm'),
+  fontWeight: 600,
+});
+
+export const wearReasons = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 2,
+  margin: 0,
+  padding: 0,
+  listStyle: 'none',
+  fontSize: cssVar('fontXs'),
+  color: cssVarV2('text/secondary'),
 });
 
 export const dayList = style({

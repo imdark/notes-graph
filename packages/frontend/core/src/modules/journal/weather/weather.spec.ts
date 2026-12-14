@@ -637,6 +637,11 @@ describe('what to wear', () => {
       'Rain likely 3 PM to 5 PM',
       'Wind up to 34 km/h',
     ]);
+    // A 24-hour clock says the hour whole: `07:00`, not a bare `07`.
+    expect(outfitReasons(outfit!, 'celsius', 'en-GB').slice(0, 2)).toEqual([
+      'Feels like 4° at 07:00, 13° at 10:00',
+      'Rain likely 15:00 to 17:00',
+    ]);
     expect(
       outfitReasons(outfitFor(feeling(80), 'fahrenheit')!, 'fahrenheit')
     ).toEqual(['Feels like 80°']);

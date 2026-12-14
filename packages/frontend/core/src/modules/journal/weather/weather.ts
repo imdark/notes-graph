@@ -337,6 +337,22 @@ export function hourLabel(time: string, locale?: string): string {
   }
 }
 
+/**
+ * An hour said in a sentence: `14:00` where the clock runs to 24 (a bare
+ * `14` reads as a number there), else as `hourLabel` says it, `2 PM`.
+ */
+export function clockLabel(time: string, locale?: string): string {
+  try {
+    const { hourCycle } = new Intl.DateTimeFormat(locale, {
+      hour: 'numeric',
+    }).resolvedOptions();
+    if (hourCycle === 'h23' || hourCycle === 'h24') return time.slice(11, 16);
+  } catch {
+    // An unknown locale: as hourLabel says it.
+  }
+  return hourLabel(time, locale);
+}
+
 /** The line a small place has room for: `☀ 12° Clear`. */
 export function weatherLine(weather: DayWeather): string {
   const temperature = weather.now
@@ -565,7 +581,7 @@ export function outfitReasons(
   unit: WeatherUnit,
   locale?: string
 ): string[] {
-  const at = (time: string) => hourLabel(time, locale);
+  const at = (time: string) => clockLabel(time, locale);
   const { coldest, warmest } = outfit;
   const reasons = [
     degrees(coldest.feelsLike) === degrees(warmest.feelsLike)

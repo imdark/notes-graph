@@ -18,6 +18,7 @@ export { suggestJournalDate } from './suggest-journal-date';
 export { SkyScene } from './weather/sky-scene';
 export { searchPlaces, useForecast } from './weather/use-weather';
 export {
+  clockLabel,
   type DayWeather,
   dayWeather,
   degrees,
