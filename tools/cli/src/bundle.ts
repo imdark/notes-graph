@@ -18,6 +18,7 @@ import {
   DEFAULT_DEV_SERVER_CONFIG,
 } from './bundle-shared';
 import { Option, PackageCommand } from './command';
+import { devServerRefusal } from './dev-allowed';
 import {
   createHTMLTargetConfig as createRspackHTMLTargetConfig,
   createNodeTargetConfig as createRspackNodeTargetConfig,
@@ -308,6 +309,13 @@ export class BundleCommand extends PackageCommand {
   });
 
   async execute() {
+    // The apps' own `dev` scripts come here without passing `notesgraph dev`.
+    const refusal = this.dev ? devServerRefusal() : null;
+    if (refusal) {
+      this.logger.error(refusal);
+      return 1;
+    }
+
     const pkg = this.workspace.getPackage(this.package);
 
     if (this.dev) {
@@ -315,6 +323,7 @@ export class BundleCommand extends PackageCommand {
     } else {
       await BundleCommand.build(pkg);
     }
+    return 0;
   }
 
   static async build(pkg: Package) {

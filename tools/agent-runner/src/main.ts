@@ -94,7 +94,8 @@ await serve({
   query,
   findSession: async (sessionId, dir) =>
     !!(await getSessionInfo(sessionId, { dir })),
-  maxJobs: Number(process.env.RUNNER_MAX_JOBS ?? 2),
+  // One at a time: two typechecks don't fit in the runner's 4 GB.
+  maxJobs: Number(process.env.RUNNER_MAX_JOBS ?? 1),
   // Automations run workspace code here; RUNNER_AUTOMATIONS=0 turns them off.
   automations: process.env.RUNNER_AUTOMATIONS?.trim() !== '0',
   settings: {

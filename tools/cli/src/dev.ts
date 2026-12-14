@@ -78,7 +78,7 @@ export class DevCommand extends PackageSelectorCommand {
         : [];
 
     try {
-      await this.cli.run(args);
+      return await this.cli.run(args);
     } finally {
       for (const child of sidecars) child.kill();
     }
