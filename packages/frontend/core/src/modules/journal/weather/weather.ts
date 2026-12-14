@@ -36,6 +36,11 @@ export interface WeatherHour {
   day: boolean;
   /** Chance of rain or snow, 0–100; null when the forecast has none. */
   precipitation: number | null;
+  /** What the air feels like with wind and damp; null when not given. */
+  feelsLike: number | null;
+  /** Wind at 10 m, in km/h, or mph when the unit is Fahrenheit. */
+  wind: number | null;
+  uv: number | null;
 }
 
 export interface DayWeather {
@@ -82,7 +87,8 @@ export function forecastUrl(place: WeatherPlace, unit: WeatherUnit): string {
     longitude: String(coordinate(place.longitude)),
     current:
       'temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m',
-    hourly: 'temperature_2m,weather_code,precipitation_probability,is_day',
+    hourly:
+      'temperature_2m,apparent_temperature,weather_code,precipitation_probability,is_day,wind_speed_10m,uv_index',
     daily:
       'weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max',
     timezone: 'auto',
@@ -205,9 +211,12 @@ interface ForecastBody {
   hourly?: {
     time?: string[];
     temperature_2m?: (number | null)[];
+    apparent_temperature?: (number | null)[];
     weather_code?: (number | null)[];
     precipitation_probability?: (number | null)[];
     is_day?: (number | null)[];
+    wind_speed_10m?: (number | null)[];
+    uv_index?: (number | null)[];
   };
   daily?: {
     time?: string[];
@@ -272,6 +281,9 @@ export function dayWeather(
         kind: weatherKind(hourly?.weather_code?.[i]),
         day: hourly?.is_day?.[i] !== 0,
         precipitation: hourly?.precipitation_probability?.[i] ?? null,
+        feelsLike: hourly?.apparent_temperature?.[i] ?? null,
+        wind: hourly?.wind_speed_10m?.[i] ?? null,
+        uv: hourly?.uv_index?.[i] ?? null,
       },
     ];
   });
@@ -331,6 +343,252 @@ export function weatherLine(weather: DayWeather): string {
     ? degrees(weather.now.temperature)
     : `${degrees(weather.high)}/${degrees(weather.low)}`;
   return `${weatherGlyph(weather.kind, weather.phase)} ${temperature} ${WEATHER_WORDS[weather.kind]}`;
+}
+
+/** What to put on for the coldest hour out, warmest first to last. */
+export type Garment =
+  | 'heavy-coat'
+  | 'winter-coat'
+  | 'coat'
+  | 'light-jacket'
+  | 'long-sleeves'
+  | 't-shirt'
+  | 'shorts';
+
+/** Taken on top of the garment, each at most once. */
+export type OutfitExtra = 'hat-gloves' | 'umbrella' | 'wind' | 'sun';
+
+/**
+ * Each garment is for feels-like °C below its edge and at or above the edge
+ * before it, so every temperature has one.
+ */
+const GARMENT_BANDS: [below: number, garment: Garment][] = [
+  [0, 'heavy-coat'],
+  [5, 'winter-coat'],
+  [10, 'coat'],
+  [15, 'light-jacket'],
+  [20, 'long-sleeves'],
+  [25, 't-shirt'],
+  [Infinity, 'shorts'],
+];
+
+export const GARMENT_WORDS: Record<Garment, string> = {
+  'heavy-coat': 'heavy coat',
+  'winter-coat': 'winter coat',
+  coat: 'coat',
+  'light-jacket': 'light jacket',
+  'long-sleeves': 'long sleeves',
+  't-shirt': 'T-shirt',
+  shorts: 'shorts and T-shirt',
+};
+
+export const OUTFIT_EXTRA_WORDS: Record<OutfitExtra, string> = {
+  'hat-gloves': 'hat and gloves',
+  umbrella: 'umbrella',
+  wind: 'windproof layer',
+  sun: 'sunglasses and sunscreen',
+};
+
+/** The hours a person is out and about, first and last. */
+const OUT_FROM = 7;
+const OUT_UNTIL = 21;
+/** A day this much warmer at its warmest than at its coldest calls for layers. */
+const LAYERS_SWING_C = 8;
+const WET_CHANCE = 50;
+const WINDY_KMH = 30;
+const SUNNY_UV = 6;
+const KMH_PER_MPH = 1.609344;
+
+export interface Outfit {
+  /** For the coldest hour out. */
+  garment: Garment;
+  /** When the day swings enough for layers: the lighter one for its warm part. */
+  warm: Garment | null;
+  extras: OutfitExtra[];
+  /** The first and last hour the advice is for. */
+  from: string;
+  until: string;
+  coldest: { time: string; feelsLike: number };
+  warmest: { time: string; feelsLike: number };
+  /** Runs of hours with a 50% or higher chance of rain or snow. */
+  wet: { from: string; until: string }[];
+  /** The strongest wind, and the highest UV while the sun is up. */
+  wind: number | null;
+  uv: number | null;
+  /** `Layers: coat now, long sleeves this afternoon`, then each extra. */
+  parts: string[];
+  /** The parts as the band says them: `Coat · umbrella`. */
+  line: string;
+}
+
+const toCelsius = (value: number, unit: WeatherUnit) =>
+  unit === 'fahrenheit' ? ((value - 32) * 5) / 9 : value;
+
+/** The garment for a feels-like temperature in the given unit. */
+export function garmentFor(feelsLike: number, unit: WeatherUnit): Garment {
+  const celsius = toCelsius(feelsLike, unit);
+  return GARMENT_BANDS.find(([below]) => celsius < below)?.[1] ?? 'heavy-coat';
+}
+
+const hourOf = (time: string) => Number(time.slice(11, 13));
+
+/**
+ * The hours the advice is for. Today: those still to come, the one in
+ * progress included, between 07:00 and 21:00; late in the evening, what is
+ * left of the night. Another day: 07:00 to 21:00.
+ */
+function hoursOut(day: DayWeather): WeatherHour[] {
+  const ahead = day.nowHour
+    ? day.dayHours.filter(hour => hour.time >= (day.nowHour as string))
+    : day.dayHours;
+  const out = ahead.filter(
+    hour => hourOf(hour.time) >= OUT_FROM && hourOf(hour.time) <= OUT_UNTIL
+  );
+  return out.length ? out : ahead;
+}
+
+const partOfDay = (time: string) => {
+  const at = hourOf(time);
+  return at < 12
+    ? 'morning'
+    : at < 18
+      ? 'afternoon'
+      : at < 22
+        ? 'evening'
+        : 'night';
+};
+
+/** `now`, `this afternoon`; for another day, `in the afternoon`. */
+function whenSaid(time: string, day: DayWeather): string {
+  if (time === day.nowHour) return 'now';
+  const part = partOfDay(time);
+  if (part === 'night') return day.today ? 'tonight' : 'at night';
+  return day.today ? `this ${part}` : `in the ${part}`;
+}
+
+const capitalize = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
+/**
+ * What to wear out on a day: a garment for its coldest hour by feels-like,
+ * layers when it warms or cools a lot, and what to take for rain, wind and
+ * sun. Null when the forecast has no hours for the day.
+ */
+export function outfitFor(day: DayWeather, unit: WeatherUnit): Outfit | null {
+  const hours = hoursOut(day);
+  if (!hours.length) return null;
+
+  const felt = hours.map(hour => ({
+    time: hour.time,
+    feelsLike: hour.feelsLike ?? hour.temperature,
+  }));
+  const coldest = felt.reduce((a, b) => (b.feelsLike < a.feelsLike ? b : a));
+  const warmest = felt.reduce((a, b) => (b.feelsLike > a.feelsLike ? b : a));
+  const garment = garmentFor(coldest.feelsLike, unit);
+  // To the tenth of a degree the forecast gives, so 14.4°F is 8°C, not
+  // a hair under it.
+  const swing =
+    Math.round(
+      (toCelsius(warmest.feelsLike, unit) -
+        toCelsius(coldest.feelsLike, unit)) *
+        10
+    ) / 10;
+  const lighter = garmentFor(warmest.feelsLike, unit);
+  const warm = swing >= LAYERS_SWING_C && lighter !== garment ? lighter : null;
+
+  const wet: Outfit['wet'] = [];
+  hours.forEach((hour, i) => {
+    if ((hour.precipitation ?? 0) < WET_CHANCE) return;
+    const run = wet[wet.length - 1];
+    const previous = hours[i - 1];
+    if (run && previous && run.until === previous.time) run.until = hour.time;
+    else wet.push({ from: hour.time, until: hour.time });
+  });
+  const winds = hours.flatMap(hour => (hour.wind == null ? [] : [hour.wind]));
+  const wind = winds.length ? Math.max(...winds) : null;
+  const uvs = hours.flatMap(hour =>
+    hour.day && hour.uv != null ? [hour.uv] : []
+  );
+  const uv = uvs.length ? Math.max(...uvs) : null;
+  const windKmh =
+    wind == null ? 0 : unit === 'fahrenheit' ? wind * KMH_PER_MPH : wind;
+
+  const extras: OutfitExtra[] = [];
+  if (garment === 'heavy-coat') extras.push('hat-gloves');
+  if (wet.length) extras.push('umbrella');
+  if (windKmh >= WINDY_KMH) extras.push('wind');
+  if (uv != null && uv >= SUNNY_UV) extras.push('sun');
+
+  let main = GARMENT_WORDS[garment];
+  if (warm) {
+    // Said in the order the day goes: a day that cools ends in the coat.
+    const [first, second] =
+      coldest.time < warmest.time
+        ? [
+            { garment, time: coldest.time },
+            { garment: warm, time: warmest.time },
+          ]
+        : [
+            { garment: warm, time: warmest.time },
+            { garment, time: coldest.time },
+          ];
+    const later =
+      partOfDay(first.time) === partOfDay(second.time)
+        ? 'later'
+        : whenSaid(second.time, day);
+    main = `layers: ${GARMENT_WORDS[first.garment]} ${whenSaid(first.time, day)}, ${GARMENT_WORDS[second.garment]} ${later}`;
+  }
+  const parts = [
+    capitalize(main),
+    ...extras.map(extra => OUTFIT_EXTRA_WORDS[extra]),
+  ];
+
+  return {
+    garment,
+    warm,
+    extras,
+    from: hours[0].time,
+    until: hours[hours.length - 1].time,
+    coldest,
+    warmest,
+    wet,
+    wind,
+    uv,
+    parts,
+    line: parts.join(' · '),
+  };
+}
+
+/** Why the outfit is what it is, a short line each, for under the advice. */
+export function outfitReasons(
+  outfit: Outfit,
+  unit: WeatherUnit,
+  locale?: string
+): string[] {
+  const at = (time: string) => hourLabel(time, locale);
+  const { coldest, warmest } = outfit;
+  const reasons = [
+    degrees(coldest.feelsLike) === degrees(warmest.feelsLike)
+      ? `Feels like ${degrees(coldest.feelsLike)}`
+      : `Feels like ${degrees(coldest.feelsLike)} at ${at(coldest.time)}, ${degrees(warmest.feelsLike)} at ${at(warmest.time)}`,
+  ];
+  if (outfit.wet.length) {
+    const runs = outfit.wet.map(run =>
+      run.from === run.until
+        ? `at ${at(run.from)}`
+        : `${at(run.from)} to ${at(run.until)}`
+    );
+    reasons.push(`Rain likely ${runs.join(', ')}`);
+  }
+  if (outfit.extras.includes('wind') && outfit.wind != null) {
+    reasons.push(
+      `Wind up to ${Math.round(outfit.wind)} ${unit === 'fahrenheit' ? 'mph' : 'km/h'}`
+    );
+  }
+  if (outfit.extras.includes('sun') && outfit.uv != null) {
+    reasons.push(`UV index up to ${Math.round(outfit.uv)}`);
+  }
+  return reasons;
 }
 
 export interface Sky {

@@ -2,15 +2,21 @@ import { describe, expect, test } from 'vitest';
 
 import {
   dayPhase,
+  type DayWeather,
   dayWeather,
   degrees,
   forecastUrl,
+  type Garment,
+  garmentFor,
   mixHex,
+  outfitFor,
+  outfitReasons,
   parsePlaces,
   placeSearchUrl,
   resolveWeatherUnit,
   skyFor,
   weatherGlyph,
+  type WeatherHour,
   weatherKind,
   weatherLine,
 } from './weather';
@@ -38,11 +44,14 @@ const FORECAST = {
     ],
     temperature_2m: Array.from({ length: 72 }, (_, i) => i / 2),
     weather_code: Array.from({ length: 72 }, (_, i) => (i < 48 ? 3 : 71)),
+    apparent_temperature: Array.from({ length: 72 }, (_, i) => i / 2 - 3),
     precipitation_probability: Array.from({ length: 72 }, () => 40),
     // The sun is up from 08:00 to 15:59.
     is_day: Array.from({ length: 72 }, (_, i) =>
       i % 24 >= 8 && i % 24 < 16 ? 1 : 0
     ),
+    wind_speed_10m: Array.from({ length: 72 }, () => 12),
+    uv_index: Array.from({ length: 72 }, (_, i) => (i % 24 === 12 ? 2 : 0)),
   },
   daily: {
     time: ['2026-12-10', '2026-12-11', '2026-12-12'],
@@ -70,6 +79,14 @@ describe('what is asked of Open-Meteo', () => {
     expect(url.searchParams.get('wind_speed_unit')).toBe('mph');
     expect(url.searchParams.get('past_days')).toBe('7');
     expect(url.searchParams.get('timezone')).toBe('auto');
+    // Each hour's feels-like, wind and UV, for what to wear.
+    expect(url.searchParams.get('hourly')?.split(',')).toEqual(
+      expect.arrayContaining([
+        'apparent_temperature',
+        'wind_speed_10m',
+        'uv_index',
+      ])
+    );
     // The place's name never leaves.
     expect(url.search).not.toContain('Home');
   });
@@ -212,7 +229,11 @@ describe('reading a forecast', () => {
       kind: 'cloudy',
       day: false,
       precipitation: 40,
+      feelsLike: 9,
+      wind: 12,
+      uv: 0,
     });
+    expect(today?.dayHours[12].uv).toBe(2);
     expect(today?.dayHours[23].time).toBe('2026-12-11T23:00');
     // Another day: its own 24 hours, not the few shown beside it.
     const tomorrow = dayWeather(FORECAST, '2026-12-12');
@@ -309,5 +330,328 @@ describe('how it is shown', () => {
     expect(skyFor('storm', 'dusk').bottom).not.toBe('#f08e5c');
     expect(skyFor('storm', 'day').clouds).toBe(1);
     expect(mixHex('#000000', '#ffffff', 0.5)).toBe('#808080');
+  });
+});
+
+const at = (hour: number) => String(hour).padStart(2, '0');
+
+/**
+ * A day of 24 hours, mild, dry, still and overcast unless `fill` says
+ * otherwise for an hour. With `now` (an hour), it is today.
+ */
+const dayOf = (
+  fill: (hour: number) => Partial<WeatherHour> = () => ({}),
+  now?: number
+): DayWeather => ({
+  date: '2026-12-14',
+  today: now != null,
+  kind: 'cloudy',
+  phase: 'day',
+  high: null,
+  low: null,
+  precipitation: null,
+  now: null,
+  hours: [],
+  dayHours: Array.from({ length: 24 }, (_, hour) => ({
+    time: `2026-12-14T${at(hour)}:00`,
+    temperature: 12,
+    kind: 'cloudy',
+    day: hour >= 7 && hour < 17,
+    precipitation: 0,
+    feelsLike: 12,
+    wind: 5,
+    uv: 0,
+    ...fill(hour),
+  })),
+  nowHour: now == null ? null : `2026-12-14T${at(now)}:00`,
+});
+
+/** A day that feels the same all through. */
+const feeling = (feelsLike: number) => dayOf(() => ({ feelsLike }));
+
+describe('what to wear', () => {
+  test('a garment for each band of feels-like °C, the edge in the warmer band', () => {
+    const bands: [number, Garment][] = [
+      [-20, 'heavy-coat'],
+      [-0.1, 'heavy-coat'],
+      [0, 'winter-coat'],
+      [4.9, 'winter-coat'],
+      [5, 'coat'],
+      [9.9, 'coat'],
+      [10, 'light-jacket'],
+      [14.9, 'light-jacket'],
+      [15, 'long-sleeves'],
+      [19.9, 'long-sleeves'],
+      [20, 't-shirt'],
+      [24.9, 't-shirt'],
+      [25, 'shorts'],
+      [40, 'shorts'],
+    ];
+    expect(bands.map(([celsius]) => garmentFor(celsius, 'celsius'))).toEqual(
+      bands.map(([, garment]) => garment)
+    );
+  });
+
+  test('no temperature falls between two bands', () => {
+    const order: Garment[] = [
+      'heavy-coat',
+      'winter-coat',
+      'coat',
+      'light-jacket',
+      'long-sleeves',
+      't-shirt',
+      'shorts',
+    ];
+    let warmest = 0;
+    for (let tenths = -400; tenths <= 450; tenths++) {
+      const rank = order.indexOf(garmentFor(tenths / 10, 'celsius'));
+      expect(rank).toBeGreaterThanOrEqual(warmest);
+      warmest = rank;
+    }
+    expect(warmest).toBe(order.length - 1);
+  });
+
+  test('in Fahrenheit the same bands, converted', () => {
+    const bands: [number, Garment][] = [
+      [31.9, 'heavy-coat'],
+      [32, 'winter-coat'],
+      [40.9, 'winter-coat'],
+      [41, 'coat'],
+      [50, 'light-jacket'],
+      [59, 'long-sleeves'],
+      [68, 't-shirt'],
+      [76.9, 't-shirt'],
+      [77, 'shorts'],
+    ];
+    expect(
+      bands.map(([fahrenheit]) => garmentFor(fahrenheit, 'fahrenheit'))
+    ).toEqual(bands.map(([, garment]) => garment));
+    expect(outfitFor(feeling(45), 'fahrenheit')?.line).toBe('Coat');
+  });
+
+  test('dressed for the coldest hour out, by feels-like', () => {
+    // 12° in the air, but the wind makes the morning feel like 3°.
+    const outfit = outfitFor(
+      dayOf(hour => ({ feelsLike: hour === 8 ? 3 : 8 })),
+      'celsius'
+    );
+    expect(outfit).toMatchObject({
+      garment: 'winter-coat',
+      coldest: { time: '2026-12-14T08:00', feelsLike: 3 },
+      warmest: { feelsLike: 8 },
+      from: '2026-12-14T07:00',
+      until: '2026-12-14T21:00',
+    });
+    // Without a feels-like, the temperature.
+    expect(
+      outfitFor(
+        dayOf(() => ({ feelsLike: null, temperature: 22 })),
+        'celsius'
+      )?.garment
+    ).toBe('t-shirt');
+  });
+
+  test('another day: 07:00 to 21:00, the night before and after left out', () => {
+    const outfit = outfitFor(
+      dayOf(hour => ({ feelsLike: hour < 7 || hour > 21 ? -5 : 16 })),
+      'celsius'
+    );
+    expect(outfit?.garment).toBe('long-sleeves');
+    expect(outfit?.line).toBe('Long sleeves');
+  });
+
+  test('today: the hours still to come, the one in progress included', () => {
+    // A cold morning already gone; 14:00 is the hour now falls in.
+    const day = dayOf(hour => ({ feelsLike: hour < 14 ? 2 : 11 }), 14);
+    expect(outfitFor(day, 'celsius')).toMatchObject({
+      garment: 'light-jacket',
+      from: '2026-12-14T14:00',
+      until: '2026-12-14T21:00',
+    });
+    expect(
+      outfitFor(
+        dayOf(hour => ({ feelsLike: hour === 14 ? 2 : 11 }), 14),
+        'celsius'
+      )?.garment
+    ).toBe('winter-coat');
+    // Before 07:00 the day out has not started: it is from 07:00.
+    expect(outfitFor(dayOf(undefined, 5), 'celsius')?.from).toBe(
+      '2026-12-14T07:00'
+    );
+  });
+
+  test('late in the evening: what is left of the night', () => {
+    const outfit = outfitFor(
+      dayOf(hour => ({ feelsLike: hour >= 22 ? 4 : 12 }), 22),
+      'celsius'
+    );
+    expect(outfit).toMatchObject({
+      garment: 'winter-coat',
+      from: '2026-12-14T22:00',
+      until: '2026-12-14T23:00',
+    });
+  });
+
+  test('a swing of 8° or more is layers, said in the order the day goes', () => {
+    const warming = outfitFor(
+      dayOf(hour => ({ feelsLike: hour <= 11 ? 6 : 14 })),
+      'celsius'
+    );
+    expect(warming).toMatchObject({ garment: 'coat', warm: 'light-jacket' });
+    expect(warming?.line).toBe(
+      'Layers: coat in the morning, light jacket in the afternoon'
+    );
+    // Today, from the hour in progress.
+    expect(
+      outfitFor(
+        dayOf(hour => ({ feelsLike: hour <= 11 ? 6 : 16 }), 8),
+        'celsius'
+      )?.line
+    ).toBe('Layers: coat now, long sleeves this afternoon');
+    // A day that cools ends in the coat.
+    expect(
+      outfitFor(
+        dayOf(hour => ({ feelsLike: hour >= 19 ? 6 : 16 }), 12),
+        'celsius'
+      )?.line
+    ).toBe('Layers: long sleeves now, coat this evening');
+    // Both in one part of the day: the second is later.
+    expect(
+      outfitFor(
+        dayOf(hour => ({ feelsLike: hour <= 8 ? 6 : 16 }), 7),
+        'celsius'
+      )?.line
+    ).toBe('Layers: coat now, long sleeves later');
+  });
+
+  test('a swing under 8°, or within one band, is one garment', () => {
+    const under = outfitFor(
+      dayOf(hour => ({ feelsLike: hour <= 9 ? 6 : 13.9 })),
+      'celsius'
+    );
+    expect(under).toMatchObject({ garment: 'coat', warm: null });
+    expect(under?.line).toBe('Coat');
+    // -15° to -5° is a heavy coat all day: there is nothing lighter to say.
+    expect(
+      outfitFor(
+        dayOf(hour => ({ feelsLike: hour <= 9 ? -15 : -5 })),
+        'celsius'
+      )?.warm
+    ).toBeNull();
+    // In Fahrenheit the swing is 14.4°F.
+    const fahrenheit = (warm: number) =>
+      outfitFor(
+        dayOf(hour => ({ feelsLike: hour <= 9 ? 43 : warm })),
+        'fahrenheit'
+      )?.warm;
+    expect(fahrenheit(57.4)).toBe('light-jacket');
+    expect(fahrenheit(57.3)).toBeNull();
+  });
+
+  test('an umbrella when any hour out is 50% likely to be wet', () => {
+    const rain = (chance: number) =>
+      outfitFor(
+        dayOf(hour => ({ precipitation: hour === 15 ? chance : 10 })),
+        'celsius'
+      );
+    expect(rain(50)?.extras).toEqual(['umbrella']);
+    expect(rain(50)?.line).toBe('Light jacket · umbrella');
+    expect(rain(49)?.extras).toEqual([]);
+    // Wet at night only: no umbrella for the day out.
+    expect(
+      outfitFor(
+        dayOf(hour => ({ precipitation: hour === 23 ? 90 : 0 })),
+        'celsius'
+      )?.extras
+    ).toEqual([]);
+    // Many wet hours, one umbrella; the runs of them kept for the reasons.
+    const wet = outfitFor(
+      dayOf(hour => ({
+        precipitation: [9, 10, 11, 17].includes(hour) ? 80 : 0,
+      })),
+      'celsius'
+    );
+    expect(wet?.extras).toEqual(['umbrella']);
+    expect(wet?.wet).toEqual([
+      { from: '2026-12-14T09:00', until: '2026-12-14T11:00' },
+      { from: '2026-12-14T17:00', until: '2026-12-14T17:00' },
+    ]);
+  });
+
+  test('a windproof layer at 30 km/h or 19 mph', () => {
+    const blowing = (wind: number, unit: 'celsius' | 'fahrenheit') =>
+      outfitFor(
+        dayOf(hour => ({
+          feelsLike: unit === 'fahrenheit' ? 54 : 12,
+          wind: hour === 12 ? wind : 5,
+        })),
+        unit
+      )?.extras;
+    expect(blowing(30, 'celsius')).toEqual(['wind']);
+    expect(blowing(29.9, 'celsius')).toEqual([]);
+    expect(blowing(19, 'fahrenheit')).toEqual(['wind']);
+    expect(blowing(18.6, 'fahrenheit')).toEqual([]);
+  });
+
+  test('sunglasses and sunscreen at UV 6 while the sun is up', () => {
+    const sunny = (uv: number, day = true) =>
+      outfitFor(
+        dayOf(hour => (hour === 13 ? { uv, day } : {})),
+        'celsius'
+      )?.extras;
+    expect(sunny(6)).toEqual(['sun']);
+    expect(sunny(5.9)).toEqual([]);
+    expect(sunny(8, false)).toEqual([]);
+  });
+
+  test('under 0°, a hat and gloves too; each add-on said once, in order', () => {
+    const outfit = outfitFor(
+      dayOf(hour => ({
+        feelsLike: -4,
+        precipitation: hour > 12 ? 70 : 0,
+        wind: 40,
+        uv: 7,
+      })),
+      'celsius'
+    );
+    expect(outfit?.extras).toEqual(['hat-gloves', 'umbrella', 'wind', 'sun']);
+    expect(outfit?.line).toBe(
+      'Heavy coat · hat and gloves · umbrella · windproof layer · sunglasses and sunscreen'
+    );
+  });
+
+  test('why: the feels-like range, the wet hours, the wind and the sun', () => {
+    const outfit = outfitFor(
+      dayOf(hour => ({
+        feelsLike: hour <= 9 ? 4.4 : 13,
+        precipitation: hour >= 15 && hour <= 17 ? 60 : 0,
+        wind: hour === 16 ? 34.4 : 10,
+      })),
+      'celsius'
+    );
+    // Newer ICU puts a narrow no-break space before AM and PM.
+    const said = (reasons: string[]) =>
+      reasons.map(reason => reason.replace(/\s/g, ' '));
+    expect(said(outfitReasons(outfit!, 'celsius', 'en-US'))).toEqual([
+      'Feels like 4° at 7 AM, 13° at 10 AM',
+      'Rain likely 3 PM to 5 PM',
+      'Wind up to 34 km/h',
+    ]);
+    expect(
+      outfitReasons(outfitFor(feeling(80), 'fahrenheit')!, 'fahrenheit')
+    ).toEqual(['Feels like 80°']);
+  });
+
+  test('read straight from a forecast', () => {
+    // Today from 14:15: feels-like 16° at 14:00 up to 19.5° at 21:00.
+    const today = dayWeather(FORECAST, '2026-12-11');
+    expect(outfitFor(today!, 'celsius')).toMatchObject({
+      garment: 'long-sleeves',
+      warm: null,
+      from: '2026-12-11T14:00',
+      until: '2026-12-11T21:00',
+      wind: 12,
+    });
+    expect(outfitFor({ ...today!, dayHours: [] }, 'celsius')).toBeNull();
   });
 });
