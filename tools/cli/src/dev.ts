@@ -4,6 +4,7 @@ import net from 'node:net';
 import type { PackageName } from '@notesgraph-tools/utils/workspace';
 
 import { Option, PackageSelectorCommand } from './command';
+import { devServerRefusal } from './dev-allowed';
 
 /** Local sidecars the web app talks to during development. */
 const WEB_SIDECARS = [
@@ -51,6 +52,12 @@ export class DevCommand extends PackageSelectorCommand {
   });
 
   async execute() {
+    const refusal = devServerRefusal();
+    if (refusal) {
+      this.logger.error(refusal);
+      return 1;
+    }
+
     const name = await this.getPackage();
     const args = [];
 

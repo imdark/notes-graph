@@ -340,6 +340,11 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       JOB_ID: job.id,
       JOB_DIR: workdir.path,
       ...(settings.ghToken ? { GH_TOKEN: settings.ghToken } : {}),
+      // The host's "no dev servers here" switch (tools/cli dev-allowed.ts):
+      // a job's steps, tools and agent must see it for it to hold.
+      ...(process.env.NOTESGRAPH_NO_DEV_SERVER
+        ? { NOTESGRAPH_NO_DEV_SERVER: process.env.NOTESGRAPH_NO_DEV_SERVER }
+        : {}),
     },
     signal: deps.signal,
   };
