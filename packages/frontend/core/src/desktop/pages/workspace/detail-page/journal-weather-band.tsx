@@ -6,6 +6,10 @@ import {
   dayWeather,
   degrees,
   hourLabel,
+  type Outfit,
+  outfitFor,
+  outfitLine,
+  outfitReasons,
   resolveWeatherUnit,
   searchPlaces,
   skyFor,
@@ -14,12 +18,14 @@ import {
   WEATHER_WORDS,
   weatherGlyph,
   type WeatherPlace,
+  type WeatherUnit,
   type WeatherUnitSetting,
 } from '@notesgraph/core/modules/journal';
 import { useLiveData, useService } from '@notesgraph/infra';
 import { assignInlineVars } from '@vanilla-extract/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { OutfitIcons } from './journal-outfit-icons';
 import * as styles from './journal-weather-band.css';
 
 /**
@@ -168,11 +174,35 @@ const dayLabel = (date: string) => {
   }
 };
 
+/** What to wear, and why: the hours counted, how they feel, rain, wind, sun. */
+const OutfitWhy = ({ outfit, unit }: { outfit: Outfit; unit: WeatherUnit }) => (
+  <div className={styles.wearPanel} data-testid="journal-weather-wear-why">
+    <span className={styles.panelLabel}>What to wear</span>
+    <span className={styles.wearAdvice}>
+      {outfitLine(outfit, navigator.language)}
+    </span>
+    <ul className={styles.wearReasons}>
+      {outfitReasons(outfit, unit, navigator.language).map(reason => (
+        <li key={reason}>{reason}</li>
+      ))}
+    </ul>
+  </div>
+);
+
 /**
  * The whole day, hour by hour, opened from the weather on the band. Today's
  * hours gone by are dimmed, and the list opens at the hour now falls in.
+ * What to wear, when there is advice, comes first.
  */
-const DayHours = ({ weather }: { weather: DayWeather }) => {
+const DayHours = ({
+  weather,
+  outfit,
+  unit,
+}: {
+  weather: DayWeather;
+  outfit: Outfit | null;
+  unit: WeatherUnit;
+}) => {
   const list = useRef<HTMLOListElement>(null);
   const nowRow = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -186,6 +216,7 @@ const DayHours = ({ weather }: { weather: DayWeather }) => {
 
   return (
     <div className={styles.dayPanel} data-testid="journal-weather-day">
+      {outfit ? <OutfitWhy outfit={outfit} unit={unit} /> : null}
       <span className={styles.panelLabel}>
         {weather.today ? 'Today' : dayLabel(weather.date)}, hour by hour
       </span>
@@ -317,6 +348,10 @@ export const JournalWeatherBand = ({ date }: { date: string }) => {
     () => (forecast ? dayWeather(forecast, date, localToday()) : null),
     [forecast, date]
   );
+  const outfit = useMemo(
+    () => (weather ? outfitFor(weather, unit) : null),
+    [weather, unit]
+  );
 
   if (!shown) return null;
   // The forecast does not reach this journal's day: no sky to show.
@@ -327,6 +362,10 @@ export const JournalWeatherBand = ({ date }: { date: string }) => {
   const phase = weather?.phase ?? 'day';
   const sky = skyFor(kind, phase);
   const settings = <WeatherSettings place={place ?? null} />;
+  const day = weather ? (
+    <DayHours weather={weather} outfit={outfit} unit={unit} />
+  ) : null;
+  const wear = outfit ? outfitLine(outfit, navigator.language) : '';
 
   return (
     <div
@@ -337,6 +376,7 @@ export const JournalWeatherBand = ({ date }: { date: string }) => {
       })}
       data-kind={kind}
       data-phase={phase}
+      data-outfit={outfit ? 'true' : undefined}
       data-testid="journal-weather"
     >
       <div className={styles.sky}>
@@ -345,7 +385,7 @@ export const JournalWeatherBand = ({ date }: { date: string }) => {
       </div>
       <div className={styles.content}>
         {weather ? (
-          <Popover content={<DayHours weather={weather} />}>
+          <Popover content={day}>
             <button
               className={styles.weather}
               aria-label={`Weather: ${WEATHER_WORDS[weather.kind]}. Show the day hour by hour`}
@@ -424,6 +464,22 @@ export const JournalWeatherBand = ({ date }: { date: string }) => {
             <span aria-hidden="true">▾</span>
           </button>
         </Popover>
+        {outfit ? (
+          <Popover content={day}>
+            <button
+              className={styles.wear}
+              aria-label={`What to wear: ${wear}. Show why`}
+              data-testid="journal-weather-wear"
+            >
+              <OutfitIcons
+                outfit={outfit}
+                className={styles.wearIcons}
+                groupClassName={styles.wearGroup}
+              />
+              <span className={styles.wearLine}>{wear}</span>
+            </button>
+          </Popover>
+        ) : null}
       </div>
     </div>
   );
