@@ -8,16 +8,16 @@ export const skyTop = createVar();
 export const skyBottom = createVar();
 
 /**
- * Not a card: a sky across the top of the page that fades out into it. The
- * band is taller than its text, and its lower part, already nearly gone,
- * lies under whatever the page has next.
- */
-/**
  * The row of what to wear, and the gap above it: the band grows by this much
  * when it has one, and its sky stays solid that much further down.
  */
 const WEAR_ROW = 34;
 
+/**
+ * Not a card: a sky across the top of the page that fades out into it. The
+ * band is taller than its text, and its lower part, already nearly gone,
+ * lies under whatever the page has next.
+ */
 export const band = style({
   position: 'relative',
   width: '100%',
@@ -43,9 +43,9 @@ export const band = style({
 /** The sky's fade, in px: solid down to `solid`, gone by `gone`. */
 const fade = (solid: number, gone: number) =>
   `linear-gradient(to bottom, #000 0, #000 ${solid}px, transparent ${gone}px)`;
-/** The shade behind the text, in px: as strong to `strong`, gone by `gone`. */
-const shadeTo = (strong: number, gone: number) =>
-  `linear-gradient(to bottom, rgba(8,14,30,0.5) 0, rgba(8,14,30,0.42) ${strong}px, rgba(8,14,30,0) ${gone}px)`;
+/** The shade behind the text, in px: full down to `hold`, gone by `gone`. */
+const shadeTo = (hold: number, gone: number) =>
+  `linear-gradient(to bottom, rgba(8,14,30,0.5) 0, rgba(8,14,30,0.5) ${hold}px, rgba(8,14,30,0) ${gone}px)`;
 const withOutfit = `${band}[data-outfit] &`;
 
 // A local workspace's warning bar lies over the top of the page (it is
@@ -86,6 +86,11 @@ export const canvas = style({
   inset: 0,
   width: '100%',
   height: '100%',
+  // The scene places its sun by the canvas height: kept as without the row,
+  // the day's sun stays above the row's text instead of behind it.
+  selectors: {
+    [withOutfit]: { height: `calc(100% - ${WEAR_ROW}px)` },
+  },
 });
 
 /**
@@ -99,13 +104,15 @@ export const shade = style({
   background:
     'linear-gradient(to bottom, rgba(8,14,30,0.5) 0%, rgba(8,14,30,0.42) 46%, rgba(8,14,30,0) 76%)',
   pointerEvents: 'none',
+  // With what to wear: at full strength down past the row, whose small text
+  // can lie over a pale cloud or the low sun of dawn and dusk.
   selectors: {
-    [withOutfit]: { background: shadeTo(68 + WEAR_ROW, 112 + WEAR_ROW) },
+    [withOutfit]: { background: shadeTo(66 + WEAR_ROW, 112 + WEAR_ROW) },
   },
   '@media': {
     [narrow]: {
       selectors: {
-        [withOutfit]: { background: shadeTo(53 + WEAR_ROW, 88 + WEAR_ROW) },
+        [withOutfit]: { background: shadeTo(50 + WEAR_ROW, 88 + WEAR_ROW) },
       },
     },
   },
