@@ -100,9 +100,12 @@ RUNNER_REPO=https://github.com/imdark/notes-graph
 GH_TOKEN=<fine-grained token>
 OMNISEEK_URL=http://omniseek:8765
 OMNISEEK_TOKEN=<from /opt/notesgraph/data/omniseek/credentials/omniseek_http.json>
-# One job at a time: two typechecks do not fit in the runner's 4 GB.
+# One job at a time: two typechecks do not fit in the runner's 4 GB. This is
+# also the default. Leave Cloud's "jobs at once" blank in the app: a number
+# there overrides it.
 RUNNER_MAX_JOBS=1
-# No web/mobile dev servers on this box (`yarn notesgraph dev` and
+# No web/mobile dev servers on this box (`yarn notesgraph dev`,
+# `notesgraph bundle --dev`, so each app's own `dev` script, and
 # scripts/debug-local-web-dev.sh refuse): one takes 1-2.5 GB. Jobs check with
 # tests, typecheck and lint, and say the change was not seen in a browser.
 NOTESGRAPH_NO_DEV_SERVER=the cloud runner shares the production host
