@@ -8,6 +8,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class NoteWidgetWeatherTest {
 
@@ -121,5 +122,119 @@ class NoteWidgetWeatherTest {
         assertEquals(2, NoteWidgetSky.cloudCount(0.45f))
         assertEquals(5, NoteWidgetSky.cloudCount(0.85f))
         assertEquals(6, NoteWidgetSky.cloudCount(1f))
+    }
+
+    private fun hours(from: Int, to: Int, make: (Int) -> NoteWidgetWeather.Hour) = (from..to).map(make)
+
+    @Test
+    fun `the forecast is asked for the day's hours, with the wind in the unit's measure`() {
+        val metric = NoteWidgetWeather.url(NoteWidgetWeather.Place(1.0, 2.0, fahrenheit = false))
+        assertTrue(metric.contains("hourly=temperature_2m,apparent_temperature,precipitation_probability,is_day,wind_speed_10m,uv_index"))
+        assertTrue(metric.contains("wind_speed_unit=kmh"))
+        assertTrue(
+            NoteWidgetWeather.url(NoteWidgetWeather.Place(1.0, 2.0, fahrenheit = true)).contains("wind_speed_unit=mph")
+        )
+    }
+
+    @Test
+    fun `each feels-like temperature has its garment, with no gap between two`() {
+        assertEquals(NoteWidgetWeather.Garment.HeavyCoat, NoteWidgetWeather.garmentFor(-0.1))
+        assertEquals(NoteWidgetWeather.Garment.WinterCoat, NoteWidgetWeather.garmentFor(0.0))
+        assertEquals(NoteWidgetWeather.Garment.Coat, NoteWidgetWeather.garmentFor(5.0))
+        assertEquals(NoteWidgetWeather.Garment.LightJacket, NoteWidgetWeather.garmentFor(14.9))
+        assertEquals(NoteWidgetWeather.Garment.LongSleeves, NoteWidgetWeather.garmentFor(15.0))
+        assertEquals(NoteWidgetWeather.Garment.TShirt, NoteWidgetWeather.garmentFor(24.9))
+        assertEquals(NoteWidgetWeather.Garment.Shorts, NoteWidgetWeather.garmentFor(25.0))
+    }
+
+    @Test
+    fun `what to wear is for the coldest hour still to come, with what to take along`() {
+        val day = hours(0, 23) {
+            NoteWidgetWeather.Hour(it, temperature = 8.0, feelsLike = 6.0, precipitation = if (it == 16) 70 else 10)
+        }
+        assertEquals("Coat · umbrella", NoteWidgetWeather.wear(day, nowHour = 9, fahrenheit = false, locale = Locale.US))
+        // The wet hour has gone by: no umbrella.
+        assertEquals("Coat", NoteWidgetWeather.wear(day, nowHour = 17, fahrenheit = false, locale = Locale.US))
+        // The hour in progress still counts; after 21:00 there is nothing to dress for.
+        assertEquals("Coat", NoteWidgetWeather.wear(day, nowHour = 21, fahrenheit = false, locale = Locale.US))
+        assertNull(NoteWidgetWeather.wear(day, nowHour = 22, fahrenheit = false, locale = Locale.US))
+        assertNull(NoteWidgetWeather.wear(emptyList(), nowHour = 9, fahrenheit = false, locale = Locale.US))
+    }
+
+    @Test
+    fun `a day that swings is dressed in layers, in the order it wears them`() {
+        // Cold morning, warm afternoon: 6 at 07:00 rising to 17 at 15:00.
+        val warming = hours(7, 21) {
+            NoteWidgetWeather.Hour(it, temperature = if (it <= 15) 6.0 + (it - 7) * 1.375 else 12.0)
+        }
+        assertEquals(
+            "Layers: coat, long sleeves by 3 PM",
+            NoteWidgetWeather.wear(warming, nowHour = 7, fahrenheit = false, locale = Locale.US),
+        )
+        assertEquals(
+            "Layers: coat, long sleeves by 15:00",
+            NoteWidgetWeather.wear(warming, nowHour = 7, fahrenheit = false, locale = Locale.GERMANY),
+        )
+        // Warm first, cold by the evening.
+        val cooling = hours(7, 21) { NoteWidgetWeather.Hour(it, temperature = if (it < 20) 22.0 else 9.0) }
+        assertEquals(
+            "Layers: T-shirt, coat by 8 PM",
+            NoteWidgetWeather.wear(cooling, nowHour = 7, fahrenheit = false, locale = Locale.US),
+        )
+    }
+
+    @Test
+    fun `cold, wind and sun each add what goes with them, in the forecast's unit`() {
+        val freezing = hours(7, 21) { NoteWidgetWeather.Hour(it, temperature = -4.0) }
+        assertEquals(
+            "Heavy coat · hat and gloves",
+            NoteWidgetWeather.wear(freezing, nowHour = null, fahrenheit = false, locale = Locale.US),
+        )
+        // 77°F is 25°C; 20 mph is over 30 km/h; UV counts by day only.
+        val summer = hours(7, 21) {
+            NoteWidgetWeather.Hour(it, temperature = 77.0, wind = 20.0, uv = if (it == 13) 8.0 else 2.0)
+        }
+        assertEquals(
+            "Shorts and T-shirt · wind layer · sunglasses, sunscreen",
+            NoteWidgetWeather.wear(summer, nowHour = null, fahrenheit = true, locale = Locale.US),
+        )
+        val night = summer.map { it.copy(day = false, wind = 5.0) }
+        assertEquals(
+            "Shorts and T-shirt",
+            NoteWidgetWeather.wear(night, nowHour = null, fahrenheit = true, locale = Locale.US),
+        )
+        // A jacket already keeps the wind out.
+        val breezy = hours(7, 21) { NoteWidgetWeather.Hour(it, temperature = 12.0, wind = 40.0) }
+        assertEquals(
+            "Light jacket",
+            NoteWidgetWeather.wear(breezy, nowHour = null, fahrenheit = false, locale = Locale.US),
+        )
+    }
+
+    @Test
+    fun `a reply with the day's hours gives what to wear, and it is kept with the widget`() {
+        val times = (0..23).joinToString(",") { "\"2026-12-14T%02d:00\"".format(it) }
+        fun all(value: String) = (0..23).joinToString(",") { value }
+        val reply = JSONObject(
+            """{"current":{"time":"2026-12-14T10:15","temperature_2m":7.0,"weather_code":61,"is_day":1},
+                "hourly":{"time":[$times],"temperature_2m":[${all("7.0")}],
+                  "apparent_temperature":[${all("4.0")}],"precipitation_probability":[${all("80")}],
+                  "is_day":[${all("1")}],"wind_speed_10m":[${all("10")}],"uv_index":[${all("1")}]}}"""
+        )
+        assertEquals(24, NoteWidgetWeather.hours(reply).size)
+        assertEquals(10, NoteWidgetWeather.hours(reply)[10].hour)
+        val now = NoteWidgetWeather.parse(reply, fahrenheit = false, locale = Locale.US)!!
+        assertEquals("Winter coat · umbrella", now.wear)
+        assertEquals(now, NoteWidgetWeather.fromJson(NoteWidgetWeather.toJson(now)))
+        // No hours in the reply: weather without the line.
+        assertNull(NoteWidgetWeather.parse(JSONObject("""{"current":{"temperature_2m":3}}"""))!!.wear)
+    }
+
+    @Test
+    fun `the hour is said by the reader's clock`() {
+        assertEquals("12 AM", NoteWidgetWeather.hourLabel(0, Locale.US))
+        assertEquals("12 PM", NoteWidgetWeather.hourLabel(12, Locale.US))
+        assertEquals("9 PM", NoteWidgetWeather.hourLabel(21, Locale.US))
+        assertEquals("09:00", NoteWidgetWeather.hourLabel(9, Locale.GERMANY))
     }
 }

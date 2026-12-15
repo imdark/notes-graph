@@ -16,6 +16,7 @@
     <string name="note_widget_locked">NotesGraph is locked. Tap to open it.</string>
     <string name="note_widget_loading">Loading…</string>
     <string name="note_widget_untitled">Untitled</string>
+    <string name="note_widget_wear">What to wear: %1$s</string>
     <string name="note_widget_journal_empty">Nothing written today yet. Tap to start today\'s page.</string>
     <string name="note_widget_note_empty">This note is empty. Tap to write in it.</string>
     <string name="note_widget_failed">Couldn\'t load this note. Tap refresh to try again.</string>

@@ -25,9 +25,11 @@ internal object NoteWidgetSky {
     const val WIDTH = 360
     const val HEIGHT = 128
 
-    /** Where the fade to the widget begins and ends, as parts of the height. */
-    private const val FADE_FROM = 0.75f
-    private const val FADE_TO = 1f
+    /** With a line of what to wear under the weather: that much more sky. */
+    const val TALL_HEIGHT = 152
+
+    /** How far above the bottom the fade to the widget begins. */
+    private const val FADE = 32
 
     /** Where each cloud sits: x, y and width as parts of the picture. */
     private val CLOUDS = listOf(
@@ -42,17 +44,24 @@ internal object NoteWidgetSky {
     /** How many of [CLOUDS] a sky with this much cover shows. */
     fun cloudCount(cover: Float): Int = (cover * CLOUDS.size).toInt().coerceIn(0, CLOUDS.size)
 
-    fun draw(sky: NoteWidgetWeather.Sky, day: Boolean): Bitmap {
+    /**
+     * [tall] is the same sky with more of it below: the sun and the clouds
+     * stay where they are, and the fade starts lower.
+     */
+    fun draw(sky: NoteWidgetWeather.Sky, day: Boolean, tall: Boolean = false): Bitmap {
         val w = WIDTH.toFloat()
+        val height = if (tall) TALL_HEIGHT else HEIGHT
+        val full = height.toFloat()
+        // What is in the sky is placed by the plain band's height.
         val h = HEIGHT.toFloat()
-        val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(WIDTH, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         paint.shader = LinearGradient(
-            0f, 0f, 0f, h * FADE_TO, opaque(sky.top), opaque(sky.bottom), Shader.TileMode.CLAMP
+            0f, 0f, 0f, full, opaque(sky.top), opaque(sky.bottom), Shader.TileMode.CLAMP
         )
-        canvas.drawRect(0f, 0f, w, h, paint)
+        canvas.drawRect(0f, 0f, w, full, paint)
 
         // The sun or the moon, as a glow: under heavy cloud it is hardly there.
         val light = if (day) 0xfff3c4 else 0xdfe6ff
@@ -96,19 +105,19 @@ internal object NoteWidgetSky {
 
         // A shade at the top, so the white text over the sky reads by day too.
         paint.shader = LinearGradient(
-            0f, 0f, 0f, h * 0.8f,
+            0f, 0f, 0f, full - FADE * 0.8f,
             intArrayOf(Color.argb(118, 8, 14, 30), Color.argb(92, 8, 14, 30), Color.argb(0, 8, 14, 30)),
             floatArrayOf(0f, 0.55f, 1f),
             Shader.TileMode.CLAMP,
         )
-        canvas.drawRect(0f, 0f, w, h, paint)
+        canvas.drawRect(0f, 0f, w, full, paint)
 
         // And the fade: what is drawn is kept above it, and let go below.
         paint.shader = LinearGradient(
-            0f, h * FADE_FROM, 0f, h * FADE_TO, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP
+            0f, full - FADE, 0f, full, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP
         )
         paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-        canvas.drawRect(0f, 0f, w, h, paint)
+        canvas.drawRect(0f, 0f, w, full, paint)
         paint.xfermode = null
         return bitmap
     }
