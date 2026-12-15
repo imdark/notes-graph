@@ -27,7 +27,34 @@ internal object NoteWidgetWeather {
         val day: Boolean,
         val high: Double? = null,
         val low: Double? = null,
+        /** What to wear for the hours still to come, as the journal page says it. */
+        val wear: String? = null,
     )
+
+    /** One hour of the day's forecast, as far as dressing for it goes. */
+    data class Hour(
+        /** 0 to 23, by the place's clock. */
+        val hour: Int,
+        val temperature: Double,
+        val feelsLike: Double? = null,
+        /** Chance of rain or snow, 0 to 100. */
+        val precipitation: Int? = null,
+        /** In km/h, or mph when the forecast is in Fahrenheit. */
+        val wind: Double? = null,
+        val uv: Double? = null,
+        val day: Boolean = true,
+    )
+
+    /** What to wear out, lightest first; the app's garments and words. */
+    enum class Garment(val words: String) {
+        Shorts("shorts and T-shirt"),
+        TShirt("T-shirt"),
+        LongSleeves("long sleeves"),
+        LightJacket("light jacket"),
+        Coat("coat"),
+        WinterCoat("winter coat"),
+        HeavyCoat("heavy coat"),
+    }
 
     /** The kinds of weather the app tells apart; each has a sky. */
     enum class Kind(val glyph: String, val word: String) {
@@ -52,8 +79,96 @@ internal object NoteWidgetWeather {
             "&longitude=${coordinate(place.longitude)}" +
             "&current=temperature_2m,weather_code,is_day" +
             "&daily=temperature_2m_max,temperature_2m_min" +
+            "&hourly=temperature_2m,apparent_temperature,precipitation_probability," +
+            "is_day,wind_speed_10m,uv_index" +
             "&timezone=auto&forecast_days=1" +
-            "&temperature_unit=${if (place.fahrenheit) "fahrenheit" else "celsius"}"
+            "&temperature_unit=${if (place.fahrenheit) "fahrenheit" else "celsius"}" +
+            "&wind_speed_unit=${if (place.fahrenheit) "mph" else "kmh"}"
+    }
+
+    /** The hours out: 07:00 to 21:00. */
+    private const val OUT_FROM = 7
+    private const val OUT_TO = 21
+
+    /** °C between the coldest and warmest hour out that calls for layers. */
+    private const val LAYERS_SWING = 8.0
+    private const val WET_CHANCE = 50
+    private const val WINDY_KMH = 30.0
+    private const val SUNNY_UV = 6.0
+
+    /** Worn with nothing over it to keep the wind out. */
+    private val NO_OUTER_LAYER = setOf(Garment.LongSleeves, Garment.TShirt, Garment.Shorts)
+
+    /** The garment for a feels-like temperature in °C: the app's bands. */
+    fun garmentFor(celsius: Double): Garment = when {
+        celsius < 0 -> Garment.HeavyCoat
+        celsius < 5 -> Garment.WinterCoat
+        celsius < 10 -> Garment.Coat
+        celsius < 15 -> Garment.LightJacket
+        celsius < 20 -> Garment.LongSleeves
+        celsius < 25 -> Garment.TShirt
+        else -> Garment.Shorts
+    }
+
+    /** "3 PM" where the clock has twelve hours, "15:00" where it has 24. */
+    fun hourLabel(hour: Int, locale: Locale = Locale.getDefault()): String {
+        val pattern = (java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, locale)
+            as? java.text.SimpleDateFormat)?.toPattern().orEmpty()
+        return if (pattern.contains('a')) {
+            "${if (hour % 12 == 0) 12 else hour % 12} ${if (hour < 12) "AM" else "PM"}"
+        } else {
+            String.format(Locale.US, "%02d:00", hour)
+        }
+    }
+
+    /**
+     * What to wear out for the rest of a day, in a line: "Coat · umbrella",
+     * or with layers "Layers: coat, long sleeves by 3 PM". The same rules and
+     * words as the journal page (outfitFor and outfitLine in the app's
+     * weather.ts): the garment is for the coldest hour still to come between
+     * 07:00 and 21:00, by how it feels. Null when no such hour is left.
+     */
+    fun wear(
+        hours: List<Hour>,
+        nowHour: Int?,
+        fahrenheit: Boolean,
+        locale: Locale = Locale.getDefault(),
+    ): String? {
+        val out = hours.filter {
+            // The hour in progress is still ahead of whoever is going out now.
+            it.hour in OUT_FROM..OUT_TO && (nowHour == null || it.hour >= nowHour)
+        }
+        if (out.isEmpty()) return null
+        fun celsius(value: Double) = if (fahrenheit) (value - 32) * 5 / 9 else value
+        fun kmh(value: Double) = if (fahrenheit) value * 1.609344 else value
+        fun feels(hour: Hour) = hour.feelsLike ?: hour.temperature
+
+        val coldest = out.minByOrNull { feels(it) }!!
+        val warmest = out.maxByOrNull { feels(it) }!!
+        val garment = garmentFor(celsius(feels(coldest)))
+        val warm = garmentFor(celsius(feels(warmest)))
+        val lighter = warm.takeIf {
+            celsius(feels(warmest)) - celsius(feels(coldest)) >= LAYERS_SWING && it != garment
+        }
+
+        val wet = out.any { (it.precipitation ?: 0) >= WET_CHANCE }
+        val wind = out.mapNotNull { it.wind }.maxOrNull()
+        val uv = out.filter { it.day }.mapNotNull { it.uv }.maxOrNull()
+        val extras = buildList {
+            if (garment == Garment.HeavyCoat) add("hat and gloves")
+            if (wet) add("umbrella")
+            if (wind != null && kmh(wind) >= WINDY_KMH && garment in NO_OUTER_LAYER) add("wind layer")
+            if (uv != null && uv >= SUNNY_UV) add("sunglasses, sunscreen")
+        }
+
+        val dress = when {
+            lighter == null -> garment.words
+            // The day starts cold and warms: the lighter garment by its warmest hour.
+            coldest.hour < warmest.hour ->
+                "Layers: ${garment.words}, ${lighter.words} by ${hourLabel(warmest.hour, locale)}"
+            else -> "Layers: ${lighter.words}, ${garment.words} by ${hourLabel(coldest.hour, locale)}"
+        }
+        return (listOf(dress.replaceFirstChar { it.uppercase() }) + extras).joinToString(" · ")
     }
 
     /** WMO weather code to a kind; the same kinds as the app's. */
@@ -138,8 +253,39 @@ internal object NoteWidgetWeather {
         return listOfNotNull("$glyph ${degrees(now.temperature)} $word", range(now)).joinToString(", ")
     }
 
-    /** The weather in a forecast's reply, or null when it has none now. */
-    fun parse(reply: JSONObject): Now? {
+    /** The day's hours in a forecast's reply; none when it has no hourly part. */
+    fun hours(reply: JSONObject): List<Hour> {
+        val hourly = reply.optJSONObject("hourly") ?: return emptyList()
+        val times = hourly.optJSONArray("time") ?: return emptyList()
+        fun number(name: String, i: Int): Double? {
+            val values = hourly.optJSONArray(name) ?: return null
+            return if (i >= values.length() || values.isNull(i)) null else values.optDouble(i)
+        }
+        return (0 until times.length()).mapNotNull { i ->
+            // "2026-12-14T15:00": the hour by the place's clock.
+            val hour = times.optString(i).substringAfter('T', "").take(2).toIntOrNull()
+            val temperature = number("temperature_2m", i)
+            if (hour == null || temperature == null) null else Hour(
+                hour = hour,
+                temperature = temperature,
+                feelsLike = number("apparent_temperature", i),
+                precipitation = number("precipitation_probability", i)?.roundToInt(),
+                wind = number("wind_speed_10m", i),
+                uv = number("uv_index", i),
+                day = number("is_day", i)?.let { it >= 0.5 } ?: true,
+            )
+        }
+    }
+
+    /**
+     * The weather in a forecast's reply, or null when it has none now.
+     * [fahrenheit] is the unit the reply was asked for in.
+     */
+    fun parse(
+        reply: JSONObject,
+        fahrenheit: Boolean = false,
+        locale: Locale = Locale.getDefault(),
+    ): Now? {
         val current = reply.optJSONObject("current") ?: return null
         if (!current.has("temperature_2m") || current.isNull("temperature_2m")) return null
         val daily = reply.optJSONObject("daily")
@@ -153,6 +299,12 @@ internal object NoteWidgetWeather {
             day = current.optInt("is_day", 1) == 1,
             high = first("temperature_2m_max"),
             low = first("temperature_2m_min"),
+            wear = wear(
+                hours(reply),
+                current.optString("time").substringAfter('T', "").take(2).toIntOrNull(),
+                fahrenheit,
+                locale,
+            ),
         )
     }
 
@@ -164,6 +316,7 @@ internal object NoteWidgetWeather {
         .apply {
             now.high?.let { put("high", it) }
             now.low?.let { put("low", it) }
+            now.wear?.let { put("wear", it) }
         }
 
     fun fromJson(json: JSONObject?): Now? {
@@ -175,6 +328,7 @@ internal object NoteWidgetWeather {
             day = json.optBoolean("day", true),
             high = optional("high"),
             low = optional("low"),
+            wear = json.optString("wear").takeIf { it.isNotEmpty() },
         )
     }
 
@@ -187,7 +341,10 @@ internal object NoteWidgetWeather {
             if (connection.responseCode != 200) {
                 throw IllegalStateException("Open-Meteo answered ${connection.responseCode}")
             }
-            parse(JSONObject(connection.inputStream.bufferedReader().use { it.readText() }))
+            parse(
+                JSONObject(connection.inputStream.bufferedReader().use { it.readText() }),
+                place.fahrenheit,
+            )
         } finally {
             connection.disconnect()
         }

@@ -342,8 +342,15 @@ internal object NoteWidgetViews {
         val weather = content?.takeIf { config.journal && it.date == today }?.weather
         if (weather != null) {
             val sky = NoteWidgetWeather.sky(NoteWidgetWeather.kind(weather.code), weather.day)
-            views.setImageViewBitmap(R.id.note_widget_sky, NoteWidgetSky.draw(sky, weather.day))
-            views.setViewVisibility(R.id.note_widget_sky, View.VISIBLE)
+            // With what to wear the band is a line taller, and so is its sky.
+            val wear = weather.wear
+            val skyView = if (wear == null) R.id.note_widget_sky else R.id.note_widget_sky_tall
+            views.setImageViewBitmap(skyView, NoteWidgetSky.draw(sky, weather.day, tall = wear != null))
+            views.setViewVisibility(skyView, View.VISIBLE)
+            views.setTextViewText(R.id.note_widget_weather_wear, wear ?: "")
+            views.setViewVisibility(
+                R.id.note_widget_weather_wear, if (wear == null) View.GONE else View.VISIBLE
+            )
             views.setTextViewText(
                 R.id.note_widget_weather_temperature, NoteWidgetWeather.degrees(weather.temperature)
             )
@@ -353,7 +360,13 @@ internal object NoteWidgetViews {
             views.setViewVisibility(
                 R.id.note_widget_weather_range, if (range == null) View.GONE else View.VISIBLE
             )
-            views.setContentDescription(R.id.note_widget_weather, NoteWidgetWeather.line(weather))
+            views.setContentDescription(
+                R.id.note_widget_weather,
+                listOfNotNull(
+                    NoteWidgetWeather.line(weather),
+                    wear?.let { context.getString(R.string.note_widget_wear, it) },
+                ).joinToString(". "),
+            )
             views.setViewVisibility(R.id.note_widget_weather, View.VISIBLE)
         }
 
