@@ -380,7 +380,10 @@ export interface Outfit {
   uv: number | null;
 }
 
-/** The hours out: 07:00 to 21:00. */
+/**
+ * The hours out: 07:00 to 21:00. Later than that today, the hours left
+ * tonight are what there is to dress for.
+ */
 const OUT_FROM = 7;
 const OUT_TO = 21;
 
@@ -416,19 +419,21 @@ const highest = (values: (number | null)[]) => {
 /**
  * What to wear out on a day: the garment for its coldest hour, a lighter one
  * when it warms enough for layers, and what to take along. Today counts the
- * hours still to come; a past day has nothing to dress for.
+ * hours still to come, and after 21:00 the ones left tonight: someone going
+ * out then still dresses for it. A past day has nothing to dress for.
  */
 export function outfitFor(day: DayWeather, unit: WeatherUnit): Outfit | null {
   if (day.past) return null;
-  const out = day.dayHours.filter(hour => {
+  // The hour in progress is still ahead of whoever is going out now.
+  const ahead = day.dayHours.filter(
+    hour => !day.nowHour || hour.time >= day.nowHour
+  );
+  const daytime = ahead.filter(hour => {
     const at = Number(hour.time.slice(11, 13));
-    return (
-      at >= OUT_FROM &&
-      at <= OUT_TO &&
-      // The hour in progress is still ahead of whoever is going out now.
-      (!day.nowHour || hour.time >= day.nowHour)
-    );
+    return at >= OUT_FROM && at <= OUT_TO;
   });
+  // Tonight, past the window: what is left of the day.
+  const out = daytime.length || !day.nowHour ? daytime : ahead;
   if (!out.length) return null;
 
   const celsius = (value: number) =>
