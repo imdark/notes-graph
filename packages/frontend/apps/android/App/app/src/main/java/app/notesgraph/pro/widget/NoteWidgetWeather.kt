@@ -2,6 +2,7 @@ package app.notesgraph.pro.widget
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -29,7 +30,36 @@ internal object NoteWidgetWeather {
         val low: Double? = null,
         /** What to wear for the hours still to come, as the journal page says it. */
         val wear: String? = null,
+        /** The line's garments as icons, in the order they are worn. */
+        val worn: List<OutfitIcon> = emptyList(),
+        /** And what to take along, drawn a little apart. */
+        val taken: List<OutfitIcon> = emptyList(),
     )
+
+    /** The journal page's outfit icons (journal-outfit-icons.tsx). */
+    enum class OutfitIcon {
+        TShirt, Shorts, LongSleeves, LightJacket, Coat, WinterCoat, HeavyCoat,
+        Hat, Gloves, Umbrella, Wind, Sun,
+    }
+
+    /** What goes with the garment, each said once. */
+    enum class Extra(val words: String, val icons: List<OutfitIcon>) {
+        HatGloves("hat and gloves", listOf(OutfitIcon.Hat, OutfitIcon.Gloves)),
+        Umbrella("umbrella", listOf(OutfitIcon.Umbrella)),
+        Wind("wind layer", listOf(OutfitIcon.Wind)),
+        Sun("sunglasses, sunscreen", listOf(OutfitIcon.Sun)),
+    }
+
+    /**
+     * What to wear out for the rest of a day: one garment, or two in the
+     * order the day wears them with [by] the hour the second is put on, and
+     * what to take along.
+     */
+    data class Outfit(val garments: List<Garment>, val by: Int?, val extras: List<Extra>) {
+        /** Shorts are worn with a T-shirt, so both are drawn. */
+        val worn: List<OutfitIcon> get() = garments.flatMap { it.icons }
+        val taken: List<OutfitIcon> get() = extras.flatMap { it.icons }
+    }
 
     /** One hour of the day's forecast, as far as dressing for it goes. */
     data class Hour(
@@ -46,14 +76,14 @@ internal object NoteWidgetWeather {
     )
 
     /** What to wear out, lightest first; the app's garments and words. */
-    enum class Garment(val words: String) {
-        Shorts("shorts and T-shirt"),
-        TShirt("T-shirt"),
-        LongSleeves("long sleeves"),
-        LightJacket("light jacket"),
-        Coat("coat"),
-        WinterCoat("winter coat"),
-        HeavyCoat("heavy coat"),
+    enum class Garment(val words: String, val icons: List<OutfitIcon>) {
+        Shorts("shorts and T-shirt", listOf(OutfitIcon.TShirt, OutfitIcon.Shorts)),
+        TShirt("T-shirt", listOf(OutfitIcon.TShirt)),
+        LongSleeves("long sleeves", listOf(OutfitIcon.LongSleeves)),
+        LightJacket("light jacket", listOf(OutfitIcon.LightJacket)),
+        Coat("coat", listOf(OutfitIcon.Coat)),
+        WinterCoat("winter coat", listOf(OutfitIcon.WinterCoat)),
+        HeavyCoat("heavy coat", listOf(OutfitIcon.HeavyCoat)),
     }
 
     /** The kinds of weather the app tells apart; each has a sky. */
@@ -123,18 +153,33 @@ internal object NoteWidgetWeather {
 
     /**
      * What to wear out for the rest of a day, in a line: "Coat · umbrella",
-     * or with layers "Layers: coat, long sleeves by 3 PM". The same rules and
-     * words as the journal page (outfitFor and outfitLine in the app's
-     * weather.ts): the garment is for the coldest hour still to come between
-     * 07:00 and 21:00, by how it feels; after 21:00, for the hours left
-     * tonight. Null when the forecast has no hour left.
+     * or with layers "Layers: coat, long sleeves by 3 PM". Null when the
+     * forecast has no hour left.
      */
     fun wear(
         hours: List<Hour>,
         nowHour: Int?,
         fahrenheit: Boolean,
         locale: Locale = Locale.getDefault(),
-    ): String? {
+    ): String? = outfit(hours, nowHour, fahrenheit)?.let { wearLine(it, locale) }
+
+    /** An outfit in a line, as the journal page says it (outfitLine). */
+    fun wearLine(outfit: Outfit, locale: Locale = Locale.getDefault()): String {
+        val (first, then) = outfit.garments.first() to outfit.garments.getOrNull(1)
+        val dress = if (then == null || outfit.by == null) first.words
+        else "Layers: ${first.words}, ${then.words} by ${hourLabel(outfit.by, locale)}"
+        return (listOf(dress.replaceFirstChar { it.uppercase() }) + outfit.extras.map { it.words })
+            .joinToString(" · ")
+    }
+
+    /**
+     * What to wear out for the rest of a day. The same rules as the journal
+     * page (outfitFor in the app's weather.ts): the garment is for the
+     * coldest hour still to come between 07:00 and 21:00, by how it feels;
+     * after 21:00, for the hours left tonight. Null when the forecast has no
+     * hour left.
+     */
+    fun outfit(hours: List<Hour>, nowHour: Int?, fahrenheit: Boolean): Outfit? {
         // The hour in progress is still ahead of whoever is going out now.
         val ahead = hours.filter { nowHour == null || it.hour >= nowHour }
         val window = ahead.filter { it.hour in OUT_FROM..OUT_TO }
@@ -157,20 +202,18 @@ internal object NoteWidgetWeather {
         val wind = out.mapNotNull { it.wind }.maxOrNull()
         val uv = out.filter { it.day }.mapNotNull { it.uv }.maxOrNull()
         val extras = buildList {
-            if (garment == Garment.HeavyCoat) add("hat and gloves")
-            if (wet) add("umbrella")
-            if (wind != null && kmh(wind) >= WINDY_KMH && garment in NO_OUTER_LAYER) add("wind layer")
-            if (uv != null && uv >= SUNNY_UV) add("sunglasses, sunscreen")
+            if (garment == Garment.HeavyCoat) add(Extra.HatGloves)
+            if (wet) add(Extra.Umbrella)
+            if (wind != null && kmh(wind) >= WINDY_KMH && garment in NO_OUTER_LAYER) add(Extra.Wind)
+            if (uv != null && uv >= SUNNY_UV) add(Extra.Sun)
         }
 
-        val dress = when {
-            lighter == null -> garment.words
+        return when {
+            lighter == null -> Outfit(listOf(garment), null, extras)
             // The day starts cold and warms: the lighter garment by its warmest hour.
-            coldest.hour < warmest.hour ->
-                "Layers: ${garment.words}, ${lighter.words} by ${hourLabel(warmest.hour, locale)}"
-            else -> "Layers: ${lighter.words}, ${garment.words} by ${hourLabel(coldest.hour, locale)}"
+            coldest.hour < warmest.hour -> Outfit(listOf(garment, lighter), warmest.hour, extras)
+            else -> Outfit(listOf(lighter, garment), coldest.hour, extras)
         }
-        return (listOf(dress.replaceFirstChar { it.uppercase() }) + extras).joinToString(" · ")
     }
 
     /** WMO weather code to a kind; the same kinds as the app's. */
@@ -295,18 +338,20 @@ internal object NoteWidgetWeather {
             val values = daily?.optJSONArray(name) ?: return null
             return if (values.length() == 0 || values.isNull(0)) null else values.optDouble(0)
         }
+        val outfit = outfit(
+            hours(reply),
+            current.optString("time").substringAfter('T', "").take(2).toIntOrNull(),
+            fahrenheit,
+        )
         return Now(
             temperature = current.getDouble("temperature_2m"),
             code = current.optInt("weather_code", 3),
             day = current.optInt("is_day", 1) == 1,
             high = first("temperature_2m_max"),
             low = first("temperature_2m_min"),
-            wear = wear(
-                hours(reply),
-                current.optString("time").substringAfter('T', "").take(2).toIntOrNull(),
-                fahrenheit,
-                locale,
-            ),
+            wear = outfit?.let { wearLine(it, locale) },
+            worn = outfit?.worn.orEmpty(),
+            taken = outfit?.taken.orEmpty(),
         )
     }
 
@@ -319,11 +364,20 @@ internal object NoteWidgetWeather {
             now.high?.let { put("high", it) }
             now.low?.let { put("low", it) }
             now.wear?.let { put("wear", it) }
+            if (now.worn.isNotEmpty()) put("worn", JSONArray(now.worn.map { it.name }))
+            if (now.taken.isNotEmpty()) put("taken", JSONArray(now.taken.map { it.name }))
         }
 
     fun fromJson(json: JSONObject?): Now? {
         if (json == null || !json.has("temperature") || json.isNull("temperature")) return null
         fun optional(name: String) = if (json.has(name) && !json.isNull(name)) json.optDouble(name) else null
+        // A name this build does not know is left out, not the whole weather.
+        fun icons(name: String): List<OutfitIcon> {
+            val names = json.optJSONArray(name) ?: return emptyList()
+            return (0 until names.length()).mapNotNull { i ->
+                OutfitIcon.values().firstOrNull { it.name == names.optString(i) }
+            }
+        }
         return Now(
             temperature = json.optDouble("temperature"),
             code = json.optInt("code", 3),
@@ -331,6 +385,8 @@ internal object NoteWidgetWeather {
             high = optional("high"),
             low = optional("low"),
             wear = json.optString("wear").takeIf { it.isNotEmpty() },
+            worn = icons("worn"),
+            taken = icons("taken"),
         )
     }
 

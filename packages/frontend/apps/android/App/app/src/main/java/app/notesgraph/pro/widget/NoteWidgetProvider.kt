@@ -349,7 +349,13 @@ internal object NoteWidgetViews {
             views.setViewVisibility(skyView, View.VISIBLE)
             views.setTextViewText(R.id.note_widget_weather_wear, wear ?: "")
             views.setViewVisibility(
-                R.id.note_widget_weather_wear, if (wear == null) View.GONE else View.VISIBLE
+                R.id.note_widget_weather_wear_row, if (wear == null) View.GONE else View.VISIBLE
+            )
+            // The clothes as icons before the line, as on the page.
+            val icons = wear?.let { NoteWidgetOutfit.draw(context, weather.worn, weather.taken) }
+            if (icons != null) views.setImageViewBitmap(R.id.note_widget_weather_wear_icons, icons)
+            views.setViewVisibility(
+                R.id.note_widget_weather_wear_icons, if (icons == null) View.GONE else View.VISIBLE
             )
             views.setTextViewText(
                 R.id.note_widget_weather_temperature, NoteWidgetWeather.degrees(weather.temperature)
