@@ -183,3 +183,18 @@ test('a session can be opened with a name and a model', t => {
   t.throws(() => s.open({ ...named, harness: 'claude', model: 'haiku; rm' }));
   t.is(s.open({ ...named, harness: 'shell', model: 'haiku' }).model, null);
 });
+
+test('a session is called something else, or by its title again', t => {
+  const s = new TerminalSessionService();
+  const { id } = open(s);
+  t.is(s.rename('w', id, '  Fixing the tests  ')?.name, 'Fixing the tests');
+  t.is(s.get('w', id)?.name, 'Fixing the tests');
+  // Control characters do not get into a list of sessions.
+  t.is(s.rename('w', id, 'a\x07b\x1b')?.name, 'a b');
+  // No name: the title names it, as before it had one.
+  t.is(s.rename('w', id, '')?.name, null);
+  t.is(s.rename('w', id, undefined)?.name, null);
+  // Not in another workspace, and not one that is not there.
+  t.is(s.rename('other', id, 'x'), null);
+  t.is(s.rename('w', 'nope', 'x'), null);
+});

@@ -252,7 +252,11 @@ test('only the device a wf ai session runs on signals for it', async t => {
     ...ref,
     data: { type: 'want', kind: 'terminal' },
   });
-  const signal = { ...ref, viewer: 'viewer-1', data: { type: 'offer', sdp: 'v=0' } };
+  const signal = {
+    ...ref,
+    viewer: 'viewer-1',
+    data: { type: 'offer', sdp: 'v=0' },
+  };
   const other = {
     ...device,
     data: { terminalDevice: { workspaceId: 'w', deviceKey: 'other-box' } },
@@ -263,4 +267,20 @@ test('only the device a wf ai session runs on signals for it', async t => {
     gateway.aiDeviceSignal(user, { ...device, data: {} } as any, signal)
   );
   t.is(sent.length, 1);
+});
+
+test('a session is renamed, and those listing sessions are told', async t => {
+  const { gateway, sessions, sent, ref } = setup();
+  const answer = (await gateway.rename(user, {
+    ...ref,
+    name: 'Fixing the tests',
+  })) as { data: { session: { name: string | null } } };
+  t.is(answer.data.session.name, 'Fixing the tests');
+  t.is(sessions.get('w', ref.sessionId)?.name, 'Fixing the tests');
+  // (The list goes out once the online devices are known.)
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const told = sent.find(s => s.event === 'terminal:sessions');
+  t.is(told?.to, 'terminal:watch:w');
+  t.is(told?.body.sessions[0].name, 'Fixing the tests');
+  await refused(t, gateway.rename(user, { ...ref, sessionId: 'nope' }));
 });

@@ -325,6 +325,15 @@ export class TerminalSessionService {
     return this.view(s);
   }
 
+  /** Call a session something else; no name leaves the naming to its title. */
+  rename(workspaceId: string, id: string, name: unknown) {
+    const s = this.find(workspaceId, id);
+    if (!s) return null;
+    s.name = parseName(name);
+    s.updatedAt = Date.now();
+    return this.view(s);
+  }
+
   exit(workspaceId: string, id: string, code: unknown) {
     const s = this.find(workspaceId, id);
     if (!s) return null;
