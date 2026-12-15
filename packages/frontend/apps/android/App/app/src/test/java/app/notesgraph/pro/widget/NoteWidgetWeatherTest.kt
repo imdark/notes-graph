@@ -155,9 +155,20 @@ class NoteWidgetWeatherTest {
         assertEquals("Coat · umbrella", NoteWidgetWeather.wear(day, nowHour = 9, fahrenheit = false, locale = Locale.US))
         // The wet hour has gone by: no umbrella.
         assertEquals("Coat", NoteWidgetWeather.wear(day, nowHour = 17, fahrenheit = false, locale = Locale.US))
-        // The hour in progress still counts; after 21:00 there is nothing to dress for.
+        // The hour in progress still counts.
         assertEquals("Coat", NoteWidgetWeather.wear(day, nowHour = 21, fahrenheit = false, locale = Locale.US))
-        assertNull(NoteWidgetWeather.wear(day, nowHour = 22, fahrenheit = false, locale = Locale.US))
+        // After 21:00 someone going out still dresses: for the hours left tonight.
+        val coldNight = day.map { if (it.hour >= 22) it.copy(feelsLike = -2.0) else it }
+        assertEquals(
+            "Heavy coat · hat and gloves",
+            NoteWidgetWeather.wear(coldNight, nowHour = 22, fahrenheit = false, locale = Locale.US),
+        )
+        assertEquals("Coat", NoteWidgetWeather.wear(day, nowHour = 23, fahrenheit = false, locale = Locale.US))
+        // With no clock to go by, the night is not dressed for.
+        assertEquals(
+            "Coat · umbrella",
+            NoteWidgetWeather.wear(coldNight, nowHour = null, fahrenheit = false, locale = Locale.US),
+        )
         assertNull(NoteWidgetWeather.wear(emptyList(), nowHour = 9, fahrenheit = false, locale = Locale.US))
     }
 

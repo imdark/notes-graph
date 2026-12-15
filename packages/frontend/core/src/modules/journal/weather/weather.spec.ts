@@ -508,13 +508,35 @@ describe('what to wear', () => {
       from: '2026-12-12T14:00',
       to: '2026-12-12T21:00',
     });
-    // After 9 PM nothing is left to dress for, and a past day has nothing.
+    // After 9 PM someone going out still dresses: for the hours left tonight.
+    const tonight = outfitFor(
+      outDay(hour => (hour >= 22 ? 3 : 12), { nowHour: '2026-12-12T22:00' }),
+      'celsius'
+    );
+    expect(tonight).toMatchObject({
+      garment: 'winter-coat',
+      lighter: null,
+      from: '2026-12-12T22:00',
+      to: '2026-12-12T23:00',
+    });
     expect(
       outfitFor(
-        outDay(() => 12, { nowHour: '2026-12-12T22:00' }),
+        outDay(() => 12, { nowHour: '2026-12-12T23:00' }),
         'celsius'
       )
-    ).toBeNull();
+    ).toMatchObject({
+      garment: 'light-jacket',
+      from: '2026-12-12T23:00',
+      to: '2026-12-12T23:00',
+    });
+    // Another day is not dressed for by its night: only today runs late.
+    expect(
+      outfitFor(
+        outDay(hour => (hour > 21 ? -5 : 12)),
+        'celsius'
+      )?.to
+    ).toBe('2026-12-12T21:00');
+    // A past day has nothing to dress for.
     expect(
       outfitFor(
         outDay(() => 12, { past: true }),

@@ -86,7 +86,7 @@ internal object NoteWidgetWeather {
             "&wind_speed_unit=${if (place.fahrenheit) "mph" else "kmh"}"
     }
 
-    /** The hours out: 07:00 to 21:00. */
+    /** The hours out: 07:00 to 21:00. Later than that, the hours left tonight. */
     private const val OUT_FROM = 7
     private const val OUT_TO = 21
 
@@ -126,7 +126,8 @@ internal object NoteWidgetWeather {
      * or with layers "Layers: coat, long sleeves by 3 PM". The same rules and
      * words as the journal page (outfitFor and outfitLine in the app's
      * weather.ts): the garment is for the coldest hour still to come between
-     * 07:00 and 21:00, by how it feels. Null when no such hour is left.
+     * 07:00 and 21:00, by how it feels; after 21:00, for the hours left
+     * tonight. Null when the forecast has no hour left.
      */
     fun wear(
         hours: List<Hour>,
@@ -134,10 +135,11 @@ internal object NoteWidgetWeather {
         fahrenheit: Boolean,
         locale: Locale = Locale.getDefault(),
     ): String? {
-        val out = hours.filter {
-            // The hour in progress is still ahead of whoever is going out now.
-            it.hour in OUT_FROM..OUT_TO && (nowHour == null || it.hour >= nowHour)
-        }
+        // The hour in progress is still ahead of whoever is going out now.
+        val ahead = hours.filter { nowHour == null || it.hour >= nowHour }
+        val window = ahead.filter { it.hour in OUT_FROM..OUT_TO }
+        // Tonight, past the window: what is left of the day.
+        val out = if (window.isNotEmpty() || nowHour == null) window else ahead
         if (out.isEmpty()) return null
         fun celsius(value: Double) = if (fahrenheit) (value - 32) * 5 / 9 else value
         fun kmh(value: Double) = if (fahrenheit) value * 1.609344 else value
