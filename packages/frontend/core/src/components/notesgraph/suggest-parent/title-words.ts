@@ -1,3 +1,8 @@
+// Word characters in any script. \p{M} keeps decomposed accents (u + U+0308)
+// inside their word, so "übersicht" never splits into "ber" + "sicht".
+const WORD_CHAR = String.raw`\p{L}\p{M}\p{N}`;
+const NON_WORD_RUN = new RegExp(`[^${WORD_CHAR}]+`, 'u');
+
 export const normalizeTitle = (title: string) =>
   title.trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -28,10 +33,7 @@ function singularize(word: string): string {
 
 /** Words of a normalized title, singularized — the unit fuzzy matching aligns on. */
 export function titleTokens(normalized: string): string[] {
-  return normalized
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean)
-    .map(singularize);
+  return normalized.split(NON_WORD_RUN).filter(Boolean).map(singularize);
 }
 
 /** Two words are "the same word with a typo" — exact for short words, else ~1 edit per 3 chars. */
@@ -81,10 +83,11 @@ const TOPIC_STOPWORDS = new Set([
   'your',
 ]);
 
-const tokenizeWords = (text: string) =>
-  text.match(/[A-Za-z][A-Za-z0-9'’-]*/g) ?? [];
+const WORD = new RegExp(String.raw`\p{L}[${WORD_CHAR}'’-]*`, 'gu');
 
-const isCapitalized = (word: string) => /^[A-Z]/.test(word);
+const tokenizeWords = (text: string) => text.match(WORD) ?? [];
+
+const isCapitalized = (word: string) => /^\p{Lu}/u.test(word);
 
 /**
  * Heuristic topic extraction from a note's title + indexed body text. Favors

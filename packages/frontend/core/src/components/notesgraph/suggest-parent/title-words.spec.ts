@@ -30,10 +30,7 @@ describe('extractTopics on titles outside English letters', () => {
 
   test('keeps decomposed (NFD) accents inside the word', () => {
     const uebersicht = 'Übersicht'.normalize('NFD');
-    expect(topicsFor(`${uebersicht} Planung`)).toEqual([
-      uebersicht,
-      'Planung',
-    ]);
+    expect(topicsFor(`${uebersicht} Planung`)).toEqual([uebersicht, 'Planung']);
   });
 
   test('reads Cyrillic words', () => {
@@ -75,6 +72,27 @@ describe('titleTokens on titles outside English letters', () => {
     expect(titleTokens(normalizeTitle('機械学習 ノート'))).toEqual([
       '機械学習',
       'ノート',
+    ]);
+  });
+
+  test('English titles tokenize as before', () => {
+    expect(titleTokens(normalizeTitle("Bob's VXLAN_MTU notes"))).toEqual([
+      'bob',
+      's',
+      'vxlan',
+      'mtu',
+      'note',
+    ]);
+    expect(
+      titlesAreNearDuplicate(
+        titleTokens(normalizeTitle('Anelizing network')),
+        titleTokens(normalizeTitle('analyzing networks'))
+      )
+    ).toBe(true);
+    expect(topicsFor('Planning the garden hose repair')).toEqual([
+      'Planning',
+      'Garden',
+      'Hose',
     ]);
   });
 
