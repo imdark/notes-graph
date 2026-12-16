@@ -44,6 +44,19 @@ Find the feature in [features/README.md](features/README.md): one file per
 feature, with its route, the steps to reach each screen, and what needs a
 cloud workspace.
 
+Write the checks before driving: for each claim, the page region, the actions
+and the end state in UI terms. Whoever wrote the change doesn't write its
+checks: brief a subagent with the task text and the feature file only, not the
+diff or your reasoning, and drive the checks it returns.
+
+Reject a check, and have it rewritten, when it:
+
+- only asserts that something is there (present is not working);
+- claims a layout without a geometry assertion (`getBoundingClientRect`);
+- names no page region;
+- depends on state the run doesn't control (another checkout, prod data, the
+  clock).
+
 ```bash
 scripts/verify-app.sh open @/journals            # @/ = the current workspace
 scripts/verify-app.sh eval "document.querySelector('[data-testid=sidebar-new-page-button]').click()"
@@ -61,6 +74,13 @@ tests that cover it.
 
 When a screen has no feature file, or a file's steps are wrong, write or fix
 the file in the same change.
+
+When a check fails, decide whether the check or the product is wrong. The check
+is wrong when fewer actions ran than it planned, it slid down to "is visible",
+or 5 or more clicks made no progress: fix the check and run it once more. A concrete
+observation of the app (a wrong value on screen, an error in the console) means
+the product is wrong. Two runs per check, then stop and report what each run
+showed.
 
 Done when every claim the change makes has been looked at on screen.
 
