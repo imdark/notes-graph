@@ -5,6 +5,10 @@ worst-case values (MIT) to notes. Use one value per probe. Type short ones
 with `verify-app.sh type` (real key events, so input rules fire); paste long
 ones with `explore-app.sh paste` or `lines`.
 
+`type` sends one UTF-16 unit per key, so an emoji outside the basic plane
+(🌻, 👩‍👩‍👧‍👦) arrives as U+FFFD marks: that is the tool, not the app. Put
+emoji in with `paste` (seen 2026-12-15).
+
 ## Titles
 
 - Long, no spaces to break on: `Benachrichtigungseinstellungenverwaltungsübersicht`

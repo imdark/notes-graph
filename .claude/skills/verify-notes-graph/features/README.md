@@ -12,7 +12,9 @@ one in the current workspace.
 | Agents, runs, plans | [agents.md](agents.md)           | page renders; runs need cloud |
 | Deployments         | [deployments.md](deployments.md) | needs cloud                   |
 | Mobile web app      | [mobile.md](mobile.md)           | works                         |
+| All docs            | [all-docs.md](all-docs.md)       | works                         |
+| Trash               | [trash.md](trash.md)             | works                         |
 
-Other routes have no file yet (`all`, `graph`, `discover`, `capture`,
-`automations`, `monitoring`, `secrets`, `settings`, `trash`, ...). The first
+Other routes have no file yet (`graph`, `discover`, `capture`,
+`automations`, `monitoring`, `secrets`, `settings`, ...). The first
 run that drives one writes its file.

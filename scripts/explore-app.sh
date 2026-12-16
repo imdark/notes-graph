@@ -121,9 +121,34 @@ start() {
   echo "folder .verify/explore/$run (probes.md, report.md)"
 }
 
+# A probe that reloads the page would otherwise be shot blank mid-load.
+wait_ready() {
+  local i ready
+  sleep 0.5 # let a reload the probe started take the old page down first
+  for ((i = 1; i <= 15; i++)); do
+    ready="$("$VERIFY" eval "document.readyState === 'complete' && document.body.innerText.trim().length > 0" 2>/dev/null || true)"
+    [ "$ready" = true ] && { sleep 0.5; return 0; }
+    sleep 1
+  done
+}
+
 next_number() {
   local d="$1"
   echo $(($(wc -l <"$d/probes.cmd") + 1))
+}
+
+# The command as a person would type it (printf %q escapes non-ASCII bytes).
+shown() {
+  local a q="'" out=""
+  for a in "$@"; do
+    if [[ "$a" =~ ^[A-Za-z0-9@/._=-]+$ ]]; then out+=" $a"; else out+=" '${a//$q/$q\\$q$q}'"; fi
+  done
+  printf '%s' "$out"
+}
+
+# An observation is owed on the last probe: the next one waits for it.
+need_observed() {
+  [ ! -f "$1/pending" ] || fail "observe the last probe first: read its shot, then $0 observe pass|fail|unclear '<what it shows>'"
 }
 
 # Runs one verify-app.sh command as probe <label>, logging it to probes.md.
@@ -132,7 +157,8 @@ run_probe() {
   shift 3
   local cmd out code=0 shotname run
   run="$(basename "$d")"
-  cmd="scripts/verify-app.sh$(printf ' %q' "$@")"
+  cmd="scripts/verify-app.sh$(shown "$@")"
+  : >"$d/pending"
   printf '\n## %s (%s, %ss left)\n\nHypothesis: %s\n\nCommand: `%s`\n' \
     "$label" "$(date +%H:%M:%S)" "$(seconds_left)" "$hypothesis" "$cmd" >>"$d/probes.md"
   out="$("$VERIFY" "$@" 2>&1)" || code=$?
@@ -140,6 +166,7 @@ run_probe() {
   printf '%s\n' "$out"
   [ "$code" = 0 ] || echo "exit $code"
   shotname="$run-$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]')"
+  wait_ready
   if [ "${1:-}" != shot ] && "$VERIFY" shot "$shotname" >/dev/null 2>&1; then
     printf '\nShot: .verify/evidence/%s.png\n' "$shotname" >>"$d/probes.md"
     echo "shot .verify/evidence/$shotname.png"
@@ -162,6 +189,7 @@ probe() {
   d="$(run_dir)"
   left="$(seconds_left)"
   [ "$left" -gt 0 ] || { echo "time box over: stop probing and write the report" >&2; exit 3; }
+  need_observed "$d"
   n="$(next_number "$d")"
   printf '%q ' "$@" >>"$d/probes.cmd"
   printf '\n' >>"$d/probes.cmd"
@@ -173,7 +201,9 @@ observe() {
   case "$verdict" in pass | fail | unclear) ;; *) fail "observe takes pass, fail or unclear, not $verdict" ;; esac
   local d
   d="$(run_dir)"
+  [ -f "$d/pending" ] || fail "no probe is waiting for an observation"
   printf '\nObserved (%s): %s\n' "$verdict" "$text" >>"$d/probes.md"
+  rm -f "$d/pending"
   echo "noted on the last probe: $verdict"
 }
 
@@ -194,6 +224,7 @@ replay() {
   left="$(seconds_left)"
   [ "$left" -gt 0 ] || { echo "time box over: the replay did not run, so the finding stays unconfirmed" >&2; exit 3; }
   [ "$to" -ge "$from" ] && [ "$to" -le "$(wc -l <"$d/probes.cmd")" ] || fail "no probes $from..$to in this run"
+  need_observed "$d"
   printf '\n## Replay of P%02d..P%02d from a new workspace\n' "$from" "$to" >>"$d/probes.md"
   "$VERIFY" reset >/dev/null
   wait_workspace

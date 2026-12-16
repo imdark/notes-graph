@@ -27,8 +27,12 @@ taxonomy and worst-case values.
   actions into one probe's `eval`.
 - **Prove the normal path first.** In each charter, the first probe shows the
   behaviour working with ordinary input. Then break one thing at a time.
+- **Check the check.** When a probe's selector matched nothing, or the shot
+  caught a page mid-load, the probe observed nothing: `unclear`, and fix the
+  probe before blaming the app.
 - **Read the shot.** Each probe takes a shot. Open the PNG with Read before
   you call it pass or fail, then `observe pass|fail|unclear '<what it shows>'`.
+  The next `probe` or `replay` refuses until the last one has its observation.
 - **Replay before reporting.** A failure is a bug only after `replay <from>
   <to>` shows it again from a new workspace, with the same commands. Another
   input, or a test, is not that replay. A failure the time box stopped you
