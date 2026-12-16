@@ -34,14 +34,22 @@ class CDP {
     this.ws = ws;
     this.seq = 0;
     this.pending = new Map();
+    this.listeners = new Map();
     ws.addEventListener('message', ev => {
       const msg = JSON.parse(ev.data);
       if (msg.id && this.pending.has(msg.id)) {
         const { resolve, reject } = this.pending.get(msg.id);
         this.pending.delete(msg.id);
         msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
+      } else if (msg.method) {
+        for (const fn of this.listeners.get(msg.method) ?? []) fn(msg.params, msg.sessionId);
       }
     });
+  }
+  // Call fn(params, sessionId) on each CDP event named method.
+  on(method, fn) {
+    if (!this.listeners.has(method)) this.listeners.set(method, []);
+    this.listeners.get(method).push(fn);
   }
   send(method, params = {}, sessionId) {
     const id = ++this.seq;

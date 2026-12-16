@@ -20,6 +20,7 @@ import {
   type Question,
   type Steer,
 } from './api';
+import { localOnlyReason } from './local-only';
 import { report, verifyClaims } from './verify-urls';
 
 /** Matches the server's cap on a question's detail (registry jobs.ts MAX_DETAIL). */
@@ -277,6 +278,8 @@ export function runServer(ctx: RunContext) {
             .describe('The name to show; defaults to the file name.'),
         },
         async ({ path, name }) => {
+          const localOnly = localOnlyReason(path);
+          if (localOnly) return text(localOnly, true);
           let bytes: Uint8Array;
           try {
             const stat = await fs.stat(path);
