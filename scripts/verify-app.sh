@@ -13,6 +13,7 @@
 #   scripts/verify-app.sh type '<text>' [sel]   # type into the focused element (or sel)
 #   scripts/verify-app.sh shot <name> [path]    # screenshot to .verify/evidence/<name>.png
 #   scripts/verify-app.sh reset                 # fresh browser data (a new local workspace)
+#   scripts/verify-app.sh e2e <spec> [args]     # run tests/notesgraph-local specs on this server
 #   scripts/verify-app.sh cleanup               # stop the server and Chrome this checkout started
 #   scripts/verify-app.sh env                   # print ports, paths and the API target
 #
@@ -236,6 +237,15 @@ case "${1:-}" in
     dbg inspect /
     echo "fresh browser data; the app makes a new local workspace on first open"
     ;;
+  e2e)
+    load_state || fail "nothing launched in this checkout (run: $0 launch)"
+    [ "$APP" = @notesgraph/web ] || fail "e2e runs the web suite; launch web, not $APP"
+    check_server
+    shift
+    [ $# -gt 0 ] || fail "e2e needs a spec, e.g. tests/notesgraph-local/e2e/journal-weather.spec.ts"
+    PLAYWRIGHT_CORE_URL="http://localhost:$PORT" "$ROOT/node_modules/.bin/playwright" test \
+      -c "$ROOT/tests/notesgraph-local/playwright.config.ts" "$@"
+    ;;
   cleanup) cleanup ;;
   env)
     load_state || fail "nothing launched in this checkout (run: $0 launch)"
@@ -243,7 +253,7 @@ case "${1:-}" in
       "$ROOT" "$APP" "$PORT" "${API_TARGET:-http://localhost:3010}" "$CDP_PORT" "$PROFILE" "$EVIDENCE" "$DIR/dev.log"
     ;;
   *)
-    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

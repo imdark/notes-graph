@@ -10,6 +10,11 @@ import type {
  */
 // require('dotenv').config();
 
+// A dev server already running elsewhere, such as this checkout's own one that
+// `scripts/verify-app.sh e2e` runs the suite against. Unset: :8080, started
+// here when nothing answers there.
+const coreUrl = process.env.PLAYWRIGHT_CORE_URL;
+
 /**
  * See https://playwright.dev/docs/test-configuration.
  */
@@ -19,7 +24,7 @@ const config: PlaywrightTestConfig = {
   timeout: process.env.CI ? 50_000 : 30_000,
   outputDir: testResultDir,
   use: {
-    baseURL: 'http://localhost:8080/',
+    baseURL: coreUrl ? `${coreUrl}/` : 'http://localhost:8080/',
     browserName:
       (process.env.BROWSER as PlaywrightWorkerOptions['browserName']) ??
       'chromium',
@@ -41,17 +46,19 @@ const config: PlaywrightTestConfig = {
   // default 'list' when running locally
   // See https://playwright.dev/docs/test-reporters#github-actions-annotations
   reporter: process.env.CI ? 'github' : 'list',
-  webServer: [
-    {
-      command: 'yarn run -T notesgraph dev -p @notesgraph/web',
-      timeout: 120 * 1000,
-      reuseExistingServer: !process.env.CI,
-      env: {
-        COVERAGE: process.env.COVERAGE || 'false',
-      },
-      url: 'http://localhost:8080',
-    },
-  ],
+  webServer: coreUrl
+    ? []
+    : [
+        {
+          command: 'yarn run -T notesgraph dev -p @notesgraph/web',
+          timeout: 120 * 1000,
+          reuseExistingServer: !process.env.CI,
+          env: {
+            COVERAGE: process.env.COVERAGE || 'false',
+          },
+          url: 'http://localhost:8080',
+        },
+      ],
 };
 
 if (process.env.CI) {
