@@ -190,7 +190,9 @@ stop_chrome() {
 server_pids() {
   local pid
   for pid in $(pgrep -f -- "-p ${APP}" 2>/dev/null || true); do
-    [ "$(proc_cwd "$pid")" = "$ROOT" ] && echo "$pid"
+    # An if, not `&&`: another checkout's server listed last must not make
+    # this function fail, which under set -e and pipefail ends cleanup early.
+    if [ "$(proc_cwd "$pid")" = "$ROOT" ]; then echo "$pid"; fi
   done
 }
 
