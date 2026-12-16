@@ -14,7 +14,7 @@ emoji in with `paste` (seen 2026-12-15).
 - Long, no spaces to break on: `Benachrichtigungseinstellungenverwaltungsübersicht`
 - Long with spaces (about 300 characters): `Customer Experience and Platform Reliability Engineering ` five times
 - File-like: `Q4 board deck FINAL revised v7 (2).pdf`
-- Padded: `  Design Review ` (leading and trailing spaces)
+- Padded: `Design Review` with two spaces before it and one after
 - One character: `O`
 - Only an emoji: `🌻`
 - Empty: no title at all

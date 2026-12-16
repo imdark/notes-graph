@@ -7,8 +7,9 @@
 #
 #   scripts/explore-app.sh start quick|full        # new run: time box (3 / 15 min) and report folder
 #   scripts/explore-app.sh left                    # seconds left; exits 3 when the time box is over
-#   scripts/explore-app.sh probe '<hypothesis>' <verify-app.sh command> [args...]
-#                                                  # one probe: log the hypothesis, run it, shot, console
+#   scripts/explore-app.sh probe '<hypothesis>' <command> [args...]
+#                                                  # one probe: log the hypothesis, run it, shot, console;
+#                                                  # <command> is verify-app.sh open|eval|type|shot|reset, or paste|lines
 #   scripts/explore-app.sh observe pass|fail|unclear '<what the output and shot show>'
 #   scripts/explore-app.sh replay <from> <to>      # reset, then rerun probes <from>..<to> exactly
 #   scripts/explore-app.sh paste '<text>'          # paste plain text into the focused editor
@@ -157,11 +158,17 @@ run_probe() {
   shift 3
   local cmd out code=0 shotname run
   run="$(basename "$d")"
-  cmd="scripts/verify-app.sh$(shown "$@")"
+  case "$1" in
+    paste | lines) cmd="scripts/explore-app.sh$(shown "$@")" ;;
+    *) cmd="scripts/verify-app.sh$(shown "$@")" ;;
+  esac
   : >"$d/pending"
   printf '\n## %s (%s, %ss left)\n\nHypothesis: %s\n\nCommand: `%s`\n' \
     "$label" "$(date +%H:%M:%S)" "$(seconds_left)" "$hypothesis" "$cmd" >>"$d/probes.md"
-  out="$("$VERIFY" "$@" 2>&1)" || code=$?
+  case "$1" in
+    paste | lines) out="$("$0" "$@" 2>&1)" || code=$? ;;
+    *) out="$("$VERIFY" "$@" 2>&1)" || code=$? ;;
+  esac
   printf '\nOutput (exit %s):\n\n```\n%s\n```\n' "$code" "$(printf '%s' "$out" | head -c 2000)" >>"$d/probes.md"
   printf '%s\n' "$out"
   [ "$code" = 0 ] || echo "exit $code"
@@ -182,8 +189,8 @@ probe() {
   shift
   [ $# -gt 0 ] || fail "probe needs a verify-app.sh command after the hypothesis"
   case "$1" in
-    open | eval | type | shot | reset) ;;
-    *) fail "a probe runs one of verify-app.sh open, eval, type, shot, reset; not $1" ;;
+    open | eval | type | shot | reset | paste | lines) ;;
+    *) fail "a probe runs verify-app.sh open, eval, type, shot or reset, or this script's paste or lines; not $1" ;;
   esac
   local d left n
   d="$(run_dir)"
@@ -278,7 +285,7 @@ case "${1:-}" in
   errors) errors ;;
   status) status ;;
   *)
-    sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

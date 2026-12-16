@@ -34,7 +34,7 @@ taxonomy and worst-case values.
   you call it pass or fail, then `observe pass|fail|unclear '<what it shows>'`.
   The next `probe` or `replay` refuses until the last one has its observation.
 - **Replay before reporting.** A failure is a bug only after `replay <from>
-  <to>` shows it again from a new workspace, with the same commands. Another
+<to>` shows it again from a new workspace, with the same commands. Another
   input, or a test, is not that replay. A failure the time box stopped you
   from replaying is reported as unconfirmed, not filed.
 - **Nothing passes by default.** Missing prerequisites (needs a cloud
@@ -63,12 +63,12 @@ file. Read each route's feature file.
 Write one charter per behaviour into the report (the template has the
 table). Five fields, from the feature file:
 
-| Field          | Says                                                                 |
-| -------------- | -------------------------------------------------------------------- |
-| Contract       | what the behaviour promises, in UI terms ("a new note shows in All docs") |
-| Risk           | what would hurt if it broke, and its severity if it did              |
-| Entrypoint     | the route and the first command                                      |
-| Isolation      | what state it needs and what it leaves behind (a new note, a reset)  |
+| Field          | Says                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------- |
+| Contract       | what the behaviour promises, in UI terms ("a new note shows in All docs")             |
+| Risk           | what would hurt if it broke, and its severity if it did                               |
+| Entrypoint     | the route and the first command                                                       |
+| Isolation      | what state it needs and what it leaves behind (a new note, a reset)                   |
 | Exit condition | when the charter is done: the normal path seen, plus N hard-data probes, or the clock |
 
 Quick: one or two charters. Full: as many as fit, most risky first. Write
@@ -94,10 +94,9 @@ scripts/explore-app.sh probe 'A 300-character title wraps and stays readable' ty
 
 `probe` refuses once the clock runs out (exit 3). Each probe prints the
 command's output, the shot's path and the console errors since the last
-probe. `paste '<text>'` and `lines 500` put text into the focused editor in
-one step (typing 500 blocks would use the whole box). Use them inside a
-probe's `eval` only when the probe is about pasting; as setup, run them
-outside a probe and say so in the next hypothesis.
+probe. A probe can also run this script's `paste '<text>'` or `lines 500`,
+which put text into the focused editor in one step (typing 500 blocks would
+use the whole box): `probe '500 pasted lines make 500 blocks' lines 500`.
 
 On each screen, check:
 
@@ -138,12 +137,12 @@ Fill in `.verify/explore/<run>/report.md`: the charters with their outcome,
 the findings with severity and evidence, what was not checked and why.
 Severity:
 
-| Severity | In notes-graph                                                                 |
-| -------- | ------------------------------------------------------------------------------ |
+| Severity | In notes-graph                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------ |
 | critical | data loss (note text, blocks or links gone or garbled), a blank or crashed page, editing blocked |
-| high     | a feature broken with no workaround                                            |
-| medium   | works, with a visible problem and a workaround                                 |
-| low      | cosmetic                                                                       |
+| high     | a feature broken with no workaround                                                              |
+| medium   | works, with a visible problem and a workaround                                                   |
+| low      | cosmetic                                                                                         |
 
 Category, from gstack's taxonomy: visual, functional, UX, content,
 performance, console, accessibility.
@@ -187,4 +186,6 @@ report in the PR or the task note that asked for the run.
 ## Changing this skill
 
 After changing this file, `scripts/explore-app.sh` or the template, do one
-quick run and keep its report and shots.
+quick run and keep its report and shots. The first two runs are in
+[example-run/report.md](example-run/report.md): a filled-in report, a
+finding confirmed by replay and one that wasn't.
