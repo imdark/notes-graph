@@ -55,7 +55,9 @@ Reject a check, and have it rewritten, when it:
 - claims a layout without a geometry assertion (`getBoundingClientRect`);
 - names no page region;
 - depends on state the run doesn't control (another checkout, prod data, the
-  clock).
+  clock);
+- uses a selector no `verify-app.sh eval` on the running page has confirmed
+  (a guessed `affine-paragraph` matches nothing: blocks are `notesgraph-*`).
 
 ```bash
 scripts/verify-app.sh open @/journals            # @/ = the current workspace
