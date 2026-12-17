@@ -26,8 +26,14 @@ export interface LibraryAnalysis {
   summary: string;
   /** Commands it runs, each with how to install it. */
   dependencies: Requirement[];
-  /** Systems it runs on; empty is any. */
+  /**
+   * The operating systems it works on, when it needs particular ones (a
+   * macOS-only tool like osascript, a Windows-only one like PowerShell);
+   * empty when any will do.
+   */
   platforms: Platform[];
+  /** What ties it to those systems, in one sentence; '' when nothing does. */
+  platformReason: string;
   /**
    * Where it can run: `cloud` (the server's Linux runner is enough),
    * `device` (it needs a person's machine: a GUI app, local files, a
@@ -63,6 +69,15 @@ const pick = <T extends string>(
   fallback: T
 ): T =>
   (values as readonly unknown[]).includes(value) ? (value as T) : fallback;
+
+const OS_NAMES: Record<Platform, string> = {
+  macos: 'macOS',
+  linux: 'Linux',
+  windows: 'Windows',
+};
+
+/** A system as people write it. */
+export const osName = (platform: Platform) => OS_NAMES[platform];
 
 /** A permission rule as Claude Code writes them, or null. */
 export function cleanPermission(value: unknown): string | null {
@@ -112,12 +127,22 @@ export function cleanAnalysis(raw: unknown): LibraryAnalysis {
   const platforms = (Array.isArray(input.platforms) ? input.platforms : [])
     .map(p => String(p).toLowerCase())
     .filter((p): p is Platform => (PLATFORMS as readonly string[]).includes(p));
+  const systems = [...new Set(platforms)];
+  // Naming all three says nothing: it runs anywhere.
+  const anyOs = systems.length === PLATFORMS.length;
+  const placement = pick(PLACEMENTS, input.placement, 'any');
+  // The Cloud runner is Linux: something that needs another system runs on a device.
+  const offLinux = !anyOs && systems.length > 0 && !systems.includes('linux');
   return {
     summary: text(input.summary, 300),
     dependencies: dependencies.slice(0, 30),
-    platforms: [...new Set(platforms)],
-    placement: pick(PLACEMENTS, input.placement, 'any'),
-    placementReason: text(input.placementReason, 300),
+    platforms: anyOs ? [] : systems,
+    platformReason: anyOs ? '' : text(input.platformReason, 300),
+    placement: offLinux ? 'device' : placement,
+    placementReason:
+      offLinux && placement !== 'device'
+        ? `Needs ${systems.map(osName).join(' or ')}; the Cloud runner is Linux.`
+        : text(input.placementReason, 300),
     needs: {
       network: needs.network === true,
       browser: needs.browser === true,
@@ -181,7 +206,7 @@ export function analysisJobBody(item: AnalyzedItem): Record<string, unknown> {
         'The analysis has these fields:',
         '- summary: one sentence on what it does.',
         '- dependencies: every command-line program it runs that is not part of a usual macOS or Linux system (ffmpeg, yt-dlp, gh, jq, python3 packages run as commands, node CLIs), as [{command, install, update?}]. `command` is what `command -v` finds; `install` is one shell line that installs it on macOS with Homebrew where it can (`brew install ffmpeg`), else pip/npm/pipx (`pipx install yt-dlp`). Leave out sh, git, curl, grep and other base tools.',
-        '- platforms: the systems it works on, of "macos", "linux", "windows"; [] when it does not care.',
+        '- platforms: the operating systems it works on, of "macos", "linux", "windows", when it needs particular ones: a macOS-only tool (osascript, pbcopy, open, Shortcuts, Xcode, a Homebrew cask, an app in /Applications), a Windows-only one (PowerShell, winget, a .exe), a Linux-only one (apt, systemd), or paths and commands of one system. [] when it does not care. platformReason: what ties it to them, in one sentence, or "".',
         '- placement: "cloud" when a Linux server with network is enough, "device" when it needs a person\'s own machine (a GUI app, their files, a signed-in browser, a phone, local hardware), "any" when both work. placementReason: why, in one sentence.',
         '- needs: {network, browser, gpu} as true/false.',
         '- secrets: the names of environment variables or API keys it reads (OPENAI_API_KEY), [] if none.',

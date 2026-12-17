@@ -47,10 +47,20 @@ function stateText(item: LibraryItem): string {
       return 'Analyzing…';
     case 'failed':
       return 'Analysis failed';
-    case 'done':
-      return item.analysis?.dependencies.length
-        ? `Needs ${item.analysis.dependencies.map(d => d.command).join(', ')}`
+    case 'done': {
+      const analysis = item.analysis;
+      const parts = [
+        analysis?.platforms.length
+          ? `${analysis.platforms.map(p => PLATFORM[p] ?? p).join(' or ')} only`
+          : '',
+        analysis?.dependencies.length
+          ? `needs ${analysis.dependencies.map(d => d.command).join(', ')}`
+          : '',
+      ].filter(Boolean);
+      return parts.length
+        ? parts.join(' · ').replace(/^./, c => c.toUpperCase())
         : 'Analyzed';
+    }
     default:
       return 'Not analyzed';
   }
@@ -545,12 +555,21 @@ const ItemDetails = ({
             <span className={styles.sectionTitle}>What it needs</span>
             {analysis.summary ? <span>{analysis.summary}</span> : null}
             <div className={styles.facts}>
+              <span className={styles.muted}>System</span>
+              <span>
+                {analysis.platforms.length
+                  ? `${analysis.platforms.map(p => PLATFORM[p] ?? p).join(' or ')} only`
+                  : 'Any'}
+                {analysis.platformReason ? (
+                  <span className={styles.muted}>
+                    {' '}
+                    ({analysis.platformReason})
+                  </span>
+                ) : null}
+              </span>
               <span className={styles.muted}>Runs on</span>
               <span>
                 {PLACEMENT[analysis.placement] ?? analysis.placement}
-                {analysis.platforms.length
-                  ? ` · ${analysis.platforms.map(p => PLATFORM[p] ?? p).join(', ')}`
-                  : ''}
                 {analysis.placementReason ? (
                   <span className={styles.muted}>
                     {' '}

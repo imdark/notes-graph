@@ -218,6 +218,7 @@ test('an analysis keeps what checks out and drops the rest', t => {
       { command: 'yt-dlp' },
     ],
     platforms: ['macos', 'linux'],
+    platformReason: '',
     placement: 'device',
     placementReason: 'Needs the screen.',
     needs: { network: true, browser: false, gpu: false },
@@ -484,7 +485,7 @@ const REPO = {
   '.claude/agents/notes.md': '# not an agent\n',
 };
 
-function libraryService(files = REPO) {
+function libraryService(files: Record<string, string> = REPO) {
   const library = fakeLibrary();
   const enqueued: any[] = [];
   const jobs: any = {
@@ -620,6 +621,69 @@ test('preparing a device asks a run there to install the missing commands', asyn
   t.is(jobId, `job-${enqueued.length}`);
   t.like(job.body, { model: 'prepare-device' });
   t.true(job.body.instructions.includes('`brew install qpdf`'));
+  // Any system will do: nothing to check first.
+  t.false(job.body.instructions.includes('uname'));
+});
+
+test('a device run for something tied to one system checks the system before installing', async t => {
+  const { service, enqueued } = libraryService();
+  const [skill] = await service.import('ws-1', 'user-1', {
+    url: 'o/r',
+    paths: ['skills/pdf/SKILL.md'],
+  });
+  await service.saveAnalysis('ws-1', skill.id, {
+    dependencies: [{ command: 'pngpaste', install: 'brew install pngpaste' }],
+    platforms: ['macos'],
+    platformReason: 'It reads the clipboard with osascript.',
+  });
+  await service.prepare('ws-1', 'user-1', skill.id, 'mac');
+  const job = enqueued.find(e => e.device === 'mac');
+  t.true(
+    job.body.instructions.includes(
+      'It works only on macOS (It reads the clipboard with osascript.)'
+    )
+  );
+  t.true(job.body.instructions.includes('`uname -s`'));
+  t.true(job.body.instructions.includes('install nothing'));
+});
+
+test('something that needs another system than Linux is placed on a device', t => {
+  const mac = cleanAnalysis({
+    platforms: ['macos'],
+    platformReason: 'It drives Keynote with osascript.',
+    placement: 'cloud',
+    placementReason: 'It only reads files.',
+  });
+  t.like(mac, {
+    platforms: ['macos'],
+    platformReason: 'It drives Keynote with osascript.',
+    placement: 'device',
+    placementReason: 'Needs macOS; the Cloud runner is Linux.',
+  });
+  // A reason the run gave for a device stays.
+  t.is(
+    cleanAnalysis({
+      platforms: ['windows', 'macos'],
+      placement: 'device',
+      placementReason: 'It opens Office.',
+    }).placementReason,
+    'It opens Office.'
+  );
+  // Linux among them: the Cloud runner can still take it.
+  t.is(
+    cleanAnalysis({ platforms: ['linux', 'macos'], placement: 'cloud' })
+      .placement,
+    'cloud'
+  );
+  // All three is the same as none: any system.
+  t.like(
+    cleanAnalysis({
+      platforms: ['macos', 'linux', 'windows'],
+      platformReason: 'Portable.',
+      placement: 'any',
+    }),
+    { platforms: [], platformReason: '', placement: 'any' }
+  );
 });
 
 test('a library skill serves its SKILL.md and its files by path, nothing else', async t => {

@@ -401,7 +401,7 @@ export class WorkspaceMcpProvider {
       name: 'save_library_analysis',
       title: 'Save Library Analysis',
       description:
-        "Save what a skill library item needs to run, as the run analyzing it was asked to: {summary, dependencies: [{command, install, update?}], platforms, placement ('any' | 'cloud' | 'device'), placementReason, needs: {network, browser, gpu}, secrets, permissions, notes}. Replaces the item's earlier analysis.",
+        "Save what a skill library item needs to run, as the run analyzing it was asked to: {summary, dependencies: [{command, install, update?}], platforms (the operating systems it needs, [] for any), platformReason, placement ('any' | 'cloud' | 'device'), placementReason, needs: {network, browser, gpu}, secrets, permissions, notes}. Replaces the item's earlier analysis.",
       parser: z.object({
         itemId: z.string().min(1),
         analysis: z.record(z.unknown()),
@@ -430,6 +430,7 @@ export class WorkspaceMcpProvider {
                 type: 'array',
                 items: { type: 'string', enum: ['macos', 'linux', 'windows'] },
               },
+              platformReason: { type: 'string' },
               placement: { type: 'string', enum: ['any', 'cloud', 'device'] },
               placementReason: { type: 'string' },
               needs: {

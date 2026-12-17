@@ -206,6 +206,12 @@ const parseCostCap = (text: string): number | undefined | null => {
   return Number.isFinite(value) && value > 0 ? value : null;
 };
 
+const OS_LABEL: Record<string, string> = {
+  macos: 'macOS',
+  linux: 'Linux',
+  windows: 'Windows',
+};
+
 const TARGETS: { kind: AgentTargetKind; label: string }[] = [
   { kind: 'block', label: 'A single block' },
   { kind: 'selection', label: 'A selection' },
@@ -793,6 +799,11 @@ export const AgentEditor = ({
                         title={[
                           item.description,
                           needs ? `Needs ${needs}` : '',
+                          item.analysis?.platforms.length
+                            ? `Only on ${item.analysis.platforms
+                                .map(p => OS_LABEL[p] ?? p)
+                                .join(' or ')}`
+                            : '',
                           item.analysis?.placement === 'device'
                             ? 'Runs on a device, not the Cloud runner'
                             : '',

@@ -88,7 +88,9 @@ export interface LibraryItem {
 export interface LibraryAnalysis {
   summary: string;
   dependencies: { command: string; install?: string; update?: string }[];
+  /** The operating systems it needs; empty when any will do. */
   platforms: ('macos' | 'linux' | 'windows')[];
+  platformReason: string;
   placement: 'any' | 'cloud' | 'device';
   placementReason: string;
   needs: { network: boolean; browser: boolean; gpu: boolean };

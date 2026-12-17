@@ -17,6 +17,7 @@ import {
   approvable,
   cleanAnalysis,
   type LibraryAnalysis,
+  osName,
 } from './analysis';
 import {
   blobUrl,
@@ -502,6 +503,10 @@ export class LibraryService {
           `- ${d.command}: ${d.install ? `install with \`${d.install}\`` : 'no install command known; say so'}`
       )
       .join('\n');
+    const systems = analysis.platforms.map(osName);
+    const osCheck = systems.length
+      ? `It works only on ${systems.join(' or ')}${analysis.platformReason ? ` (${analysis.platformReason})` : ''}. First check this machine's system with \`uname -s\` (Darwin is macOS); if it is another one, install nothing and finish by saying "${item.name}" can't run on this machine and why.`
+      : '';
     const job = await this.jobs.enqueue(workspaceId, userId, deviceKey, {
       agentId: 'prepare-device',
       agentName: 'Prepare device',
@@ -509,6 +514,7 @@ export class LibraryService {
       title: `Install what "${item.name}" needs`.slice(0, 120),
       instructions: [
         `Make this machine ready to run the ${item.kind} "${item.name}": each command below must be on the PATH.`,
+        ...(osCheck ? [osCheck] : []),
         list,
         'For each one, check with `command -v <command>`. Install only the missing ones, with the install command given (on Linux, use the system package manager instead of brew when brew is missing). Then check again.',
         'Change nothing else. Finish with one line per command: already there, installed, or failed (and why).',
