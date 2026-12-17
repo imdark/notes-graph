@@ -1,6 +1,10 @@
+import process from 'node:process';
+
 import type { Page } from '@playwright/test';
 
-export let coreUrl = 'http://localhost:8080';
+// PLAYWRIGHT_CORE_URL points a suite at another dev server, such as the one
+// `scripts/verify-app.sh e2e` runs it against.
+export let coreUrl = process.env.PLAYWRIGHT_CORE_URL || 'http://localhost:8080';
 
 export function setCoreUrl(url: string) {
   coreUrl = url;

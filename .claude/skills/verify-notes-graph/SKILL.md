@@ -114,6 +114,16 @@ won't reproduce, the fix is unproven: say so.
 Done when each claim has a read screenshot and the shots are uploaded or
 listed.
 
+## Bank a passing drive
+
+Before Cleanup, while the server still runs: when the drive passed and no
+smaller test covers it, turn it into a spec in `tests/notesgraph-local/e2e`
+and run it with `scripts/verify-app.sh e2e <spec>`. [bank.md](bank.md) has
+when to bank, how a drive step becomes a spec line, and the three runs to do.
+
+Done when the spec is committed with its runs, or the PR says why the drive
+was not banked.
+
 ## 5. Cleanup
 
 ```bash
