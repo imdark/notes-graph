@@ -106,6 +106,36 @@ export class AutomationModel extends BaseModel {
     });
   }
 
+  /** Enabled automations in a workspace with any text trigger. */
+  async listWithTextTriggers(workspaceId: string) {
+    return await this.db.automation.findMany({
+      where: {
+        workspaceId,
+        enabled: true,
+        triggers: { array_contains: [{ type: 'text' }] },
+      },
+    });
+  }
+
+  /**
+   * Whether this text in this note has already started a run of the
+   * automation (its text trigger keeps the note and the match on the run).
+   */
+  async hasTextRun(automationId: string, docId: string, match: string) {
+    const run = await this.db.automationRun.findFirst({
+      where: {
+        automationId,
+        AND: [
+          { trigger: { path: ['type'], equals: 'text' } },
+          { trigger: { path: ['docId'], equals: docId } },
+          { trigger: { path: ['match'], equals: match } },
+        ],
+      },
+      select: { id: true },
+    });
+    return !!run;
+  }
+
   /** Enabled automations in a workspace with any hook trigger. */
   async listWithHooks(workspaceId: string) {
     return await this.db.automation.findMany({
