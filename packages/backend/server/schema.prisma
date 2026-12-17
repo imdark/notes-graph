@@ -2233,7 +2233,8 @@ model Automation {
   requires         Json      @default("[]") @db.JsonB
   /// [{type: 'cron', expr, tz?} | {type: 'interval', minutes}
   ///  | {type: 'event', event, filter?} | {type: 'webhook'} | {type: 'manual'}
-  ///  | {type: 'hook', hook, filter?} | {type: 'text', pattern, flags?, docId?, settleSeconds?}]
+  ///  | {type: 'hook', hook, filter?} | {type: 'text', pattern, flags?, docId?, settleSeconds?}
+  ///  | {type: 'task', docId, settleSeconds?}]
   triggers         Json      @default("[]") @db.JsonB
   /// Names of workspace secrets the code may read.
   secrets          String[]  @default([]) @db.VarChar

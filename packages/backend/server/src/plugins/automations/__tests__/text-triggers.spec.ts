@@ -101,7 +101,7 @@ function watching(
   const started: { trigger: any; input: any }[] = [];
   const models = {
     automation: {
-      listWithTextTriggers: async () =>
+      listWithNoteTriggers: async () =>
         automation.enabled ? [automation] : [],
       get: async () => automation,
       hasTextRun: async (_id: string, docId: string, match: string) =>

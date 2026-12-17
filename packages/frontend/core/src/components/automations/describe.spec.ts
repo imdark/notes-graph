@@ -112,3 +112,23 @@ describe('text triggers', () => {
     ).toBeNull();
   });
 });
+
+describe('task triggers', () => {
+  test('say the note is one note, and after how long', () => {
+    expect(describeTrigger({ type: 'task', docId: 'd1' })).toBe(
+      'When a task is added to one note (after 30 s)'
+    );
+    expect(
+      describeTrigger({ type: 'task', docId: 'd1', settleSeconds: 120 })
+    ).toBe('When a task is added to one note (after 2 min)');
+  });
+
+  test('a new one has no note yet, which is its problem', () => {
+    expect(newTrigger('task')).toEqual({ type: 'task', docId: '' });
+    expect(triggerProblem(newTrigger('task'))).toBe('Pick the note to watch.');
+    expect(triggerProblem({ type: 'task', docId: 'd1' })).toBeNull();
+    expect(
+      triggerProblem({ type: 'task', docId: 'd1', settleSeconds: 0 })
+    ).toMatch(/^The wait is from 1 to 3600 seconds/);
+  });
+});

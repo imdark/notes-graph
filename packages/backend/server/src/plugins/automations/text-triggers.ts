@@ -7,8 +7,11 @@ import { OnEvent } from '../../base';
 import { PgWorkspaceDocStorageAdapter } from '../../core/doc';
 import { Models } from '../../models';
 import { AutomationService } from './service';
+import { type NoteTask, noteTasks, taskRunInput } from './task-triggers';
 import {
   DEFAULT_SETTLE_SECONDS,
+  DEFAULT_TASK_SETTLE_SECONDS,
+  type TaskTrigger,
   type TextTrigger,
   type Trigger,
 } from './triggers';
@@ -163,6 +166,12 @@ const textTriggers = (automation: { triggers: unknown }, docId: string) =>
       trigger.type === 'text' && (!trigger.docId || trigger.docId === docId)
   );
 
+const taskTriggers = (automation: { triggers: unknown }, docId: string) =>
+  (automation.triggers as Trigger[]).filter(
+    (trigger): trigger is TaskTrigger =>
+      trigger.type === 'task' && trigger.docId === docId
+  );
+
 const sameTrigger = (a: TextTrigger, b: TextTrigger) =>
   a.pattern === b.pattern &&
   (a.flags ?? '') === (b.flags ?? '') &&
@@ -173,8 +182,10 @@ export class TextTriggerWatcher implements OnModuleDestroy {
   private readonly logger = new Logger(TextTriggerWatcher.name);
   /** The matches each trigger found in each note at its last look. */
   private readonly seen = new Map<string, Set<string>>();
-  /** The matches waiting out their settle time. */
+  /** The matches and tasks waiting out their settle time. */
   private readonly pending = new Map<string, () => void>();
+  /** The words each waiting task had when its wait began. */
+  private readonly waitingTasks = new Map<string, string>();
   /**
    * How long a first look at a note waits before reading its history: the
    * version this change replaced is kept just after the change is saved.
@@ -190,6 +201,7 @@ export class TextTriggerWatcher implements OnModuleDestroy {
   onModuleDestroy() {
     for (const cancel of this.pending.values()) cancel();
     this.pending.clear();
+    this.waitingTasks.clear();
   }
 
   /** Call `fn` after `ms`; returns what cancels it. */
@@ -209,13 +221,20 @@ export class TextTriggerWatcher implements OnModuleDestroy {
     if (workspaceId === docId) return;
     try {
       const automations =
-        await this.models.automation.listWithTextTriggers(workspaceId);
+        await this.models.automation.listWithNoteTriggers(workspaceId);
       if (!automations.length) return;
       let texts: NoteText[] | null = null;
+      let tasks: NoteTask[] | null = null;
       for (const automation of automations) {
         for (const trigger of textTriggers(automation, docId)) {
           texts ??= noteTexts(blob);
           await this.look(workspaceId, docId, automation.id, trigger, texts);
+        }
+        // Several task triggers on one note are one: a task starts one run.
+        const [trigger] = taskTriggers(automation, docId);
+        if (trigger) {
+          tasks ??= noteTasks(blob);
+          await this.lookForTasks(workspaceId, automation.id, trigger, tasks);
         }
       }
     } catch (err) {
@@ -236,7 +255,10 @@ export class TextTriggerWatcher implements OnModuleDestroy {
     const key = `${automationId}\n${trigger.pattern}\n${trigger.flags ?? ''}\n${docId}`;
     const now = new Set(findMatches(texts, trigger).map(found => found.match));
     const before =
-      this.seen.get(key) ?? (await this.inHistory(workspaceId, docId, trigger));
+      this.seen.get(key) ??
+      (await this.inHistory(workspaceId, docId, binary =>
+        findMatches(noteTexts(binary), trigger).map(found => found.match)
+      ));
     this.remember(key, now);
     let followed = 0;
     for (const match of now) {
@@ -266,6 +288,113 @@ export class TextTriggerWatcher implements OnModuleDestroy {
     }
   }
 
+  /** Follow the tasks this change added to the note, and those still being written. */
+  private async lookForTasks(
+    workspaceId: string,
+    automationId: string,
+    trigger: TaskTrigger,
+    tasks: NoteTask[]
+  ) {
+    const docId = trigger.docId;
+    const key = `${automationId}\ntask\n${docId}`;
+    const before =
+      this.seen.get(key) ??
+      (await this.inHistory(workspaceId, docId, binary =>
+        noteTasks(binary).map(task => task.blockId)
+      ));
+    this.remember(key, new Set(tasks.map(task => task.blockId)));
+    let followed = 0;
+    for (const task of tasks) {
+      const waiting = `${key}\n${task.blockId}`;
+      if (this.pending.has(waiting)) {
+        // Still being written: its wait starts over.
+        if (this.waitingTasks.get(waiting) === task.text) continue;
+        this.pending.get(waiting)?.();
+      } else if (before.has(task.blockId)) {
+        continue;
+      } else if (
+        followed++ >= MAX_NEW_PER_LOOK ||
+        this.pending.size >= MAX_PENDING
+      ) {
+        this.logger.warn(
+          `automation ${automationId}: too many new tasks in ${docId}; the rest are left`
+        );
+        break;
+      }
+      this.waitForTask(workspaceId, automationId, trigger, waiting, task);
+    }
+  }
+
+  private waitForTask(
+    workspaceId: string,
+    automationId: string,
+    trigger: TaskTrigger,
+    waiting: string,
+    task: NoteTask
+  ) {
+    const seconds = trigger.settleSeconds ?? DEFAULT_TASK_SETTLE_SECONDS;
+    this.waitingTasks.set(waiting, task.text);
+    this.pending.set(
+      waiting,
+      this.later(seconds * 1000, () => {
+        this.pending.delete(waiting);
+        this.waitingTasks.delete(waiting);
+        this.taskSettled(
+          workspaceId,
+          automationId,
+          trigger,
+          waiting,
+          task
+        ).catch(err => {
+          this.logger.warn(
+            `automation ${automationId} on a task in ${trigger.docId}: ${(err as Error).message}`
+          );
+        });
+      })
+    );
+  }
+
+  /** The wait is over: start the run if the task is as it was, and to do. */
+  private async taskSettled(
+    workspaceId: string,
+    automationId: string,
+    trigger: TaskTrigger,
+    waiting: string,
+    task: NoteTask
+  ) {
+    const docId = trigger.docId;
+    const automation = await this.models.automation.get(
+      workspaceId,
+      automationId
+    );
+    // Turned off, deleted, or the trigger taken away while this waited.
+    if (!automation?.enabled || !taskTriggers(automation, docId).length) return;
+    const record = await this.storage.getDoc(workspaceId, docId);
+    if (!record) return;
+    const now = noteTasks(record.bin).find(
+      found => found.blockId === task.blockId
+    );
+    // Deleted, emptied, ticked or taken by someone.
+    if (!now) return;
+    if (now.text !== task.text) {
+      // Written on since, by a change not yet looked at: wait again.
+      if (!this.pending.has(waiting)) {
+        this.waitForTask(workspaceId, automationId, trigger, waiting, now);
+      }
+      return;
+    }
+    if (
+      await this.models.automation.hasTaskRun(automationId, docId, task.blockId)
+    ) {
+      return;
+    }
+    await this.automations.start(
+      automation,
+      { type: 'task', docId, blockId: task.blockId },
+      taskRunInput(trigger, now)
+    );
+  }
+
   private remember(key: string, matches: Set<string>) {
     this.seen.delete(key);
     this.seen.set(key, matches);
@@ -276,14 +405,15 @@ export class TextTriggerWatcher implements OnModuleDestroy {
   }
 
   /**
-   * What the note's last kept version matched: what was there before this
-   * change, for a note not looked at since the server started. A note with
-   * no kept version is new, and everything in it was added.
+   * What the note's last kept version held, as `read` finds it: what was
+   * there before this change, for a note not looked at since the server
+   * started. A note with no kept version is new, and everything in it was
+   * added.
    */
   private async inHistory(
     workspaceId: string,
     docId: string,
-    trigger: TextTrigger
+    read: (binary: Uint8Array) => string[]
   ): Promise<Set<string>> {
     if (this.historyWaitMs) {
       await new Promise<void>(resolve =>
@@ -295,9 +425,7 @@ export class TextTriggerWatcher implements OnModuleDestroy {
       ? await this.models.history.get(workspaceId, docId, latest.timestamp)
       : null;
     if (!version) return new Set();
-    return new Set(
-      findMatches(noteTexts(version.blob), trigger).map(found => found.match)
-    );
+    return new Set(read(version.blob));
   }
 
   /** The settle time is over: start the run if the match is still there. */
