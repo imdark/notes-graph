@@ -504,14 +504,19 @@ model Project {
   createdBy   String   @map("created_by") @db.VarChar
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// The project this one is nested under; null for a top-level project.
+  parentId    String?  @map("parent_id") @db.VarChar
 
   workspace           Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   creator             User                 @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  parent              Project?             @relation("ProjectParent", fields: [parentId], references: [id], onDelete: SetNull)
+  children            Project[]            @relation("ProjectParent")
   members             ProjectMember[]
   docs                ProjectDoc[]
   directorySyncScopes DirectorySyncScope[]
 
   @@index([workspaceId])
+  @@index([parentId])
   @@map("projects")
 }
 

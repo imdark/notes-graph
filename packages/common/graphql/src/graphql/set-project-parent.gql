@@ -1,0 +1,6 @@
+mutation setProjectParent($projectId: String!, $parentId: String) {
+  setProjectParent(input: { projectId: $projectId, parentId: $parentId }) {
+    id
+    parentId
+  }
+}

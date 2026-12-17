@@ -2680,5 +2680,8 @@
   "com.notesgraph.appearanceSettings.sidebarLayout.empty": "Nothing here yet. Add pages or links, or drag an item in.",
   "com.notesgraph.appearanceSettings.sidebarLayout.sectionName": "Section name",
   "com.notesgraph.appearanceSettings.sidebarLayout.missingPage": "Deleted page",
-  "com.notesgraph.appearanceSettings.sidebarLayout.drag": "Drag to move"
+  "com.notesgraph.appearanceSettings.sidebarLayout.drag": "Drag to move",
+  "com.notesgraph.projects.move-into-project": "Move into project",
+  "com.notesgraph.projects.move-to-top-level": "Move to top level",
+  "com.notesgraph.projects.move-into-project.empty": "No other projects"
 }

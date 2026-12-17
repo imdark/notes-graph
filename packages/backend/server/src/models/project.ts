@@ -28,9 +28,14 @@ declare global {
 @Injectable()
 export class ProjectModel extends BaseModel {
   @Transactional()
-  async create(workspaceId: string, name: string, createdBy: string) {
+  async create(
+    workspaceId: string,
+    name: string,
+    createdBy: string,
+    parentId: string | null = null
+  ) {
     const project = await this.db.project.create({
-      data: { workspaceId, name, createdBy },
+      data: { workspaceId, name, createdBy, parentId },
     });
     await this.db.projectMember.create({
       data: { projectId: project.id, userId: createdBy, role: 'admin' },
@@ -61,8 +66,15 @@ export class ProjectModel extends BaseModel {
     return this.db.project.update({ where: { id }, data: { name } });
   }
 
+  /** Nests the project under `parentId`, or makes it top level when null. */
+  @Transactional()
+  async setParent(id: string, parentId: string | null) {
+    return this.db.project.update({ where: { id }, data: { parentId } });
+  }
+
   @Transactional()
   async delete(id: string) {
+    // Child projects become top level (parent_id is ON DELETE SET NULL).
     // Cascades ProjectMember/ProjectDoc rows; does NOT revert affected docs'
     // default role or per-member grants — ProjectService handles that first.
     await this.db.project.delete({ where: { id } });

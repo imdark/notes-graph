@@ -10917,6 +10917,18 @@ export function useNotesGraphI18N(): {
       * `Drag to move`
       */
     ["com.notesgraph.appearanceSettings.sidebarLayout.drag"](): string;
+    /**
+      * `Move into project`
+      */
+    ["com.notesgraph.projects.move-into-project"](): string;
+    /**
+      * `Move to top level`
+      */
+    ["com.notesgraph.projects.move-to-top-level"](): string;
+    /**
+      * `No other projects`
+      */
+    ["com.notesgraph.projects.move-into-project.empty"](): string;
 } { const { t } = useTranslation(); return useMemo(() => createProxy((key) => t.bind(null, key)), [t]); }
 function createComponent(i18nKey: string) {
     return (props) => createElement(Trans, { i18nKey, shouldUnescape: true, ...props });

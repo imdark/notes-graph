@@ -9,6 +9,7 @@ import {
   removeDocFromProjectMutation,
   removeProjectMemberMutation,
   renameProjectMutation,
+  setProjectParentMutation,
   workspaceProjectsQuery,
 } from '@notesgraph/graphql';
 import { Store } from '@notesgraph/infra';
@@ -34,6 +35,8 @@ export interface Project {
   name: string;
   createdBy: string;
   createdAt: string;
+  /** The project this one is nested under; null for a top-level project. */
+  parentId: string | null;
   members: ProjectMemberInfo[];
   docIds: string[];
 }
@@ -43,6 +46,7 @@ interface LocalProjectRow {
   name: string;
   docIds?: string[] | null;
   createdAt?: string | null;
+  parentId?: string | null;
 }
 
 /**
@@ -90,6 +94,7 @@ export class ProjectsStore extends Store {
       name: row.name,
       createdBy: '',
       createdAt: row.createdAt ?? '',
+      parentId: row.parentId ?? null,
       members: [],
       docIds: row.docIds ?? [],
     };
@@ -161,8 +166,44 @@ export class ProjectsStore extends Store {
     return data.renameProject;
   }
 
+  /**
+   * Nests a project under `parentId`, or makes it top level when null. The
+   * server rejects a parent in another workspace, the project itself and its
+   * own descendants; the local branch applies the same cycle check.
+   */
+  async setProjectParent(projectId: string, parentId: string | null) {
+    if (this.isLocal) {
+      if (parentId) {
+        let ancestorId: string | null = parentId;
+        const seen = new Set<string>();
+        while (ancestorId && !seen.has(ancestorId)) {
+          if (ancestorId === projectId) {
+            throw new Error(
+              'A project cannot be moved into itself or one of its sub-projects'
+            );
+          }
+          seen.add(ancestorId);
+          ancestorId = this.table.get(ancestorId)?.parentId ?? null;
+        }
+      }
+      this.table.update(projectId, { parentId });
+      return;
+    }
+    const data = await this.server.gql({
+      query: setProjectParentMutation,
+      variables: { projectId, parentId },
+    });
+    return data.setProjectParent;
+  }
+
   async deleteProject(id: string) {
     if (this.isLocal) {
+      // Children of a deleted project become top level, as on the server.
+      for (const row of this.table.find()) {
+        if (row.parentId === id) {
+          this.table.update(row.id, { parentId: null });
+        }
+      }
       this.table.delete(id);
       return;
     }

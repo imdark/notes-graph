@@ -1046,6 +1046,7 @@ export const convertDocToProjectMutation = {
     name
     createdBy
     createdAt
+    parentId
     docIds
   }
 }`,
@@ -1873,13 +1874,16 @@ export const createDirectorySyncScopeMutation = {
 export const createProjectMutation = {
   id: 'createProjectMutation' as const,
   op: 'createProject',
-  query: `mutation createProject($workspaceId: String!, $name: String!) {
-  createProject(input: {workspaceId: $workspaceId, name: $name}) {
+  query: `mutation createProject($workspaceId: String!, $name: String!, $parentId: String) {
+  createProject(
+    input: {workspaceId: $workspaceId, name: $name, parentId: $parentId}
+  ) {
     id
     workspaceId
     name
     createdBy
     createdAt
+    parentId
   }
 }`,
 };
@@ -2886,6 +2890,17 @@ ${passwordLimitsFragment}
 ${credentialsRequirementsFragment}`,
 };
 
+export const setProjectParentMutation = {
+  id: 'setProjectParentMutation' as const,
+  op: 'setProjectParent',
+  query: `mutation setProjectParent($projectId: String!, $parentId: String) {
+  setProjectParent(input: {projectId: $projectId, parentId: $parentId}) {
+    id
+    parentId
+  }
+}`,
+};
+
 export const setWorkspacePublicByIdMutation = {
   id: 'setWorkspacePublicByIdMutation' as const,
   op: 'setWorkspacePublicById',
@@ -3311,6 +3326,7 @@ export const workspaceProjectsQuery = {
       name
       createdBy
       createdAt
+      parentId
       members {
         userId
         role

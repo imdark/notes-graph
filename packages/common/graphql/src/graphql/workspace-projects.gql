@@ -6,6 +6,7 @@ query workspaceProjects($workspaceId: String!) {
       name
       createdBy
       createdAt
+      parentId
       members {
         userId
         role

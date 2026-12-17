@@ -1634,6 +1634,7 @@ type Mutation {
   convertDocToProject(input: ConvertDocToProjectInput!): ProjectType!
   deleteWorkspaceSecret(name: String!, workspaceId: String!): Boolean!
   renameProject(id: String!, name: String!): ProjectType!
+  setProjectParent(input: SetProjectParentInput!): ProjectType!
   deleteProject(id: String!): Boolean!
   addProjectMember(input: AddProjectMemberInput!): Boolean!
   removeProjectMember(projectId: String!, userId: String!): Boolean!
@@ -3059,6 +3060,7 @@ type ProjectType {
   name: String!
   createdBy: String!
   createdAt: DateTime!
+  parentId: String
   members: [ProjectMemberType!]!
   docIds: [ID!]!
 }
@@ -3066,6 +3068,12 @@ type ProjectType {
 input CreateProjectInput {
   workspaceId: String!
   name: String!
+  parentId: String
+}
+
+input SetProjectParentInput {
+  projectId: String!
+  parentId: String
 }
 
 input ConvertDocToProjectInput {
