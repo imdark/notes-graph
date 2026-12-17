@@ -663,7 +663,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_skill_library: {
-    commit: '',
+    commit: '532952c72c9e377116c1e0fd8aa1aa28f16019d0',
     category: 'notesgraph',
     displayName: 'Skill library',
     description:
