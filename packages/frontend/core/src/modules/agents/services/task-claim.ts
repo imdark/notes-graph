@@ -190,6 +190,41 @@ export function unfinishedTaskIds(store: Store, target: AgentTarget): string[] {
   });
 }
 
+/**
+ * What to delete, last first, so a task's text starts with one status chip:
+ * `[index, length]` pairs. Two writers that each gave a to-do its first chip
+ * at the same moment (a tab and the server, both claiming one run) leave two,
+ * and every reader and writer goes by the first. The first is kept, with one
+ * blank after it.
+ */
+export const extraChipDeletes = (
+  delta: { insert?: unknown; attributes?: { orgStatus?: unknown } }[]
+): [number, number][] => {
+  // The blanks the text starts with: which are chips, which plain.
+  const lead: boolean[] = [];
+  scan: for (const op of delta) {
+    if (typeof op.insert !== 'string') break;
+    const chip = typeof op.attributes?.orgStatus === 'string';
+    for (const char of op.insert) {
+      if (char.trim()) break scan;
+      lead.push(chip);
+    }
+  }
+  const chips = lead.flatMap((chip, at) => (chip ? [at] : []));
+  if (chips[0] !== 0 || chips.length < 2) return [];
+  // Each chip came with a blank of its own, and one blank stays. A chip with
+  // no blank to its name is the blank after a chip that took on its mark:
+  // that one is left alone.
+  const blanks = lead.flatMap((chip, at) => (chip ? [] : [at]));
+  const count = Math.min(chips.length, blanks.length) - 1;
+  if (count < 1) return [];
+  const extra = chips.slice(-count);
+  const spare = blanks.slice(-count);
+  return [...extra, ...spare]
+    .sort((a, b) => b - a)
+    .map((at): [number, number] => [at, 1]);
+};
+
 /** Rewrite a task's status as a chip, the way the kanban board does. */
 const writeStatus = (
   model: BlockModel,
@@ -200,6 +235,9 @@ const writeStatus = (
   if (!text) return;
   if (status.embedded) {
     text.format(0, status.length, { orgStatus: statusText });
+    for (const [at, length] of extraChipDeletes(text.toDelta())) {
+      text.delete(at, length);
+    }
   } else if (status.length > 0) {
     text.replace(0, status.length, ' ', { orgStatus: statusText });
   } else {

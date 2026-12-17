@@ -155,3 +155,71 @@ test('a hook sets the statuses it names, and only real statuses', t => {
   t.is(status(doc, 'b'), '[X]');
   t.is(status(doc, 'c'), '[-]');
 });
+
+/** A block's text as the editor draws it: its chips and its plain text. */
+function delta(doc: Y.Doc, id: string) {
+  const text = doc
+    .getMap<Y.Map<unknown>>('blocks')
+    .get(id)!
+    .get('prop:text') as Y.Text;
+  return text.toDelta();
+}
+
+test('two claims at once leave two chips, and the next edit leaves one', t => {
+  const doc = makeDoc({ box: { text: 'write it', checkbox: true } });
+  // A tab and the server both queue the to-do from the same state.
+  const stale = Y.encodeStateAsUpdate(doc);
+  apply(doc, queueTasks(stale, ['box']));
+  apply(doc, queueTasks(stale, ['box']));
+  t.is(
+    (
+      doc
+        .getMap<Y.Map<unknown>>('blocks')
+        .get('box')!
+        .get('prop:text') as Y.Text
+    ).length,
+    'write it'.length + 4
+  );
+
+  const edit = startTasks(Y.encodeStateAsUpdate(doc), ['box']);
+  apply(doc, edit);
+
+  t.deepEqual(edit.changed, ['box']);
+  t.deepEqual(delta(doc, 'box'), [
+    { insert: ' ', attributes: { orgStatus: '[-]' } },
+    { insert: ' write it' },
+  ]);
+});
+
+test('a second chip is removed even when no status changes', t => {
+  const doc = makeDoc({ done: { text: ' write it', chip: 'QUEUED' } });
+  const text = doc
+    .getMap<Y.Map<unknown>>('blocks')
+    .get('done')!
+    .get('prop:text') as Y.Text;
+  text.insert(0, ' ');
+  text.insert(0, ' ', { orgStatus: '[X]' });
+
+  const edit = releaseTasks(Y.encodeStateAsUpdate(doc), ['done'], []);
+  apply(doc, edit);
+
+  t.deepEqual(edit.changed, []);
+  t.deepEqual(delta(doc, 'done'), [
+    { insert: ' ', attributes: { orgStatus: '[X]' } },
+    { insert: ' write it' },
+  ]);
+});
+
+test('a blank that took on the chip mark is not a second chip', t => {
+  const doc = makeDoc({ a: { text: ' write it', chip: 'QUEUED' } });
+  const text = doc
+    .getMap<Y.Map<unknown>>('blocks')
+    .get('a')!
+    .get('prop:text') as Y.Text;
+  text.format(1, 1, { orgStatus: 'QUEUED' });
+
+  apply(doc, startTasks(Y.encodeStateAsUpdate(doc), ['a']));
+
+  t.is(text.toString(), '  write it');
+  t.is(status(doc, 'a'), '[-]');
+});

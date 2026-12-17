@@ -67,6 +67,46 @@ export function writeStatus(
   }
 }
 
+/**
+ * Leave a task's text starting with one status chip. Two writers that each
+ * gave a to-do its first chip at the same moment (a tab and the server, both
+ * claiming one run) leave two, and every reader and writer goes by the
+ * first: it is kept, with one blank after it. The app does the same
+ * (extraChipDeletes in modules/agents/services/task-claim.ts). True when
+ * something was removed.
+ */
+export function dropExtraChips(block: Y.Map<unknown>): boolean {
+  const text = block.get('prop:text');
+  if (!(text instanceof Y.Text)) return false;
+  // The blanks the text starts with: which are chips, which plain.
+  const lead: boolean[] = [];
+  scan: for (const op of text.toDelta() as {
+    insert?: unknown;
+    attributes?: { orgStatus?: unknown };
+  }[]) {
+    if (typeof op.insert !== 'string') break;
+    const chip = typeof op.attributes?.orgStatus === 'string';
+    for (const char of op.insert) {
+      if (char.trim()) break scan;
+      lead.push(chip);
+    }
+  }
+  const chips = lead.flatMap((chip, at) => (chip ? [at] : []));
+  if (chips[0] !== 0 || chips.length < 2) return false;
+  // Each chip came with a blank of its own, and one blank stays. A chip with
+  // no blank to its name is the blank after a chip that took on its mark:
+  // that one is left alone.
+  const blanks = lead.flatMap((chip, at) => (chip ? [] : [at]));
+  const count = Math.min(chips.length, blanks.length) - 1;
+  if (count < 1) return false;
+  const extra = chips.slice(-count);
+  const spare = blanks.slice(-count);
+  for (const at of [...extra, ...spare].sort((a, b) => b - a)) {
+    text.delete(at, 1);
+  }
+  return true;
+}
+
 export interface StatusEdit {
   /** The update to push, or null when nothing changed. */
   update: Uint8Array | null;
@@ -88,10 +128,13 @@ function editStatuses(
   const before = Y.encodeStateVector(doc);
   const blocks = doc.getMap<Y.Map<unknown>>('blocks');
   const changed: string[] = [];
+  // A second chip removed is an edit too, though no status changed.
+  let tidied = false;
   doc.transact(() => {
     for (const id of new Set(blockIds)) {
       const block = blocks.get(id);
       if (!(block instanceof Y.Map)) continue;
+      if (dropExtraChips(block)) tidied = true;
       const status = readStatus(block);
       if (!status) continue;
       const to = next(id, status.text);
@@ -101,7 +144,8 @@ function editStatuses(
     }
   });
   return {
-    update: changed.length ? Y.encodeStateAsUpdate(doc, before) : null,
+    update:
+      changed.length || tidied ? Y.encodeStateAsUpdate(doc, before) : null,
     changed,
   };
 }
