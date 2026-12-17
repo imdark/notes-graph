@@ -11,7 +11,13 @@
 #   scripts/verify-app.sh open <path>           # navigate; "@/journals" = this workspace's /journals
 #   scripts/verify-app.sh eval '<js>'           # run JS in the page, print the JSON result
 #   scripts/verify-app.sh type '<text>' [sel]   # type into the focused element (or sel)
-#   scripts/verify-app.sh shot <name> [path]    # screenshot to .verify/evidence/<name>.png
+#   scripts/verify-app.sh run start [label]     # begin a run: .verify/evidence/<time>[-label]/
+#   scripts/verify-app.sh shot <name> [path]    # the run's next step folder NNN-<name>/:
+#                                               #   <name>.png, <name>.html (stays local),
+#                                               #   <name>.console.json (errors since the last shot)
+#   scripts/verify-app.sh run pass              # end the run, keep every step
+#   scripts/verify-app.sh run fail [step]       # end it, keep the failed step (default: the
+#                                               #   last) and one either side
 #   scripts/verify-app.sh reset                 # fresh browser data (a new local workspace)
 #   scripts/verify-app.sh e2e <spec> [args]     # run tests/notesgraph-local specs on this server
 #   scripts/verify-app.sh cleanup               # stop the server and Chrome this checkout started
@@ -28,7 +34,11 @@ DIR="$ROOT/.verify"
 STATE="$DIR/state.env"
 EVIDENCE="$DIR/evidence"
 DEBUG="$ROOT/scripts/debug-local-web-dev.sh"
+EVIDENCE_JS="$ROOT/scripts/lib/verify-evidence.mjs"
 PROFILE="$DIR/chrome"
+RUN_FILE="$DIR/run"              # the current run's folder
+CONSOLE_LOG="$DIR/console.jsonl" # every console error the page logged
+CONSOLE_PID="$DIR/console.pid"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -80,7 +90,71 @@ check_page() {
     "http://localhost:$PORT"/* | "http://localhost:$PORT") ;;
     *) fail "the debug Chrome shows $href, not http://localhost:$PORT" ;;
   esac
+  ensure_console_log
   printf '%s' "$href"
+}
+
+console_log_running() {
+  local pid
+  pid="$(cat "$CONSOLE_PID" 2>/dev/null)" || return 1
+  [ -n "$pid" ] && ps -p "$pid" -o command= 2>/dev/null | grep -q cdp-console-log
+}
+
+# Keep a process attached to the page that logs its console errors, so each
+# shot can save the ones since the previous shot. It exits with Chrome (a
+# reset or cleanup) and starts again on the next command.
+ensure_console_log() {
+  console_log_running && return 0
+  local ready="$DIR/console.ready" i
+  rm -f "$ready"
+  CDP_WS="$(cat "$PROFILE.ws")" CDP_MATCH="localhost:$PORT" \
+    nohup node "$ROOT/scripts/lib/cdp-console-log.mjs" "$CONSOLE_LOG" "$ready" \
+    >>"$DIR/console-log.err" 2>&1 </dev/null &
+  echo $! >"$CONSOLE_PID"
+  disown 2>/dev/null || true
+  for ((i = 0; i < 25; i++)); do
+    [ -s "$ready" ] && return 0
+    sleep 0.2
+  done
+  echo "warning: the console logger did not attach (see .verify/console-log.err); shots will have no console errors" >&2
+}
+
+stop_console_log() {
+  if console_log_running; then kill "$(cat "$CONSOLE_PID")" 2>/dev/null || true; fi
+  rm -f "$CONSOLE_PID" "$DIR/console.ready"
+}
+
+current_run() {
+  local run
+  run="$(cat "$RUN_FILE" 2>/dev/null)" || return 1
+  [ -n "$run" ] && [ -d "$run" ] && printf '%s' "$run"
+}
+
+# A new run folder; the console errors before it belong to no step.
+run_start() {
+  local label="${1:-}" id run n=1
+  case "$label" in *[!A-Za-z0-9._-]*) fail "a run label uses letters, digits, . _ - only" ;; esac
+  id="$(date '+%Y%m%d-%H%M%S')${label:+-$label}"
+  run="$EVIDENCE/$id"
+  while [ -e "$run" ]; do n=$((n + 1)); run="$EVIDENCE/$id-$n"; done
+  mkdir -p "$run"
+  if [ -f "$CONSOLE_LOG" ]; then wc -c <"$CONSOLE_LOG" | tr -d ' ' >"$run/.console-offset"; fi
+  printf '%s\n' "$run" >"$RUN_FILE"
+  echo "run ${run#"$ROOT"/}"
+}
+
+run_end() {
+  local result="${1:-}" run
+  run="$(current_run)" || fail "no run is going (start one with: $0 run start [label])"
+  case "$result" in
+    pass)
+      echo "passed" >"$run/result.txt"
+      echo "run ${run#"$ROOT"/} passed; kept every step"
+      ;;
+    fail) node "$EVIDENCE_JS" fail "$run" "${2:-}" ;;
+    *) fail "run takes start, pass or fail, not $result" ;;
+  esac
+  rm -f "$RUN_FILE"
 }
 
 doctor() {
@@ -170,17 +244,25 @@ shot() {
   check_server
   check_page >/dev/null
   [ -z "$path" ] || open_path "$path" >/dev/null
-  mkdir -p "$EVIDENCE"
-  local out="$EVIDENCE/$name.png" href commit
-  dbg shot "$out" >/dev/null
+  local run step dir href commit errors
+  if ! run="$(current_run)"; then
+    run_start
+    run="$(current_run)"
+  fi
+  step="$(node "$EVIDENCE_JS" next-step "$run" "$name")"
+  dir="$run/$step"
+  mkdir -p "$dir"
+  SHOT_HTML="$dir/$name.html" dbg shot "$dir/$name.png" >/dev/null
+  errors="$(node "$EVIDENCE_JS" console-since "$CONSOLE_LOG" "$run/.console-offset" "$dir/$name.console.json")"
   href="$(dbg eval 'location.href' | jq -r '.')"
   commit="$(git rev-parse --short HEAD)"
   [ -z "$(git status --porcelain --untracked-files=no)" ] || commit="$commit+uncommitted"
-  printf '%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$name.png" "$commit" "$href" >>"$EVIDENCE/index.tsv"
-  echo "wrote .verify/evidence/$name.png ($href, $commit)"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$step" "$commit" "$href" "$errors" >>"$run/index.tsv"
+  echo "wrote ${dir#"$ROOT"/}/ ($name.png, $name.html, $name.console.json: $errors error(s); $href, $commit)"
 }
 
 stop_chrome() {
+  stop_console_log
   if pkill -f -- "--user-data-dir=$PROFILE" 2>/dev/null; then echo "stopped this checkout's debug Chrome"; fi
   rm -f "$PROFILE.ws"
 }
@@ -210,7 +292,7 @@ cleanup() {
     echo "stopped this checkout's dev server (pids $pids)"
   fi
   port_free "$PORT" || echo "warning: :$PORT is still held: $(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN | tail -n +2)" >&2
-  rm -rf "$PROFILE" "$STATE"
+  rm -rf "$PROFILE" "$STATE" "$RUN_FILE" "$CONSOLE_LOG"
   echo "evidence kept in .verify/evidence"
 }
 
@@ -231,6 +313,15 @@ case "${1:-}" in
     dbg type "${2?type needs text}" "${3:-}"
     ;;
   shot) shot "${2:-}" "${3:-}" ;;
+  run)
+    case "${2:-}" in
+      start)
+        mkdir -p "$EVIDENCE"
+        run_start "${3:-}"
+        ;;
+      *) run_end "${2:-}" "${3:-}" ;;
+    esac
+    ;;
   reset)
     load_state || fail "nothing launched in this checkout (run: $0 launch)"
     check_server
@@ -251,11 +342,12 @@ case "${1:-}" in
   cleanup) cleanup ;;
   env)
     load_state || fail "nothing launched in this checkout (run: $0 launch)"
-    printf 'checkout   %s\napp        %s\nserver     http://localhost:%s\nAPI        %s\nCDP        :%s\nprofile    %s\nevidence   %s\nserver log %s\n' \
-      "$ROOT" "$APP" "$PORT" "${API_TARGET:-http://localhost:3010}" "$CDP_PORT" "$PROFILE" "$EVIDENCE" "$DIR/dev.log"
+    printf 'checkout   %s\napp        %s\nserver     http://localhost:%s\nAPI        %s\nCDP        :%s\nprofile    %s\nevidence   %s\nrun        %s\nserver log %s\n' \
+      "$ROOT" "$APP" "$PORT" "${API_TARGET:-http://localhost:3010}" "$CDP_PORT" "$PROFILE" "$EVIDENCE" \
+      "$(current_run || echo none)" "$DIR/dev.log"
     ;;
   *)
-    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

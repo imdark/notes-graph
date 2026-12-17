@@ -87,18 +87,24 @@ Done when every claim the change makes has been looked at on screen.
 ## 4. Evidence
 
 ```bash
-scripts/verify-app.sh shot <name> [path]   # .verify/evidence/<name>.png
+scripts/verify-app.sh run start [label]    # .verify/evidence/<time>[-label]/
+scripts/verify-app.sh shot <name> [path]   # <run>/NNN-<name>/: <name>.png, .html, .console.json
+scripts/verify-app.sh run pass             # or: run fail [step], keeps that step and one either side
 ```
 
-One screenshot per claim. `shot` adds a line to `.verify/evidence/index.tsv`
-(time, file, commit, URL); the commit reads `<sha>+uncommitted` when the tree
-had changes, so commit before the final shots. Read each PNG and write what it
-shows; an unread screenshot is not evidence.
+One screenshot per claim. Each shot's folder also holds the page's HTML and
+the console errors since the previous shot (`[]` when none). `shot` adds a
+line to the run's `index.tsv` (time, step, commit, URL, error count); the
+commit reads `<sha>+uncommitted` when the tree had changes, so commit before
+the final shots. A shot with no run going starts one. Read each PNG and write
+what it shows; an unread screenshot is not evidence.
 
 `.verify/` goes away with the worktree. Keep the evidence with the run: upload
 each claim's PNG with `mcp__run__upload_artifact` when that tool is loaded,
 and list each shot (name, what it shows) in the task note and the PR
-description.
+description. The HTML stays on this machine: it can hold tokens and note
+text, so never upload, attach or paste it (the cloud runner's
+`upload_artifact` refuses it).
 
 **A bug** needs four shots:
 
