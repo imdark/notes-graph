@@ -33,6 +33,7 @@ import { DocModel } from './doc';
 import { DocUserModel } from './doc-user';
 import { FeatureModel } from './feature';
 import { HistoryModel } from './history';
+import { LibraryModel } from './library';
 import { MagicLinkOtpModel } from './magic-link-otp';
 import { MonitorModel } from './monitor';
 import { MonitoringAgentModel } from './monitoring-agent';
@@ -115,6 +116,7 @@ const MODELS = {
   monitoringAgent: MonitoringAgentModel,
   workspaceSecret: WorkspaceSecretModel,
   automation: AutomationModel,
+  library: LibraryModel,
   agentPlugin: AgentPluginModel,
   calendarSubscription: CalendarSubscriptionModel,
   calendarEvent: CalendarEventModel,
@@ -199,6 +201,7 @@ export * from './doc';
 export * from './doc-user';
 export * from './feature';
 export * from './history';
+export * from './library';
 export * from './magic-link-otp';
 export * from './monitor';
 export * from './monitoring-agent';

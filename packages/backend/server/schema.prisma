@@ -190,6 +190,7 @@ model Workspace {
   projectDocs                ProjectDoc[]
   directoryAccounts          DirectoryAccount[]
   automations                Automation[]
+  libraryItems               LibraryItem[]
   agentPlugins               AgentPlugin[]
 
   @@index([lastCheckEmbeddings])
@@ -2217,6 +2218,43 @@ model MonitorReading {
 /// Code that runs on a trigger: a schedule, an event in the workspace, a
 /// webhook or a click. Its code lives in versions; a deployment says which
 /// version runs where.
+/// A skill or an agent imported into a workspace's library from a git
+/// repository (plugins/registry/library). Agents are given a skill by its
+/// ref `library:<id>`; an agent entry is the source a NotesGraph agent was
+/// made from, and its ref carries the permissions it was approved.
+model LibraryItem {
+  id            String    @id @default(uuid()) @db.VarChar
+  workspaceId   String    @map("workspace_id") @db.VarChar
+  /// 'skill' (a SKILL.md and the files beside it) or 'agent' (a Claude Code agent file).
+  kind          String    @db.VarChar
+  name          String    @db.VarChar
+  description   String    @default("") @db.VarChar
+  /// Where it came from: {repo, ref, sha, path, url}. Imported at `sha`, so it never changes under an agent.
+  source        Json      @db.JsonB
+  /// The SKILL.md, or the agent file, as imported.
+  content       String
+  /// The other text files of a skill's folder: [{path, content}].
+  files         Json      @default("[]") @db.JsonB
+  /// What an agent run found it needs: dependencies, platforms, needs and permissions (analysis.ts).
+  analysis      Json?     @db.JsonB
+  /// 'none', 'running', 'done' or 'failed'.
+  analysisState String    @default("none") @map("analysis_state") @db.VarChar
+  analysisJobId String?   @map("analysis_job_id") @db.VarChar
+  analysisError String?   @map("analysis_error") @db.VarChar
+  analyzedAt    DateTime? @map("analyzed_at") @db.Timestamptz(3)
+  /// The permission rules a person approved, from those the analysis proposed: granted to every run given it.
+  approvedPermissions String[] @default([]) @map("approved_permissions") @db.VarChar
+  createdBy     String    @map("created_by") @db.VarChar
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, kind, name])
+  @@index([workspaceId])
+  @@map("library_items")
+}
+
 model Automation {
   id               String    @id @default(uuid()) @db.VarChar
   workspaceId      String    @map("workspace_id") @db.VarChar

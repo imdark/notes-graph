@@ -47,6 +47,7 @@ import {
 import { AgentRules, withAgentRules } from './agent-rules';
 import { type CatchUp, catchUpText, jobCatchUp } from './catch-up';
 import { JobGates } from './job-gates';
+import { grantFor, libraryRefId } from './library/refs';
 import { routeModel } from './model-router';
 import { AgentPushService } from './push';
 import { quietLimits, type RunKind } from './run-progress';
@@ -1591,6 +1592,21 @@ export class RegistryJobService {
    * the "For …" sections that match this job, both read now, at the start
    * of the run, so the user's latest edits are the ones it follows.
    */
+  /** The library skills and approved permissions among a job's skills. */
+  private async libraryGrant(job: RegistryJob) {
+    const refs = Array.isArray(job.skills) ? job.skills : [];
+    const ids = refs.map(libraryRefId).filter((id): id is string => !!id);
+    if (!ids.length) return { skills: [], permissions: [] };
+    try {
+      const items = await this.models.library.getMany(job.workspaceId, ids);
+      return grantFor(job.workspaceId, refs, items);
+    } catch (err) {
+      // A run goes on without what it can't have, as with skill notes.
+      this.logger.warn(`library for job ${job.id} failed: ${err}`);
+      return { skills: [], permissions: [] };
+    }
+  }
+
   private async profile(job: RegistryJob): Promise<AgentProfile | null> {
     const noteSkills =
       (await this.skillNotes?.forJob(
@@ -1598,7 +1614,21 @@ export class RegistryJobService {
         job.skills,
         job.createdBy
       )) ?? [];
-    const base = profileFor(job.model, job.skills, job.access, noteSkills);
+    const library = await this.libraryGrant(job);
+    let base = profileFor(job.model, job.skills, job.access, [
+      ...noteSkills,
+      ...library.skills,
+    ]);
+    // What a person approved from the library items' analyses goes with
+    // every run given them, except a read-only run, which stays read-only.
+    if (base && library.permissions.length && job.access !== 'read') {
+      base = {
+        ...base,
+        allowedTools: [
+          ...new Set([...base.allowedTools, ...library.permissions]),
+        ],
+      };
+    }
     const profile = base && {
       ...base,
       routing: routeModel({

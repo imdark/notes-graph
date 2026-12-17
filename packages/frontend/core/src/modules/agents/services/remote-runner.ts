@@ -53,6 +53,67 @@ export interface SkillNote {
   docId: string;
 }
 
+/**
+ * A skill or an agent imported into the workspace's skill library from a
+ * git repository (the server's plugins/registry/library). An agent is given
+ * a library skill by `ref` ("library:<id>"), as it is a skill note.
+ */
+export interface LibraryItem {
+  id: string;
+  ref: string;
+  kind: 'skill' | 'agent';
+  name: string;
+  description: string;
+  source: { repo: string; ref: string; sha: string; path: string; url: string };
+  files: string[];
+  analysis: LibraryAnalysis | null;
+  analysisState: 'none' | 'running' | 'done' | 'failed' | string;
+  analysisJobId: string | null;
+  analysisError: string | null;
+  analyzedAt: string | null;
+  approvedPermissions: string[];
+  /**
+   * The analysis's permissions that can be approved ahead of time; the rest
+   * (a whole shell, a command that deploys, publishes or deletes) keep
+   * asking on every run.
+   */
+  approvable: string[];
+  /** For an agent: what a NotesGraph agent made from it is given. */
+  agent?: { tools: string[]; model: string; instructions: string };
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** What an analysis run found a library item needs to run. */
+export interface LibraryAnalysis {
+  summary: string;
+  dependencies: { command: string; install?: string; update?: string }[];
+  platforms: ('macos' | 'linux' | 'windows')[];
+  placement: 'any' | 'cloud' | 'device';
+  placementReason: string;
+  needs: { network: boolean; browser: boolean; gpu: boolean };
+  secrets: string[];
+  permissions: string[];
+  notes: string;
+}
+
+/** What a GitHub link offers the library, before importing. */
+export interface LibraryPreview {
+  repo: string;
+  ref: string;
+  sha: string;
+  path: string;
+  items: {
+    kind: 'skill' | 'agent';
+    name: string;
+    description: string;
+    path: string;
+    files: number;
+    skipped: number;
+    existing: 'same' | 'changed' | null;
+  }[];
+}
+
 /** Whether a note's title makes it a skill note. */
 export const isSkillNoteTitle = (title: string | undefined | null) =>
   /^\s*skill\s*:\s*\S/i.test(title ?? '');
@@ -963,6 +1024,79 @@ export class RemoteAgentRunnerService extends Service {
     } catch {
       return [];
     }
+  }
+
+  /** The workspace's skill library; none for a local workspace. */
+  async library(workspaceId: string): Promise<LibraryItem[]> {
+    if (!this.fetchService) return [];
+    const data = await this.json<{ items: LibraryItem[] }>(
+      `${this.base(workspaceId)}/library`
+    );
+    return data.items ?? [];
+  }
+
+  /** What a GitHub link offers, without importing it. */
+  async libraryPreview(
+    workspaceId: string,
+    url: string
+  ): Promise<LibraryPreview> {
+    return this.json(`${this.base(workspaceId)}/library/preview`, {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    });
+  }
+
+  /** Import the chosen paths of a link, at the commit its preview showed. */
+  async libraryImport(
+    workspaceId: string,
+    body: { url: string; sha?: string; paths?: string[] }
+  ): Promise<LibraryItem[]> {
+    const data = await this.json<{ items: LibraryItem[] }>(
+      `${this.base(workspaceId)}/library/import`,
+      { method: 'POST', body: JSON.stringify(body) }
+    );
+    return data.items;
+  }
+
+  async libraryAnalyze(workspaceId: string, id: string): Promise<LibraryItem> {
+    const data = await this.json<{ item: LibraryItem }>(
+      `${this.base(workspaceId)}/library/${encodeURIComponent(id)}/analyze`,
+      { method: 'POST', body: '{}' }
+    );
+    return data.item;
+  }
+
+  /** Approve permissions for every run given the item. */
+  async libraryApprove(
+    workspaceId: string,
+    id: string,
+    permissions: string[]
+  ): Promise<LibraryItem> {
+    const data = await this.json<{ item: LibraryItem }>(
+      `${this.base(workspaceId)}/library/${encodeURIComponent(id)}/permissions`,
+      { method: 'POST', body: JSON.stringify({ permissions }) }
+    );
+    return data.item;
+  }
+
+  /** Install the item's dependencies on a device; returns the run's job id. */
+  async libraryPrepare(
+    workspaceId: string,
+    id: string,
+    deviceKey: string
+  ): Promise<string> {
+    const data = await this.json<{ jobId: string }>(
+      `${this.base(workspaceId)}/library/${encodeURIComponent(id)}/prepare`,
+      { method: 'POST', body: JSON.stringify({ deviceKey }) }
+    );
+    return data.jobId;
+  }
+
+  async libraryRemove(workspaceId: string, id: string): Promise<void> {
+    await this.json(
+      `${this.base(workspaceId)}/library/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
   }
 
   /** A skill note rendered as a Claude Code SKILL.md, as a runner gets it. */

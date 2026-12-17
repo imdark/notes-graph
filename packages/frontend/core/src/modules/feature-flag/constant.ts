@@ -662,6 +662,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_skill_library: {
+    commit: '',
+    category: 'notesgraph',
+    displayName: 'Skill library',
+    description:
+      'Settings \u2192 Skill library: import Claude Code skills and agents from a GitHub repository. Each one is analyzed when it is imported for the programs it runs, where it can run and the permissions it will ask for, so you can install what it needs on a device ahead of time and approve its permissions once. Agents are given library skills in the agent editor.',
+    configurable: true,
+    defaultState: true,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

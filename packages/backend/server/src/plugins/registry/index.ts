@@ -17,6 +17,8 @@ import { RegistryHealthService } from './health';
 import { JobGates } from './job-gates';
 import { JobWatchCron } from './job-watch';
 import { RegistryJobService } from './jobs';
+import { LibraryController } from './library/controller';
+import { LibraryService } from './library/service';
 import { MonitoringAgentService } from './monitoring-agent';
 import { AgentPushService } from './push';
 import { ReleaseController } from './releases/controller';
@@ -56,6 +58,7 @@ import { TerminalSessionService } from './terminal-sessions';
     RegistryJobShareService,
     AgentRules,
     SkillNoteService,
+    LibraryService,
     JobGates,
     SessionNumbers,
     AiSessionService,
@@ -70,10 +73,11 @@ import { TerminalSessionService } from './terminal-sessions';
     RegistryController,
     RegistryJobShareController,
     ReleaseController,
+    LibraryController,
   ],
   // Monitors queue device jobs and push alerts through these; automations
   // hold agent jobs through JobGates.
-  exports: [RegistryJobService, AgentPushService, JobGates],
+  exports: [RegistryJobService, AgentPushService, JobGates, LibraryService],
 })
 export class RegistryModule {}
 

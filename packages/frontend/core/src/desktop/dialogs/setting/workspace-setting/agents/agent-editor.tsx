@@ -31,6 +31,7 @@ import {
   editorHarness,
   FILE_TOOLS,
   isDeviceClaudeModel,
+  type LibraryItem,
   RemoteAgentRunnerService,
   RESEARCH_MODEL,
   savedPlacement,
@@ -282,6 +283,8 @@ export const AgentEditor = ({
   const [devicesError, setDevicesError] = useState<string | undefined>();
   // The workspace's "Skill: <name>" notes, offered beside the catalog.
   const [skillNotes, setSkillNotes] = useState<SkillNote[]>([]);
+  // The workspace's skill library (Settings → Skill library), offered too.
+  const [librarySkills, setLibrarySkills] = useState<LibraryItem[]>([]);
   useEffect(() => {
     if (!claudeHarness) return;
     const workspaceId = workspaceService.workspace?.id;
@@ -291,6 +294,14 @@ export const AgentEditor = ({
       .skillNotes(workspaceId)
       .then(list => {
         if (!cancelled) setSkillNotes(list);
+      })
+      .catch(() => {});
+    remoteRunner
+      .library(workspaceId)
+      .then(list => {
+        if (!cancelled) {
+          setLibrarySkills(list.filter(item => item.kind === 'skill'));
+        }
       })
       .catch(() => {});
     return () => {
@@ -770,13 +781,41 @@ export const AgentEditor = ({
                       </label>
                     );
                   })}
+                  {librarySkills.map(item => {
+                    const current = skills ?? defaultSkillsFor(model);
+                    const needs = item.analysis?.dependencies
+                      .map(d => d.command)
+                      .join(', ');
+                    return (
+                      <label
+                        key={item.ref}
+                        className={styles.check}
+                        title={[
+                          item.description,
+                          needs ? `Needs ${needs}` : '',
+                          item.analysis?.placement === 'device'
+                            ? 'Runs on a device, not the Cloud runner'
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      >
+                        <Checkbox
+                          checked={current.includes(item.ref)}
+                          onChange={() => setSkills(toggle(current, item.ref))}
+                          data-testid={`agent-editor-skill-${item.ref}`}
+                        />
+                        {item.name} (library)
+                      </label>
+                    );
+                  })}
                 </div>
                 <span className={styles.hint}>
                   {skills
                     ? 'Only these skills are loaded for the run.'
                     : 'Following the default set for this model; tick or untick to choose your own.'}{' '}
                   A note titled “Skill: &lt;name&gt;” is offered here as a skill
-                  too.
+                  too, and so is each skill in Settings → Skill library.
                 </span>
               </div>
             ) : null}
