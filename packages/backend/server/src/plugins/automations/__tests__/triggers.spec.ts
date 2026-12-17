@@ -98,3 +98,45 @@ test('a claim asks for agent jobs unless it names known kinds', t => {
   t.deepEqual(parseJobKinds(['automation', 'agent']), ['agent', 'automation']);
   t.deepEqual(parseJobKinds('automation'), ['agent']);
 });
+
+test('a text trigger is an expression, with a note and a wait if given', t => {
+  t.deepEqual(
+    parseTriggers([
+      { type: 'text', pattern: 'https?://youtu\\.be/\\S+' },
+      {
+        type: 'text',
+        pattern: 'todo',
+        flags: 'ii',
+        docId: 'd1',
+        settleSeconds: '180',
+        extra: 1,
+      },
+    ]),
+    [
+      { type: 'text', pattern: 'https?://youtu\\.be/\\S+' },
+      {
+        type: 'text',
+        pattern: 'todo',
+        flags: 'i',
+        docId: 'd1',
+        settleSeconds: 180,
+      },
+    ]
+  );
+});
+
+test('a text trigger that could not work is refused', t => {
+  const refused = (trigger: object) =>
+    t.throws(() => parseTriggers([{ type: 'text', ...trigger }]), {
+      instanceOf: TriggerError,
+    })?.message;
+
+  t.regex(refused({})!, /needs an expression/);
+  t.regex(refused({ pattern: '(' })!, /bad expression/);
+  // It would match every block of every note.
+  t.regex(refused({ pattern: 'a*' })!, /matches empty text/);
+  t.regex(refused({ pattern: 'a', flags: 'g' })!, /flags/);
+  t.regex(refused({ pattern: 'a', settleSeconds: 0 })!, /the wait is from/);
+  t.regex(refused({ pattern: 'a', settleSeconds: 7200 })!, /the wait is from/);
+  t.regex(refused({ pattern: 'a'.repeat(501) })!, /at most 500/);
+});
