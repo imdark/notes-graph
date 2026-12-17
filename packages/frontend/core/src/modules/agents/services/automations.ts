@@ -48,6 +48,11 @@ export type AutomationTrigger =
       docId?: string;
       settleSeconds?: number;
     }
+  /**
+   * A task (a checkbox block) added to the note `docId`, once its words have
+   * gone unchanged for `settleSeconds` (30 without).
+   */
+  | { type: 'task'; docId: string; settleSeconds?: number }
   | { type: 'webhook' }
   | { type: 'manual' };
 

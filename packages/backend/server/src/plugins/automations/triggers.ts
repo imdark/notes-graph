@@ -18,7 +18,24 @@ export type Trigger =
    * and can fail it or set its tasks' statuses. See hooks.ts.
    */
   | { type: 'hook'; hook: AgentHook; filter?: HookFilter }
-  | TextTrigger;
+  | TextTrigger
+  | TaskTrigger;
+
+/**
+ * A task added to one note: a block with a checkbox (or a to-do status) that
+ * says something and was not there before. The run starts once the task has
+ * gone `settleSeconds` (DEFAULT_TASK_SETTLE_SECONDS without one) with its
+ * words unchanged and is still to do, so one being typed is left until it is
+ * finished. One task starts one run, ever.
+ */
+export interface TaskTrigger {
+  type: 'task';
+  docId: string;
+  settleSeconds?: number;
+}
+
+/** Longer than a text match's: a person pauses while writing a task. */
+export const DEFAULT_TASK_SETTLE_SECONDS = 30;
 
 /**
  * Text added to a note that matches `pattern`, a JavaScript regular
@@ -190,19 +207,18 @@ function parseTrigger(raw: unknown): Trigger {
       const trigger: TextTrigger = { type: 'text', pattern };
       if (flags) trigger.flags = flags;
       if (t.docId != null && t.docId !== '') trigger.docId = String(t.docId);
-      if (t.settleSeconds != null && t.settleSeconds !== '') {
-        const seconds = Number(t.settleSeconds);
-        if (
-          !Number.isFinite(seconds) ||
-          seconds < MIN_SETTLE_SECONDS ||
-          seconds > MAX_SETTLE_SECONDS
-        ) {
-          throw new TriggerError(
-            `the wait is from ${MIN_SETTLE_SECONDS} to ${MAX_SETTLE_SECONDS} seconds`
-          );
-        }
-        trigger.settleSeconds = Math.round(seconds);
+      const seconds = parseSettleSeconds(t.settleSeconds);
+      if (seconds !== undefined) trigger.settleSeconds = seconds;
+      return trigger;
+    }
+    case 'task': {
+      const docId = String(t.docId ?? '').trim();
+      if (!docId) {
+        throw new TriggerError('a task trigger needs the docId of its note');
       }
+      const trigger: TaskTrigger = { type: 'task', docId };
+      const seconds = parseSettleSeconds(t.settleSeconds);
+      if (seconds !== undefined) trigger.settleSeconds = seconds;
       return trigger;
     }
     case 'webhook':
@@ -211,9 +227,25 @@ function parseTrigger(raw: unknown): Trigger {
       return { type: 'manual' };
     default:
       throw new TriggerError(
-        'trigger type must be cron, interval, event, hook, text, webhook or manual'
+        'trigger type must be cron, interval, event, hook, text, task, webhook or manual'
       );
   }
+}
+
+/** A trigger's wait, in whole seconds; undefined when it names none. */
+function parseSettleSeconds(raw: unknown): number | undefined {
+  if (raw == null || raw === '') return undefined;
+  const seconds = Number(raw);
+  if (
+    !Number.isFinite(seconds) ||
+    seconds < MIN_SETTLE_SECONDS ||
+    seconds > MAX_SETTLE_SECONDS
+  ) {
+    throw new TriggerError(
+      `the wait is from ${MIN_SETTLE_SECONDS} to ${MAX_SETTLE_SECONDS} seconds`
+    );
+  }
+  return Math.round(seconds);
 }
 
 /** A six-field cron whose seconds field isn't a single number. */

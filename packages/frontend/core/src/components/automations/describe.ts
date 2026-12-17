@@ -6,6 +6,7 @@ import type {
 
 /** A text trigger's wait when it names none, and its limits; the server's. */
 export const DEFAULT_SETTLE_SECONDS = 3;
+export const DEFAULT_TASK_SETTLE_SECONDS = 30;
 export const MIN_SETTLE_SECONDS = 1;
 export const MAX_SETTLE_SECONDS = 60 * 60;
 
@@ -16,6 +17,7 @@ export const TRIGGER_TYPE_LABELS: Record<AutomationTriggerType, string> = {
   interval: 'Every few minutes',
   event: 'When something happens',
   text: 'When text is added to a note',
+  task: 'When a task is added to a note',
   webhook: 'From a webhook',
   manual: 'Only when run by hand',
 };
@@ -60,6 +62,12 @@ export function describeTrigger(
         trigger.docId ? 'one note' : 'a note'
       } (after ${after})`;
     }
+    case 'task': {
+      const wait = trigger.settleSeconds ?? DEFAULT_TASK_SETTLE_SECONDS;
+      return `When a task is added to one note (after ${
+        wait % 60 === 0 ? `${wait / 60} min` : `${wait} s`
+      })`;
+    }
     case 'webhook':
       return 'Webhook';
     case 'manual':
@@ -80,6 +88,8 @@ export function newTrigger(type: AutomationTriggerType): AutomationTrigger {
       return { type: 'event', event: 'job.finished' };
     case 'text':
       return { type: 'text', pattern: '' };
+    case 'task':
+      return { type: 'task', docId: '' };
     case 'webhook':
       return { type: 'webhook' };
     case 'manual':
@@ -101,6 +111,16 @@ export function triggerProblem(trigger: AutomationTrigger): string | null {
     !trigger.filter?.docId
   ) {
     return 'Pick the note to watch.';
+  }
+  if (trigger.type === 'task') {
+    if (!trigger.docId.trim()) return 'Pick the note to watch.';
+    const wait = trigger.settleSeconds;
+    if (
+      wait !== undefined &&
+      !(wait >= MIN_SETTLE_SECONDS && wait <= MAX_SETTLE_SECONDS)
+    ) {
+      return `The wait is from ${MIN_SETTLE_SECONDS} to ${MAX_SETTLE_SECONDS} seconds.`;
+    }
   }
   if (trigger.type === 'text') {
     if (!trigger.pattern.trim()) return 'Write the expression to match.';
