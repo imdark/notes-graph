@@ -188,10 +188,31 @@ export class AgentRunSessionService extends Service {
    * device run's job does that on the server — queued when it is asked for,
    * in progress once a device claims it, handed back when it ends however it
    * ends — so a tab that closes, or a run that fails or times out on its
-   * device, can't leave tasks stuck; and two writers would race on them.
+   * device, can't leave tasks stuck; and two writers would race on them:
+   * each gives a to-do its first status chip, and the line ends with two.
+   * Research handed to the server's runner is such a job too (see
+   * {@link place}).
    */
   private claimsHere(agent: Agent): boolean {
-    return this.executor.harnessFor(agent) !== 'remote';
+    return (
+      this.executor.harnessFor(agent) !== 'remote' &&
+      !this.onServerRunner.has(agent.id)
+    );
+  }
+
+  /** The agents whose runs the server's runner takes; see {@link place}. */
+  private readonly onServerRunner = new Set<string>();
+
+  /**
+   * Find out whether this agent's run is handed to the server's runner,
+   * before anything is claimed for it here.
+   */
+  private async place(agent: Agent): Promise<void> {
+    const handed = await this.executor
+      .runsOnServerRunner(agent)
+      .catch(() => false);
+    if (handed) this.onServerRunner.add(agent.id);
+    else this.onServerRunner.delete(agent.id);
   }
 
   /** Whether an on-device run is going, so another would queue. */
@@ -274,6 +295,8 @@ export class AgentRunSessionService extends Service {
     pass: number,
     brief?: AgentContext
   ): Promise<void> {
+    // Only Research can be handed on; every other run is claimed at once.
+    if (this.executor.harnessFor(agent) === 'research') await this.place(agent);
     if (this.isPending(agent, target, brief)) return;
     if (this.claimsHere(agent)) this.claim(target);
     this.name(agent, target, brief);

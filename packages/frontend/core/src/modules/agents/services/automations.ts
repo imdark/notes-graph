@@ -37,6 +37,22 @@ export type AutomationTrigger =
       hook: 'prestart' | 'end';
       filter?: Pick<AutomationFilter, 'agentId' | 'deviceKey'>;
     }
+  /**
+   * Text added to a note that matches `pattern` (a regular expression), in
+   * any note or in `docId`, once it has stayed `settleSeconds` (3 without).
+   */
+  | {
+      type: 'text';
+      pattern: string;
+      flags?: string;
+      docId?: string;
+      settleSeconds?: number;
+    }
+  /**
+   * A task (a checkbox block) added to the note `docId`, once its words have
+   * gone unchanged for `settleSeconds` (30 without).
+   */
+  | { type: 'task'; docId: string; settleSeconds?: number }
   | { type: 'webhook' }
   | { type: 'manual' };
 

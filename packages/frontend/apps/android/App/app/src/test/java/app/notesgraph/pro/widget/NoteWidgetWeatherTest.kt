@@ -2,6 +2,7 @@ package app.notesgraph.pro.widget
 
 import app.notesgraph.pro.widget.NoteWidgetWeather.Kind
 import app.notesgraph.pro.widget.NoteWidgetWeather.Now
+import app.notesgraph.pro.widget.NoteWidgetWeather.OutfitIcon
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -239,6 +240,50 @@ class NoteWidgetWeatherTest {
         assertEquals(now, NoteWidgetWeather.fromJson(NoteWidgetWeather.toJson(now)))
         // No hours in the reply: weather without the line.
         assertNull(NoteWidgetWeather.parse(JSONObject("""{"current":{"temperature_2m":3}}"""))!!.wear)
+    }
+
+    @Test
+    fun `the outfit's icons are what to wear in the order worn, then what to take`() {
+        fun icons(hours: List<NoteWidgetWeather.Hour>, fahrenheit: Boolean = false) =
+            NoteWidgetWeather.outfit(hours, nowHour = null, fahrenheit = fahrenheit)!!.let { it.worn to it.taken }
+
+        val freezing = hours(7, 21) { NoteWidgetWeather.Hour(it, temperature = -4.0) }
+        assertEquals(listOf(OutfitIcon.HeavyCoat) to listOf(OutfitIcon.Hat, OutfitIcon.Gloves), icons(freezing))
+        // Shorts are worn with a T-shirt, so both are drawn.
+        val summer = hours(7, 21) {
+            NoteWidgetWeather.Hour(it, temperature = 77.0, wind = 20.0, uv = if (it == 13) 8.0 else 2.0)
+        }
+        assertEquals(
+            listOf(OutfitIcon.TShirt, OutfitIcon.Shorts) to listOf(OutfitIcon.Wind, OutfitIcon.Sun),
+            icons(summer, fahrenheit = true),
+        )
+        val warming = hours(7, 21) {
+            NoteWidgetWeather.Hour(it, temperature = if (it <= 15) 6.0 + (it - 7) * 1.375 else 12.0)
+        }
+        assertEquals(listOf(OutfitIcon.Coat, OutfitIcon.LongSleeves) to emptyList<OutfitIcon>(), icons(warming))
+        val cooling = hours(7, 21) { NoteWidgetWeather.Hour(it, temperature = if (it < 20) 22.0 else 9.0) }
+        assertEquals(listOf(OutfitIcon.TShirt, OutfitIcon.Coat) to emptyList<OutfitIcon>(), icons(cooling))
+    }
+
+    @Test
+    fun `a reply's outfit icons are kept with the widget, and a name not known is dropped`() {
+        val times = (0..23).joinToString(",") { "\"2026-12-14T%02d:00\"".format(it) }
+        fun all(value: String) = (0..23).joinToString(",") { value }
+        val reply = JSONObject(
+            """{"current":{"time":"2026-12-14T10:15","temperature_2m":7.0,"weather_code":61,"is_day":1},
+                "hourly":{"time":[$times],"temperature_2m":[${all("7.0")}],
+                  "apparent_temperature":[${all("4.0")}],"precipitation_probability":[${all("80")}]}}"""
+        )
+        val now = NoteWidgetWeather.parse(reply, fahrenheit = false, locale = Locale.US)!!
+        assertEquals(listOf(OutfitIcon.WinterCoat), now.worn)
+        assertEquals(listOf(OutfitIcon.Umbrella), now.taken)
+        assertEquals(now, NoteWidgetWeather.fromJson(NoteWidgetWeather.toJson(now)))
+
+        val kept = NoteWidgetWeather.toJson(now).put("taken", org.json.JSONArray(listOf("Umbrella", "Scarf")))
+        assertEquals(listOf(OutfitIcon.Umbrella), NoteWidgetWeather.fromJson(kept)!!.taken)
+        // Weather kept before the icons were: the line, no icons.
+        val old = JSONObject("""{"temperature":7.0,"code":61,"day":true,"wear":"Coat"}""")
+        assertEquals(emptyList<OutfitIcon>(), NoteWidgetWeather.fromJson(old)!!.worn)
     }
 
     @Test

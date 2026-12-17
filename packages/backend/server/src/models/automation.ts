@@ -106,6 +106,55 @@ export class AutomationModel extends BaseModel {
     });
   }
 
+  /** Enabled automations in a workspace that watch notes: text or task triggers. */
+  async listWithNoteTriggers(workspaceId: string) {
+    return await this.db.automation.findMany({
+      where: {
+        workspaceId,
+        enabled: true,
+        OR: [
+          { triggers: { array_contains: [{ type: 'text' }] } },
+          { triggers: { array_contains: [{ type: 'task' }] } },
+        ],
+      },
+    });
+  }
+
+  /** Whether this task has already started a run of the automation. */
+  async hasTaskRun(automationId: string, docId: string, blockId: string) {
+    const run = await this.db.automationRun.findFirst({
+      where: {
+        automationId,
+        AND: [
+          { trigger: { path: ['type'], equals: 'task' } },
+          { trigger: { path: ['docId'], equals: docId } },
+          { trigger: { path: ['blockId'], equals: blockId } },
+        ],
+      },
+      select: { id: true },
+    });
+    return !!run;
+  }
+
+  /**
+   * Whether this text in this note has already started a run of the
+   * automation (its text trigger keeps the note and the match on the run).
+   */
+  async hasTextRun(automationId: string, docId: string, match: string) {
+    const run = await this.db.automationRun.findFirst({
+      where: {
+        automationId,
+        AND: [
+          { trigger: { path: ['type'], equals: 'text' } },
+          { trigger: { path: ['docId'], equals: docId } },
+          { trigger: { path: ['match'], equals: match } },
+        ],
+      },
+      select: { id: true },
+    });
+    return !!run;
+  }
+
   /** Enabled automations in a workspace with any hook trigger. */
   async listWithHooks(workspaceId: string) {
     return await this.db.automation.findMany({

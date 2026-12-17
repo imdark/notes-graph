@@ -14,7 +14,7 @@ import {
   runTool,
 } from '../automation';
 import { Narrator } from '../narrate';
-import { runJob, turnLimit } from '../run-job';
+import { RunFailed, runJob, turnLimit, WRAP_UP_TURNS } from '../run-job';
 import {
   ask,
   JobCancelled,
@@ -312,12 +312,128 @@ describe('narrating', () => {
 
 describe('turn limit', () => {
   test("raises the agent's step limit to a floor, and caps nothing without one", () => {
-    expect(turnLimit(job({ maxSteps: 8 }))).toBe(40);
-    expect(turnLimit(job({ maxSteps: 60 }))).toBe(60);
+    expect(turnLimit(job({ maxSteps: 8 }))).toBe(150);
+    expect(turnLimit(job({ maxSteps: 300 }))).toBe(300);
     expect(
       turnLimit(job({ maxSteps: 8, profile: profile({ workdir: 'repo' }) }))
     ).toBe(200);
     expect(turnLimit(job({ maxSteps: undefined }))).toBeUndefined();
+  });
+
+  /** A stand-in for query that plays one script per call, ending as the SDK does after an error result when told to. */
+  function scriptedQuery(
+    calls: { messages: SDKMessage[]; throws?: string }[],
+    seen: { options: Options[]; prompts: string[] }
+  ) {
+    let n = 0;
+    return ((params: { prompt: any; options?: Options }) => {
+      const call = calls[n++];
+      seen.options.push(params.options!);
+      return (async function* () {
+        seen.prompts.push(await promptText(params.prompt));
+        for (const message of call.messages) yield message;
+        if (call.throws) throw new Error(call.throws);
+      })();
+    }) as any;
+  }
+
+  const started = { ...init, session_id: 'sess-1' } as unknown as SDKMessage;
+  const atLimit = (turns: number, cost: number) =>
+    ({
+      type: 'result',
+      subtype: 'error_max_turns',
+      is_error: true,
+      num_turns: turns,
+      total_cost_usd: cost,
+      errors: [],
+      session_id: 'sess-1',
+    }) as unknown as SDKMessage;
+  // What the SDK throws once the CLI exits after an error result.
+  const sdkThrows = (limit: number) =>
+    `Claude Code returned an error result: Reached maximum number of turns (${limit})`;
+
+  test('a run that reaches its turn limit is asked for an answer from what it found', async () => {
+    const seen = { options: [] as Options[], prompts: [] as string[] };
+    const lines: string[] = [];
+    const outcome = await runJob(job({ maxSteps: 8 }), {
+      api: api(),
+      workspaceId: 'ws-1',
+      settings: settings(),
+      query: scriptedQuery(
+        [
+          {
+            messages: [started, said('Comparing shops'), atLimit(151, 2.5)],
+            throws: sdkThrows(150),
+          },
+          {
+            messages: [
+              said('Writing it up'),
+              {
+                ...success('Three listings found; two shops unchecked.'),
+                num_turns: 2,
+                // A resumed session's cost is its running total.
+                total_cost_usd: 2.7,
+              } as unknown as SDKMessage,
+            ],
+          },
+        ],
+        seen
+      ),
+      say: line => lines.push(line),
+      signal: new AbortController().signal,
+    });
+
+    expect(outcome).toEqual({
+      result:
+        'Three listings found; two shops unchecked.\n\n' +
+        'Cut short: the run reached its 150-turn limit, so this answer ' +
+        'covers what it found by then.',
+      steps: 153,
+      costUsd: 2.7,
+    });
+    expect(seen.options[0].maxTurns).toBe(150);
+    expect(seen.options[1]).toMatchObject({
+      resume: 'sess-1',
+      maxTurns: WRAP_UP_TURNS,
+    });
+    expect(seen.prompts[1]).toMatch(/used this run's 150 turns/);
+    expect(lines).toContain(
+      '! Reached the 150-turn limit: asking for a final answer from what it found'
+    );
+    expect(lines.some(l => l.startsWith('✓ finished in 153 turns'))).toBe(true);
+  });
+
+  test('a run with no answer after its turn limit fails with what it spent', async () => {
+    const lines: string[] = [];
+    const err = await runJob(job({ maxSteps: 8 }), {
+      api: api(),
+      workspaceId: 'ws-1',
+      settings: settings(),
+      query: scriptedQuery(
+        [
+          { messages: [started, atLimit(151, 2.5)], throws: sdkThrows(150) },
+          {
+            messages: [atLimit(WRAP_UP_TURNS + 1, 2.9)],
+            throws: sdkThrows(WRAP_UP_TURNS),
+          },
+        ],
+        { options: [], prompts: [] }
+      ),
+      say: line => lines.push(line),
+      signal: new AbortController().signal,
+    }).catch(e => e);
+
+    // Not the SDK's bare error: the run's own words, and what it spent.
+    expect(err).toBeInstanceOf(RunFailed);
+    expect(err.message).toMatch(
+      /^stopped at the 150-turn limit without a final answer/
+    );
+    expect(err.usage).toEqual({ costUsd: 2.9 });
+    expect(
+      lines.some(l =>
+        l.startsWith(`✗ failed after ${151 + WRAP_UP_TURNS + 1} turns`)
+      )
+    ).toBe(true);
   });
 });
 

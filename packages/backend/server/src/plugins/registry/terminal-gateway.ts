@@ -263,6 +263,26 @@ export class TerminalGateway implements OnGatewayDisconnect {
     return { data: { ok: true } };
   }
 
+  /** Call a session something else; everyone listing sessions is told. */
+  @SubscribeMessage('terminal:rename')
+  async rename(
+    @CurrentUser() user: CurrentUser,
+    @MessageBody() body: SessionRef & { name?: string | null }
+  ) {
+    await this.assertAllowed(user, body?.workspaceId);
+    const session = this.session(body);
+    if (typeof body.name === 'string' && body.name.length > MAX_INPUT) {
+      throw new BadRequest('name is too long');
+    }
+    const renamed = this.sessions.rename(
+      session.workspaceId,
+      session.id,
+      body.name
+    );
+    this.announce(session.workspaceId);
+    return { data: { session: renamed } };
+  }
+
   /** End the harness (and, once it has exited, forget the session). */
   @SubscribeMessage('terminal:close')
   async close(
@@ -490,7 +510,10 @@ export class TerminalGateway implements OnGatewayDisconnect {
     }
     this.server
       .to(body.viewer)
-      .emit('ai:signal', { sessionId: String(body.sessionId), data: body.data });
+      .emit('ai:signal', {
+        sessionId: String(body.sessionId),
+        data: body.data,
+      });
     return { data: { ok: true } };
   }
 

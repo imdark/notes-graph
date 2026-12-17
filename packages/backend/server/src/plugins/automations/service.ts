@@ -50,6 +50,15 @@ export interface RunTrigger {
   by?: string;
   /** For 'agent' (an agent called run_automation): its run, when known. */
   jobId?: string;
+  /**
+   * For 'text': the note, the block and what matched. Also the record that
+   * this match has had its run (AutomationModel.hasTextRun). For 'task': the
+   * note and the task's block, the record that the task has had its run
+   * (hasTaskRun).
+   */
+  docId?: string;
+  blockId?: string;
+  match?: string;
   /** For a call: the run that made it. */
   callerAutomationId?: string;
   callerRunId?: string;

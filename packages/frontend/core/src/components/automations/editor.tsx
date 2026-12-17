@@ -17,6 +17,8 @@ import {
 import { useCallback, useMemo, useState } from 'react';
 
 import {
+  DEFAULT_SETTLE_SECONDS,
+  DEFAULT_TASK_SETTLE_SECONDS,
   EVENT_LABELS,
   newTrigger,
   TRIGGER_TYPE_LABELS,
@@ -214,10 +216,99 @@ const TriggerFields = ({
           )}
         </>
       );
+    case 'text':
+      return (
+        <>
+          <Input
+            value={trigger.pattern}
+            onChange={pattern => onChange({ ...trigger, pattern })}
+            placeholder="Expression, e.g. https?://youtu\.be/\S+"
+            style={{ width: 280, fontFamily: 'monospace' }}
+          />
+          <Input
+            value={trigger.docId ?? ''}
+            onChange={docId =>
+              onChange({ ...trigger, docId: docId || undefined })
+            }
+            placeholder="Note id (any note if blank)"
+            style={{ width: 200 }}
+          />
+          <Input
+            type="number"
+            value={
+              trigger.settleSeconds === undefined
+                ? ''
+                : String(trigger.settleSeconds)
+            }
+            onChange={seconds =>
+              onChange({
+                ...trigger,
+                settleSeconds: seconds === '' ? undefined : Number(seconds),
+              })
+            }
+            placeholder={String(DEFAULT_SETTLE_SECONDS)}
+            style={{ width: 80 }}
+          />
+          <span className={styles.hint}>seconds it must stay</span>
+        </>
+      );
+    case 'task':
+      return (
+        <>
+          <Input
+            value={trigger.docId}
+            onChange={docId => onChange({ ...trigger, docId })}
+            placeholder="Note id (required)"
+            style={{ width: 220 }}
+          />
+          <Input
+            type="number"
+            value={
+              trigger.settleSeconds === undefined
+                ? ''
+                : String(trigger.settleSeconds)
+            }
+            onChange={seconds =>
+              onChange({
+                ...trigger,
+                settleSeconds: seconds === '' ? undefined : Number(seconds),
+              })
+            }
+            placeholder={String(DEFAULT_TASK_SETTLE_SECONDS)}
+            style={{ width: 80 }}
+          />
+          <span className={styles.hint}>seconds unchanged</span>
+        </>
+      );
     default:
       return null;
   }
 };
+
+/** What a task trigger's code gets, shown under the code box. */
+const TaskHelp = ({ triggers }: { triggers: AutomationTrigger[] }) =>
+  triggers.some(t => t.type === 'task') ? (
+    <div className={styles.hint}>
+      <b>A task added to a note:</b> a block with a checkbox, or a to-do status,
+      that was not in the note before. The run starts once its words have gone
+      unchanged for the wait and it is still to do, once per task.{' '}
+      <code>input</code> has <code>docId</code>, <code>blockId</code> and{' '}
+      <code>text</code> (the task&apos;s words).
+    </div>
+  ) : null;
+
+/** What a text trigger's code gets, shown under the code box. */
+const TextHelp = ({ triggers }: { triggers: AutomationTrigger[] }) =>
+  triggers.some(t => t.type === 'text') ? (
+    <div className={styles.hint}>
+      <b>Text added to a note:</b> a regular expression, matched against each
+      block&apos;s text and the links in it. The run starts once the match has
+      stayed in the note for the wait, once per match and note.{' '}
+      <code>input</code> has <code>docId</code>, <code>blockId</code>,{' '}
+      <code>text</code> (the block&apos;s), <code>match</code> and{' '}
+      <code>groups</code>.
+    </div>
+  ) : null;
 
 /** What a hook's code gets and may return, shown under the code box. */
 const HookHelp = ({ triggers }: { triggers: AutomationTrigger[] }) => {
@@ -549,6 +640,8 @@ export const AutomationEditor = ({
           data-testid="automation-code"
         />
         <HookHelp triggers={triggers} />
+        <TextHelp triggers={triggers} />
+        <TaskHelp triggers={triggers} />
       </label>
 
       <div className={styles.field}>

@@ -19,6 +19,7 @@
 #   scripts/verify-app.sh run fail [step]       # end it, keep the failed step (default: the
 #                                               #   last) and one either side
 #   scripts/verify-app.sh reset                 # fresh browser data (a new local workspace)
+#   scripts/verify-app.sh e2e <spec> [args]     # run tests/notesgraph-local specs on this server
 #   scripts/verify-app.sh cleanup               # stop the server and Chrome this checkout started
 #   scripts/verify-app.sh env                   # print ports, paths and the API target
 #
@@ -271,7 +272,9 @@ stop_chrome() {
 server_pids() {
   local pid
   for pid in $(pgrep -f -- "-p ${APP}" 2>/dev/null || true); do
-    [ "$(proc_cwd "$pid")" = "$ROOT" ] && echo "$pid"
+    # An if, not `&&`: another checkout's server listed last must not make
+    # this function fail, which under set -e and pipefail ends cleanup early.
+    if [ "$(proc_cwd "$pid")" = "$ROOT" ]; then echo "$pid"; fi
   done
 }
 
@@ -326,6 +329,15 @@ case "${1:-}" in
     rm -rf "$PROFILE"
     dbg inspect /
     echo "fresh browser data; the app makes a new local workspace on first open"
+    ;;
+  e2e)
+    load_state || fail "nothing launched in this checkout (run: $0 launch)"
+    [ "$APP" = @notesgraph/web ] || fail "e2e runs the web suite; launch web, not $APP"
+    check_server
+    shift
+    [ $# -gt 0 ] || fail "e2e needs a spec, e.g. tests/notesgraph-local/e2e/journal-weather.spec.ts"
+    PLAYWRIGHT_CORE_URL="http://localhost:$PORT" "$ROOT/node_modules/.bin/playwright" test \
+      -c "$ROOT/tests/notesgraph-local/playwright.config.ts" "$@"
     ;;
   cleanup) cleanup ;;
   env)

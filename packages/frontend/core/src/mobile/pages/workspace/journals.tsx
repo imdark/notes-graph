@@ -2,6 +2,7 @@ import {
   getDateFromUrl,
   JournalPlaceholder,
 } from '@notesgraph/core/desktop/pages/workspace/journals';
+import { useOpenDayJournal } from '@notesgraph/core/desktop/pages/workspace/journals/use-open-day-journal';
 import { JournalService } from '@notesgraph/core/modules/journal';
 import {
   ViewService,
@@ -11,7 +12,7 @@ import { i18nTime } from '@notesgraph/i18n';
 import { useLiveData, useService } from '@notesgraph/infra';
 import { cssVarV2 } from '@toeverything/theme/v2';
 import dayjs from 'dayjs';
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 
 import { AppTabs, PageHeader } from '../../components';
 import { JournalDatePicker } from './detail/journal-date-picker';
@@ -23,7 +24,6 @@ export const JournalsPageWithConfirmation = () => {
   const view = useService(ViewService).view;
   const location = useLiveData(view.location$);
   const dateString = getDateFromUrl(location);
-  const [ready, setReady] = useState(false);
   const allJournalDates = useLiveData(journalService.allJournalDates$);
 
   const handleDateChange = useCallback(
@@ -33,21 +33,20 @@ export const JournalsPageWithConfirmation = () => {
     [workbench]
   );
 
-  useLayoutEffect(() => {
-    // only handle current route
-    if (!location.pathname.startsWith('/journals')) return;
-
-    // check if the journal is created
-    const docs = journalService.journalsByDate$(dateString).value;
-    if (docs.length === 0) {
-      setReady(true);
-      return;
-    }
-
-    // if created, redirect to the journal
-    const journal = docs[0];
-    workbench.openDoc(journal.id, { replaceHistory: true, at: 'active' });
-  }, [dateString, journalService, location.pathname, view, workbench]);
+  const journals$ = useMemo(
+    () => journalService.journalsByDate$(dateString),
+    [journalService, dateString]
+  );
+  const openDoc = useCallback(
+    (docId: string) =>
+      workbench.openDoc(docId, { replaceHistory: true, at: 'active' }),
+    [workbench]
+  );
+  const ready = useOpenDayJournal(
+    journals$,
+    location.pathname.startsWith('/journals'),
+    openDoc
+  );
 
   if (!ready) return null;
 

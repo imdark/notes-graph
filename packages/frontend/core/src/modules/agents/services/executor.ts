@@ -925,6 +925,14 @@ export class AgentExecutorService extends Service implements AgentExecutor {
   }
 
   /**
+   * Whether a run of this agent is handed to the server's runner (see
+   * placeRun). It is then a job there, and the server claims its tasks.
+   */
+  async runsOnServerRunner(agent: Agent): Promise<boolean> {
+    return (await this.placeRun(agent)) !== agent;
+  }
+
+  /**
    * `brief`, when given, is what the agent reads in place of the target's
    * text: a run asked for from outside a note (the Deployments screen) about
    * tasks in several notes, whose target only says where its record sits.

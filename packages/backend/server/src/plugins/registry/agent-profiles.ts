@@ -517,6 +517,31 @@ const CODE_AUTOMATION: Automation = {
 const CHECKOUT = '{cache}/checkout';
 
 /**
+ * wf's config on the runner: the CLOUD project, with the checkout as its
+ * repo. The checkout is named after the runner's repo (`notesgraph_project:
+ * notes-graph`), because wf sends a `#repo:notes-graph` task only to a repo
+ * named that way or kept in a folder of that name, and this folder is
+ * "checkout". The name is added to configs written without it, too.
+ */
+export const wfProjectStep: AutomationStep = {
+  name: 'wf project',
+  run:
+    'mkdir -p "$HOME/.wf" && ' +
+    '(test -f "$HOME/.wf/config.yaml" || printf \'%s\\n\' ' +
+    "'backend: markdown' 'git_enabled: true' 'github_enabled: true' 'projects:' " +
+    "'  cloud:' '    name: CLOUD' '    task_backend: markdown' " +
+    "'    git_enabled: true' '    github_enabled: true' '    repositories:' " +
+    `'      ${CHECKOUT}:' '        base_branch: {base_branch}' ` +
+    '> "$HOME/.wf/config.yaml") && ' +
+    '(grep -q \'^        notesgraph_project:\' "$HOME/.wf/config.yaml" || ' +
+    `(awk -v name="$(basename {repo} .git)" -v key='      ${CHECKOUT}:' ` +
+    '\'{ print } $0 == key { print "        notesgraph_project: " name }\' ' +
+    '"$HOME/.wf/config.yaml" > "$HOME/.wf/config.yaml.tmp" && ' +
+    'mv "$HOME/.wf/config.yaml.tmp" "$HOME/.wf/config.yaml")) && ' +
+    '(test -f "$HOME/.wf/state.yaml" || echo \'current_project: cloud\' > "$HOME/.wf/state.yaml")',
+};
+
+/**
  * A Workflow job is a wf task, as on a Mac (`wf agent prepare-task`, which is
  * jobs.py start_job_task): a ticket in the runner's own wf project, CLOUD,
  * on the markdown backend, so its tickets and branches (cloud-1-…) never
@@ -538,18 +563,7 @@ const WORKFLOW_AUTOMATION: Automation = {
       ),
       timeout: 1800,
     },
-    {
-      name: 'wf project',
-      run:
-        'mkdir -p "$HOME/.wf" && ' +
-        '(test -f "$HOME/.wf/config.yaml" || printf \'%s\\n\' ' +
-        "'backend: markdown' 'git_enabled: true' 'github_enabled: true' 'projects:' " +
-        "'  cloud:' '    name: CLOUD' '    task_backend: markdown' " +
-        "'    git_enabled: true' '    github_enabled: true' '    repositories:' " +
-        `'      ${CHECKOUT}:' '        base_branch: {base_branch}' ` +
-        '> "$HOME/.wf/config.yaml") && ' +
-        '(test -f "$HOME/.wf/state.yaml" || echo \'current_project: cloud\' > "$HOME/.wf/state.yaml")',
-    },
+    wfProjectStep,
     {
       name: 'task',
       // It adds the task's worktree to the shared checkout.

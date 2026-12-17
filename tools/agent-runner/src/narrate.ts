@@ -104,6 +104,12 @@ export class Narrator {
   apiKeySource: string | null = null;
   /** Models that wrote output in the run, subagents' included, from the result. */
   modelsUsed: string[] = [];
+  /** Claude Code's session, to resume it for a wrap-up (see wrapUp). */
+  sessionId: string | null = null;
+  /** Whether the last result was the turn limit. */
+  hitTurnLimit = false;
+  /** Turns taken before the run was resumed to wrap up. */
+  private turnsBefore = 0;
   private started = false;
   /** NotesGraph searches awaiting their result, by tool_use id. */
   private readonly searches = new Map<string, string>();
@@ -132,6 +138,8 @@ export class Narrator {
       message?: { content?: Part[] | string };
     };
     const sub = !!event.parent_tool_use_id;
+    if (!sub && 'session_id' in event && typeof event.session_id === 'string')
+      this.sessionId = event.session_id;
     if (
       event.type === 'system' &&
       'subtype' in event &&
@@ -207,7 +215,12 @@ export class Narrator {
         }
       }
     } else if (event.type === 'result' && !sub) {
-      this.steps = event.num_turns || this.steps;
+      // A resumed session counts its turns afresh, but its cost and tokens
+      // are running totals.
+      this.steps = event.num_turns
+        ? this.turnsBefore + event.num_turns
+        : this.steps;
+      this.hitTurnLimit = event.subtype === 'error_max_turns';
       this.cost =
         typeof event.total_cost_usd === 'number'
           ? event.total_cost_usd
@@ -253,6 +266,12 @@ export class Narrator {
         this.error = null;
       }
     }
+  }
+
+  /** The run goes on in its session for a final answer; its turns so far count. */
+  wrapUp(): void {
+    this.turnsBefore = this.steps;
+    this.hitTurnLimit = false;
   }
 
   /** Say how the run ended, once, from its last result. */
