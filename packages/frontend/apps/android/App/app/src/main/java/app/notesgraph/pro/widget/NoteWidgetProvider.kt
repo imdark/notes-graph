@@ -340,35 +340,7 @@ internal object NoteWidgetViews {
         // behind the title, the temperature large on it.
         // Yesterday's weather is not today's, if the copy is from yesterday.
         val weather = content?.takeIf { config.journal && it.date == today }?.weather
-        if (weather != null) {
-            val sky = NoteWidgetWeather.sky(NoteWidgetWeather.kind(weather.code), weather.day)
-            // With what to wear the band is a line taller, and so is its sky.
-            val wear = weather.wear
-            val skyView = if (wear == null) R.id.note_widget_sky else R.id.note_widget_sky_tall
-            views.setImageViewBitmap(skyView, NoteWidgetSky.draw(sky, weather.day, tall = wear != null))
-            views.setViewVisibility(skyView, View.VISIBLE)
-            views.setTextViewText(R.id.note_widget_weather_wear, wear ?: "")
-            views.setViewVisibility(
-                R.id.note_widget_weather_wear, if (wear == null) View.GONE else View.VISIBLE
-            )
-            views.setTextViewText(
-                R.id.note_widget_weather_temperature, NoteWidgetWeather.degrees(weather.temperature)
-            )
-            views.setTextViewText(R.id.note_widget_weather_condition, NoteWidgetWeather.condition(weather))
-            val range = NoteWidgetWeather.range(weather)
-            views.setTextViewText(R.id.note_widget_weather_range, range ?: "")
-            views.setViewVisibility(
-                R.id.note_widget_weather_range, if (range == null) View.GONE else View.VISIBLE
-            )
-            views.setContentDescription(
-                R.id.note_widget_weather,
-                listOfNotNull(
-                    NoteWidgetWeather.line(weather),
-                    wear?.let { context.getString(R.string.note_widget_wear, it) },
-                ).joinToString(". "),
-            )
-            views.setViewVisibility(R.id.note_widget_weather, View.VISIBLE)
-        }
+        if (weather != null) showWeather(context, views, weather)
 
         val style = config.style
         val colors = colors(context, style.theme)
@@ -439,6 +411,43 @@ internal object NoteWidgetViews {
             views.setInt(R.id.note_widget_refresh, "setColorFilter", Color.WHITE)
         }
         update(context, widgetId, views)
+    }
+
+    /** The weather band: its sky, the temperature on it, and what to wear. */
+    fun showWeather(context: Context, views: RemoteViews, weather: NoteWidgetWeather.Now) {
+        val sky = NoteWidgetWeather.sky(NoteWidgetWeather.kind(weather.code), weather.day)
+        // With what to wear the band is a line taller, and so is its sky.
+        val wear = weather.wear
+        val skyView = if (wear == null) R.id.note_widget_sky else R.id.note_widget_sky_tall
+        views.setImageViewBitmap(skyView, NoteWidgetSky.draw(sky, weather.day, tall = wear != null))
+        views.setViewVisibility(skyView, View.VISIBLE)
+        views.setTextViewText(R.id.note_widget_weather_wear, wear ?: "")
+        views.setViewVisibility(
+            R.id.note_widget_weather_wear_row, if (wear == null) View.GONE else View.VISIBLE
+        )
+        // The clothes as icons before the line, as on the page.
+        val icons = wear?.let { NoteWidgetOutfit.draw(context, weather.worn, weather.taken) }
+        if (icons != null) views.setImageViewBitmap(R.id.note_widget_weather_wear_icons, icons)
+        views.setViewVisibility(
+            R.id.note_widget_weather_wear_icons, if (icons == null) View.GONE else View.VISIBLE
+        )
+        views.setTextViewText(
+            R.id.note_widget_weather_temperature, NoteWidgetWeather.degrees(weather.temperature)
+        )
+        views.setTextViewText(R.id.note_widget_weather_condition, NoteWidgetWeather.condition(weather))
+        val range = NoteWidgetWeather.range(weather)
+        views.setTextViewText(R.id.note_widget_weather_range, range ?: "")
+        views.setViewVisibility(
+            R.id.note_widget_weather_range, if (range == null) View.GONE else View.VISIBLE
+        )
+        views.setContentDescription(
+            R.id.note_widget_weather,
+            listOfNotNull(
+                NoteWidgetWeather.line(weather),
+                wear?.let { context.getString(R.string.note_widget_wear, it) },
+            ).joinToString(". "),
+        )
+        views.setViewVisibility(R.id.note_widget_weather, View.VISIBLE)
     }
 
     private class Colors(val background: Int, val text: Int, val secondary: Int)
