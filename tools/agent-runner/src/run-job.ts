@@ -158,15 +158,64 @@ export const jobPrompt = (job: Job) => {
  * Claude agents, so most jobs carry its default (8): far too few for Claude
  * Code, where each round of tool calls is a turn. The limit is kept as a
  * floor-raised cap, a guard against a run that loops, not a budget: a code
- * task gets at least 200 turns, anything else (research) at least 40.
+ * task gets at least 200 turns, anything else (research) at least 150.
+ * Research at 40 stopped mid-work: in the 30 days to 2026-12-16, cloud
+ * research runs that finished took up to 78 turns, and four that didn't
+ * were cut off at 40 while still reading sources.
  */
 export const turnLimit = (job: Job): number | undefined => {
   const steps = job.maxSteps;
   if (typeof steps !== 'number' || !Number.isFinite(steps) || steps <= 0)
     return undefined;
-  const floor = job.profile?.workdir === 'repo' ? 200 : 40;
+  const floor = job.profile?.workdir === 'repo' ? 200 : 150;
   return Math.max(Math.floor(steps), floor);
 };
+
+/** Turns a run has, after reaching its limit, to write up what it found. */
+export const WRAP_UP_TURNS = 10;
+
+const wrapUpPrompt = (limit: number) =>
+  `You have used this run's ${limit} turns, so stop gathering. In the next ` +
+  'few turns, finish with what you have: save the write-up the task asked ' +
+  'for, if any, then give your final answer. Say plainly what you did not ' +
+  'get to.';
+
+/**
+ * Run one conversation with Claude Code to its end, every message to the
+ * narrator. After an error result (the turn limit, the cost cap) the CLI exits
+ * failing and the SDK throws "Claude Code returned an error result: …". The
+ * narrator already has that result, in the person's words and with what the
+ * run spent, so that throw is not the run's error.
+ */
+async function converse(
+  deps: RunDeps,
+  prompt: string,
+  options: Options,
+  narrator: Narrator
+): Promise<void> {
+  // Open until the run is over, background work included: see SessionInput.
+  const input = new SessionInput(prompt);
+  const stopInput = () => input.end();
+  deps.signal.addEventListener('abort', stopInput);
+  try {
+    for await (const message of deps.query({
+      prompt: input.stream(),
+      options,
+    })) {
+      narrator.feed(message);
+      input.feed(message);
+    }
+  } catch (err) {
+    const afterErrorResult =
+      err instanceof Error &&
+      err.message.startsWith('Claude Code returned an error result') &&
+      narrator.error !== null;
+    if (deps.signal.aborted || !afterErrorResult) throw err;
+  } finally {
+    input.end();
+    deps.signal.removeEventListener('abort', stopInput);
+  }
+}
 
 async function omniseek(settings: RunnerSettings, fetchImpl: typeof fetch) {
   const url = settings.omniseekUrl?.replace(/\/$/, '');
@@ -482,23 +531,32 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
 
     const recorder = new ChangeRecorder(cwd);
     const narrator = new Narrator(say, maxTurns, recorder);
-    // Open until the run is over, background work included: see SessionInput.
-    const input = new SessionInput(
-      moved?.prompt ?? handed.prompt ?? jobPrompt(job)
+    await converse(
+      deps,
+      moved?.prompt ?? handed.prompt ?? jobPrompt(job),
+      options,
+      narrator
     );
-    const stopInput = () => input.end();
-    deps.signal.addEventListener('abort', stopInput);
-    try {
-      for await (const message of deps.query({
-        prompt: input.stream(),
-        options,
-      })) {
-        narrator.feed(message);
-        input.feed(message);
-      }
-    } finally {
-      input.end();
-      deps.signal.removeEventListener('abort', stopInput);
+    // Stopped by the limit, a run has found things: rather than lose them,
+    // it goes on in the same session for an answer from what it has.
+    let cutShort = false;
+    if (
+      maxTurns &&
+      narrator.hitTurnLimit &&
+      narrator.sessionId &&
+      !deps.signal.aborted
+    ) {
+      say(
+        `! Reached the ${maxTurns}-turn limit: asking for a final answer from what it found`
+      );
+      narrator.wrapUp();
+      await converse(
+        deps,
+        wrapUpPrompt(maxTurns),
+        { ...options, resume: narrator.sessionId, maxTurns: WRAP_UP_TURNS },
+        narrator
+      );
+      cutShort = narrator.result !== null;
     }
     narrator.finish();
     const drift = modelDrift(route, narrator.model, narrator.modelsUsed);
@@ -516,10 +574,14 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       if (work) await pushWork(cwd, work, git, say);
       const unverified = gate.unverified;
       if (unverified) say(`! Not verified: ${unverified}`);
+      const result = cutShort
+        ? `${narrator.result}\n\nCut short: the run reached its ${maxTurns}-turn ` +
+          'limit, so this answer covers what it found by then.'
+        : narrator.result;
       return {
         result: unverified
-          ? `${narrator.result}\n\nNot verified: ${unverified}.`
-          : narrator.result,
+          ? `${result}\n\nNot verified: ${unverified}.`
+          : result,
         steps: narrator.steps,
         ...usageOf(narrator),
         ...(changes ? { changes } : {}),
