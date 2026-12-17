@@ -7,6 +7,12 @@ A fresh workspace shows today's date with "No Journal" and a "Create Daily
 Journal" button, above a week strip (checked 2026-12-11). Click the button to
 get today's journal note, then edit it as in [editor.md](editor.md).
 
+Once the day has a journal, `open @/journals` opens it, after a reload too
+(PERSONAL-522, checked 2026-12-15). To type in it, focus the first
+`notesgraph-paragraph [contenteditable=true]` and call `type` straight after;
+check the text is on screen before you reload, as focus sometimes drops
+between calls.
+
 Journal items synced from a calendar and agent-filed tasks come from the
 server; they need a cloud workspace.
 
