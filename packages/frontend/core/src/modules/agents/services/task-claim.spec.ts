@@ -2,6 +2,7 @@ import type { Store } from '@blocksuite/notesgraph/store';
 import { describe, expect, test } from 'vitest';
 
 import {
+  extraChipDeletes,
   isOpenTask,
   isPlainBlock,
   markTasksQueued,
@@ -342,5 +343,48 @@ describe('markTasksStarted', () => {
     expect(status('queued')).toBe('[-]');
     expect(status('done')).toBe('[X]');
     expect(status('box')).toBeUndefined();
+  });
+});
+
+describe('extraChipDeletes', () => {
+  const chip = (orgStatus: string, insert = ' ') => ({
+    insert,
+    attributes: { orgStatus },
+  });
+
+  test('a second chip goes, with the blank it came with', () => {
+    // Two writers each gave the to-do a chip and a blank.
+    expect(
+      extraChipDeletes([
+        chip('[-]'),
+        { insert: ' ' },
+        chip('QUEUED'),
+        { insert: ' write it' },
+      ])
+    ).toEqual([
+      [3, 1],
+      [2, 1],
+    ]);
+    // Side by side with one status, they read as one chip two blanks long.
+    expect(
+      extraChipDeletes([chip('QUEUED', '  '), { insert: '  write it' }])
+    ).toEqual([
+      [3, 1],
+      [1, 1],
+    ]);
+  });
+
+  test('one chip is left as it is', () => {
+    expect(extraChipDeletes([chip('QUEUED'), { insert: ' write it' }])).toEqual(
+      []
+    );
+    expect(extraChipDeletes([{ insert: 'TODO write it' }])).toEqual([]);
+    expect(extraChipDeletes([])).toEqual([]);
+  });
+
+  test('a blank that took on the chip mark is not a second chip', () => {
+    expect(
+      extraChipDeletes([chip('QUEUED', '  '), { insert: 'write it' }])
+    ).toEqual([]);
   });
 });

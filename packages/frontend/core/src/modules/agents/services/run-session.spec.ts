@@ -17,6 +17,9 @@ const remote = {
   harness: 'remote',
 } as Agent;
 const cloud = { id: 'a3', name: 'Cloud worker', harness: 'cloud' } as Agent;
+/** Research on a server with no model of its own: its runner takes the run. */
+const handedOn = { id: 'a5', name: 'Research', harness: 'research' } as Agent;
+const research = { id: 'a6', name: 'Research', harness: 'research' } as Agent;
 const fanOut = {
   id: 'a4',
   name: 'Fan-out',
@@ -43,6 +46,7 @@ const fakeExecutor = () => {
   }[] = [];
   const executor = {
     harnessFor: (a: Agent) => a.harness ?? 'on-device',
+    runsOnServerRunner: async (a: Agent) => a.id === handedOn.id,
     async *run(
       a: Agent,
       target: AgentTarget,
@@ -537,6 +541,27 @@ describe('AgentRunSessionService', () => {
 
     // Its job claims and hands them back, whatever becomes of this tab.
     expect(calls).toEqual([]);
+  });
+
+  test("research handed to the server's runner leaves its tasks to the server", async () => {
+    const { runs, calls, sessions } = fakeExecutor();
+
+    void sessions.start(handedOn, block('b1'));
+    await tick();
+    runs[0].finish();
+    await tick();
+
+    // The runner's job claims them; a claim here too left two status chips.
+    expect(calls).toEqual([]);
+  });
+
+  test('research that runs here claims its task', async () => {
+    const { calls, sessions } = fakeExecutor();
+
+    void sessions.start(research, block('b1'));
+    await tick();
+
+    expect(calls).toEqual([{ op: 'claim', target: block('b1') }]);
   });
 
   test('asking again for a pending run does not claim twice', async () => {
