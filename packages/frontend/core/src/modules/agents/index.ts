@@ -216,6 +216,7 @@ export {
   planProgress,
   type PlanRun,
   planRunActive,
+  planRunsOnBlock,
   type PlanRunStatus,
   PlansService,
   type PlanStep,

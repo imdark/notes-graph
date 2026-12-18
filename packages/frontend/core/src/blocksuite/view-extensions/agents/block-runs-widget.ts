@@ -15,12 +15,18 @@ import {
   formatTrendValue,
   type Monitor,
   MonitorsService,
+  planProgress,
+  type PlanRun,
+  planRunActive,
+  planRunsOnBlock,
+  PlansService,
   runsForModel,
   sparklinePath,
   type Trend,
 } from '../../../modules/agents';
 import { WorkspaceDialogService } from '../../../modules/dialogs';
 import { FeatureFlagService } from '../../../modules/feature-flag';
+import { WorkbenchService } from '../../../modules/workbench';
 import { AgentsFrameworkIdentifier } from './framework';
 import { lineTextRects } from './line-text-rects';
 
@@ -96,6 +102,15 @@ export class BlockAgentRunsWidget extends WidgetComponent {
     .ng-monitor-dot[data-state='paused'] {
       background: var(--notesgraph-text-disable-color, #a9a9ad);
     }
+    .ng-plan-run-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--notesgraph-primary-color, #1e96eb);
+    }
+    .ng-plan-run-dot[data-status='waiting'] {
+      background: var(--notesgraph-warning-color, #ff8c38);
+    }
     .ng-monitor-trend path {
       fill: none;
       stroke: currentColor;
@@ -121,6 +136,44 @@ export class BlockAgentRunsWidget extends WidgetComponent {
   /** Each monitor's numeric readings over time, once fetched. */
   @state()
   private accessor trends = new Map<string, Trend | null>();
+
+  /** Plan runs started on this block. */
+  @state()
+  private accessor planRuns: PlanRun[] = [];
+
+  /** Stops the plans' refresh, held while a plan run here is going. */
+  private _stopPlansWatch: (() => void) | null = null;
+
+  private _watchPlans(on: boolean, plans: PlansService) {
+    if (on && !this._stopPlansWatch) this._stopPlansWatch = plans.watch();
+    if (!on && this._stopPlansWatch) {
+      this._stopPlansWatch();
+      this._stopPlansWatch = null;
+    }
+  }
+
+  private _followPlans(framework: FrameworkProvider) {
+    if (!framework.get(FeatureFlagService).flags.enable_plans.value) return;
+    let plans: PlansService;
+    try {
+      plans = framework.get(PlansService);
+    } catch {
+      return;
+    }
+    const docId = this.std.store.id;
+    const sub = plans.runs$.subscribe(all => {
+      const mine = planRunsOnBlock(all, docId, this.model.id);
+      // Most blocks have none: don't re-render them on every refresh.
+      if (mine.length || this.planRuns.length) this.planRuns = mine;
+      // Poll the server only while a run here can still change.
+      this._watchPlans(mine.some(planRunActive), plans);
+    });
+    this._disposables.add(() => {
+      sub.unsubscribe();
+      this._watchPlans(false, plans);
+    });
+    plans.ensureLoaded();
+  }
 
   override firstUpdated() {
     const framework = this.std.getOptional(AgentsFrameworkIdentifier);
@@ -159,6 +212,7 @@ export class BlockAgentRunsWidget extends WidgetComponent {
     });
     this._disposables.add(() => monitorsSub.unsubscribe());
     this._disposables.add(monitorsService.watch());
+    this._followPlans(framework);
 
     // Where the text ends moves with edits and with the editor's width.
     const yText = this.model.text?.yText;
@@ -335,6 +389,38 @@ export class BlockAgentRunsWidget extends WidgetComponent {
       >`;
   }
 
+  private readonly _openPlans = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    this._framework?.get(WorkbenchService).workbench.open('/agents');
+  };
+
+  /** A plan run started here: going or waiting at a gate, and how far along. */
+  private renderPlanRun(run: PlanRun) {
+    const { done, total, now } = planProgress(run);
+    const state =
+      run.status === 'waiting'
+        ? 'waiting for you at a gate'
+        : run.status === 'running'
+          ? `running${now ? ` ${now}` : ''}`
+          : run.status;
+    const title = `${run.name}: ${state}, ${done} of ${total} steps done. Open Agents`;
+    return html`<span
+      class="ng-agent-runs-chip"
+      title=${title}
+      aria-label=${title}
+      data-testid="block-plan-run"
+      data-status=${run.status}
+      @click=${this._openPlans}
+      @pointerdown=${this._holdFocus}
+      @mousedown=${(e: Event) => e.stopPropagation()}
+      >${planRunActive(run)
+        ? html`<span class="ng-plan-run-dot" data-status=${run.status}></span>`
+        : nothing}🏭
+      ${done}/${total}</span
+    >`;
+  }
+
   private get blockRuns(): AgentRun[] {
     return runsForModel(this.docRuns, this.std.store, this.model);
   }
@@ -353,7 +439,9 @@ export class BlockAgentRunsWidget extends WidgetComponent {
   override render() {
     const runs = this.blockRuns;
     const monitors = this.monitors;
-    this._hasChips = runs.length > 0 || monitors.length > 0;
+    const planRuns = this.planRuns;
+    this._hasChips =
+      runs.length > 0 || monitors.length > 0 || planRuns.length > 0;
     if (!this._hasChips) return nothing;
     const running = runs.some(run => run.status === 'running');
     // One run needs no words: the robot in a round bullet, named on hover.
@@ -364,7 +452,9 @@ export class BlockAgentRunsWidget extends WidgetComponent {
     // One widget for both chips, so they sit side by side at the line's end
     // rather than two floating widgets landing on top of each other.
     return html`<span class="ng-agent-runs-chips"
-      >${monitors.map(monitor => this.renderMonitor(monitor))}${runs.length
+      >${monitors.map(monitor => this.renderMonitor(monitor))}${planRuns.map(
+        run => this.renderPlanRun(run)
+      )}${runs.length
         ? html`<span
             class="ng-agent-runs-chip"
             title=${title}

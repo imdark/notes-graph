@@ -142,7 +142,7 @@ export function planCostText(estimate: PlanCostEstimate): string {
   const lines: string[] = [];
   if (estimate.onePassUsd === null) {
     lines.push(
-      `None of its roles has a past run with a cost, so there is no estimate yet.`
+      `No cost estimate yet: the estimate comes from what ${listed(estimate.unknownRoles)} cost on earlier runs, and none of them has run with a cost recorded. Once this plan has run, the next start shows one.`
     );
   } else {
     const counted =
@@ -236,6 +236,13 @@ export function planProgress(run: PlanRun): {
   };
 }
 
+/** The runs started on one line of a note, newest first as listed. */
+export const planRunsOnBlock = (
+  runs: PlanRun[],
+  docId: string,
+  blockId: string
+) => runs.filter(run => run.docId === docId && run.blockId === blockId);
+
 /**
  * Where a plan started from the app runs unless its roles say otherwise:
  * the cloud runner when it is up, else the first device agents may run on
@@ -276,6 +283,16 @@ export class PlansService extends Service {
 
   private timer: ReturnType<typeof setInterval> | null = null;
   private watchers = 0;
+  private firstLoad: Promise<unknown> | null = null;
+
+  /**
+   * Read the runs once, if nothing has yet: every line of an open note asks,
+   * and one request answers them all.
+   */
+  ensureLoaded(): void {
+    if (this.loaded$.value || this.firstLoad) return;
+    this.firstLoad = this.revalidate().catch(() => {});
+  }
 
   /** Keep the runs fresh while something shows them; returns the stop. */
   watch(): () => void {
