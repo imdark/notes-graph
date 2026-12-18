@@ -10,6 +10,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -81,6 +82,12 @@ vi.mock('../detail-page/tabs/agent-question', () => ({
 }));
 vi.mock('../detail-page/tabs/agent-run-row', () => ({
   relativeTime: () => '5m ago',
+}));
+// The Markdown renderer needs the editor; this marks what goes through it.
+vi.mock('./plan-document', () => ({
+  PlanDocument: ({ text }: { text: string }) => (
+    <div data-testid="plan-document">{text}</div>
+  ),
 }));
 
 vi.mock('@notesgraph/infra', async importOriginal => {
@@ -192,9 +199,12 @@ describe('plans on the Agents page', () => {
     expect(card.textContent).toContain('Invoice reminders');
     expect(card.textContent).not.toContain('with details');
     expect(card.textContent).toContain('Build it?');
-    expect(screen.getByTestId('plan-gate-document').textContent).toContain(
-      'the spec text'
-    );
+    // Shown as Markdown, not as raw text.
+    expect(
+      within(screen.getByTestId('plan-gate-document')).getByTestId(
+        'plan-document'
+      ).textContent
+    ).toBe('the spec text');
     expect(
       screen.getAllByTestId('plan-gate-option').map(b => b.textContent)
     ).toEqual(['Approve', 'Change the spec', 'Stop']);
