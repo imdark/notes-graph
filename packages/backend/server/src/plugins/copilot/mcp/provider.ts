@@ -20,6 +20,7 @@ import {
   SearchQueryType,
 } from '../../indexer/types';
 import { RegistryJobService } from '../../registry/jobs';
+import { LibraryService } from '../../registry/library/service';
 import { runKind } from '../../registry/run-progress';
 import { CopilotContextService } from '../context/service';
 import {
@@ -313,6 +314,176 @@ export class WorkspaceMcpProvider {
     const job = await this.models.registryJob.get(workspaceId, runId);
     if (!job) return [];
     return runStampLinks(workspaceId, job, path => url.link(path));
+  }
+
+  /**
+   * The skill library's tools: import skills and agents from a GitHub link,
+   * and save the analysis of one (what an analyzing run calls). Both change
+   * the workspace's settings, so they take the right to.
+   */
+  private libraryTools(userId: string, workspaceId: string) {
+    const canChange = () =>
+      this.ac
+        .user(userId)
+        .workspace(workspaceId)
+        .can('Workspace.Settings.Update');
+    const importSkills = defineTool({
+      name: 'import_skills',
+      title: 'Import Skills',
+      description:
+        "Import Claude Code skills (folders with a SKILL.md) and agents (markdown files under an agents/ folder) from a GitHub repository into this workspace's skill library, where agents can be given them. Pass the repository link, or a /tree/ link into a folder of it. With preview: true it only lists what the link offers ({items: [{kind, name, description, path}]}) and imports nothing; then pass the paths to import some of them, or no paths to import all. Each imported item is analyzed in the background for what it needs to run. Answers the imported items with their refs (library:<id>), which is how an agent is given a skill.",
+      parser: z.object({
+        url: z.string().min(1).max(500),
+        preview: z.boolean().optional(),
+        paths: z.array(z.string().max(500)).max(100).optional(),
+      }),
+      inputSchema: {
+        type: 'object',
+        properties: {
+          url: {
+            type: 'string',
+            description:
+              'A GitHub link: https://github.com/owner/repo, owner/repo, or a /tree/<ref>/<folder> link.',
+          },
+          preview: {
+            type: 'boolean',
+            description: 'true to list what the link offers without importing.',
+          },
+          paths: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'The paths (from a preview) of the items to import; leave out to import all.',
+          },
+        },
+        required: ['url'],
+        additionalProperties: false,
+      },
+      execute: async ({ url, preview, paths }) => {
+        const library = this.library();
+        if (!library) {
+          return toolError(
+            'The skill library is not available on this server.'
+          );
+        }
+        if (!(await canChange())) {
+          return toolError(
+            "Can't change this workspace's skill library (it takes the right to change its settings)."
+          );
+        }
+        try {
+          if (preview) {
+            return toolText(
+              JSON.stringify(await library.preview(workspaceId, url))
+            );
+          }
+          const items = await library.import(workspaceId, userId, {
+            url,
+            paths,
+          });
+          return toolText(
+            JSON.stringify({
+              imported: items.map(item => ({
+                ref: item.ref,
+                kind: item.kind,
+                name: item.name,
+                description: item.description,
+                analysis: item.analysisState,
+              })),
+            })
+          );
+        } catch (err) {
+          return toolError((err as Error).message);
+        }
+      },
+    });
+    const saveAnalysis = defineTool({
+      name: 'save_library_analysis',
+      title: 'Save Library Analysis',
+      description:
+        "Save what a skill library item needs to run, as the run analyzing it was asked to: {summary, dependencies: [{command, install, update?}], platforms (the operating systems it needs, [] for any), platformReason, placement ('any' | 'cloud' | 'device'), placementReason, needs: {network, browser, gpu}, secrets, permissions, notes}. Replaces the item's earlier analysis.",
+      parser: z.object({
+        itemId: z.string().min(1),
+        analysis: z.record(z.unknown()),
+      }),
+      inputSchema: {
+        type: 'object',
+        properties: {
+          itemId: { type: 'string' },
+          analysis: {
+            type: 'object',
+            properties: {
+              summary: { type: 'string' },
+              dependencies: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    command: { type: 'string' },
+                    install: { type: 'string' },
+                    update: { type: 'string' },
+                  },
+                  required: ['command'],
+                },
+              },
+              platforms: {
+                type: 'array',
+                items: { type: 'string', enum: ['macos', 'linux', 'windows'] },
+              },
+              platformReason: { type: 'string' },
+              placement: { type: 'string', enum: ['any', 'cloud', 'device'] },
+              placementReason: { type: 'string' },
+              needs: {
+                type: 'object',
+                properties: {
+                  network: { type: 'boolean' },
+                  browser: { type: 'boolean' },
+                  gpu: { type: 'boolean' },
+                },
+              },
+              secrets: { type: 'array', items: { type: 'string' } },
+              permissions: { type: 'array', items: { type: 'string' } },
+              notes: { type: 'string' },
+            },
+          },
+        },
+        required: ['itemId', 'analysis'],
+        additionalProperties: false,
+      },
+      execute: async ({ itemId, analysis }) => {
+        const library = this.library();
+        if (!library) {
+          return toolError(
+            'The skill library is not available on this server.'
+          );
+        }
+        if (!(await canChange())) {
+          return toolError("Can't change this workspace's skill library.");
+        }
+        try {
+          const item = await library.saveAnalysis(
+            workspaceId,
+            itemId,
+            analysis
+          );
+          return toolText(
+            JSON.stringify({ saved: true, analysis: item.analysis })
+          );
+        } catch (err) {
+          return toolError((err as Error).message);
+        }
+      },
+    });
+    return [importSkills, saveAnalysis];
+  }
+
+  /** Found as the job service is, for the skill library tools. */
+  private library(): LibraryService | null {
+    try {
+      return this.moduleRef?.get(LibraryService, { strict: false }) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   private registryJobs(): RegistryJobService | null {
@@ -3657,6 +3828,7 @@ export class WorkspaceMcpProvider {
         catchUpTool
       );
       tools.push(...(await this.automationTools(userId, workspaceId, run)));
+      tools.push(...this.libraryTools(userId, workspaceId));
       tools.push(
         defineTool({
           name: 'set_automation_description',

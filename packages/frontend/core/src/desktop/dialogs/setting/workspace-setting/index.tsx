@@ -2,6 +2,7 @@ import {
   AiEmbeddingIcon,
   CollaborationIcon,
   FolderIcon,
+  ImportIcon,
   IntegrationsIcon,
   PaymentIcon,
   PropertyIcon,
@@ -12,6 +13,7 @@ import {
 import { useWorkspaceInfo } from '@notesgraph/core/components/hooks/use-workspace-info';
 import { ServerService } from '@notesgraph/core/modules/cloud';
 import type { SettingTab } from '@notesgraph/core/modules/dialogs/constant';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { WorkspaceService } from '@notesgraph/core/modules/workspace';
 import { EmbeddingSettings } from '@notesgraph/core/modules/workspace-indexer-embedding';
 import { ServerDeploymentType } from '@notesgraph/graphql';
@@ -27,6 +29,7 @@ import { IntegrationSetting } from './integration';
 import { MembersPanel } from './members';
 import { WorkspaceSettingDetail } from './preference';
 import { WorkspaceSettingProperties } from './properties';
+import { WorkspaceSettingSkillLibrary } from './skill-library';
 import { WorkspaceSettingStorage } from './storage';
 
 export const WorkspaceSetting = ({
@@ -62,6 +65,8 @@ export const WorkspaceSetting = ({
       return <EmbeddingSettings />;
     case 'workspace:agents':
       return <WorkspaceSettingAgents onCloseSetting={onCloseSetting} />;
+    case 'workspace:skills':
+      return <WorkspaceSettingSkillLibrary />;
     case 'workspace:folder-sync':
       return <WorkspaceSettingFolderSync />;
     default:
@@ -81,6 +86,9 @@ export const useWorkspaceSettingList = (): SettingSidebarItem[] => {
   );
 
   const t = useI18n();
+  const showSkillLibrary = useLiveData(
+    useService(FeatureFlagService).flags.enable_skill_library.$
+  );
 
   const showBilling =
     !isSelfhosted && information?.isTeam && information?.isOwner;
@@ -116,6 +124,12 @@ export const useWorkspaceSettingList = (): SettingSidebarItem[] => {
         icon: <ToolIcon />,
         testId: 'workspace-setting:agents',
       },
+      showSkillLibrary && {
+        key: 'workspace:skills' as SettingTab,
+        title: 'Skill library',
+        icon: <ImportIcon />,
+        testId: 'workspace-setting:skills',
+      },
       {
         key: 'workspace:folder-sync',
         title: 'Folder sync',
@@ -144,7 +158,7 @@ export const useWorkspaceSettingList = (): SettingSidebarItem[] => {
         testId: 'workspace-setting:billing',
       },
     ].filter((item): item is SettingSidebarItem => !!item);
-  }, [showBilling, t]);
+  }, [showBilling, showSkillLibrary, t]);
 
   return items;
 };

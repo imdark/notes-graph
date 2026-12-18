@@ -34,7 +34,12 @@ export interface AgentProfile {
   /** Absent from a server that predates automations. */
   automation?: Automation;
   /** Claude Code skills to load, each a SKILL.md at a URL. */
-  skills?: Array<{ name: string; url: string }>;
+  skills?: Array<{
+    name: string;
+    url: string;
+    /** A library skill's other files, written beside its SKILL.md. */
+    files?: Array<{ path: string; url: string }>;
+  }>;
   /** Set when the server's Headroom plugin asks for compressed context. */
   headroom?: { compressContext?: boolean };
   /** The model and effort the server picked (plugins/registry/model-router.ts). */

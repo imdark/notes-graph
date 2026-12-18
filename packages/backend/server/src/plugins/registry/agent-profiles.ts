@@ -87,6 +87,13 @@ export interface AgentProfile {
 export interface AgentSkill {
   name: string;
   url: string;
+  /**
+   * The skill folder's other files (scripts, references), each fetched from
+   * its url and written beside the SKILL.md at its path. Only a library
+   * skill has them (library/service.ts); a runner that predates them loads
+   * the SKILL.md alone.
+   */
+  files?: Array<{ path: string; url: string }>;
 }
 
 // The point is that the agent asks rather than guesses, and that each answer
@@ -879,6 +886,30 @@ const PROFILES: Record<string, AgentProfile> = {
     automation: { setup: [], tools: [], teardown: [] },
     skills: [],
   },
+  // Works out what a skill library item needs to run, from its files
+  // (library/analysis.ts): no repo, no setup, no skills of its own.
+  'analyze-library': {
+    ...CLAUDE_CODE,
+    workdir: 'job',
+    automation: { setup: [], tools: [], teardown: [] },
+    skills: [],
+  },
+  // Installs a library item's dependencies on a device ahead of its first
+  // run (library/service.ts prepare): it may look commands up without
+  // asking; each install asks, showing the exact command.
+  'prepare-device': {
+    ...CLAUDE_CODE,
+    allowedTools: [
+      ...CLAUDE_CODE_ALLOWED_TOOLS,
+      'Bash(command -v:*)',
+      'Bash(which:*)',
+      'Bash(uname:*)',
+      'Bash(brew list:*)',
+    ],
+    workdir: 'job',
+    automation: { setup: [], tools: [], teardown: [] },
+    skills: [],
+  },
   // Claude Code started as a wf task (ticket, branch, skills): the same agent.
   workflow: { ...CLAUDE_CODE, automation: WORKFLOW_AUTOMATION },
   research: {
@@ -1024,9 +1055,64 @@ const ALWAYS_ASK_COMMANDS: RegExp[] = [
   /\bcurl\b[^\n]*(-X\s*(DELETE|POST|PUT|PATCH)\b|--data\b|-d\s)/,
 ];
 
+// One command for each of ALWAYS_ASK_COMMANDS: a prefix rule that any of
+// them starts with ("Bash(git:*)" and git push --force) would let it through.
+const RISKY_COMMAND_EXAMPLES = [
+  'wf release',
+  'wf ship',
+  'gh pr merge 1',
+  'gh release create v1',
+  'gh repo delete x',
+  'npm publish',
+  'yarn publish',
+  'pnpm publish',
+  'docker push x',
+  'kubectl apply -f x',
+  'kubectl delete x',
+  'kubectl rollout restart x',
+  'terraform apply',
+  'terraform destroy',
+  'fly deploy',
+  'rm -rf x',
+  'git push --force',
+  'git reset --hard',
+  'git clean -fd',
+  'git branch -D x',
+  'curl -X DELETE x',
+  'curl --data x x',
+];
+
 // Tools whose every call deletes or spends, whatever their input.
 const ALWAYS_ASK_TOOL =
   /(delete|remove|destroy|purchase|checkout|payment|transfer|deploy)/i;
+
+/**
+ * Whether a Claude Code permission rule ("Bash(ffmpeg:*)", "mcp__x__y")
+ * would let through what always asks: a whole shell, a command that
+ * deploys, spends or deletes, or such a tool. A rule like that is never
+ * granted up front (library/analysis.ts approvable).
+ */
+export function permissionAlwaysAsks(rule: string): boolean {
+  const bash = /^Bash(?:\((.*)\))?$/.exec(rule.trim());
+  if (bash) {
+    const raw = (bash[1] ?? '').trim();
+    // "x:*" and "x*" allow x followed by anything.
+    const prefix = /(:\*|\*)$/.test(raw);
+    const command = raw.replace(/:\*$/, '').replace(/\*+/g, ' ').trim();
+    if (!command) return true;
+    if (ALWAYS_ASK_COMMANDS.some(pattern => pattern.test(command))) {
+      return true;
+    }
+    return (
+      prefix &&
+      RISKY_COMMAND_EXAMPLES.some(
+        example => example === command || example.startsWith(`${command} `)
+      )
+    );
+  }
+  const tool = /^(mcp__[^(]+)/.exec(rule.trim())?.[1];
+  return !!tool && ALWAYS_ASK_TOOL.test(tool.split('__').pop() ?? '');
+}
 
 /**
  * Whether a permission (its "Allow <tool>?" text and the tool input as JSON)
