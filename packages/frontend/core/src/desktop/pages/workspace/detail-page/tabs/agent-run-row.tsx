@@ -4,8 +4,10 @@ import {
   type AgentRun,
   formatRunCost,
   isAskRun,
+  isLinkedRun,
 } from '@notesgraph/core/modules/agents';
 import { DocDisplayMetaService } from '@notesgraph/core/modules/doc-display-meta';
+import { WorkbenchService } from '@notesgraph/core/modules/workbench';
 import { useLiveData, useService } from '@notesgraph/infra';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
@@ -134,25 +136,38 @@ export const RunRow = ({
   onShowTarget,
   onRetry,
   onDelete,
+  onNavigate,
 }: {
   run: AgentRun;
   status?: RunDisplayStatus;
   now: number;
   onOpen: (runId: string) => void;
+  /** After an automation's row opened its page: close a popup. */
+  onNavigate?: () => void;
   onOpenDoc?: (docId: string) => void;
   onShowTarget?: (run: AgentRun) => void;
   onRetry?: (run: AgentRun) => void;
   onDelete?: (run: AgentRun) => void;
 }) => {
   const ended = status !== 'running' && status !== 'waiting';
-  // A chat about a run is gone on with from its Ask tab, not run again.
-  const retry = isAskRun(run) ? undefined : onRetry;
+  const workbench = useService(WorkbenchService).workbench;
+  // A chat about a run is gone on with from its Ask tab, not run again; an
+  // automation is started again from the line's menu.
+  const retry = isAskRun(run) || isLinkedRun(run) ? undefined : onRetry;
+  // An automation's run has no agent log here: its runs are on Automations.
+  const linkedPage = isLinkedRun(run)
+    ? { path: '/automations', title: 'Open it on Automations' }
+    : null;
   return (
     <div className={styles.runItem} data-testid="agent-run-row">
       <button
         className={styles.runRowButton}
-        onClick={() => onOpen(run.id)}
-        title="View log"
+        onClick={() => {
+          if (!linkedPage) return onOpen(run.id);
+          workbench.open(linkedPage.path);
+          onNavigate?.();
+        }}
+        title={linkedPage?.title ?? 'View log'}
       >
         <RunRowContent
           run={run}

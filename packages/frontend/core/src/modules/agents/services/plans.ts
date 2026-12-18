@@ -236,13 +236,6 @@ export function planProgress(run: PlanRun): {
   };
 }
 
-/** The runs started on one line of a note, newest first as listed. */
-export const planRunsOnBlock = (
-  runs: PlanRun[],
-  docId: string,
-  blockId: string
-) => runs.filter(run => run.docId === docId && run.blockId === blockId);
-
 /**
  * Where a plan started from the app runs unless its roles say otherwise:
  * the cloud runner when it is up, else the first device agents may run on
@@ -283,16 +276,6 @@ export class PlansService extends Service {
 
   private timer: ReturnType<typeof setInterval> | null = null;
   private watchers = 0;
-  private firstLoad: Promise<unknown> | null = null;
-
-  /**
-   * Read the runs once, if nothing has yet: every line of an open note asks,
-   * and one request answers them all.
-   */
-  ensureLoaded(): void {
-    if (this.loaded$.value || this.firstLoad) return;
-    this.firstLoad = this.revalidate().catch(() => {});
-  }
 
   /** Keep the runs fresh while something shows them; returns the stop. */
   watch(): () => void {

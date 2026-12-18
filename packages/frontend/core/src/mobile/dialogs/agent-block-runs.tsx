@@ -163,7 +163,13 @@ export const AgentBlockRunsDialog = ({
         ) : (
           <div className={styles.runList}>
             {runs.map(run => (
-              <RunRow key={run.id} run={run} now={now} onOpen={setLogRunId} />
+              <RunRow
+                key={run.id}
+                run={run}
+                now={now}
+                onOpen={setLogRunId}
+                onNavigate={close}
+              />
             ))}
           </div>
         )}

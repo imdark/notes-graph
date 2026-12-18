@@ -23,10 +23,12 @@ import type {
 
 const PlansToken = vi.hoisted(() => class PlansService {});
 const RunnerToken = vi.hoisted(() => class RemoteAgentRunnerService {});
+const RunsToken = vi.hoisted(() => class AgentRunsStore {});
 const state = vi.hoisted(() => ({
   plans: null as any,
   runner: null as any,
   flag: null as any,
+  runs: null as any,
 }));
 
 vi.mock('@notesgraph/component', () => ({
@@ -64,6 +66,7 @@ vi.mock('@notesgraph/core/modules/agents', async () => {
     waitingGates: plans.waitingGates,
     PlansService: PlansToken,
     RemoteAgentRunnerService: RunnerToken,
+    AgentRunsStore: RunsToken,
     openQuestions: (job: { questions: unknown[] }) => job.questions,
   };
 });
@@ -101,9 +104,11 @@ vi.mock('@notesgraph/infra', async importOriginal => {
         ? state.plans
         : token === RunnerToken
           ? state.runner
-          : token.name === 'FeatureFlagService'
-            ? state.flag
-            : { workspace: { id: 'ws' } },
+          : token === RunsToken
+            ? state.runs
+            : token.name === 'FeatureFlagService'
+              ? state.flag
+              : { workspace: { id: 'ws' } },
   };
 });
 
@@ -186,6 +191,8 @@ beforeEach(() => {
     stop: vi.fn(async () => run({ status: 'stopped' })),
   };
   state.runner = { get: vi.fn(async () => ({ questions: [] })) };
+  const agentRuns$ = new LiveData<{ remoteJobId?: string }[]>([]);
+  state.runs = { agentRuns$, watchRuns: () => agentRuns$ };
 });
 afterEach(cleanup);
 
@@ -259,6 +266,22 @@ describe('plans on the Agents page', () => {
     expect(state.runner.get).toHaveBeenCalledWith('ws', 'job7');
     expect(card.textContent).toContain('Software factory: build');
     expect(card.textContent).toContain('job7: Which table?');
+  });
+
+  test('a step taken on as a run here asks under its own row, not twice', async () => {
+    state.runs.agentRuns$.setValue([{ remoteJobId: 'job7' }]);
+    state.plans.runs$.setValue([
+      run({
+        status: 'running',
+        steps: [
+          step('build', { status: 'running', jobId: 'job7' }),
+          step('check', { status: 'running', jobId: 'job8' }),
+        ],
+      }),
+    ]);
+    render(<NeedsYou />);
+    await waitFor(() => expect(state.runner.get).toHaveBeenCalled());
+    expect(state.runner.get.mock.calls).toEqual([['ws', 'job8']]);
   });
 
   test('with the flag off nothing is read or shown', () => {

@@ -17,6 +17,7 @@ import { IconType, notify } from '@notesgraph/component';
 import {
   type Agent,
   AGENT_DOWN_TITLE,
+  AgentExecutorService,
   AgentRunSessionService,
   AgentsService,
   type AgentTarget,
@@ -25,6 +26,7 @@ import {
   automationRunsByHand,
   AutomationsService,
   FleetService,
+  LinkedRunsService,
   modelTextWithLinks,
   onDownDevice,
   planCostText,
@@ -81,23 +83,35 @@ export function blockTarget(
   return { kind: 'block', docId: std.store.id, blockId: model.id };
 }
 
+/**
+ * The side panel is where a run shows its progress; the phone has none, and
+ * there the line's runs chip and the task's QUEUED chip say it was taken.
+ */
+function showRunsPanel(framework: FrameworkProvider) {
+  if (BUILD_CONFIG.isMobileEdition) return;
+  const workbench = framework.get(WorkbenchService).workbench;
+  workbench.openSidebar();
+  workbench.activeView$.value.activeSidebarTab('agents');
+}
+
 export function assignBlockToAgent(
   framework: FrameworkProvider,
   target: AgentTarget,
   agent: Agent
 ) {
-  // The side panel is where a run shows its progress; the phone has none,
-  // and there the task's QUEUED chip is the sign it was taken.
-  if (!BUILD_CONFIG.isMobileEdition) {
-    const workbench = framework.get(WorkbenchService).workbench;
-    workbench.openSidebar();
-    workbench.activeView$.value.activeSidebarTab('agents');
-  }
+  showRunsPanel(framework);
   framework
     .get(AgentRunSessionService)
     .start(agent, target)
     .catch(console.error);
 }
+
+/** The first line of a block's text, to name the run started on it. */
+const lineTitle = (text: string) =>
+  text
+    .split('\n')
+    .map(line => line.trim())
+    .find(Boolean);
 
 /** Says which rows of the menu are automations, not agents. */
 const automationMark = html`<span style="opacity:0.6;font-size:12px"
@@ -106,7 +120,8 @@ const automationMark = html`<span style="opacity:0.6;font-size:12px"
 
 /**
  * Run an automation on a line: its input is the note, the block and the
- * block's text and links, as from the Cmd/Ctrl+K palette.
+ * block's text and links, as from the Cmd/Ctrl+K palette. Its run is
+ * recorded and shown as an agent's is.
  */
 export function runAutomationOnBlock(
   framework: FrameworkProvider,
@@ -114,30 +129,16 @@ export function runAutomationOnBlock(
   model: BlockModel,
   automation: Automation
 ) {
+  const text = modelTextWithLinks(model);
+  showRunsPanel(framework);
   framework
-    .get(AutomationsService)
-    .runNow(
-      automation.id,
-      automationHandOffInput(
-        'line',
-        std.store.id,
-        [model.id],
-        modelTextWithLinks(model)
-      )
+    .get(LinkedRunsService)
+    .startAutomation(
+      automation,
+      automationHandOffInput('line', std.store.id, [model.id], text),
+      blockTarget(std, model),
+      lineTitle(text)
     )
-    .then(() => {
-      notify.success({
-        title: `Started ${automation.name}`,
-        actions: [
-          {
-            key: 'open',
-            label: 'Open Automations',
-            onClick: () =>
-              framework.get(WorkbenchService).workbench.open('/automations'),
-          },
-        ],
-      });
-    })
     .catch(err => {
       console.error(err);
       notify.error({
@@ -181,9 +182,11 @@ async function confirmPlanCost(
 }
 
 /**
- * Start a plan on a line: the line's text and links are the task, and the
- * run shows under the line. It runs in the cloud when that runner is up,
- * else on the first machine that is, unless the plan's roles say where.
+ * Start a plan on a line: the line's text and links are the task. Each of
+ * its agents shows on the line as a run of its own, to ask about and carry
+ * on like any; its documents go under the line. It runs in the cloud when
+ * that runner is up, else on the first machine that is, unless the plan's
+ * roles say where.
  */
 export function startPlanOnBlock(
   framework: FrameworkProvider,
@@ -208,33 +211,24 @@ export function startPlanOnBlock(
     });
     return;
   }
-  const plans = framework.get(PlansService);
   confirmPlanCost(framework, std, template)
-    .then(go =>
-      go
-        ? plans.start({
-            goal,
-            deviceKey,
-            template: template.id,
-            docId: std.store.id,
-            blockId: model.id,
-          })
-        : null
-    )
-    .then(run => {
-      if (!run) return;
-      notify.success({
-        title: `Started ${template.name}`,
-        message: 'It stops for you at each gate, under Needs you.',
-        actions: [
-          {
-            key: 'open',
-            label: 'Open Agents',
-            onClick: () =>
-              framework.get(WorkbenchService).workbench.open('/agents'),
-          },
-        ],
+    .then(async go => {
+      if (!go) return;
+      showRunsPanel(framework);
+      // The plan run is kept on the server; its steps are jobs there, each
+      // taken on as an agent's run on this line. Take on the first now
+      // rather than at the next pass a minute from now.
+      await framework.get(PlansService).start({
+        goal,
+        deviceKey,
+        template: template.id,
+        docId: std.store.id,
+        blockId: model.id,
       });
+      await framework
+        .get(AgentExecutorService)
+        .adoptRemoteRuns()
+        .catch(() => {});
     })
     .catch(err => {
       console.error(err);

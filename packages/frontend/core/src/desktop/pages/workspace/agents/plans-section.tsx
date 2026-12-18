@@ -1,5 +1,6 @@
 import { Button, notify } from '@notesgraph/component';
 import {
+  AgentRunsStore,
   openQuestions,
   planProgress,
   type PlanRun,
@@ -55,8 +56,26 @@ export function usePlansNeedingYou(): {
   const plans = useService(PlansService);
   const remoteRunner = useService(RemoteAgentRunnerService);
   const workspaceId = useService(WorkspaceService).workspace.id;
+  const runsStore = useService(AgentRunsStore);
   const runs = useLiveData(plans.runs$);
   const waiting = useLiveData(plans.waiting$);
+  // Steps taken on as runs here ask under their own row; not twice.
+  const agentRuns = useLiveData(
+    useMemo(() => runsStore.watchRuns(), [runsStore])
+  );
+  const takenOn = useMemo(
+    () =>
+      [
+        ...new Set(
+          agentRuns
+            .map(run => run.remoteJobId)
+            .filter((id): id is string => !!id)
+        ),
+      ]
+        .sort((a, b) => a.localeCompare(b))
+        .join(','),
+    [agentRuns]
+  );
 
   useEffect(() => (on ? plans.watch() : undefined), [on, plans]);
 
@@ -69,11 +88,12 @@ export function usePlansNeedingYou(): {
       setQuestions([]);
       return;
     }
+    const asked = new Set(takenOn.split(','));
     const going = runs.flatMap(run =>
       run.status !== 'running'
         ? []
         : run.steps.flatMap(step =>
-            step.status === 'running' && step.jobId
+            step.status === 'running' && step.jobId && !asked.has(step.jobId)
               ? [{ run, step, jobId: step.jobId }]
               : []
           )
@@ -97,7 +117,7 @@ export function usePlansNeedingYou(): {
     return () => {
       stale = true;
     };
-  }, [on, runs, remoteRunner, workspaceId]);
+  }, [on, runs, remoteRunner, workspaceId, takenOn]);
 
   return { on: !!on, gates, questions };
 }

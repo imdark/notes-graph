@@ -156,6 +156,7 @@ export {
   STALE_AFTER_SECONDS,
 } from './services/fleet';
 export { type AgentBlockRef, lastBlockTouched } from './services/focus-block';
+export { LinkedRunsService } from './services/linked-runs';
 export {
   groupLogLines,
   type LogLine,
@@ -216,7 +217,6 @@ export {
   planProgress,
   type PlanRun,
   planRunActive,
-  planRunsOnBlock,
   type PlanRunStatus,
   PlansService,
   type PlanStep,
@@ -348,6 +348,7 @@ export {
   type AgentRunStatus,
   formatRunCost,
   isAskRun,
+  isLinkedRun,
 } from './stores/agent-runs';
 export {
   type Agent,
@@ -392,6 +393,7 @@ import { AgentExecutorService } from './services/executor';
 import { AgentFileToolsService } from './services/file-tools';
 import { FixTaskService } from './services/fix-task';
 import { FleetService } from './services/fleet';
+import { LinkedRunsService } from './services/linked-runs';
 import { MonitorsService } from './services/monitors';
 import { NewSessionService } from './services/new-session';
 import { PlansService } from './services/plans';
@@ -422,6 +424,7 @@ export function configureAgentsModule(framework: Framework) {
     .service(AutomationsService, [WorkspaceServerService, WorkspaceService])
     .service(PlansService, [WorkspaceServerService, WorkspaceService])
     .service(FleetService, [WorkspaceServerService, WorkspaceService])
+    .service(LinkedRunsService, [AgentRunsStore, AutomationsService])
     .service(TerminalService, [WorkspaceServerService, WorkspaceService])
     .service(AgentExecutorService, [
       AgentContextService,
