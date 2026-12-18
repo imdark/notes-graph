@@ -6,11 +6,10 @@ import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { JournalService } from '@notesgraph/core/modules/journal';
 import {
   addCaptureRecording,
-  appendDictation,
-  cleanDictation,
   compressRecording,
   type SpeechToTextError,
   type SpeechToTextSession,
+  spokenCommandsOn,
   VoiceTasksService,
   writeCapture,
 } from '@notesgraph/core/modules/voice-tasks';
@@ -21,7 +20,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as styles from './capture.css';
 import { CaptureHandOff, type HandOffTaker } from './hand-off';
 import { OnDeviceModelOffer } from './on-device-model';
+import { DictationRemovedNotice } from './removed-notice';
 import { useDictationVocabulary } from './use-dictation-vocabulary';
+import { useSpokenText } from './use-spoken-text';
 
 /** How long typing has to pause before the note is rewritten. */
 const SAVE_DELAY_MS = 400;
@@ -81,8 +82,6 @@ export const CaptureView = ({
     useService(FeatureFlagService).flags.enable_capture_hand_off.$
   );
 
-  const [text, setText] = useState('');
-  const [partial, setPartial] = useState('');
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<SpeechToTextError | null>(null);
   const [docId, setDocId] = useState<string | null>(null);
@@ -98,6 +97,17 @@ export const CaptureView = ({
   const captureRef = useRef<Capture>(newCaptureState());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const vocabularyRef = useDictationVocabulary();
+  // Fillers dropped, the workspace's own spellings kept and "scratch that"
+  // applied, in the live text too, so what is shown is what gets saved.
+  const spoken = useSpokenText(vocabularyRef, voice.lang);
+  const {
+    startSession,
+    hearPartial,
+    hearSegment,
+    endPartial,
+    settle,
+    clear: clearText,
+  } = spoken;
 
   const stop = useCallback(() => {
     const session = sessionRef.current;
@@ -173,26 +183,21 @@ export const CaptureView = ({
     const startedAt = new Date();
     setError(null);
     setListening(true);
+    startSession();
     const recording = voice
       .listen(
         {
-          // Fillers dropped and the workspace's own spellings kept, in the
-          // live text too, so what is shown is what gets saved.
           onPartial: value => {
-            if (current())
-              setPartial(cleanDictation(value, vocabularyRef.current));
+            if (current()) hearPartial(value);
           },
           onSegment: segment => {
-            if (!current()) return;
-            setPartial('');
-            const words = cleanDictation(segment, vocabularyRef.current);
-            setText(prev => appendDictation(prev, words));
+            if (current()) hearSegment(segment);
           },
           onEnd: endError => {
             if (!current()) return;
             sessionRef.current = null;
             setListening(false);
-            setPartial('');
+            endPartial();
             if (endError) setError(endError);
           },
         },
@@ -214,11 +219,18 @@ export const CaptureView = ({
     // Counted from the start, so a capture left mid-sentence still waits for
     // the recording before it lets the note go.
     keepRecording(captureRef.current, recording, startedAt);
-  }, [keepRecording, voice, vocabularyRef]);
+  }, [
+    endPartial,
+    hearPartial,
+    hearSegment,
+    keepRecording,
+    startSession,
+    voice,
+  ]);
 
   // Write what is on screen, the sentence still being said included, so
   // nothing is lost if the app is closed mid-sentence.
-  const content = appendDictation(text, partial);
+  const content = spoken.content;
   const contentRef = useRef(content);
   contentRef.current = content;
 
@@ -244,12 +256,15 @@ export const CaptureView = ({
   const finishCapture = useCallback(() => {
     generationRef.current++;
     stop();
+    // A command said last ("…scratch that") counts even though the
+    // recognizer hasn't finished the words.
+    contentRef.current = settle();
     save();
     const capture = captureRef.current;
     captureRef.current = newCaptureState();
     capture.finishedWith = contentRef.current;
     closeIfDone(capture);
-  }, [closeIfDone, save, stop]);
+  }, [closeIfDone, save, settle, stop]);
 
   useEffect(() => {
     if (autoListen && voice.supported) start();
@@ -259,13 +274,12 @@ export const CaptureView = ({
 
   const newCapture = useCallback(() => {
     finishCapture();
-    setText('');
-    setPartial('');
+    clearText();
     setDocId(null);
     setHandingOff(false);
     setHandedTo([]);
     textareaRef.current?.focus();
-  }, [finishCapture]);
+  }, [clearText, finishCapture]);
 
   const openNote = useCallback(() => {
     if (!docId) return;
@@ -326,24 +340,34 @@ export const CaptureView = ({
           {errorMessages[error]}
         </div>
       ) : (
-        <div className={styles.micLabel}>
+        <div className={styles.micLabel} data-testid="capture-hint">
           {listening
             ? 'Listening. Tap to stop.'
             : 'Tap to talk, or type below.'}
+          {spokenCommandsOn(voice.lang)
+            ? ' Say “scratch that” to remove what you just said.'
+            : null}
         </div>
       )}
       <textarea
         ref={textareaRef}
         className={styles.textarea}
-        value={text}
-        onChange={e => setText(e.target.value)}
+        value={spoken.text}
+        onChange={e => spoken.type(e.target.value)}
         placeholder="What's the idea?"
         aria-label="Capture text"
         data-testid="capture-text"
       />
       <div className={styles.partial} aria-live="polite">
-        {partial}
+        {spoken.heard}
       </div>
+      {spoken.removed !== null ? (
+        <DictationRemovedNotice
+          message={`Removed “${spoken.removed}”`}
+          restoreLabel="Restore"
+          onRestore={spoken.restore}
+        />
+      ) : null}
       <div className={styles.footer}>
         <span className={styles.status} data-testid="capture-status">
           {status}
