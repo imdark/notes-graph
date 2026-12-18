@@ -10115,6 +10115,90 @@ export function useNotesGraphI18N(): {
       */
     ["com.notesgraph.integration.calendar.detail.open-in-calendar"](): string;
     /**
+      * `Sidebar layout`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.title"](): string;
+    /**
+      * `Drag sections and items to reorder them. The layout is saved for this workspace and follows you to your other devices.`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.description"](): string;
+    /**
+      * `Top links`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.topLinks"](): string;
+    /**
+      * `Add link`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.addLink"](): string;
+    /**
+      * `Pages…`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.choosePages"](): string;
+    /**
+      * `New section`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.newSection"](): string;
+    /**
+      * `Untitled section`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.untitled"](): string;
+    /**
+      * `Show a built-in section`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.showSection"](): string;
+    /**
+      * `Remove section`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.removeSection"](): string;
+    /**
+      * `Remove from sidebar`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.removeItem"](): string;
+    /**
+      * `Move up`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.moveUp"](): string;
+    /**
+      * `Move down`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.moveDown"](): string;
+    /**
+      * `Reset to default`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.reset"](): string;
+    /**
+      * `Built-in`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.builtIn"](): string;
+    /**
+      * `Nothing here yet. Add pages or links, or drag an item in.`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.empty"](): string;
+    /**
+      * `Section name`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.sectionName"](): string;
+    /**
+      * `Deleted page`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.missingPage"](): string;
+    /**
+      * `Drag to move`
+      */
+    ["com.notesgraph.appearanceSettings.sidebarLayout.drag"](): string;
+    /**
+      * `Move into project`
+      */
+    ["com.notesgraph.projects.move-into-project"](): string;
+    /**
+      * `Move to top level`
+      */
+    ["com.notesgraph.projects.move-to-top-level"](): string;
+    /**
+      * `No other projects`
+      */
+    ["com.notesgraph.projects.move-into-project.empty"](): string;
+    /**
       * `An internal error occurred.`
       */
     ["error.INTERNAL_SERVER_ERROR"](): string;
@@ -10845,78 +10929,6 @@ export function useNotesGraphI18N(): {
       * `You have exceeded the comment attachment size quota.`
       */
     ["error.COMMENT_ATTACHMENT_QUOTA_EXCEEDED"](): string;
-    /**
-      * `Sidebar layout`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.title"](): string;
-    /**
-      * `Drag sections and items to reorder them. The layout is saved for this workspace and follows you to your other devices.`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.description"](): string;
-    /**
-      * `Top links`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.topLinks"](): string;
-    /**
-      * `Add link`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.addLink"](): string;
-    /**
-      * `Pages…`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.choosePages"](): string;
-    /**
-      * `New section`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.newSection"](): string;
-    /**
-      * `Untitled section`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.untitled"](): string;
-    /**
-      * `Show a built-in section`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.showSection"](): string;
-    /**
-      * `Remove section`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.removeSection"](): string;
-    /**
-      * `Remove from sidebar`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.removeItem"](): string;
-    /**
-      * `Move up`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.moveUp"](): string;
-    /**
-      * `Move down`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.moveDown"](): string;
-    /**
-      * `Reset to default`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.reset"](): string;
-    /**
-      * `Built-in`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.builtIn"](): string;
-    /**
-      * `Nothing here yet. Add pages or links, or drag an item in.`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.empty"](): string;
-    /**
-      * `Section name`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.sectionName"](): string;
-    /**
-      * `Deleted page`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.missingPage"](): string;
-    /**
-      * `Drag to move`
-      */
-    ["com.notesgraph.appearanceSettings.sidebarLayout.drag"](): string;
 } { const { t } = useTranslation(); return useMemo(() => createProxy((key) => t.bind(null, key)), [t]); }
 function createComponent(i18nKey: string) {
     return (props) => createElement(Trans, { i18nKey, shouldUnescape: true, ...props });

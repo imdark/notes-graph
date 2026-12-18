@@ -43,6 +43,10 @@ export class ProjectType {
 
   @Field()
   createdAt!: Date;
+
+  /** The project this one is nested under; null for a top-level project. */
+  @Field(() => String, { nullable: true })
+  parentId!: string | null;
 }
 
 @InputType()
@@ -52,6 +56,20 @@ export class CreateProjectInput {
 
   @Field()
   name!: string;
+
+  /** Nest the new project under this one; omit for a top-level project. */
+  @Field(() => String, { nullable: true })
+  parentId?: string | null;
+}
+
+@InputType()
+export class SetProjectParentInput {
+  @Field()
+  projectId!: string;
+
+  /** The new parent; null or omitted makes the project top level. */
+  @Field(() => String, { nullable: true })
+  parentId?: string | null;
 }
 
 @InputType()

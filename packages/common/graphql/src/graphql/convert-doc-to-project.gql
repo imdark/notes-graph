@@ -5,6 +5,7 @@ mutation convertDocToProject($input: ConvertDocToProjectInput!) {
     name
     createdBy
     createdAt
+    parentId
     docIds
   }
 }

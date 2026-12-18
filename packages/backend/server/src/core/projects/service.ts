@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Transactional } from '@nestjs-cls/transactional';
 
 import { Models } from '../../models';
@@ -29,8 +33,63 @@ const PERSONAL_DEFAULT_DOC_ROLE = DocRole.Manager;
 export class ProjectService {
   constructor(private readonly models: Models) {}
 
-  async createProject(workspaceId: string, name: string, createdBy: string) {
-    return await this.models.project.create(workspaceId, name, createdBy);
+  @Transactional()
+  async createProject(
+    workspaceId: string,
+    name: string,
+    createdBy: string,
+    parentId: string | null = null
+  ) {
+    if (parentId) {
+      const parent = await this.getProject(parentId);
+      if (parent.workspaceId !== workspaceId) {
+        throw new BadRequestException(
+          'The parent project belongs to another workspace'
+        );
+      }
+    }
+    return await this.models.project.create(
+      workspaceId,
+      name,
+      createdBy,
+      parentId
+    );
+  }
+
+  /**
+   * Nests a project under `parentId`, or makes it top level when `parentId`
+   * is null. The parent must be in the same workspace and must not be the
+   * project itself or one of its descendants.
+   */
+  @Transactional()
+  async setProjectParent(projectId: string, parentId: string | null) {
+    const project = await this.getProject(projectId);
+    if (parentId) {
+      if (parentId === projectId) {
+        throw new BadRequestException('A project cannot be its own parent');
+      }
+      const parent = await this.getProject(parentId);
+      if (parent.workspaceId !== project.workspaceId) {
+        throw new BadRequestException(
+          'The parent project belongs to another workspace'
+        );
+      }
+      // Walk up from the new parent: reaching the project means the parent
+      // is one of its descendants, and the move would make a cycle.
+      const seen = new Set<string>();
+      let ancestorId: string | null = parent.parentId;
+      while (ancestorId && !seen.has(ancestorId)) {
+        if (ancestorId === projectId) {
+          throw new BadRequestException(
+            'A project cannot be moved into one of its own sub-projects'
+          );
+        }
+        seen.add(ancestorId);
+        ancestorId =
+          (await this.models.project.get(ancestorId))?.parentId ?? null;
+      }
+    }
+    return await this.models.project.setParent(projectId, parentId);
   }
 
   /**

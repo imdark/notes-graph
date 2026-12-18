@@ -1,9 +1,16 @@
-mutation createProject($workspaceId: String!, $name: String!) {
-  createProject(input: { workspaceId: $workspaceId, name: $name }) {
+mutation createProject(
+  $workspaceId: String!
+  $name: String!
+  $parentId: String
+) {
+  createProject(
+    input: { workspaceId: $workspaceId, name: $name, parentId: $parentId }
+  ) {
     id
     workspaceId
     name
     createdBy
     createdAt
+    parentId
   }
 }

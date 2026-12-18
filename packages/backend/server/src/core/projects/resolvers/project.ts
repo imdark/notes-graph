@@ -23,6 +23,7 @@ import {
   ProjectMemberRoleType,
   ProjectMemberType,
   ProjectType,
+  SetProjectParentInput,
 } from '../types';
 
 @InputType()
@@ -43,6 +44,7 @@ function toProjectType(project: {
   name: string;
   createdBy: string;
   createdAt: Date;
+  parentId: string | null;
 }): ProjectType {
   return project;
 }
@@ -116,9 +118,23 @@ export class ProjectResolver {
     const project = await this.projects.createProject(
       input.workspaceId,
       input.name,
-      user.id
+      user.id,
+      input.parentId ?? null
     );
     this.logger.log(`Created project ${project.id} in ${input.workspaceId}`);
+    return toProjectType(project);
+  }
+
+  @Mutation(() => ProjectType)
+  async setProjectParent(
+    @CurrentUser() user: CurrentUser,
+    @Args('input') input: SetProjectParentInput
+  ): Promise<ProjectType> {
+    await this.assertProjectManage(user.id, input.projectId);
+    const project = await this.projects.setProjectParent(
+      input.projectId,
+      input.parentId ?? null
+    );
     return toProjectType(project);
   }
 

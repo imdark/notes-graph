@@ -21,6 +21,13 @@ export const NavigationPanelProjects = () => {
   const collapsed = useLiveData(navigationPanelService.collapsed$(path));
   const [creating, setCreating] = useState(false);
   const projects = useLiveData(projectsService.projects.projects$);
+  // Child projects render inside their parent's node. A project whose parent
+  // is not visible to this user stays at the top level.
+  const topLevelProjects = useMemo(() => {
+    const all = projects ?? [];
+    const visibleIds = new Set(all.map(p => p.id));
+    return all.filter(p => !p.parentId || !visibleIds.has(p.parentId));
+  }, [projects]);
 
   const t = useI18n();
 
@@ -71,7 +78,7 @@ export const NavigationPanelProjects = () => {
       }
     >
       <NavigationPanelTreeRoot placeholder={<RootEmpty />}>
-        {(projects ?? []).map(project => (
+        {topLevelProjects.map(project => (
           <NavigationPanelProjectNode
             key={project.id}
             projectId={project.id}

@@ -951,6 +951,7 @@ export interface CreateDirectorySyncScopeInput {
 
 export interface CreateProjectInput {
   name: Scalars['String']['input'];
+  parentId?: InputMaybe<Scalars['String']['input']>;
   workspaceId: Scalars['String']['input'];
 }
 
@@ -2004,6 +2005,7 @@ export interface Mutation {
   sendVerifyChangeEmail: Scalars['Boolean']['output'];
   sendVerifyEmail: Scalars['Boolean']['output'];
   setBlob: Scalars['String']['output'];
+  setProjectParent: ProjectType;
   setWorkspaceSecret: WorkspaceSecretType;
   settleTranscriptTask: Maybe<TranscriptionResultType>;
   submitTranscriptTask: Maybe<TranscriptionResultType>;
@@ -2489,6 +2491,10 @@ export interface MutationSetBlobArgs {
   workspaceId: Scalars['String']['input'];
 }
 
+export interface MutationSetProjectParentArgs {
+  input: SetProjectParentInput;
+}
+
 export interface MutationSetWorkspaceSecretArgs {
   input: SetWorkspaceSecretInput;
 }
@@ -2821,6 +2827,7 @@ export interface ProjectType {
   id: Scalars['ID']['output'];
   members: Array<ProjectMemberType>;
   name: Scalars['String']['output'];
+  parentId: Maybe<Scalars['String']['output']>;
   workspaceId: Scalars['String']['output'];
 }
 
@@ -3236,6 +3243,11 @@ export enum ServerFeature {
   LocalWorkspace = 'LocalWorkspace',
   OAuth = 'OAuth',
   Payment = 'Payment',
+}
+
+export interface SetProjectParentInput {
+  parentId?: InputMaybe<Scalars['String']['input']>;
+  projectId: Scalars['String']['input'];
 }
 
 /** User role in workspace */
@@ -5131,6 +5143,7 @@ export type ConvertDocToProjectMutation = {
     name: string;
     createdBy: string;
     createdAt: string;
+    parentId: string | null;
     docIds: Array<string>;
   };
 };
@@ -6488,6 +6501,7 @@ export type CreateDirectorySyncScopeMutation = {
 export type CreateProjectMutationVariables = Exact<{
   workspaceId: Scalars['String']['input'];
   name: Scalars['String']['input'];
+  parentId?: InputMaybe<Scalars['String']['input']>;
 }>;
 
 export type CreateProjectMutation = {
@@ -6499,6 +6513,7 @@ export type CreateProjectMutation = {
     name: string;
     createdBy: string;
     createdAt: string;
+    parentId: string | null;
   };
 };
 
@@ -7762,6 +7777,20 @@ export type ServerConfigQuery = {
   };
 };
 
+export type SetProjectParentMutationVariables = Exact<{
+  projectId: Scalars['String']['input'];
+  parentId?: InputMaybe<Scalars['String']['input']>;
+}>;
+
+export type SetProjectParentMutation = {
+  __typename?: 'Mutation';
+  setProjectParent: {
+    __typename?: 'ProjectType';
+    id: string;
+    parentId: string | null;
+  };
+};
+
 export type SetWorkspacePublicByIdMutationVariables = Exact<{
   id: Scalars['ID']['input'];
   public: Scalars['Boolean']['input'];
@@ -8239,6 +8268,7 @@ export type WorkspaceProjectsQuery = {
       name: string;
       createdBy: string;
       createdAt: string;
+      parentId: string | null;
       docIds: Array<string>;
       members: Array<{
         __typename?: 'ProjectMemberType';
@@ -9275,6 +9305,11 @@ export type Mutations =
       name: 'sendVerifyEmailMutation';
       variables: SendVerifyEmailMutationVariables;
       response: SendVerifyEmailMutation;
+    }
+  | {
+      name: 'setProjectParentMutation';
+      variables: SetProjectParentMutationVariables;
+      response: SetProjectParentMutation;
     }
   | {
       name: 'setWorkspacePublicByIdMutation';

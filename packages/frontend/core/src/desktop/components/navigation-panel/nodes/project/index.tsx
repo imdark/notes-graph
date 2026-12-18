@@ -1,5 +1,11 @@
-import { DeleteIcon, FolderIcon, MemberIcon } from '@blocksuite/icons/rc';
-import { MenuItem, MenuSeparator, toast } from '@notesgraph/component';
+import {
+  ArrowUpBigTopIcon,
+  DeleteIcon,
+  FolderIcon,
+  MemberIcon,
+  MoveToIcon,
+} from '@blocksuite/icons/rc';
+import { MenuItem, MenuSeparator, MenuSub, toast } from '@notesgraph/component';
 import { RenameModal } from '@notesgraph/component/rename-modal';
 import { WorkspaceDialogService } from '@notesgraph/core/modules/dialogs';
 import { NavigationPanelService } from '@notesgraph/core/modules/navigation-panel';
@@ -39,6 +45,27 @@ export const NavigationPanelProjectNode = ({
     () => projects?.find(p => p.id === projectId),
     [projects, projectId]
   );
+  const childProjects = useMemo(
+    () => (projects ?? []).filter(p => p.parentId === projectId),
+    [projects, projectId]
+  );
+  // Projects this one may move into: not itself and not one of its
+  // descendants (that would make a cycle; the server rejects it too).
+  const parentCandidates = useMemo(() => {
+    const all = projects ?? [];
+    const excluded = new Set([projectId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const p of all) {
+        if (p.parentId && excluded.has(p.parentId) && !excluded.has(p.id)) {
+          excluded.add(p.id);
+          added = true;
+        }
+      }
+    }
+    return all.filter(p => !excluded.has(p.id) && p.id !== project?.parentId);
+  }, [projects, projectId, project?.parentId]);
 
   const path = useMemo(
     () => [...(parentPath ?? []), `project-${projectId}`],
@@ -68,6 +95,16 @@ export const NavigationPanelProjectNode = ({
     workspaceDialogService.open('project-members', { projectId });
   }, [projectId, workspaceDialogService]);
 
+  const handleSetParent = useCallback(
+    (parentId: string | null) => {
+      projectsService.setProjectParent(projectId, parentId).catch(err => {
+        console.error(err);
+        toast(err instanceof Error ? err.message : String(err));
+      });
+    },
+    [projectId, projectsService]
+  );
+
   const operations = useMemo<NodeOperation[]>(
     () => [
       {
@@ -93,6 +130,52 @@ export const NavigationPanelProjectNode = ({
           ]
         : []),
       {
+        index: 70,
+        view: (
+          <MenuSub
+            triggerOptions={{
+              prefixIcon: <MoveToIcon />,
+              'data-testid': 'project-move-into-project-button',
+            }}
+            items={
+              parentCandidates.length > 0 ? (
+                parentCandidates.map(candidate => (
+                  <MenuItem
+                    key={candidate.id}
+                    prefixIcon={<FolderIcon />}
+                    onClick={() => handleSetParent(candidate.id)}
+                  >
+                    {candidate.name}
+                  </MenuItem>
+                ))
+              ) : (
+                <MenuItem disabled>
+                  {t['com.notesgraph.projects.move-into-project.empty']()}
+                </MenuItem>
+              )
+            }
+          >
+            {t['com.notesgraph.projects.move-into-project']()}
+          </MenuSub>
+        ),
+      },
+      ...(project?.parentId
+        ? [
+            {
+              index: 71,
+              view: (
+                <MenuItem
+                  prefixIcon={<ArrowUpBigTopIcon />}
+                  onClick={() => handleSetParent(null)}
+                  data-testid="project-move-to-top-level-button"
+                >
+                  {t['com.notesgraph.projects.move-to-top-level']()}
+                </MenuItem>
+              ),
+            },
+          ]
+        : []),
+      {
         index: 9999,
         view: <MenuSeparator key="menu-separator" />,
       },
@@ -110,7 +193,15 @@ export const NavigationPanelProjectNode = ({
         ),
       },
     ],
-    [handleDelete, handleManageMembers, supportsMembers, t]
+    [
+      handleDelete,
+      handleManageMembers,
+      handleSetParent,
+      parentCandidates,
+      project?.parentId,
+      supportsMembers,
+      t,
+    ]
   );
 
   if (!project) {
@@ -136,6 +227,17 @@ export const NavigationPanelProjectNode = ({
           currentName={project.name}
         />
       )}
+      {childProjects
+        // Guard against a cycle in bad data: never render an ancestor again.
+        .filter(child => !path.includes(`project-${child.id}`))
+        .map(child => (
+          <NavigationPanelProjectNode
+            key={child.id}
+            projectId={child.id}
+            reorderable={false}
+            parentPath={path}
+          />
+        ))}
       {project.docIds.map(docId => (
         <DocNode
           key={docId}

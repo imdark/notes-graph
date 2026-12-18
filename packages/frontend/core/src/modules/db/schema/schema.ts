@@ -183,6 +183,7 @@ export const NotesGraph_WORKSPACE_DB_SCHEMA = {
     docIds: f.json<string[]>(),
     createdAt: f.string().optional(),
     index: f.string().optional(),
+    parentId: f.string().optional(),
   },
   // Local (offline) comment threads. Cloud workspaces store comments on the
   // server (with realtime + ACL); these tables are the local-workspace backend.

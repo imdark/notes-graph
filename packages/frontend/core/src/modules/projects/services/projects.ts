@@ -51,6 +51,12 @@ export class ProjectsService extends Service {
     await this.projects.revalidate();
   }
 
+  /** Nests a project under `parentId`; null makes it top level. */
+  async setProjectParent(projectId: string, parentId: string | null) {
+    await this.store.setProjectParent(projectId, parentId);
+    await this.projects.revalidate();
+  }
+
   async deleteProject(id: string) {
     await this.store.deleteProject(id);
     await this.projects.revalidate();
