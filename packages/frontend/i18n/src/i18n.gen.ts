@@ -9873,6 +9873,20 @@ export function useNotesGraphI18N(): {
       */
     ["com.notesgraph.mobile.voice-tasks.hint"](): string;
     /**
+      * `Say “scratch that” to remove what you just said.`
+      */
+    ["com.notesgraph.mobile.voice-tasks.commands-hint"](): string;
+    /**
+      * `Removed “{{words}}”`
+      */
+    ["com.notesgraph.mobile.voice-tasks.removed"](options: {
+        readonly words: string;
+    }): string;
+    /**
+      * `Restore`
+      */
+    ["com.notesgraph.mobile.voice-tasks.restore"](): string;
+    /**
       * `Your tasks appear here, one per line. You can fix them before adding.`
       */
     ["com.notesgraph.mobile.voice-tasks.placeholder"](): string;
