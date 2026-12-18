@@ -20,6 +20,7 @@ import { AgentQuestionCard } from '../detail-page/tabs/agent-question';
 import { relativeTime } from '../detail-page/tabs/agent-run-row';
 import * as questionStyles from '../detail-page/tabs/agents.css';
 import * as pageStyles from './agents-page.css';
+import { PlanDocument } from './plan-document';
 import { PlanGraph } from './plan-graph';
 import * as styles from './plans-section.css';
 
@@ -148,7 +149,10 @@ export const PlanGateCard = ({ gate }: { gate: WaitingGate }) => {
               <summary className={styles.documentName}>
                 Read: {document.name}
               </summary>
-              <pre className={styles.documentText}>{document.text}</pre>
+              <PlanDocument
+                className={styles.documentText}
+                text={document.text}
+              />
             </details>
           ) : null
         )}

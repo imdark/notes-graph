@@ -170,9 +170,7 @@ export const detailDocument = style({
   padding: 10,
   borderRadius: 8,
   background: cssVarV2('layer/background/primary'),
-  whiteSpace: 'pre-wrap',
   wordBreak: 'break-word',
-  fontFamily: 'inherit',
   lineHeight: 1.5,
   color: cssVarV2('text/primary'),
 });

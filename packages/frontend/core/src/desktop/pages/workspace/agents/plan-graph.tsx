@@ -7,6 +7,7 @@ import {
 } from '@notesgraph/core/modules/agents';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import { PlanDocument } from './plan-document';
 import * as styles from './plan-graph.css';
 
 /**
@@ -80,7 +81,7 @@ const StepDetail = ({ step }: { step: PlanGraphItem }) => {
         <span>It is running again. Its document from the last time:</span>
       ) : null}
       {document ? (
-        <pre className={styles.detailDocument}>{document}</pre>
+        <PlanDocument className={styles.detailDocument} text={document} />
       ) : step.kind === 'agent' && step.status ? (
         <span>
           {step.status === 'done'

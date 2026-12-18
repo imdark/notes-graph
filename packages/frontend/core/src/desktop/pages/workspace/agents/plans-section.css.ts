@@ -150,9 +150,7 @@ export const documentText = style({
   padding: '0 10px 10px',
   maxHeight: 360,
   overflow: 'auto',
-  whiteSpace: 'pre-wrap',
   wordBreak: 'break-word',
-  fontFamily: 'inherit',
   lineHeight: 1.5,
   color: cssVarV2('text/primary'),
 });
