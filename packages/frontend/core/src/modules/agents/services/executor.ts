@@ -3,7 +3,7 @@ import { Service } from '@notesgraph/infra';
 import { DEFAULT_LOCAL_MODEL, type LocalLLMService } from '../../ai-local';
 import type { WorkspaceService } from '../../workspace';
 import type { AgentRunLogsStore } from '../stores/agent-run-logs';
-import type { AgentRunsStore } from '../stores/agent-runs';
+import { type AgentRunsStore, isLinkedRun } from '../stores/agent-runs';
 import {
   type Agent,
   type AgentHarness,
@@ -867,9 +867,11 @@ export class AgentExecutorService extends Service implements AgentExecutor {
     try {
       const now = Date.now();
       const workspaceId = this.workspaceId;
+      // A plan's or an automation's run is settled from the server by
+      // LinkedRunsService; it has no job here to go missing.
       const orphans = this.runsStore
         .runningRuns()
-        .filter(run => !this.liveRuns.has(run.id));
+        .filter(run => !this.liveRuns.has(run.id) && !isLinkedRun(run));
       await Promise.all(
         orphans.map(async run => {
           if (run.remoteJobId) {

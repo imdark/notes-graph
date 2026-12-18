@@ -52,9 +52,10 @@ export function planAdoptions(
     runs.map(run => run.remoteJobId).filter((id): id is string => !!id)
   );
   const lost = runs.filter(isLostStart);
-  // Still starting in this browser: the job id is on its way back.
+  // Still starting in this browser: the job id is on its way back. A chat,
+  // a plan's run or an automation's never gets one.
   const starting = runs.filter(
-    run => run.status === 'running' && !run.remoteJobId && run.kind !== 'ask'
+    run => run.status === 'running' && !run.remoteJobId && !run.kind
   );
   const sameStart = (run: AgentRun, job: RemoteJob, queuedAt: number) =>
     run.agentId === job.agentId &&
@@ -89,9 +90,9 @@ export function planAdoptions(
       continue;
     }
     if (known.has(job.id) || dismissed.has(job.id)) continue;
-    // A plan's step is shown under its plan run, which is also where the
-    // person passes on its work: at the plan's gates, not run by run.
-    if (job.planRunId) continue;
+    // A plan's step is taken on like any job, so it can be asked about and
+    // continued; its row keeps the plan run, and its work is passed on at the
+    // plan's gates rather than under "To review".
     // Health checks and other jobs on no note aren't runs a person started;
     // one an automation queued is, as its creator's, note or not.
     if (!job.docId && !job.startedByAutomation) continue;

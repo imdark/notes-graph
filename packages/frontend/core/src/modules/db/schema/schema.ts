@@ -382,11 +382,18 @@ export const NotesGraph_WORKSPACE_USERDATA_DB_SCHEMA = {
     waitingForSlot: f.boolean().optional(),
     /**
      * 'ask' for a chat about an ended run (its Ask tab), recorded beside the
-     * runs so its turns and errors can be found again; absent for a run.
+     * runs so its turns and errors can be found again; 'automation' for one
+     * started on a line, which the server runs and the row follows (see
+     * LinkedRunsService); absent for an agent's run.
      */
     kind: f.string().optional(),
     /** The run an 'ask' row is a chat about. */
     parentRunId: f.string().optional(),
+    /** On a plan step's run: the plan run, kept on the server, it is a step of. */
+    planRunId: f.string().optional(),
+    /** An 'automation' row's automation, and its run of it. */
+    automationId: f.string().optional(),
+    automationRunId: f.string().optional(),
     /**
      * Taken on from a device job this browser didn't start. When two devices
      * both record a job, the row that started it is the one kept.

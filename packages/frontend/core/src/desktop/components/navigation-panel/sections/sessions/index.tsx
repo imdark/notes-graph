@@ -74,7 +74,12 @@ export const NavigationPanelSessions = () => {
   const open = useCallback(
     (row: SessionRow) => {
       if (row.kind === 'run') {
-        workbench.open(`/agents?job=${encodeURIComponent(row.run.id)}`);
+        // An automation's run has no log of its own here.
+        workbench.open(
+          row.run.kind === 'automation'
+            ? '/automations'
+            : `/agents?job=${encodeURIComponent(row.run.id)}`
+        );
       } else if (row.kind === 'terminal') {
         // The terminal on the Agents page attaches to it.
         terminalService.wanted$.setValue(row.session);

@@ -217,6 +217,54 @@ describe('AgentRunsStore runs it did not start', () => {
     });
   });
 
+  test("a plan step's job is a run that keeps its plan run, reviewed at the plan's gates", () => {
+    const { store, rows } = setup({});
+    const id = store.adopt({
+      id: 'job-step',
+      agentId: 'plan:Software factory:builder',
+      agentName: 'Software factory: builder',
+      deviceKey: 'mac',
+      docId: 'd',
+      blockId: 'b',
+      createdAt: 1_795_000_000,
+      planRunId: 'plan-run-1',
+    });
+    expect(rows[id]).toMatchObject({
+      remoteJobId: 'job-step',
+      planRunId: 'plan-run-1',
+      adopted: true,
+    });
+    store.finish(id, { status: 'done', steps: 3, output: 'Built it' });
+    expect(rows[id]).toMatchObject({ status: 'done', summary: 'Built it' });
+    expect(rows[id].reviewPending).toBe(false);
+  });
+
+  test('an automation run started on a line is a row, never up for review', () => {
+    const { store, rows } = setup({});
+    const id = store.startLinked(
+      {
+        kind: 'automation',
+        name: 'Clip it',
+        automationId: 'au1',
+        automationRunId: 'ar1',
+      },
+      { kind: 'block', docId: 'd', blockId: 'b' },
+      '  Clip   this page '
+    );
+    expect(rows[id]).toMatchObject({
+      kind: 'automation',
+      agentId: 'automation:au1',
+      agentName: 'Clip it',
+      automationId: 'au1',
+      automationRunId: 'ar1',
+      blockId: 'b',
+      title: 'Clip this page',
+      status: 'running',
+    });
+    store.finish(id, { status: 'done', steps: 0, output: 'Saved' });
+    expect(rows[id].reviewPending).toBe(false);
+  });
+
   test('reattach gives a lost start its job and counts it as running again', () => {
     const { store, rows } = setup({
       r1: {

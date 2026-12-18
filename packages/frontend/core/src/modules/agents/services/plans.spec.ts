@@ -12,7 +12,6 @@ import {
   planDevice,
   planProgress,
   type PlanRun,
-  planRunsOnBlock,
   PlansService,
   type PlanStep,
   waitingGates,
@@ -201,30 +200,6 @@ describe('plans', () => {
     ).toBe(
       'No cost estimate yet: the estimate comes from what writer, planner and builder cost on earlier runs, and none of them has run with a cost recorded. Once this plan has run, the next start shows one.'
     );
-  });
-
-  test('the runs on a line are those started on that block of that note', () => {
-    const runs = [
-      run(),
-      run({ id: 'r2', blockId: 'b2' }),
-      run({ id: 'r3', docId: 'd2' }),
-      run({ id: 'r4', docId: null, blockId: null }),
-    ];
-    expect(planRunsOnBlock(runs, 'd1', 'b1').map(r => r.id)).toEqual(['r1']);
-  });
-
-  test('the runs are read once however many lines ask', async () => {
-    const { service, calls } = setup(() => ({ body: { runs: [run()] } }));
-    service.ensureLoaded();
-    service.ensureLoaded();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    service.ensureLoaded();
-    // One read is the runs, the other the waiting runs.
-    expect(calls.map(call => call.path)).toEqual([
-      '/api/plans/workspaces/ws/runs?limit=30',
-      '/api/plans/workspaces/ws/runs/waiting?mine=1',
-    ]);
-    expect(service.runs$.value.map(r => r.id)).toEqual(['r1']);
   });
 
   test('a plan runs in the cloud when it is up, else on a machine that is', () => {

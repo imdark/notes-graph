@@ -22,6 +22,7 @@ import { useAsyncCallback } from '@notesgraph/core/components/hooks/notesgraph-a
 import {
   AgentExecutorService,
   AgentRunsStore,
+  LinkedRunsService,
 } from '@notesgraph/core/modules/agents';
 import {
   OPERATIONS_SECTION_ID,
@@ -267,17 +268,19 @@ const RunAdopter = () => {
 const RunReconciler = () => {
   const running = useRunningCount();
   const executor = useService(AgentExecutorService);
+  const linkedRuns = useService(LinkedRunsService);
   useEffect(() => {
     if (running === 0) return;
     const reconcile = () => {
-      executor.reconcileRuns().catch(() => {
-        // Best effort: the next pass tries again.
-      });
+      // Best effort both: the next pass tries again.
+      executor.reconcileRuns().catch(() => {});
+      // Plans and automations started on a line: settled from the server.
+      linkedRuns.reconcile().catch(() => {});
     };
     reconcile();
     const id = setInterval(reconcile, RECONCILE_RUNS_MS);
     return () => clearInterval(id);
-  }, [executor, running]);
+  }, [executor, linkedRuns, running]);
 
   return null;
 };

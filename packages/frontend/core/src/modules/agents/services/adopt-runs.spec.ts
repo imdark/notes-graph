@@ -78,9 +78,11 @@ describe('taking on runs this browser has no record of', () => {
     ]);
   });
 
-  test("a plan's step is not taken on: its plan run shows it", () => {
+  test("a plan's step is taken on as a run, so it can be asked about and continued", () => {
     const step = job({ id: 'step', planRunId: 'plan-run-1' });
-    expect(planAdoptions([step], [], NOW)).toEqual([]);
+    expect(planAdoptions([step], [], NOW)).toEqual([
+      { kind: 'adopt', job: expect.objectContaining({ id: 'step' }) },
+    ]);
   });
 
   test('a run that timed out starting gets its job back instead of a copy', () => {
