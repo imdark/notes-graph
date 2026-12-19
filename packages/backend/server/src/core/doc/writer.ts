@@ -16,9 +16,11 @@ import {
 } from '../../native';
 import { PgWorkspaceDocStorageAdapter } from './adapters/workspace';
 import {
+  appendAttachmentBlock,
   appendEmbedHtmlBlock,
   appendFlashcards,
   appendLinkedDocReference,
+  type AttachmentSpec,
   type Flashcard,
   insertTodosUnderHeading,
   insertUnderBlock,
@@ -484,6 +486,25 @@ export class DocWriter {
       workspaceId,
       docId,
       binary => appendEmbedHtmlBlock(binary, docId, html, caption),
+      editorId
+    );
+  }
+
+  /**
+   * Appends an attachment block for a blob already in the workspace's blob
+   * storage (a playable video/audio when `embed` is on) to the end of a
+   * document. Markdown has no way to express the block.
+   */
+  async appendAttachment(
+    workspaceId: string,
+    docId: string,
+    file: AttachmentSpec,
+    editorId?: string
+  ): Promise<UpdateDocResult> {
+    return await this.appendBlock(
+      workspaceId,
+      docId,
+      binary => appendAttachmentBlock(binary, docId, file),
       editorId
     );
   }

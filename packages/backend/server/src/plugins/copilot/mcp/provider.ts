@@ -3227,6 +3227,119 @@ export class WorkspaceMcpProvider {
         },
       });
 
+      // A file the agent uploaded (setBlob, or createBlobUpload +
+      // completeBlobUpload) shown in a note as the app shows a dropped-in file:
+      // video and audio as a player, other files as a file card. The tool
+      // takes the blob's key, not its bytes: the MCP endpoint's JSON body is
+      // capped at 2 MB (server.ts), far below a video.
+      const attachFile = defineTool({
+        name: 'attach_file',
+        title: 'Attach File',
+        description:
+          "Put a file that is already in the workspace's blob storage into a note, as the app does when a file is dropped in: a video or audio file plays in the note, any other file shows as a file card. Upload the bytes first with the GraphQL mutation setBlob(workspaceId, blob: Upload!) (its answer is the key), then call this with that key. Size and type are read from the stored file. With docId it is appended to the end of that document; without, a new document is created (title required) and its ID returned. For an image, ![alt](blob://<key>) in create_document/update_document is the better fit.",
+        parser: z.object({
+          key: z.string().min(1),
+          docId: z.string().optional(),
+          title: z.string().optional(),
+          name: z.string().optional(),
+          caption: z.string().optional(),
+          embed: z.boolean().optional(),
+          agent: z.string().optional(),
+        }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            key: {
+              type: 'string',
+              description:
+                "The blob's key in this workspace, as setBlob answered it.",
+            },
+            docId: {
+              type: 'string',
+              description:
+                'The document to append the file to. Omit to create a new document.',
+            },
+            title: {
+              type: 'string',
+              description: 'Title of the new document, when no docId is given.',
+            },
+            name: {
+              type: 'string',
+              description:
+                'The file name shown in the note (default: the key).',
+            },
+            caption: {
+              type: 'string',
+              description: 'A short caption shown under the file.',
+            },
+            embed: {
+              type: 'boolean',
+              description:
+                'Show it as a player/viewer rather than a file card (default: on for video and audio, off otherwise).',
+            },
+            agent: agentInputSchema,
+          },
+          required: ['key'],
+          additionalProperties: false,
+        },
+        execute: async (
+          { key, docId, title, name, caption, embed, agent },
+          options
+        ) => {
+          const secret = guardSecrets(caption, title, agent, name);
+          if (secret) return toolError(secret);
+          const blob = await this.models.blob.get(workspaceId, key);
+          if (!blob || blob.deletedAt || blob.status !== 'completed') {
+            return toolError(
+              `No file with key ${key} in this workspace: upload it with setBlob first.`
+            );
+          }
+          const type = blob.mime || 'application/octet-stream';
+          const label = caption?.replace(/[\r\n]+/g, ' ').trim() || null;
+          const shown = name?.replace(/[\r\n]+/g, ' ').trim() || key;
+          const playable = /^(video|audio)\//.test(type);
+
+          try {
+            const target = await appendTarget(
+              docId,
+              title,
+              agent,
+              'the file',
+              options.signal
+            );
+            if (typeof target !== 'string') return target;
+            await this.writer.appendAttachment(
+              workspaceId,
+              target,
+              {
+                sourceId: key,
+                name: shown,
+                size: blob.size,
+                type,
+                embed: embed ?? playable,
+                caption: label,
+              },
+              userId
+            );
+            return toolText(
+              JSON.stringify({
+                success: true,
+                docId: target,
+                type,
+                size: blob.size,
+                message: docId
+                  ? 'File added to the end of the document'
+                  : 'File added in a new document',
+              })
+            );
+          } catch (error) {
+            return toolError(
+              `Failed to attach file: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+          }
+        },
+      });
+
       const createFlashcards = defineTool({
         name: 'create_flashcards',
         title: 'Create Flashcards',
@@ -3807,6 +3920,7 @@ export class WorkspaceMcpProvider {
       tools.push(
         replyToComment,
         createWidget,
+        attachFile,
         createPlugin,
         listPlugins,
         createFlashcards,
