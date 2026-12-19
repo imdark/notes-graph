@@ -95,6 +95,54 @@ export function appendEmbedHtmlBlock(
   ]);
 }
 
+/** A workspace blob shown in a note as an attachment block. */
+export interface AttachmentSpec {
+  /** The blob's key in the workspace's blob storage. */
+  sourceId: string;
+  name: string;
+  size: number;
+  /** MIME type. */
+  type: string;
+  /** Shown as a player/viewer in the note rather than as a file card. */
+  embed: boolean;
+  caption: string | null;
+}
+
+/**
+ * Appends an attachment block for a stored blob to the end of the doc's
+ * note, as the editor does when a file is dropped in and the clipper does for
+ * a clipped video (import-clipper/utils/playable-video.ts): a `video/*` or
+ * `audio/*` attachment with `embed` on plays in the note. The props past the
+ * file's own are the attachment schema's defaults (`defaultAttachmentProps`),
+ * written out so the block is complete as stored.
+ */
+export function appendAttachmentBlock(
+  existingBinary: Uint8Array,
+  docId: string,
+  file: AttachmentSpec
+): Uint8Array {
+  return appendToNote(existingBinary, docId, [
+    {
+      fill: block => {
+        block.set('sys:flavour', 'notesgraph:attachment');
+        block.set('sys:version', 1);
+        block.set('prop:name', file.name);
+        block.set('prop:size', file.size);
+        block.set('prop:type', file.type);
+        block.set('prop:sourceId', file.sourceId);
+        block.set('prop:embed', file.embed);
+        if (file.caption) block.set('prop:caption', file.caption);
+        block.set('prop:style', 'horizontalThin');
+        block.set('prop:index', 'a0');
+        block.set('prop:xywh', '[0,0,0,0]');
+        block.set('prop:lockedBySelf', false);
+        block.set('prop:rotate', 0);
+        block.set('prop:footnoteIdentifier', null);
+      },
+    },
+  ]);
+}
+
 export interface Flashcard {
   question: string;
   answer: string;

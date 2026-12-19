@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 
 import { createDocWithMarkdown } from '../../../native';
 import {
+  appendAttachmentBlock,
   appendEmbedHtmlBlock,
   appendFlashcards,
   appendLinkedDocReference,
@@ -115,6 +116,67 @@ test('appendEmbedHtmlBlock adds an html embed as the last block of the note', t 
   t.is(embed.get('prop:html'), '<button>+1</button>');
   t.is(embed.get('prop:caption'), 'Counter');
   t.is(embed.get('prop:style'), 'html');
+});
+
+test('appendAttachmentBlock adds a playable video attachment as the last block of the note', t => {
+  const docId = 'video-doc';
+  const original = createDocWithMarkdown('Run', 'Intro.', docId);
+  const delta = appendAttachmentBlock(original, docId, {
+    sourceId: 'run.mp4',
+    name: 'run.mp4',
+    size: 38458428,
+    type: 'video/mp4',
+    embed: true,
+    caption: 'Side camera',
+  });
+
+  const merged = new Y.Doc();
+  Y.applyUpdate(merged, original);
+  Y.applyUpdate(merged, delta);
+  const blocks = merged.getMap('blocks');
+  t.deepEqual(paragraphTexts(blocks), ['Intro.']);
+
+  let note: Y.Map<unknown> | undefined;
+  blocks.forEach(block => {
+    const yBlock = block as Y.Map<unknown>;
+    if (yBlock.get('sys:flavour') === 'notesgraph:note') note = yBlock;
+  });
+  const lastId = (note!.get('sys:children') as Y.Array<string>)
+    .toArray()
+    .at(-1);
+  const file = blocks.get(lastId!) as Y.Map<unknown>;
+  t.is(file.get('sys:flavour'), 'notesgraph:attachment');
+  t.is(file.get('prop:sourceId'), 'run.mp4');
+  t.is(file.get('prop:name'), 'run.mp4');
+  t.is(file.get('prop:size'), 38458428);
+  t.is(file.get('prop:type'), 'video/mp4');
+  t.true(file.get('prop:embed') as boolean);
+  t.is(file.get('prop:caption'), 'Side camera');
+  t.is(file.get('prop:footnoteIdentifier'), null);
+});
+
+test('appendAttachmentBlock leaves the caption unset when there is none', t => {
+  const docId = 'file-doc';
+  const original = createDocWithMarkdown('Files', 'Intro.', docId);
+  const delta = appendAttachmentBlock(original, docId, {
+    sourceId: 'k',
+    name: 'notes.pdf',
+    size: 10,
+    type: 'application/pdf',
+    embed: false,
+    caption: null,
+  });
+  const merged = new Y.Doc();
+  Y.applyUpdate(merged, original);
+  Y.applyUpdate(merged, delta);
+  let file: Y.Map<unknown> | undefined;
+  merged.getMap('blocks').forEach(block => {
+    const yBlock = block as Y.Map<unknown>;
+    if (yBlock.get('sys:flavour') === 'notesgraph:attachment') file = yBlock;
+  });
+  t.truthy(file);
+  t.false(file!.has('prop:caption'));
+  t.false(file!.get('prop:embed') as boolean);
 });
 
 test('appendFlashcards adds collapsed list items with the answer as the child', t => {
