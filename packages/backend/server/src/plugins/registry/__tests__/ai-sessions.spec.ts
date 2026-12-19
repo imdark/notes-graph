@@ -73,3 +73,34 @@ test('untitled sessions hold the lowest free number of their harness', t => {
   report(ai, 'session-one', { ended: true });
   t.is(open().number, 2);
 });
+
+test('a session says what its agent does, newest first, and who is told', t => {
+  const s = new AiSessionService();
+  const told: [string | null, string | null, number | null][] = [];
+  s.onStateChange(x => told.push([x.state, x.stateMessage, x.stateAt]));
+  report(s, 'session-one', {}, 1_000_000);
+  t.is(s.list('w', 1_000_000)[0].state, null);
+  const asked = s.report(
+    'w',
+    { id: 'session-one', deviceKey: 'mac', state: 'needs-input', stateMessage: 'may I?', stateAt: 50 },
+    1_000_001,
+    'user-1'
+  );
+  t.is(asked?.state, 'needs-input');
+  t.is(asked?.userId, 'user-1');
+  // The heartbeat says the same again: nobody is told twice.
+  report(s, 'session-one', { state: 'needs-input', stateMessage: 'may I?', stateAt: 50 }, 1_000_002);
+  // An older state that crossed a newer one is not taken; nor what is no state.
+  report(s, 'session-one', { state: 'working', stateAt: 40 }, 1_000_003);
+  report(s, 'session-one', { state: 'asleep', stateAt: 90 }, 1_000_004);
+  t.is(s.list('w', 1_000_004)[0].state, 'needs-input');
+  // A report without a state keeps it; who reports first stays the one told.
+  const kept = s.report('w', { id: 'session-one', deviceKey: 'mac' }, 1_000_005, 'user-2');
+  t.is(kept?.state, 'needs-input');
+  t.is(kept?.userId, 'user-1');
+  report(s, 'session-one', { state: 'done', stateMessage: 'All pass.', stateAt: 60 }, 1_000_006);
+  t.deepEqual(told, [
+    ['needs-input', 'may I?', 50],
+    ['done', 'All pass.', 60],
+  ]);
+});

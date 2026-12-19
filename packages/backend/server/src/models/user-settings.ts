@@ -28,6 +28,17 @@ export const PushPolicySchema = z.object({
     .optional(),
   /** At most this many pushes a day besides questions; 0 or unset is no limit. */
   dailyLimit: z.number().int().min(0).max(1000).nullable().optional(),
+  /**
+   * Pushes about sessions people run with `wf ai`: when its agent waits on
+   * them, and when it is done. Each is on unless set false.
+   */
+  agentSessions: z
+    .object({
+      needsInput: z.boolean().optional(),
+      done: z.boolean().optional(),
+    })
+    .nullable()
+    .optional(),
 });
 export type PushPolicy = z.infer<typeof PushPolicySchema>;
 

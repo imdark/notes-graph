@@ -21,6 +21,7 @@ import { Models } from '../../models';
 import { parseJobKinds } from '../../models/registry-job';
 import { PushPolicySchema } from '../../models/user-settings';
 import { AiSessionService } from './ai-sessions';
+import { AgentPushService } from './push';
 import { RegistryHealthService } from './health';
 import { automationOfToken, RegistryJobService } from './jobs';
 import { type AgentSettings, MonitoringAgentService } from './monitoring-agent';
@@ -50,8 +51,14 @@ export class RegistryController {
     private readonly monitoringAgent: MonitoringAgentService,
     private readonly config: Config,
     private readonly skillNotes: SkillNoteService,
-    private readonly aiSessions: AiSessionService
-  ) {}
+    private readonly aiSessions: AiSessionService,
+    private readonly push: AgentPushService
+  ) {
+    // A session's person is told when its agent waits on them or is done.
+    this.aiSessions.onStateChange(session => {
+      this.push.aiSessionState(session).catch(() => undefined);
+    });
+  }
 
   private assertEnabled() {
     if (!this.config.registry.enabled) {
@@ -317,7 +324,14 @@ export class RegistryController {
       .user(user.id)
       .workspace(workspaceId)
       .assert('Workspace.Settings.Update');
-    return { session: this.aiSessions.report(workspaceId, body ?? {}) };
+    return {
+      session: this.aiSessions.report(
+        workspaceId,
+        body ?? {},
+        Date.now(),
+        user.id
+      ),
+    };
   }
 
   // ── health checks ──────────────────────────────────────────────────────

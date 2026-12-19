@@ -81,7 +81,14 @@ export class TerminalGateway implements OnGatewayDisconnect {
     private readonly ac: PermissionAccess,
     private readonly config: Config,
     private readonly aiSessions: AiSessionService
-  ) {}
+  ) {
+    // Viewers of the workspace's sessions see at once what a `wf ai` session's agent is doing.
+    this.aiSessions.onStateChange(session => {
+      this.server
+        ?.to(watchRoom(session.workspaceId))
+        .emit('ai:state', { workspaceId: session.workspaceId, session });
+    });
+  }
 
   /**
    * The handshakes viewers began for `wf ai` sessions, and until when each
