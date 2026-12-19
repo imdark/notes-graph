@@ -5,6 +5,7 @@ import { GoogleAuth } from 'google-auth-library';
 
 import { Config, URLHelper } from '../../base';
 import { Models } from '../../models';
+import type { AiSession } from './ai-sessions';
 import {
   decide,
   digestDue,
@@ -344,6 +345,64 @@ export class AgentPushService {
   }
 
   /**
+   * A `wf ai` session's agent waits on its person, or is done: tell them,
+   * unless they turned that off. Waiting is a decision, as a question is, and
+   * goes out whatever the hour; done goes through the policy. Rides on the
+   * monitor alert, which every installed app shows (a newer one about the
+   * same session takes the older's place) and which opens the Agents page.
+   */
+  async aiSessionState(
+    session: Pick<
+      AiSession,
+      | 'id'
+      | 'workspaceId'
+      | 'userId'
+      | 'state'
+      | 'stateMessage'
+      | 'stateAt'
+      | 'title'
+      | 'taskTitle'
+      | 'harness'
+      | 'number'
+    >
+  ): Promise<void> {
+    if (!session.userId) return;
+    if (session.state !== 'needs-input' && session.state !== 'done') return;
+    const settings = await this.models.userSettings.get(session.userId);
+    const wanted = settings.pushPolicy?.agentSessions ?? {};
+    const waiting = session.state === 'needs-input';
+    if ((waiting ? wanted.needsInput : wanted.done) === false) return;
+    const name = clip(
+      session.title ||
+        session.taskTitle ||
+        `${session.harness} ${session.number}`,
+      120
+    );
+    const value = waiting ? 'needs your input' : 'is done';
+    const reason = clip(session.stateMessage ?? '', MAX_PUSH_REASON);
+    await this.notice(
+      session.userId,
+      {
+        storyKey: `session:${session.id}:${session.state}:${session.stateAt ?? ''}`,
+        severity: waiting ? 'high' : 'medium',
+      },
+      [name, value, reason].filter(Boolean).join(': '),
+      {
+        type: 'monitor-alert',
+        server: this.url.baseUrl,
+        monitorId: `session:${session.id}`,
+        name,
+        value,
+        reason,
+        workspaceId: session.workspaceId,
+        docId: '',
+        blockId: '',
+      },
+      waiting ? 'decision' : 'notice'
+    );
+  }
+
+  /**
    * A running job went wrong without failing (job-watch.ts): tell its
    * starter, once per job and kind of trouble. Rides on the monitor alert,
    * which opens the run's note at its block.
@@ -420,7 +479,8 @@ export class AgentPushService {
     userId: string,
     event: Omit<PushEvent, 'kind'>,
     title: string,
-    data: Record<string, string>
+    data: Record<string, string>,
+    kind: PushEvent['kind'] = 'notice'
   ) {
     const now = this.now();
     const [settings, sent] = await Promise.all([
@@ -428,7 +488,7 @@ export class AgentPushService {
       this.recentlySent(userId, now),
     ]);
     const verdict = decide(
-      { kind: 'notice', ...event },
+      { kind, ...event },
       settings.pushPolicy ?? {},
       sent,
       now

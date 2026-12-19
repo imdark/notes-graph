@@ -27,7 +27,24 @@ export interface AiSession {
   startedAt: number;
   /** When `wf` last said it was still running. */
   seenAt: number;
+  /** Who reports it: the user whose `wf` started it, who is told when it needs them. */
+  userId: string | null;
+  /**
+   * What its agent is doing, as the harness's hooks tell `wf`: working, waiting
+   * on the person (it asks leave or a question), or done with its turn. Null
+   * for a `wf` that doesn't say.
+   */
+  state: AiSessionState | null;
+  /** What it asked, or the end of what it said, with the state. */
+  stateMessage: string | null;
+  /** When the state began, by the session's machine. */
+  stateAt: number | null;
 }
+
+export const AI_SESSION_STATES = ['working', 'needs-input', 'done'] as const;
+export type AiSessionState = (typeof AI_SESSION_STATES)[number];
+const isState = (value: unknown): value is AiSessionState =>
+  (AI_SESSION_STATES as readonly unknown[]).includes(value);
 
 /** `wf` reports every 30 seconds; three missed and the session is gone. */
 export const AI_SESSION_TTL_MS = 100_000;
@@ -39,7 +56,7 @@ const HARNESS = /^[a-z0-9_-]{1,32}$/;
 
 const text = (value: unknown, max: number): string | null => {
   if (typeof value !== 'string') return null;
-  // eslint-disable-next-line no-control-regex
+
   const clean = value.replace(/[\x00-\x1f\x7f]/g, ' ').trim();
   return clean ? clean.slice(0, max) : null;
 };
@@ -53,6 +70,7 @@ const text = (value: unknown, max: number): string | null => {
 @Injectable()
 export class AiSessionService {
   private readonly sessions = new Map<string, AiSession>();
+  private readonly listeners = new Set<(session: AiSession) => void>();
 
   constructor(
     private readonly numbers: SessionNumbers = new SessionNumbers()
@@ -62,11 +80,18 @@ export class AiSessionService {
     return `${workspaceId}\n${id}`;
   }
 
-  /** A session's report: still running, or (`ended`) over. */
+  /** Be told each time a session's agent changes what it is doing. */
+  onStateChange(listener: (session: AiSession) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** A session's report, by `userId`: still running, or (`ended`) over. */
   report(
     workspaceId: string,
     body: Record<string, unknown>,
-    now = Date.now()
+    now = Date.now(),
+    userId: string | null = null
   ): AiSession | null {
     const id = body.id;
     if (typeof id !== 'string' || !ID.test(id)) {
@@ -94,6 +119,14 @@ export class AiSessionService {
     }
     const startedAt = Number(body.startedAt);
     const title = text(body.title, 400);
+    // A state is taken when it is one, and no older than the one had: reports
+    // may cross. A report that says none keeps it.
+    const stateAt = Number(body.stateAt);
+    const fresh =
+      isState(body.state) &&
+      Number.isFinite(stateAt) &&
+      stateAt > 0 &&
+      (known?.stateAt == null || stateAt >= known.stateAt);
     const session: AiSession = {
       id,
       workspaceId,
@@ -115,8 +148,26 @@ export class AiSessionService {
           ? Math.floor(startedAt)
           : now),
       seenAt: now,
+      userId: known?.userId ?? userId,
+      state: fresh ? (body.state as AiSessionState) : (known?.state ?? null),
+      stateMessage: fresh
+        ? text(body.stateMessage, 300)
+        : (known?.stateMessage ?? null),
+      stateAt: fresh ? Math.floor(stateAt) : (known?.stateAt ?? null),
     };
     this.sessions.set(key, session);
+    if (
+      session.state &&
+      (session.state !== known?.state || session.stateAt !== known?.stateAt)
+    ) {
+      for (const listener of this.listeners) {
+        try {
+          listener({ ...session });
+        } catch {
+          // One listener's trouble is not the report's.
+        }
+      }
+    }
     return { ...session };
   }
 
