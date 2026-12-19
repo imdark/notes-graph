@@ -140,7 +140,9 @@ describe('phone notification settings', () => {
 
   test('turning quiet hours on saves 22:00 to 07:00 in the browser zone', async () => {
     render(<PhoneNotificationSettings />);
-    const toggle = await screen.findByLabelText('notification-quiet-hours-trigger');
+    const toggle = await screen.findByLabelText(
+      'notification-quiet-hours-trigger'
+    );
     await waitFor(() =>
       expect((toggle as HTMLInputElement).disabled).toBe(false)
     );

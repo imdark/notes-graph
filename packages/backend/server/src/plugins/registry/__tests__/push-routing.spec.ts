@@ -231,7 +231,9 @@ test('a wf session that waits on its person pushes whatever the hour, as one ale
   });
   t.is(log[0].status, 'sent');
   // Done goes through the policy: held in the quiet hours.
-  await service.aiSessionState(session('done', { stateAt: 200, stateMessage: 'All tests pass.' }));
+  await service.aiSessionState(
+    session('done', { stateAt: 200, stateMessage: 'All tests pass.' })
+  );
   t.is(sent.length, 1);
   t.is(log[1].status, 'held');
 });
@@ -240,7 +242,9 @@ test('a wf session pushes nothing while working, without a person, or when turne
   const off = setup({ agentSessions: { needsInput: false } });
   await off.service.aiSessionState(session('needs-input'));
   t.is(off.sent.length, 0);
-  await off.service.aiSessionState(session('done', { stateAt: 200, title: null, taskTitle: null }));
+  await off.service.aiSessionState(
+    session('done', { stateAt: 200, title: null, taskTitle: null })
+  );
   t.is(off.sent.length, 1);
   t.is(off.sent[0].name, 'claude 1');
   t.is(off.sent[0].value, 'is done');

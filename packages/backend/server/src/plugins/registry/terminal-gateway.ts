@@ -515,12 +515,10 @@ export class TerminalGateway implements OnGatewayDisconnect {
       this.aiAsked.delete(key);
       return { data: { ok: false } };
     }
-    this.server
-      .to(body.viewer)
-      .emit('ai:signal', {
-        sessionId: String(body.sessionId),
-        data: body.data,
-      });
+    this.server.to(body.viewer).emit('ai:signal', {
+      sessionId: String(body.sessionId),
+      data: body.data,
+    });
     return { data: { ok: true } };
   }
 
