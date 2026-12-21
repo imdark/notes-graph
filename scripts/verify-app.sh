@@ -63,6 +63,7 @@ if [ "${1:-}" = --base ]; then
   ON_BASE=1
   ROOT="$(cat "$BASE_STATE/worktree" 2>/dev/null)" || fail "no base is up (run: $0 compare up)"
   [ -d "$ROOT" ] || fail "the base worktree $ROOT is gone (run: $0 compare down, then compare up)"
+  ROOT="$(cd "$ROOT" && pwd -P)" # the server reports its real path (/private/var/... on a Mac)
   DIR="$BASE_STATE"
 else
   ROOT="$TOOLS"
@@ -442,6 +443,7 @@ compare_up() {
   wt="$(mktemp -d "${TMPDIR:-/tmp}/notesgraph-verify-base-XXXXXX")"
   rmdir "$wt" # git worktree add makes it
   git worktree add --quiet --detach "$wt" "$sha"
+  wt="$(cd "$wt" && pwd -P)"
   mkdir -p "$BASE_STATE" "$run/base"
   printf '%s\n' "$wt" >"$BASE_STATE/worktree"
   printf '%s\n' "$run/base" >"$BASE_STATE/run"
@@ -538,8 +540,10 @@ case "${1:-}" in
     precheck "$run"
     ;;
   check) check_start "${2:-}" ;;
-  coverage) node "$REPORT_JS" coverage "$(pick_run "${2:-}")" "$ROOT" ;;
-  report) node "$REPORT_JS" report "$(pick_run "${2:-}")" "$ROOT" ;;
+  coverage | report)
+    run="$(pick_run "${2:-}")"
+    node "$REPORT_JS" "$1" "$run" "$ROOT"
+    ;;
   compare)
     case "${2:-}" in
       up) compare_up "${3:-}" ;;
@@ -547,7 +551,10 @@ case "${1:-}" in
         shift 2
         compare_run "$@"
         ;;
-      report) node "$REPORT_JS" compare "$(pick_run "${3:-}")" ;;
+      report)
+        run="$(pick_run "${3:-}")"
+        node "$REPORT_JS" compare "$run"
+        ;;
       down) compare_down ;;
       *) fail "compare takes up, run, report or down, not ${2:-nothing}" ;;
     esac

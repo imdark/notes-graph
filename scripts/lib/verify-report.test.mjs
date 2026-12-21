@@ -1,10 +1,20 @@
 // node --test scripts/lib/verify-report.test.mjs
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   behaviourFiles,
@@ -385,6 +395,55 @@ test('replay runs the recorded commands of each check on base, and stops a check
   assert.doesNotMatch(log, /after-1/);
   assert.deepEqual(JSON.parse(readFileSync(join(run, 'base', 'replay.json'), 'utf8')), status);
   assert.throws(() => replay(run, script, ['Q'], () => {}), /nothing recorded for Q/);
+});
+
+test('verify-app.sh: a run starts with a precheck, and a check records its commands with their exit status', () => {
+  // A copy of the scripts in a repo of their own; nothing is launched there.
+  const { repo, git } = gitRepo();
+  const lib = dirname(fileURLToPath(import.meta.url));
+  mkdirSync(join(repo, 'scripts', 'lib'), { recursive: true });
+  copyFileSync(join(lib, '..', 'verify-app.sh'), join(repo, 'scripts', 'verify-app.sh'));
+  for (const f of ['verify-report.mjs', 'verify-evidence.mjs']) copyFileSync(join(lib, f), join(repo, 'scripts', 'lib', f));
+  writeFileSync(join(repo, '.gitignore'), '/.verify/\n/scripts/\n');
+  git('add', '.gitignore');
+  git('commit', '-qm', 'ignore');
+  const sh = (...args) => spawnSync('bash', [join(repo, 'scripts', 'verify-app.sh'), ...args], { encoding: 'utf8' });
+
+  const start = sh('run', 'start', 'demo');
+  assert.equal(start.status, 0, start.stderr);
+  assert.match(start.stdout, /^precheck: server down, chrome down, backend down /m);
+  const run = join(repo, '.verify', 'evidence', readdirSync(join(repo, '.verify', 'evidence'))[0]);
+  assert.deepEqual(JSON.parse(readFileSync(join(run, 'precheck.json'), 'utf8')).parts, {
+    server: 'down',
+    chrome: 'down',
+    backend: 'down',
+  });
+
+  assert.equal(sh('eval', '1').status, 1); // before any check: not recorded
+  assert.equal(sh('check', 'C1').status, 0);
+  const failed = sh('eval', "document.title + ' x'");
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /nothing launched/);
+  assert.deepEqual(
+    readFileSync(join(run, 'drive.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map(l => JSON.parse(l)),
+    [{ check: 'C1', status: 1, args: ['eval', "document.title + ' x'"] }]
+  );
+
+  writeFileSync(join(run, 'checks.json'), JSON.stringify({ checks: [check('C1')] }));
+  writeFileSync(
+    join(run, 'results.json'),
+    JSON.stringify({ results: [{ id: 'C1', outcome: 'fail', observed: 'no title', evidence: ['precheck.json'] }] })
+  );
+  const report = sh('report');
+  assert.equal(report.status, 0, report.stderr);
+  // Nothing was up, so the reported fail could not run.
+  assert.match(report.stdout, /^C1 {2}~ {2}claim C1: could not run, server was down at the precheck/m);
+
+  assert.match(sh('--base', 'report').stderr, /no base is up/);
+  assert.equal(sh('compare', 'run').status, 1);
 });
 
 test('compare reads both sides of a run and labels every check', () => {
