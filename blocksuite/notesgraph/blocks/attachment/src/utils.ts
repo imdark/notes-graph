@@ -17,7 +17,7 @@ import {
 import { formatSize } from '@blocksuite/notesgraph-shared/utils';
 import type { BlockStdScope } from '@blocksuite/std';
 import { GfxControllerIdentifier } from '@blocksuite/std/gfx';
-import type { BlockModel } from '@blocksuite/store';
+import { type BlockModel, Text } from '@blocksuite/store';
 
 import type { AttachmentBlockComponent } from './attachment-block';
 
@@ -154,17 +154,33 @@ export async function addSiblingAttachmentBlocks(
 
   const flavour = AttachmentBlockSchema.model.flavour;
 
-  const propsArray = await Promise.all(
-    files.map(file => buildPropsWith(std, file, embed))
+  const blocks = await Promise.all(
+    files.map(async file =>
+      isSgfFile(file)
+        ? {
+            // A Go game record shows as a board: an `sgf` code block.
+            flavour: 'notesgraph:code',
+            text: new Text((await file.text()).trim()),
+            language: 'sgf',
+          }
+        : { ...(await buildPropsWith(std, file, embed)), flavour }
+    )
   );
 
-  const blockIds = std.store.addSiblingBlocks(
-    targetModel,
-    propsArray.map(props => ({ ...props, flavour })),
-    placement
-  );
+  const blockIds = std.store.addSiblingBlocks(targetModel, blocks, placement);
 
   return blockIds;
+}
+
+/** Game records above this size stay attachments. */
+const SGF_BLOCK_MAX_BYTES = 512 * 1024;
+
+/** A Go game record (SGF) small enough to keep as a block's text. */
+export function isSgfFile(file: File) {
+  return (
+    (/\.sgf$/i.test(file.name) || file.type === 'application/x-go-sgf') &&
+    file.size <= SGF_BLOCK_MAX_BYTES
+  );
 }
 
 export async function addAttachments(
