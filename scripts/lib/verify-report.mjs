@@ -7,7 +7,8 @@
 //   node scripts/lib/verify-report.mjs report <runDir> <repo>      # prints it, writes report.md
 //   node scripts/lib/verify-report.mjs coverage <runDir> <repo>    # changed files and their checks
 //   node scripts/lib/verify-report.mjs precheck-write <runDir> <part>=ok|down ...
-//   node scripts/lib/verify-report.mjs record <drive.jsonl> <check> <verify-app.sh args...>
+//   node scripts/lib/verify-report.mjs base <repo> [branch]          # "<sha>\t<label>" of the merge-base
+//   node scripts/lib/verify-report.mjs record <drive.jsonl> <check> <exit status> <verify-app.sh args...>
 //   node scripts/lib/verify-report.mjs replay <runDir> <verify-app.sh> [check ...]
 //   node scripts/lib/verify-report.mjs compare <runDir>             # prints it, writes compare.md
 //
@@ -553,15 +554,16 @@ export function compareRun(runDir) {
   return text;
 }
 
-export function record(file, check, args) {
-  appendFileSync(file, JSON.stringify({ check, args }) + '\n');
+export function record(file, check, status, args) {
+  appendFileSync(file, JSON.stringify({ check, status: Number(status), args }) + '\n');
 }
 
 const display = args => sanitizeLine(args.join(' ')).slice(0, 300);
 
 // Run each recorded command of the given checks (all when none are given)
-// on the base app, in the order they ran here. A check stops at its first
-// command that fails; the next check still runs.
+// on the base app, in the order they ran here. A check stops at the first
+// command that fails on base after succeeding here; the next check still
+// runs.
 export function replay(runDir, script, ids, log = console.log) {
   const file = join(runDir, 'drive.jsonl');
   const steps = existsSync(file)
@@ -579,14 +581,14 @@ export function replay(runDir, script, ids, log = console.log) {
   }
   const status = {};
   const out = [];
-  for (const { check, args } of chosen) {
+  for (const { check, status: here = 0, args } of chosen) {
     const s = (status[check] ??= { total: 0, ran: 0 });
     s.total++;
     if (s.stopped) continue;
     log(`${check}: ${display(args)}`);
     const res = spawnSync('bash', [script, '--base', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     out.push(`## ${check}: ${display(args)}\n${res.stdout}${res.stderr}`);
-    if (res.status === 0) {
+    if (res.status === 0 || here !== 0) {
       s.ran++;
       continue;
     }
@@ -625,9 +627,18 @@ function main(argv) {
       return;
     }
     case 'record': {
-      const [file, check, ...rest] = args;
-      if (!file || !check || !rest.length) throw new Error('record <drive.jsonl> <check> <args...>');
-      record(file, check, rest);
+      const [file, check, status, ...rest] = args;
+      if (!file || !check || !/^\d+$/.test(status ?? '') || !rest.length) {
+        throw new Error('record <drive.jsonl> <check> <exit status> <args...>');
+      }
+      record(file, check, status, rest);
+      return;
+    }
+    case 'base': {
+      const [repo, ref] = args;
+      if (!repo) throw new Error('base <repo> [branch]');
+      const base = resolveBase(repo, ref || process.env.VERIFY_BASE || undefined);
+      console.log(`${base.sha}\t${base.label}`);
       return;
     }
     case 'replay': {

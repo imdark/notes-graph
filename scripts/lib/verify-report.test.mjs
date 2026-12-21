@@ -356,24 +356,29 @@ test('report reads the run folder, refuses without a precheck, and notes what it
   assert.match(coverageRun(run, repo, 'main'), /^ {2}a\.ts {5}A\n {2}b\.ts {5}A\n {2}c\.ts {5}no check\n/m);
 });
 
-test('replay runs the recorded commands of each check on base, and stops a check at its first failure', () => {
+test('replay runs the recorded commands of each check on base, and stops a check where base first differs', () => {
   const run = runDir();
   mkdirSync(join(run, 'base'));
-  record(join(run, 'drive.jsonl'), 'A', ['open', '@/journals']);
-  record(join(run, 'drive.jsonl'), 'A', ['eval', "document.title + '\tx'"]);
-  record(join(run, 'drive.jsonl'), 'B', ['eval', 'boom']);
-  record(join(run, 'drive.jsonl'), 'B', ['shot', 'after-1']);
-  record(join(run, 'drive.jsonl'), 'C', ['shot', 'c-1']);
+  const drive = join(run, 'drive.jsonl');
+  record(drive, 'A', 0, ['open', '@/journals']);
+  record(drive, 'A', 0, ['eval', "document.title + '\tx'"]);
+  record(drive, 'B', 0, ['eval', 'boom']);
+  record(drive, 'B', 0, ['shot', 'after-1']);
+  record(drive, 'C', 0, ['shot', 'c-1']);
+  // A command that failed here too is no reason to stop on base.
+  record(drive, 'D', 1, ['eval', 'boom']);
+  record(drive, 'D', 0, ['shot', 'd-1']);
   const script = join(tmp(), 'fake-verify.sh');
   writeFileSync(
     script,
     '[ "$1" = --base ] || exit 9\nshift\nprintf "%s|" "$@"\necho\ncase "$2" in boom) echo "TypeError: x" >&2; exit 1 ;; esac\n'
   );
-  const status = replay(run, script, ['A', 'B'], () => {});
+  const status = replay(run, script, ['A', 'B', 'D'], () => {});
   assert.deepEqual(status.A, { total: 2, ran: 2 });
   assert.equal(status.B.ran, 0);
   assert.match(status.B.stopped, /^eval boom exited 1: TypeError: x$/);
   assert.equal(status.C, undefined);
+  assert.deepEqual(status.D, { total: 2, ran: 2 });
   const log = readFileSync(join(run, 'base', 'drive.log'), 'utf8');
   assert.match(log, /## A: open @\/journals\nopen\|@\/journals\|/);
   assert.match(log, /eval\|document\.title \+ '\tx'\|/);
