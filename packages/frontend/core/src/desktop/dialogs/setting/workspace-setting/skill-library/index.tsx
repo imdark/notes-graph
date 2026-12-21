@@ -7,6 +7,7 @@ import {
 } from '@notesgraph/component';
 import { SettingHeader } from '@notesgraph/component/setting-components';
 import {
+  type AgentDraft,
   AgentsService,
   CLAUDE_CODE_MODEL,
   CLOUD_DEVICE_KEY,
@@ -65,6 +66,26 @@ function stateText(item: LibraryItem): string {
       return 'Not analyzed';
   }
 }
+
+/**
+ * A NotesGraph agent made from an imported agent file: Claude Code on the
+ * Cloud runner, given the model's own skills and the library entry, which
+ * carries the permissions approved for it.
+ */
+export const agentDraftFromLibrary = (item: LibraryItem): AgentDraft => ({
+  name: item.name,
+  instructions: item.agent?.instructions ?? '',
+  kind: 'worker',
+  harness: 'remote',
+  model: CLAUDE_CODE_MODEL,
+  deviceKey: CLOUD_DEVICE_KEY,
+  tools: [],
+  skills: [...defaultSkillsFor(CLAUDE_CODE_MODEL), item.ref],
+  targets: ['doc'],
+  output: 'panel',
+  maxSteps: DEFAULT_MAX_STEPS,
+  enabled: true,
+});
 
 /**
  * Settings → Skill library: skills and agents imported from GitHub, each
@@ -185,12 +206,17 @@ export const WorkspaceSettingSkillLibrary = () => {
   );
 };
 
-const ImportBox = ({
+/**
+ * Paste a GitHub link, see what it holds, import the chosen items. Also on
+ * Settings → Agents → New agent → From GitHub. `onImported` may return the
+ * line to show once it is done.
+ */
+export const ImportBox = ({
   workspaceId,
   onImported,
 }: {
   workspaceId: string;
-  onImported: (items: LibraryItem[]) => void;
+  onImported: (items: LibraryItem[]) => string | void;
 }) => {
   const runner = useService(RemoteAgentRunnerService);
   const [url, setUrl] = useState('');
@@ -234,9 +260,9 @@ const ImportBox = ({
         sha: preview.sha,
         paths: [...chosen],
       });
-      onImported(imported);
       setDone(
-        `Imported ${imported.length} from ${preview.repo}. Each is being analyzed.`
+        onImported(imported) ||
+          `Imported ${imported.length} from ${preview.repo}. Each is being analyzed.`
       );
       setPreview(null);
       setUrl('');
@@ -490,21 +516,10 @@ const ItemDetails = ({
 
   const createAgent = () =>
     act('agent', async () => {
-      const made = agentsService.create('workspace', {
-        name: item.name,
-        instructions: item.agent?.instructions ?? '',
-        kind: 'worker',
-        harness: 'remote',
-        model: CLAUDE_CODE_MODEL,
-        deviceKey: CLOUD_DEVICE_KEY,
-        tools: [],
-        // The model's own skills, and this entry, which carries its permissions.
-        skills: [...defaultSkillsFor(CLAUDE_CODE_MODEL), item.ref],
-        targets: ['doc'],
-        output: 'panel',
-        maxSteps: DEFAULT_MAX_STEPS,
-        enabled: true,
-      });
+      const made = agentsService.create(
+        'workspace',
+        agentDraftFromLibrary(item)
+      );
       setNote(
         `Made the agent “${made.name}” on the Cloud runner. Change where it runs, its skills or its cost cap under Agents.`
       );
