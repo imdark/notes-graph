@@ -206,8 +206,15 @@ test('go-ai missing, or no line to work on, stops the run', async t => {
     message: /go-ai is not set up/,
   });
   await t.throwsAsync(run({ input: { url: 'x' } }), {
-    message: /run it from a line/,
+    message: /no line was picked: put the cursor on the line/,
   });
+  // The palette with no caret in the note sends the note and no block.
+  await t.throwsAsync(
+    run({
+      input: { text: '', docId: 'doc1', source: 'palette', blockIds: [] },
+    }),
+    { message: /no line was picked/ }
+  );
 });
 
 test('it is offered with the other templates, for a device', t => {

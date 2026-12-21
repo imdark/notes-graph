@@ -242,7 +242,7 @@ const origin =
     ? { docId: input.docId, blockId: input.blockIds[0] }
     : null;
 if (!origin) {
-  throw new Error('run it from a line that holds a photo or video of a Go board (Ctrl+K, or the line\'s Assign menu)');
+  throw new Error('no line was picked: put the cursor on the line with the photo or video of a Go board (or click the photo), then run it from Ctrl+K or the line\'s Assign menu');
 }
 const docPath = '/api/notes/workspaces/' + ws + '/docs/' + encodeURIComponent(origin.docId) + '/blocks/' + encodeURIComponent(origin.blockId);
 
