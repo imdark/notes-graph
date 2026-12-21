@@ -690,7 +690,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_streaming_dictation: {
-    commit: '',
+    commit: 'b080e33301e0b112a639e5c1c33855f4e38038c4',
     category: 'notesgraph',
     displayName: 'Streaming dictation',
     description:
