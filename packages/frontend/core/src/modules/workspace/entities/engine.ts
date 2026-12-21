@@ -70,6 +70,19 @@ export class WorkspaceEngine extends Entity<{
       store.enableBatterySaveMode().catch(err => {
         console.error('error enabling battery save mode', err);
       });
+      // Unopened notes get indexed only while the app is in view.
+      if (typeof document !== 'undefined') {
+        const onVisibility = () => {
+          store.setAppVisible(!document.hidden).catch(err => {
+            console.error('error passing app visibility to the indexer', err);
+          });
+        };
+        onVisibility();
+        document.addEventListener('visibilitychange', onVisibility);
+        this.disposables.push(() =>
+          document.removeEventListener('visibilitychange', onVisibility)
+        );
+      }
     }
     this.client = store;
     this.disposables.push(dispose);

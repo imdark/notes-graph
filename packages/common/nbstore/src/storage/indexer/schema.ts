@@ -47,6 +47,9 @@ export const IndexerSchema = {
     // { "databaseName": "xxx", "displayMode": "page/edgeless", "noteBlockId": "xxx" }
     additional: { type: 'String', index: false },
     markdownPreview: { type: 'String', index: false },
+    // hash of the block's other fields, so a re-crawl rewrites only the
+    // blocks that changed (see sync/indexer/block-diff.ts)
+    fingerprint: { type: 'String', index: false },
   },
 } satisfies Record<string, Record<string, IndexerFieldSchema>>;
 

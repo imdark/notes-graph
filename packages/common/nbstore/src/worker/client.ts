@@ -263,6 +263,10 @@ export class StoreClient {
   disableBatterySaveMode(): Promise<void> {
     return this.client.call('sync.disableBatterySaveMode');
   }
+  /** Battery-save mode indexes unopened notes only while the app is in view. */
+  setAppVisible(visible: boolean): Promise<void> {
+    return this.client.call('sync.setAppVisible', visible);
+  }
 
   pauseSync() {
     return this.client.call('sync.pauseSync');

@@ -336,6 +336,7 @@ class StoreConsumer {
         this.indexerSync.aggregate$(table, query, field, options),
       'sync.enableBatterySaveMode': () => this.enableBatterySaveMode(),
       'sync.disableBatterySaveMode': () => this.disableBatterySaveMode(),
+      'sync.setAppVisible': visible => this.indexerSync.setAppVisible(visible),
       'sync.pauseSync': () => this.pauseSync(),
       'sync.resumeSync': () => this.resumeSync(),
     });
