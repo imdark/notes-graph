@@ -3,6 +3,7 @@ import {
   Button,
   Menu,
   MenuItem,
+  Modal,
   Switch,
   useConfirmModal,
 } from '@notesgraph/component';
@@ -19,12 +20,16 @@ import {
   type AgentTemplate,
   deviceHarnessName,
   isDeviceClaudeModel,
+  type LibraryItem,
+  RemoteAgentRunnerService,
 } from '@notesgraph/core/modules/agents';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { WorkbenchService } from '@notesgraph/core/modules/workbench';
 import { WorkspaceService } from '@notesgraph/core/modules/workspace';
 import { FrameworkScope, useLiveData, useService } from '@notesgraph/infra';
 import { useCallback, useState } from 'react';
 
+import { agentDraftFromLibrary, ImportBox } from '../skill-library';
 import { AgentEditor } from './agent-editor';
 import * as styles from './styles.css';
 
@@ -181,6 +186,70 @@ const AgentRules = ({ onCloseSetting }: { onCloseSetting?: () => void }) => {
   );
 };
 
+/**
+ * New agent → From GitHub: the skill library's import, after which every
+ * imported agent file becomes a workspace agent. Skills imported alongside
+ * stay in the library, to give agents in the editor.
+ */
+const ImportAgentsDialog = ({ onClose }: { onClose: () => void }) => {
+  const agentsService = useService(AgentsService);
+  const workspaceId = useService(WorkspaceService).workspace.id;
+
+  const onImported = useCallback(
+    (items: LibraryItem[]) => {
+      const existing = agentsService.agents$.value;
+      const made: string[] = [];
+      const updated: string[] = [];
+      for (const item of items) {
+        if (item.kind !== 'agent') continue;
+        // An agent file imported again: the agent made from it takes the new
+        // instructions instead of a second agent being made.
+        const before = existing.find(agent => agent.skills?.includes(item.ref));
+        if (before) {
+          agentsService.update(before, {
+            instructions: item.agent?.instructions ?? '',
+          });
+          updated.push(before.name);
+        } else {
+          made.push(
+            agentsService.create('workspace', agentDraftFromLibrary(item)).name
+          );
+        }
+      }
+      const quote = (names: string[]) =>
+        names.map(name => `“${name}”`).join(', ');
+      const skills = items.length - made.length - updated.length;
+      return [
+        made.length
+          ? `Made ${made.length === 1 ? 'the agent' : 'the agents'} ${quote(made)} on the Cloud runner.`
+          : '',
+        updated.length ? `Updated the instructions of ${quote(updated)}.` : '',
+        made.length || updated.length
+          ? ''
+          : 'No agent files were imported, so no agents were made.',
+        skills
+          ? `${skills} ${skills === 1 ? 'skill went' : 'skills went'} to the Skill library; give ${skills === 1 ? 'it' : 'them'} to an agent under Skills in the agent editor.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+    },
+    [agentsService]
+  );
+
+  return (
+    <Modal
+      open
+      onOpenChange={open => !open && onClose()}
+      title="New agent from GitHub"
+      description="Each agent file you import becomes an agent shared with the workspace, running Claude Code on the Cloud runner. Its permissions and what it needs are under Skill library."
+      width={560}
+    >
+      <ImportBox workspaceId={workspaceId} onImported={onImported} />
+    </Modal>
+  );
+};
+
 const WorkspaceSettingAgentsMain = ({
   onCloseSetting,
 }: {
@@ -194,6 +263,13 @@ const WorkspaceSettingAgentsMain = ({
   const [editing, setEditing] = useState<Agent | undefined>();
   const [creatingScope, setCreatingScope] = useState<AgentScope | undefined>();
   const [template, setTemplate] = useState<AgentTemplate | undefined>();
+  const [importing, setImporting] = useState(false);
+  // The library lives on the server: a local workspace has none.
+  const libraryOn = useLiveData(
+    useService(FeatureFlagService).flags.enable_skill_library.$
+  );
+  const hasServer = useService(RemoteAgentRunnerService).hasServer;
+  const canImport = libraryOn && hasServer;
 
   const handleCreate = useCallback(
     (draft: AgentDraft) => {
@@ -237,6 +313,14 @@ const WorkspaceSettingAgentsMain = ({
         <Menu
           items={
             <>
+              {canImport ? (
+                <MenuItem
+                  onClick={() => setImporting(true)}
+                  data-testid="new-agent-from-github"
+                >
+                  From GitHub…
+                </MenuItem>
+              ) : null}
               <MenuItem onClick={() => setCreatingScope('personal')}>
                 Just for me
               </MenuItem>
@@ -291,6 +375,10 @@ const WorkspaceSettingAgentsMain = ({
         moveLabel="Make private to me"
         emptyText="No shared agents yet."
       />
+
+      {importing ? (
+        <ImportAgentsDialog onClose={() => setImporting(false)} />
+      ) : null}
 
       {creatingScope ? (
         <AgentEditor
