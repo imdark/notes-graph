@@ -681,7 +681,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_agent_skills_everywhere: {
-    commit: '',
+    commit: '06a34dc34b880088d100313c2aacc8efb54c925a',
     category: 'notesgraph',
     displayName: 'Skills for every agent',
     description:
