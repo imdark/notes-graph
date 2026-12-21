@@ -671,6 +671,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_sgf_go_board: {
+    commit: '',
+    category: 'notesgraph',
+    displayName: 'Go boards from SGF',
+    description:
+      'A code block marked sgf shows its Go game record as a board you can step through and edit; edits on the board change the SGF. A .sgf file dropped or uploaded into a page becomes such a block.',
+    configurable: true,
+    defaultState: true,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

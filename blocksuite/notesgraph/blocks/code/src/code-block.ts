@@ -37,7 +37,11 @@ import { CodeBlockConfigExtension } from './code-block-config.js';
 import { CodeBlockInlineManagerExtension } from './code-block-inline.js';
 import { CodeBlockHighlighter } from './code-block-service.js';
 import { CodeBlockPreviewIdentifier } from './code-preview-extension.js';
+import { sgfLanguageInfo } from './sgf-language.js';
 import { codeBlockStyles } from './styles.js';
+
+/** shiki's languages, and the ones NotesGraph adds. */
+const DEFAULT_LANGS = [...bundledLanguagesInfo, sgfLanguageInfo];
 
 export class CodeBlockComponent extends CaptionedBlockComponent<CodeBlockModel> {
   static override styles = codeBlockStyles;
@@ -47,7 +51,13 @@ export class CodeBlockComponent extends CaptionedBlockComponent<CodeBlockModel> 
   private readonly _localPreview$ = signal<boolean | null>(null);
 
   preview$: Signal<boolean> = computed(() => {
-    const modelPreview = !!this.model.props.preview$.value;
+    // A block nobody has toggled yet shows the preview when its language's
+    // preview asks for that (an SGF block shows its Go board).
+    const modelPreview =
+      this.model.props.preview$.value ??
+      !!this.std.getOptional(
+        CodeBlockPreviewIdentifier(this.model.props.language$.value ?? '')
+      )?.previewByDefault;
     if (this.store.readonly) {
       return this._localPreview$.value ?? modelPreview;
     }
@@ -92,7 +102,7 @@ export class CodeBlockComponent extends CaptionedBlockComponent<CodeBlockModel> 
   get langs() {
     return (
       this.std.getOptional(CodeBlockConfigExtension.identifier)?.langs ??
-      bundledLanguagesInfo
+      DEFAULT_LANGS
     );
   }
 

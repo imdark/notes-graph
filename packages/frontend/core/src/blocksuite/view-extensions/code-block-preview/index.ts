@@ -2,6 +2,7 @@ import {
   type ViewExtensionContext,
   ViewExtensionProvider,
 } from '@blocksuite/notesgraph/ext-loader';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { FrameworkProvider } from '@notesgraph/infra';
 import { z } from 'zod';
 
@@ -13,6 +14,10 @@ import {
   CodeBlockMermaidPreview,
   effects as mermaidPreviewEffects,
 } from './mermaid-preview';
+import {
+  CodeBlockSgfPreview,
+  effects as sgfPreviewEffects,
+} from './sgf-preview';
 import {
   CodeBlockTypstPreview,
   effects as typstPreviewEffects,
@@ -33,6 +38,7 @@ export class CodeBlockPreviewViewExtension extends ViewExtensionProvider {
     htmlPreviewEffects();
     mermaidPreviewEffects();
     typstPreviewEffects();
+    sgfPreviewEffects();
   }
 
   override setup(
@@ -43,5 +49,12 @@ export class CodeBlockPreviewViewExtension extends ViewExtensionProvider {
     context.register(CodeBlockHtmlPreview);
     context.register(CodeBlockMermaidPreview);
     context.register(CodeBlockTypstPreview);
+    // Without the flag an sgf block is highlighted text.
+    if (
+      options?.framework?.get(FeatureFlagService).flags.enable_sgf_go_board
+        .value
+    ) {
+      context.register(CodeBlockSgfPreview);
+    }
   }
 }
