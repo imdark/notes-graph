@@ -22,9 +22,12 @@ import {
   appendLinkedDocReference,
   type AttachmentSpec,
   type Flashcard,
+  insertClipPlayers,
   insertTodosUnderHeading,
   insertUnderBlock,
+  removeLinkedDocReferences,
   type UnderBlockItem,
+  type YoutubeSpec,
 } from './blocksuite-headless';
 import {
   calendarEventPropertyUpdate,
@@ -32,6 +35,13 @@ import {
   docPropertiesDocId,
   findCalendarEventNote,
 } from './calendar-event-note';
+import {
+  clipParents,
+  type ClipSource,
+  clipSourcePropertyUpdate,
+  findClipNote,
+  findNoteByTitle,
+} from './clip-notes';
 import { fileDocInFolders, foldersDocId } from './folders';
 
 export interface CreateDocResult {
@@ -587,6 +597,8 @@ export class DocWriter {
           existingDoc.bin.byteLength
         );
     const delta = append(existingBinary);
+    // Nothing to change (a link already gone, a player already there).
+    if (this.storage.isEmptyBin(delta)) return { success: true };
 
     const timestamp = await this.storage.pushDocUpdates(
       workspaceId,
@@ -836,6 +848,113 @@ export class DocWriter {
       editor: editorId,
     });
     return { docId, created: true };
+  }
+
+  /**
+   * Takes a parent's links to `childDocId` out of it, undoing linkDoc: a
+   * line holding only the reference, and a card or embed of the child.
+   */
+  async unlinkDoc(
+    workspaceId: string,
+    parentDocId: string,
+    childDocId: string,
+    editorId?: string
+  ): Promise<UpdateDocResult> {
+    return await this.appendBlock(
+      workspaceId,
+      parentDocId,
+      binary => removeLinkedDocReferences(binary, parentDocId, childDocId),
+      editorId
+    );
+  }
+
+  /**
+   * Puts a clip's video files and YouTube videos into its note as players,
+   * below the link to the original page (see insertClipPlayers).
+   */
+  async insertClipPlayers(
+    workspaceId: string,
+    docId: string,
+    sourceUrl: string | null,
+    files: Omit<AttachmentSpec, 'embed' | 'caption'>[],
+    youtube: YoutubeSpec[],
+    editorId?: string
+  ): Promise<UpdateDocResult> {
+    return await this.appendBlock(
+      workspaceId,
+      docId,
+      binary => insertClipPlayers(binary, docId, sourceUrl, files, youtube),
+      editorId
+    );
+  }
+
+  /** Marks a doc as the web clipper's note of a page (`clipSource`). */
+  async setClipSource(
+    workspaceId: string,
+    docId: string,
+    source: ClipSource,
+    editorId?: string
+  ) {
+    const tableDocId = docPropertiesDocId(workspaceId);
+    const table = await this.storage.getDoc(workspaceId, tableDocId);
+    const update = clipSourcePropertyUpdate(
+      table?.bin ? new Uint8Array(table.bin) : null,
+      docId,
+      source
+    );
+    const timestamp = await this.storage.pushDocUpdates(
+      workspaceId,
+      tableDocId,
+      [update],
+      editorId
+    );
+    this.emitDocUpdatesPushed({
+      spaceId: workspaceId,
+      docId: tableDocId,
+      updates: [update],
+      timestamp,
+      editor: editorId,
+    });
+  }
+
+  /** The workspace root and doc-properties table, for the clip lookups. */
+  private async clipTables(workspaceId: string) {
+    const root = await this.storage.getDoc(workspaceId, workspaceId);
+    if (!root?.bin) {
+      throw new NotFoundException(
+        `Workspace ${workspaceId} not found or has no root document`
+      );
+    }
+    const table = await this.storage.getDoc(
+      workspaceId,
+      docPropertiesDocId(workspaceId)
+    );
+    return {
+      root: new Uint8Array(root.bin),
+      properties: table?.bin ? new Uint8Array(table.bin) : null,
+    };
+  }
+
+  /** The note an earlier clip of `url` made, the latest, or null. */
+  async findClipNote(workspaceId: string, url: string) {
+    const { root, properties } = await this.clipTables(workspaceId);
+    return findClipNote(properties, root, url);
+  }
+
+  /** The notes a clip can be filed under, most recently edited first. */
+  async listClipParents(workspaceId: string, clipDocId: string) {
+    const { root, properties } = await this.clipTables(workspaceId);
+    return clipParents(properties, root, clipDocId);
+  }
+
+  /** A live note titled `title` (any case), other than `exceptDocId`. */
+  async findNoteByTitle(
+    workspaceId: string,
+    title: string,
+    exceptDocId: string
+  ) {
+    const { root } = await this.clipTables(workspaceId);
+    return findNoteByTitle(root, title, exceptDocId);
   }
 
   /** The doc holding a calendar event's note, or null. */

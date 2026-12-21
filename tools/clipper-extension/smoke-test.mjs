@@ -662,3 +662,189 @@ console.log('facebook title smoke test: PASS');
   });
   console.log('popup-lib smoke test: PASS');
 }
+
+// ---- clip-api.js: the clip written through the server, with no tab ----
+/** A fake NotesGraph server: answers by path, records every request. */
+function fakeClipServer(routes) {
+  const calls = [];
+  const io = {
+    subtle: globalThis.crypto.subtle,
+    fetch: async (url, init = {}) => {
+      const path = url.replace('https://app.test', '');
+      const call = { path, method: init.method || 'GET', init };
+      calls.push(call);
+      const route = routes(path, init, call);
+      if (route instanceof Error) throw route;
+      const [status, body] = route;
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        json: async () => body,
+      };
+    },
+  };
+  return { io, calls };
+}
+
+{
+  const {
+    blobKey,
+    listClipWorkspaces,
+    createClipNote,
+    sendClipContent,
+    fileClipNote,
+  } = require('./clip-api.js');
+  const { webcrypto } = await import('node:crypto');
+  const { tabHint } = require('./popup-lib.js');
+
+  // The app's blob key: SHA-256 in URL-safe base64, with padding.
+  const bytes = new TextEncoder().encode('hello');
+  assert.strictEqual(
+    await blobKey({ subtle: webcrypto.subtle }, bytes),
+    'LPJNul-wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ='
+  );
+
+  // Cookies go with every call; 401 is "signed out", no answer "unreachable".
+  {
+    const { io, calls } = fakeClipServer(() => [
+      200,
+      { workspaces: [{ id: 'w1', name: 'Mine' }] },
+    ]);
+    assert.deepStrictEqual(await listClipWorkspaces(io, 'https://app.test'), [
+      { id: 'w1', name: 'Mine' },
+    ]);
+    assert.strictEqual(calls[0].init.credentials, 'include');
+    const out = fakeClipServer(() => [401, { message: 'Unauthorized' }]);
+    await assert.rejects(
+      createClipNote(out.io, 'https://app.test', 'w1', { title: 't' }),
+      err => err.kind === 'signed-out'
+    );
+    const down = fakeClipServer(() => new TypeError('Failed to fetch'));
+    await assert.rejects(
+      listClipWorkspaces(down.io, 'https://app.test'),
+      err => err.kind === 'unreachable'
+    );
+    const restarting = fakeClipServer(() => [502, null]);
+    await assert.rejects(
+      listClipWorkspaces(restarting.io, 'https://app.test'),
+      err => err.kind === 'unreachable'
+    );
+  }
+
+  // A page with an image and a video: both uploaded (the image the server
+  // has already), the image pointed at its blob, the video sent as a player.
+  {
+    const image = `data:image/png;base64,${Buffer.from('img').toString('base64')}`;
+    const video = `data:video/mp4;base64,${Buffer.from('vid').toString('base64')}`;
+    let filled = null;
+    const { io, calls } = fakeClipServer((path, init) => {
+      if (path === '/graphql' && typeof init.body === 'string') {
+        const { variables } = JSON.parse(init.body);
+        return [
+          200,
+          {
+            data: {
+              createBlobUpload: {
+                method: 'GRAPHQL',
+                alreadyUploaded: variables.mime === 'image/png',
+              },
+            },
+          },
+        ];
+      }
+      if (path === '/graphql') return [200, { data: { setBlob: 'k' } }];
+      filled = JSON.parse(init.body);
+      return [200, { ok: true }];
+    });
+    await sendClipContent(io, 'https://app.test', 'w1', 'doc1', {
+      title: 'A post',
+      contentMarkdown:
+        '# A post\n\n[Original](https://x.com/a/status/1)\n\n![](image-0.png)\n\nText',
+      sourceUrl: 'https://x.com/a/status/1',
+      attachmentsData: { 'image-0.png': image, 'video-0.mp4': video },
+      videoEmbeds: [],
+    });
+    const imageKey = await blobKey(io, Buffer.from('img'));
+    const videoKey = await blobKey(io, Buffer.from('vid'));
+    assert.match(
+      filled.markdown,
+      new RegExp(`!\\[\\]\\(blob://${imageKey.replace(/[-=]/g, '\\$&')}\\)`)
+    );
+    assert.deepStrictEqual(filled.videos, [
+      { key: videoKey, name: 'video-0.mp4' },
+    ]);
+    const uploads = calls.filter(c => c.init.body instanceof FormData);
+    assert.strictEqual(
+      uploads.length,
+      1,
+      'only the video was sent; the image was there'
+    );
+    const form = uploads[0].init.body;
+    assert.deepStrictEqual(JSON.parse(form.get('map')), {
+      0: ['variables.blob'],
+    });
+    assert.strictEqual(form.get('0').name, videoKey);
+    assert.strictEqual(form.get('0').type, 'video/mp4');
+    assert.strictEqual(uploads[0].init.headers['x-operation-name'], 'setBlob');
+    assert.strictEqual(
+      calls.at(-1).path,
+      '/api/clipper/workspaces/w1/clips/doc1'
+    );
+  }
+
+  // A video the server refuses leaves the rest of the clip, and says so.
+  {
+    let filled = null;
+    const { io } = fakeClipServer((path, init) => {
+      if (path === '/graphql') {
+        return [200, { errors: [{ message: 'File too large' }] }];
+      }
+      filled = JSON.parse(init.body);
+      return [200, { ok: true }];
+    });
+    await sendClipContent(io, 'https://app.test', 'w1', 'doc1', {
+      title: 'A post',
+      contentMarkdown:
+        '# A post\n\n[Original](https://x.com/a/status/1)\n\nText',
+      sourceUrl: 'https://x.com/a/status/1',
+      attachmentsData: {
+        'video-0.mp4': `data:video/mp4;base64,${Buffer.from('v').toString('base64')}`,
+      },
+    });
+    assert.deepStrictEqual(filled.videos, []);
+    assert.match(
+      filled.markdown,
+      /\[Original\]\(https:\/\/x\.com\/a\/status\/1\)\n\n> 📹 The video wasn't saved: File too large/
+    );
+  }
+
+  // Filing posts the popup's choice as it is.
+  {
+    const { io, calls } = fakeClipServer(() => [
+      200,
+      { ok: true, project: null },
+    ]);
+    const answer = await fileClipNote(io, 'https://app.test', 'w1', 'doc1', {
+      parentId: '',
+      previousParentId: 'p1',
+    });
+    assert.deepStrictEqual(answer, { ok: true, project: null });
+    assert.strictEqual(
+      calls[0].path,
+      '/api/clipper/workspaces/w1/clips/doc1/filing'
+    );
+    assert.deepStrictEqual(JSON.parse(calls[0].init.body), {
+      parentId: '',
+      previousParentId: 'p1',
+    });
+  }
+
+  // The popup says why a clip opened a tab, when it wasn't asked to.
+  assert.strictEqual(tabHint({ mode: 'api' }), '');
+  assert.strictEqual(tabHint({ mode: 'tab', tabReason: '' }), '');
+  assert.match(
+    tabHint({ mode: 'tab', tabReason: 'Not signed in to NotesGraph.' }),
+    /Not signed in/
+  );
+  console.log('clip-api smoke test: PASS');
+}
