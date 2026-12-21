@@ -23,7 +23,7 @@ import {
   type DocRecord,
   type DocStorage,
   type DocUpdate,
-  type IndexerDocument,
+  IndexerDocument,
   type IndexerSchema,
   IndexerStorageBase,
   IndexerSyncStorageBase,
@@ -936,4 +936,191 @@ test('doc sync skips a remote slot that has no doc storage', () => {
   // Only an empty slot: the legacy "v1" remote on a platform without one.
   const sync = new Sync({ local, remotes: { v1: new SpaceStorage({}) } });
   expect(sync.doc.peerCount).toBe(0);
+});
+
+/** Keeps the blocks it is given, and answers the indexer's fingerprint read. */
+class StoringIndexerStorage extends TrackingIndexerStorage {
+  readonly blocks = new Map<string, IndexerDocument<'block'>>();
+
+  override async search<
+    T extends keyof IndexerSchema,
+    const O extends SearchOptions<T>,
+  >(table: T, query: Query<T>, options?: O): Promise<SearchResult<T, O>> {
+    if (table !== 'block' || query.type !== 'match') {
+      return super.search(table, query, options);
+    }
+    // Loose, as a full-text match can be: 'doc1' also finds 'doc10'.
+    const nodes = [...this.blocks.values()]
+      .filter(block => String(block.get('docId')).startsWith(query.match))
+      .map(block => ({
+        id: block.id,
+        score: 1,
+        fields: {
+          docId: block.get('docId'),
+          fingerprint: block.get('fingerprint'),
+        },
+      }));
+    return {
+      pagination: { count: nodes.length, limit: 0, skip: 0, hasMore: false },
+      nodes,
+    } as unknown as SearchResult<T, O>;
+  }
+
+  override async deleteByQuery<T extends keyof IndexerSchema>(
+    table: T,
+    query: Query<T>
+  ): Promise<void> {
+    await super.deleteByQuery(table, query);
+    if (table !== 'block' || query.type !== 'match') return;
+    for (const [id, block] of this.blocks) {
+      if (block.get('docId') === query.match) this.blocks.delete(id);
+    }
+  }
+
+  override async insert<T extends keyof IndexerSchema>(
+    table: T,
+    document: IndexerDocument<T>
+  ): Promise<void> {
+    await super.insert(table, document);
+    if (table === 'block') {
+      this.blocks.set(document.id, document as IndexerDocument<'block'>);
+    }
+  }
+
+  override async delete<T extends keyof IndexerSchema>(
+    table: T,
+    id: string
+  ): Promise<void> {
+    await super.delete(table, id);
+    if (table === 'block') this.blocks.delete(id);
+  }
+}
+
+/** A doc storage whose docs have a body, so the JS crawler reads them. */
+class ReadableTestDocStorage extends TestDocStorage {
+  override async getDoc(docId: string): Promise<DocRecord | null> {
+    const clock = await this.getDocTimestamp(docId);
+    return clock
+      ? { docId, bin: encodeStateAsUpdate(new YDoc()), ...clock }
+      : null;
+  }
+}
+
+const mockBlocks = (contents: () => Record<string, string>) => {
+  vi.spyOn(reader, 'readAllDocsFromRootDoc').mockImplementation(
+    () => new Map([['doc1', { title: 'Doc 1' }]])
+  );
+  vi.spyOn(reader, 'readAllBlocksFromDoc').mockImplementation(async () => ({
+    title: 'Doc 1',
+    summary: 'summary',
+    blocks: Object.entries(contents()).map(([blockId, content]) => ({
+      docId: 'doc1',
+      blockId,
+      flavour: 'notesgraph:paragraph',
+      content,
+      yblock: new YDoc().getMap(),
+    })),
+  }));
+};
+
+const blockCalls = (calls: string[]) =>
+  calls.filter(call => call.includes(':block'));
+
+test('a re-crawl after a restart writes only the blocks that changed', async () => {
+  const calls: string[] = [];
+  const timestamps = new Map([['doc1', new Date('2026-01-01T00:00:00.000Z')]]);
+  const docStorage = new ReadableTestDocStorage(
+    'workspace-id',
+    timestamps,
+    async () => null
+  );
+  let contents: Record<string, string> = {
+    b1: 'same',
+    b2: 'before',
+    b3: 'gone',
+  };
+  mockBlocks(() => contents);
+  const indexer = new StoringIndexerStorage(calls, 0);
+  const clocks = new TrackingIndexerSyncStorage([]);
+  // A new IndexerSyncImpl each time: the app was closed and opened again.
+  const run = async () => {
+    const sync = new IndexerSyncImpl(
+      docStorage,
+      { local: indexer, remotes: {} },
+      clocks
+    );
+    try {
+      sync.start();
+      await sync.waitForCompleted();
+    } finally {
+      sync.stop();
+    }
+  };
+
+  await run();
+  expect(blockCalls(calls)).toEqual([
+    'deleteByQuery:block',
+    'insert:block:doc1:b1',
+    'insert:block:doc1:b2',
+    'insert:block:doc1:b3',
+  ]);
+
+  calls.length = 0;
+  // Another note's block, which the fingerprint read also turns up.
+  indexer.blocks.set(
+    'doc10:x',
+    IndexerDocument.from<'block'>('doc10:x', { docId: 'doc10', blockId: 'x' })
+  );
+  contents = { b1: 'same', b2: 'after', b4: 'new' };
+  timestamps.set('doc1', new Date('2026-01-02T00:00:00.000Z'));
+  await run();
+  expect(blockCalls(calls)).toEqual([
+    'delete:block:doc1:b3',
+    'delete:block:doc1:b2',
+    'insert:block:doc1:b2',
+    'delete:block:doc1:b4',
+    'insert:block:doc1:b4',
+  ]);
+  expect(new Set(indexer.blocks.keys())).toEqual(
+    new Set(['doc1:b1', 'doc1:b2', 'doc1:b4', 'doc10:x'])
+  );
+  expect(indexer.blocks.get('doc1:b2')?.get('content')).toBe('after');
+});
+
+test('battery-save mode indexes an unopened note once the app has been quiet, and only in view', async () => {
+  vi.useFakeTimers();
+  const calls: string[] = [];
+  mockBlocks(() => ({ b1: 'hello' }));
+  const sync = new IndexerSyncImpl(
+    new ReadableTestDocStorage(
+      'workspace-id',
+      new Map([['doc1', new Date('2026-01-01T00:00:00.000Z')]]),
+      async () => null
+    ),
+    { local: new TrackingIndexerStorage(calls, 0), remotes: {} },
+    new TrackingIndexerSyncStorage([])
+  );
+  const indexed = () => calls.includes('insert:block:doc1:b1');
+
+  try {
+    sync.enableBatterySaveMode();
+    sync.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    // The workspace's note list is wanted at once; the unopened note waits.
+    expect(calls).toContain('insert:doc:doc1');
+    expect(indexed()).toBe(false);
+
+    sync.setAppVisible(false);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(indexed()).toBe(false);
+
+    sync.setAppVisible(true);
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(indexed()).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(indexed()).toBe(true);
+  } finally {
+    sync.stop();
+    vi.useRealTimers();
+  }
 });
