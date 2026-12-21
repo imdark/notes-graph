@@ -2,6 +2,7 @@ import type { RegistryJob } from '@prisma/client';
 
 import { isTaskStatus } from '../registry/task-status';
 import { DISCOVER_TEMPLATES } from './discover-template';
+import { GO_BOARD_TEMPLATES } from './go-board-template';
 import { INTERVIEW_TEMPLATES } from './interview-template';
 import { NIGHTLY_TEMPLATES } from './nightly-templates';
 import { YOUTUBE_TRANSCRIPT_TEMPLATES } from './youtube-transcript-template';
@@ -133,6 +134,7 @@ export const AUTOMATION_TEMPLATES = [
   ...INTERVIEW_TEMPLATES,
   ...DISCOVER_TEMPLATES,
   ...YOUTUBE_TRANSCRIPT_TEMPLATES,
+  ...GO_BOARD_TEMPLATES,
   {
     id: 'fail-tasks-on-error',
     name: 'Mark tasks FAILED when a run fails',
