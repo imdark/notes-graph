@@ -146,6 +146,57 @@ const none = withPage(
 );
 assert.deepStrictEqual(none, [], 'no files: blob: and manifests skipped');
 
+// X: each video of the post (not a reply's), by media id, from the files the
+// page's API named; the largest up to 1080p first. Portrait sizes count
+// their shorter side.
+const xLinks = [
+  'https://video.twimg.com/amplify_video/111/vid/avc1/480x270/a.mp4?tag=14',
+  'https://video.twimg.com/amplify_video/111/vid/avc1/1920x1080/b.mp4?tag=14',
+  'https://video.twimg.com/amplify_video/111/vid/avc1/1280x720/c.mp4?tag=14',
+  'https://video.twimg.com/amplify_video/111/vid/avc1/640x360/d.mp4?tag=14',
+  'https://video.twimg.com/amplify_video/222/vid/avc1/1080x1920/e.mp4?tag=14',
+  'https://video.twimg.com/amplify_video/222/vid/avc1/1440x2560/f.mp4?tag=14',
+  'https://video.twimg.com/amplify_video/333/vid/avc1/1280x720/reply.mp4',
+].join('\n');
+const xPost = withPage(
+  'https://x.com/someone/status/900',
+  `<body><code hidden data-ng-clip-x-videos="1">${xLinks}</code>
+    <article><a href="/someone/status/900"><time>1h</time></a>
+      <video poster="https://pbs.twimg.com/amplify_video_thumb/111/img/p.jpg" src="blob:https://x.com/1"></video>
+      <video poster="https://pbs.twimg.com/amplify_video_thumb/222/img/q.jpg" src="blob:https://x.com/2"></video>
+    </article>
+    <article><a href="/other/status/901"><time>1h</time></a>
+      <video poster="https://pbs.twimg.com/amplify_video_thumb/333/img/r.jpg" src="blob:https://x.com/3"></video>
+    </article></body>`,
+  findVideoSources
+);
+assert.deepStrictEqual(
+  xPost.map(s => [s.group, s.height, s.url.split('/').pop()]),
+  [
+    [0, 1080, 'b.mp4?tag=14'],
+    [0, 720, 'c.mp4?tag=14'],
+    [0, 360, 'd.mp4?tag=14'],
+    [1, 1080, 'e.mp4?tag=14'],
+    [1, 1440, 'f.mp4?tag=14'],
+  ],
+  "x: the post's two videos in order, best file first, not the reply's"
+);
+assert.ok(
+  xPost.every(s => s.site === 'x'),
+  'x: sources are marked as from X'
+);
+
+// X with no links kept (the page opened before the clipper was loaded):
+// nothing to download, so the clip falls back to the playback recording.
+const xBare = withPage(
+  'https://x.com/someone/status/900',
+  `<body><article><a href="/someone/status/900"><time>1h</time></a>
+      <video poster="https://pbs.twimg.com/amplify_video_thumb/111/img/p.jpg" src="blob:https://x.com/1"></video>
+    </article></body>`,
+  findVideoSources
+);
+assert.deepStrictEqual(xBare, [], 'x: no kept links, no sources');
+
 console.log('video-source smoke test: PASS', {
   linkedin: li.length,
   facebook: fb.length,

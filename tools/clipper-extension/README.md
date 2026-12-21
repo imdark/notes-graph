@@ -118,7 +118,7 @@ for the app (`CLIP_E2E_SHOTS=<dir>` saves pictures of the popup):
 node tools/clipper-extension/e2e-popup.mjs
 ```
 
-## Video download (LinkedIn / Facebook / any plain `<video>` file)
+## Video download (LinkedIn / Facebook / X / any plain `<video>` file)
 
 Clipping a video page first looks for the **page's own video file**
 (`video-source.js`) and downloads the whole thing, with audio, whether or not
@@ -130,13 +130,22 @@ you played it:
 - **Facebook:** the `playable_url_quality_hd` / `playable_url` /
   `browser_native_*_url` fields, taking the ones next to the video id in the
   address bar (`/videos/<id>`, `/reel/<id>`, `?v=<id>`) over suggested videos.
+- **X:** the player streams (`blob:`), but the post data X's API answers
+  with lists each video as whole MP4 files on `video.twimg.com`.
+  `mse-hook.js` keeps those links as the page loads; each player's poster
+  names its media id. Every video in the post's own article is downloaded
+  (not the replies' further down the thread), largest file up to 1080p
+  first. A tab opened before the extension was loaded or updated has no
+  links kept: reload it before clipping.
 - **Any site:** a `<video src>` / `<source>` that is a plain file (not
   `blob:`, `.m3u8` or `.mpd`).
 
 The background worker fetches the file (falling back to a fetch inside the
-page, with its cookies), capped at 150 MB, and sends it to the app tab in
-16 MB pieces. The note says "Video downloaded". When no file comes through,
-the clip falls back to the playback capture below.
+page, with its cookies), capped at 150 MB for all of a clip's videos
+together, and sends it to the app tab in 16 MB pieces. Each video becomes a
+player in the note, in the post's order. The note says "Video downloaded"
+(or "2 videos downloaded"). When no file comes through, the clip falls back
+to the playback capture below.
 
 ## YouTube video (downloaded by the server, signed in as you)
 
@@ -203,12 +212,13 @@ puts the video right below the note's **Original** link:
 A YouTube player streams from YouTube, so it stops working if the video is
 taken down; a downloaded file doesn't.
 
-## Video capture fallback (LinkedIn / Facebook)
+## Video capture fallback (LinkedIn / Facebook / X)
 
 LinkedIn/Facebook stream video via **MSE** (a `<video>` playing a `blob:` URL fed
 JS-fetched HLS/DASH segments) — there's no file URL to download, and DASH streams
 audio in a _separate_ buffer from video. `mse-hook.js` (MAIN world,
-`document_start`, scoped to linkedin.com / facebook.com / fb.watch) captures it
+`document_start`, scoped to linkedin.com / facebook.com / fb.watch / x.com /
+twitter.com) captures it
 two ways:
 
 1. **Preferred — with audio.** When a `<video>` starts playing, it records that
