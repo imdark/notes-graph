@@ -96,6 +96,11 @@ test('a pass is proven only with an evidence file in the run and its proof seen'
   const checks = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map(id => check(id));
   const pass = (id, evidence, proofSeen = true) => ({ id, outcome: 'pass', observed: 'saw it', proofSeen, evidence });
   symlinkSync(join(run, shot), join(run, 'link.png'));
+  // A Mac's disk finds results.json under any case; the name is still the run's own.
+  writeFileSync(join(run, 'Results.json'), '{}');
+  mkdirSync(join(run, 'Base'));
+  writeFileSync(join(run, 'Base', 'after-1.png'), 'png');
+  checks.push(check('I'), check('J'));
   const verdicts = verdictOf(run, checks, [
     pass('A', [shot]),
     pass('B', []),
@@ -105,8 +110,12 @@ test('a pass is proven only with an evidence file in the run and its proof seen'
     pass('F', ['results.json']),
     pass('G', ['001-after-1/empty.png']),
     pass('H', ['link.png']),
+    pass('I', ['Results.json']),
+    pass('J', ['Base/after-1.png']),
   ]);
   assert.deepEqual(verdicts, {
+    I: 'not-proven',
+    J: 'not-proven',
     A: 'proven',
     B: 'not-proven',
     C: 'not-proven',
@@ -325,6 +334,13 @@ function gitRepo() {
   return { repo, git };
 }
 
+test('changed files with non-ASCII names come back as written', () => {
+  const { repo } = gitRepo();
+  writeFileSync(join(repo, 'café.ts'), 'x');
+  writeFileSync(join(repo, 'naïve.test.ts'), 'x');
+  assert.deepEqual(changedFiles(repo, resolveBase(repo, 'main').sha), ['a.ts', 'b.ts', 'c.ts', 'café.ts', 'gone.ts']);
+});
+
 test('changed files: the merge-base diff, uncommitted and untracked, tests left out', () => {
   const { repo, git } = gitRepo();
   const base = resolveBase(repo, 'main');
@@ -395,6 +411,18 @@ test('replay runs the recorded commands of each check on base, and stops a check
   assert.doesNotMatch(log, /after-1/);
   assert.deepEqual(JSON.parse(readFileSync(join(run, 'base', 'replay.json'), 'utf8')), status);
   assert.throws(() => replay(run, script, ['Q'], () => {}), /nothing recorded for Q/);
+
+  // Replaying one check later keeps what the earlier replays found.
+  replay(run, script, ['C'], () => {});
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(run, 'base', 'replay.json'), 'utf8'))).sort(), [
+    'A',
+    'B',
+    'C',
+    'D',
+  ]);
+  const both = readFileSync(join(run, 'base', 'drive.log'), 'utf8');
+  assert.match(both, /^## A: open/m);
+  assert.match(both, /^## C: shot c-1/m);
 });
 
 test('verify-app.sh: a run starts with a precheck, and a check records its commands with their exit status', () => {
@@ -407,7 +435,8 @@ test('verify-app.sh: a run starts with a precheck, and a check records its comma
   writeFileSync(join(repo, '.gitignore'), '/.verify/\n/scripts/\n');
   git('add', '.gitignore');
   git('commit', '-qm', 'ignore');
-  const sh = (...args) => spawnSync('bash', [join(repo, 'scripts', 'verify-app.sh'), ...args], { encoding: 'utf8' });
+  const script = join(repo, 'scripts', 'verify-app.sh');
+  const sh = (...args) => spawnSync('bash', [script, ...args], { encoding: 'utf8' });
 
   const start = sh('run', 'start', 'demo');
   assert.equal(start.status, 0, start.stderr);
@@ -424,6 +453,8 @@ test('verify-app.sh: a run starts with a precheck, and a check records its comma
   const failed = sh('eval', "document.title + ' x'");
   assert.equal(failed.status, 1);
   assert.match(failed.stderr, /nothing launched/);
+  // Another script's own calls (explore-app.sh's probes) are not the check's.
+  spawnSync('bash', [script, 'eval', 'explore'], { encoding: 'utf8', env: { ...process.env, VERIFY_NO_RECORD: '1' } });
   assert.deepEqual(
     readFileSync(join(run, 'drive.jsonl'), 'utf8')
       .trim()
@@ -444,6 +475,15 @@ test('verify-app.sh: a run starts with a precheck, and a check records its comma
 
   assert.match(sh('--base', 'report').stderr, /no base is up/);
   assert.equal(sh('compare', 'run').status, 1);
+
+  // A base whose worktree folder is gone still gets its cleanup run.
+  mkdirSync(join(repo, '.verify', 'base'));
+  writeFileSync(join(repo, '.verify', 'base', 'worktree'), join(repo, 'no-such-worktree') + '\n');
+  writeFileSync(join(repo, '.verify', 'base', 'state.env'), 'PORT=1\nCDP_PORT=1\nAPP=@notesgraph/none\nAPI_TARGET=\n');
+  const down = sh('compare', 'down');
+  assert.equal(down.status, 0, down.stderr);
+  assert.doesNotMatch(down.stderr, /FAIL/);
+  assert.equal(readdirSync(join(repo, '.verify')).includes('base'), false);
 });
 
 test('compare reads both sides of a run and labels every check', () => {

@@ -79,7 +79,7 @@ const RUN_OUTPUTS = new Set([
   'result.txt',
   'results.json',
 ]);
-const RUN_FOLDERS = /^(prechecks|base)(\/|$)/;
+const RUN_FOLDERS = /^(prechecks|base)(\/|$)/i;
 
 // Text from a results file lands in a report a person trusts: a newline
 // becomes a space and other control characters a visible escape, so no
@@ -103,8 +103,13 @@ export function behaviourFiles(stdout) {
   return [...new Set(names)].sort();
 }
 
+// Paths as written: by default git quotes a name with non-ASCII bytes.
 const git = (repo, args) =>
-  execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  execFileSync('git', ['-c', 'core.quotePath=false', ...args], {
+    cwd: repo,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
 
 // The merge-base of HEAD with the given branch, or with the first of
 // origin/stage, origin/main and main that has one.
@@ -228,7 +233,8 @@ function evidenceProblem(root, raw) {
   if (!raw.trim() || isAbsolute(raw)) return 'not a path in the run folder';
   const rel = relative(root, resolve(root, raw)).split(sep).join('/');
   if (!rel || rel === '..' || rel.startsWith('../') || isAbsolute(rel)) return 'outside the run folder';
-  if (RUN_OUTPUTS.has(rel) || RUN_FOLDERS.test(rel)) return 'the run writes it about itself';
+  // Any case: a Mac's disk finds Results.json as results.json.
+  if (RUN_OUTPUTS.has(rel.toLowerCase()) || RUN_FOLDERS.test(rel)) return 'the run writes it about itself';
   let walked = root;
   for (const segment of rel.split('/')) {
     walked = join(walked, segment);
@@ -596,8 +602,11 @@ export function replay(runDir, script, ids, log = console.log) {
     s.stopped = `${display(args)} exited ${res.status ?? res.signal}: ${sanitizeLine(why)}`;
     log(`  stopped: ${s.stopped}`);
   }
-  writeFileSync(join(runDir, 'base', 'drive.log'), out.join('\n'));
-  writeFileSync(join(runDir, 'base', 'replay.json'), JSON.stringify(status, null, 2) + '\n');
+  // A later replay of some checks keeps what earlier ones found for the rest.
+  appendFileSync(join(runDir, 'base', 'drive.log'), out.join('\n') + '\n');
+  const statusFile = join(runDir, 'base', 'replay.json');
+  const earlier = existsSync(statusFile) ? JSON.parse(readFileSync(statusFile, 'utf8')) : {};
+  writeFileSync(statusFile, JSON.stringify({ ...earlier, ...status }, null, 2) + '\n');
   return status;
 }
 

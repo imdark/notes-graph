@@ -62,14 +62,18 @@ if [ "${1:-}" = --base ]; then
   shift
   ON_BASE=1
   ROOT="$(cat "$BASE_STATE/worktree" 2>/dev/null)" || fail "no base is up (run: $0 compare up)"
-  [ -d "$ROOT" ] || fail "the base worktree $ROOT is gone (run: $0 compare down, then compare up)"
-  ROOT="$(cd "$ROOT" && pwd -P)" # the server reports its real path (/private/var/... on a Mac)
+  if [ -d "$ROOT" ]; then
+    ROOT="$(cd "$ROOT" && pwd -P)" # the server reports its real path (/private/var/... on a Mac)
+  else
+    # Its Chrome and ports are still on record; cleanup stops what it can.
+    [ "${1:-}" = cleanup ] || fail "the base worktree $ROOT is gone (run: $0 compare down, then compare up)"
+  fi
   DIR="$BASE_STATE"
 else
   ROOT="$TOOLS"
   DIR="$ROOT/.verify"
 fi
-cd "$ROOT"
+cd "$ROOT" 2>/dev/null || cd "$TOOLS"
 
 STATE="$DIR/state.env"
 EVIDENCE="$DIR/evidence"
@@ -257,11 +261,13 @@ check_start() {
 }
 
 # Note a drive command and its exit status under the current check, for
-# compare to replay on the base app.
+# compare to replay on the base app. VERIFY_NO_RECORD=1 is for scripts
+# driving the app for their own reasons (explore-app.sh).
 record() {
   local status="$1" run check
   shift
   [ -z "$ON_BASE" ] || return 0
+  [ "${VERIFY_NO_RECORD:-}" != 1 ] || return 0
   run="$(current_run)" || return 0
   check="$(cat "$CHECK_FILE" 2>/dev/null)" || return 0
   [ -n "$check" ] || return 0
@@ -473,7 +479,9 @@ compare_down() {
   local wt
   wt="$(cat "$BASE_STATE/worktree" 2>/dev/null)" || { echo "no base is up"; return 0; }
   "$SELF" --base cleanup || true
-  git worktree remove --force "$wt" 2>/dev/null || echo "warning: git did not remove $wt; remove it by hand" >&2
+  if [ -d "$wt" ]; then
+    git worktree remove --force "$wt" 2>/dev/null || echo "warning: git did not remove $wt; remove it by hand" >&2
+  fi
   git worktree prune
   rm -rf "$BASE_STATE"
   echo "removed the base worktree $wt; its side of the run stays in the run's base/ folder"

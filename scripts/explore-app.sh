@@ -26,6 +26,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$ROOT"
 
 VERIFY="$ROOT/scripts/verify-app.sh"
+# Probes are not a verify check's commands, which compare replays.
+export VERIFY_NO_RECORD=1
 BASE="$ROOT/.verify/explore"
 CURRENT="$BASE/current"
 TEMPLATE="$ROOT/.claude/skills/explore-notes-graph/report-template.md"

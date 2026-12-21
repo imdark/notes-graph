@@ -171,7 +171,8 @@ kept apart:
   pass naming no file, or a file that is missing (`run fail` prunes steps),
   is not proven; a fail needs its file too.
 - Behaviour: passes and fails as reported.
-- Ran: checks that could not run (a down part, no result, a stated reason).
+- Ran: the checks, and how many could not run (reported so, stopped by a
+  down part, or with no result).
 - Covered: changed files no check claims.
 
 Then Not checked, printed even when empty: your `notChecked`, the changed
