@@ -74,13 +74,15 @@ these fields:
   backend on :3010, a cloud workspace, a server outside the app (weather,
   search), or nothing.
 - `proof`: what in the shot or `eval` read shows the check ran in this run:
-  the run marker on what it created, a marked attempt the app turned away,
-  or, when the check creates nothing, a value read during the run.
+  the run marker on what it created (write `<marker>` in the actions where
+  it is typed; see "Drive them"), a marked attempt the app turned away, or,
+  when the check creates nothing, a value read during the run.
 
 ### Read the diff once
 
-With the checks drafted, read the diff once, against the task text, for
-gaps. List:
+With the checks drafted, read the diff once (the branch against its
+merge-base with stage, uncommitted changes included), against the task text,
+for gaps. List:
 
 - each addition the task never asked for;
 - each removal or narrowing: a deleted route, a dropped case, a tighter
@@ -157,10 +159,10 @@ wrote them.
 ### Drive them
 
 Start the evidence run before the first action (`scripts/verify-app.sh run
-start [label]`, see Evidence). Its folder name is the run marker's:
-`run .verify/evidence/20261221-153012-tags` gives `vfy-20261221-153012-tags`.
-Every note, title or block a check creates carries the marker; type it into
-the title or the text. A pass needs the marker visible in the check's shot,
+start [label]`, see Evidence). The run marker is `vfy-` and the run's folder
+name: `run .verify/evidence/20261221-153012-tags` gives
+`vfy-20261221-153012-tags`. Every note, title or block a check creates
+carries the marker; type it into the title or the text. A pass needs the marker visible in the check's shot,
 or in the text its `eval` returned, on the thing the check created. A refusal
 check sends a marked attempt and shows it turned away. A check that creates
 nothing passes on a value read during the run, quoted with the shot. A status
