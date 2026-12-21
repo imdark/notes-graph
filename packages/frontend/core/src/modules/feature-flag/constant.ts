@@ -672,7 +672,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_sgf_go_board: {
-    commit: '',
+    commit: '55ce7a8ce450947530013a5dc8b4ee3489b7c777',
     category: 'notesgraph',
     displayName: 'Go boards from SGF',
     description:
