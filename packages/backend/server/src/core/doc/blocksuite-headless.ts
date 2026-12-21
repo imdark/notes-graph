@@ -526,6 +526,11 @@ export interface UnderBlockItem {
    * a long result (a transcript) is there but folded away.
    */
   children?: string[];
+  /**
+   * A code block instead of a line (`text`, `linkDocId` and `children` are
+   * then unused): a game record as `sgf` shows as a Go board.
+   */
+  code?: { text: string; language?: string };
 }
 
 /** Blocks that show what is nested under them. */
@@ -569,7 +574,21 @@ export function insertUnderBlock(
       block.set('prop:collapsed', false);
     },
   });
-  const spec = (item: UnderBlockItem): BlockSpec => ({
+  const codeBlock = (code: NonNullable<UnderBlockItem['code']>): BlockSpec => ({
+    fill: block => {
+      const text = new Y.Text();
+      block.set('sys:flavour', 'notesgraph:code');
+      block.set('sys:version', 1);
+      block.set('prop:text', text);
+      block.set('prop:language', code.language ?? null);
+      block.set('prop:wrap', false);
+      block.set('prop:caption', '');
+      later.push(() => text.insert(0, code.text));
+    },
+  });
+  const spec = (item: UnderBlockItem): BlockSpec =>
+    item.code ? codeBlock(item.code) : lineSpec(item);
+  const lineSpec = (item: UnderBlockItem): BlockSpec => ({
     fill: block => {
       const text = new Y.Text();
       if (item.children?.length) {
@@ -634,4 +653,93 @@ export function insertUnderBlock(
   });
 
   return { update: Y.encodeStateAsUpdate(doc, beforeState), blockIds };
+}
+
+/** A file a note holds: an image, or an attachment (a video, a PDF). */
+export interface BlockFile {
+  blockId: string;
+  flavour: 'image' | 'attachment';
+  /** The blob's key: GET /api/workspaces/:id/blobs/:key downloads it. */
+  key: string;
+  /** The attachment's file name; images have none. */
+  name: string | null;
+  /** The attachment's MIME type; images have none. */
+  type: string | null;
+}
+
+/** Files deeper than this under the block are not looked for. */
+const BLOCK_FILES_MAX_DEPTH = 8;
+
+/**
+ * The files on the block `blockId` and on the blocks under it, the block's
+ * own first, then in the note's order; with none there, the images and
+ * attachments right after the block. What an automation run from a line
+ * works on.
+ */
+export function blockFiles(
+  binary: Uint8Array,
+  docId: string,
+  blockId: string
+): BlockFile[] {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, binary);
+  const blocks = doc.getMap<Y.Map<unknown>>('blocks');
+  if (!blocks.get(blockId)) {
+    throw new BlockNotFoundError(`Doc ${docId} has no block ${blockId}.`);
+  }
+  const files: BlockFile[] = [];
+  const visit = (id: string, depth: number) => {
+    const block = blocks.get(id);
+    if (!block) return;
+    const flavour = String(block.get('sys:flavour'));
+    const key = block.get('prop:sourceId');
+    if (
+      (flavour === 'notesgraph:image' || flavour === 'notesgraph:attachment') &&
+      typeof key === 'string' &&
+      key
+    ) {
+      const attachment = flavour === 'notesgraph:attachment';
+      const name = block.get('prop:name');
+      const type = block.get('prop:type');
+      files.push({
+        blockId: id,
+        flavour: attachment ? 'attachment' : 'image',
+        key,
+        name: attachment && typeof name === 'string' ? name : null,
+        type: attachment && typeof type === 'string' ? type : null,
+      });
+    }
+    if (depth >= BLOCK_FILES_MAX_DEPTH) return;
+    const children = block.get('sys:children');
+    if (children instanceof Y.Array) {
+      for (const child of children.toArray() as string[]) {
+        visit(child, depth + 1);
+      }
+    }
+  };
+  visit(blockId, 0);
+  if (files.length) return files;
+  // A file dropped after a line lands beside it, not under it: then the
+  // files right after the line, up to the next block that is not one.
+  let parent: Y.Map<unknown> | undefined;
+  blocks.forEach(block => {
+    const children = block.get('sys:children');
+    if (
+      !parent &&
+      children instanceof Y.Array &&
+      (children.toArray() as string[]).includes(blockId)
+    ) {
+      parent = block;
+    }
+  });
+  if (!parent) return files;
+  const siblings = (parent.get('sys:children') as Y.Array<string>).toArray();
+  for (const id of siblings.slice(siblings.indexOf(blockId) + 1)) {
+    const flavour = String(blocks.get(id)?.get('sys:flavour'));
+    if (flavour !== 'notesgraph:image' && flavour !== 'notesgraph:attachment') {
+      break;
+    }
+    visit(id, 0);
+  }
+  return files;
 }
