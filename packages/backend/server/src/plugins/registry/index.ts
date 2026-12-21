@@ -13,6 +13,7 @@ import { AgentRules } from './agent-rules';
 import { AiSessionService } from './ai-sessions';
 import { CheckpointCronJobs } from './checkpoint-cron';
 import { RegistryController } from './controller';
+import { GaleGateway } from './gale-gateway';
 import { RegistryHealthService } from './health';
 import { JobGates } from './job-gates';
 import { JobWatchCron } from './job-watch';
@@ -28,8 +29,8 @@ import { RegistryService } from './service';
 import { SessionNumbers } from './session-numbers';
 import { RegistryJobShareController, RegistryJobShareService } from './share';
 import { SkillNoteService } from './skill-notes';
+import { SkillTextService } from './skill-text';
 import { JobTaskClaims } from './task-claims';
-import { GaleGateway } from './gale-gateway';
 import { TerminalGateway } from './terminal-gateway';
 import { TerminalSessionService } from './terminal-sessions';
 
@@ -59,6 +60,7 @@ import { TerminalSessionService } from './terminal-sessions';
     RegistryJobShareService,
     AgentRules,
     SkillNoteService,
+    SkillTextService,
     LibraryService,
     JobGates,
     SessionNumbers,

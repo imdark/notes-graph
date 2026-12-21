@@ -680,6 +680,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_agent_skills_everywhere: {
+    commit: '',
+    category: 'notesgraph',
+    displayName: 'Skills for every agent',
+    description:
+      'The agent editor offers skills whatever the agent runs on, not only Claude Code. An agent on the on-device model, the server copilot or Research reads its skills as text in its prompt: it follows their instructions but can\u2019t run their scripts, and the on-device model takes only about 6,000 characters of them.',
+    configurable: true,
+    defaultState: true,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

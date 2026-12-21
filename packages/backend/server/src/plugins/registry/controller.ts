@@ -28,6 +28,7 @@ import { AgentPushService } from './push';
 import { localMinutes } from './push-policy';
 import { RegistryService } from './service';
 import { SkillNoteService } from './skill-notes';
+import { SkillTextService } from './skill-text';
 import type { DeviceStatusBody, RegisterDeviceBody } from './types';
 
 /**
@@ -52,7 +53,8 @@ export class RegistryController {
     private readonly config: Config,
     private readonly skillNotes: SkillNoteService,
     private readonly aiSessions: AiSessionService,
-    private readonly push: AgentPushService
+    private readonly push: AgentPushService,
+    private readonly skillText: SkillTextService
   ) {
     // A session's person is told when its agent waits on them or is done.
     this.aiSessions.onStateChange(session => {
@@ -1180,6 +1182,21 @@ export class RegistryController {
     this.assertEnabled();
     await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
     return { skills: await this.skillNotes.list(workspaceId, user.id) };
+  }
+
+  // The text of an agent's skills, for a run in the tab (the on-device
+  // model, the server copilot, Research) to put in its prompt.
+  @Post('/workspaces/:workspaceId/skills/text')
+  async skillTexts(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Body() body: { refs?: unknown }
+  ) {
+    this.assertEnabled();
+    await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
+    return {
+      skills: await this.skillText.resolve(workspaceId, user.id, body?.refs),
+    };
   }
 
   @Get('/workspaces/:workspaceId/skills/:docId/SKILL.md')
