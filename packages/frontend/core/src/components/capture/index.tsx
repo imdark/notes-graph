@@ -196,7 +196,7 @@ export const CaptureView = ({
             if (endError) setError(endError);
           },
         },
-        { record: true }
+        { record: true, vocabulary: vocabularyRef.current }
       )
       .then(session => {
         if (current()) sessionRef.current = session;

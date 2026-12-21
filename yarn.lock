@@ -10411,6 +10411,7 @@ __metadata:
     react-router-dom: "npm:^6.30.4"
     rxjs: "npm:^7.8.2"
     typescript: "npm:^5.9.3"
+    vitest: "npm:^4.1.8"
   languageName: unknown
   linkType: soft
 

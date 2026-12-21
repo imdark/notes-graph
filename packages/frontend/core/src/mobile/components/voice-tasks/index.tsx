@@ -55,26 +55,29 @@ export const VoiceTasksSheet = () => {
     setError(null);
     setListening(true);
     voiceTasks
-      .listen({
-        onPartial: partial => {
-          if (current()) {
-            setPartial(cleanDictation(partial, vocabularyRef.current));
-          }
+      .listen(
+        {
+          onPartial: partial => {
+            if (current()) {
+              setPartial(cleanDictation(partial, vocabularyRef.current));
+            }
+          },
+          onSegment: segment => {
+            if (!current()) return;
+            setPartial('');
+            const words = cleanDictation(segment, vocabularyRef.current);
+            setText(prev => appendDictation(prev, words));
+          },
+          onEnd: endError => {
+            if (!current()) return;
+            sessionRef.current = null;
+            setListening(false);
+            setPartial('');
+            if (endError) setError(endError);
+          },
         },
-        onSegment: segment => {
-          if (!current()) return;
-          setPartial('');
-          const words = cleanDictation(segment, vocabularyRef.current);
-          setText(prev => appendDictation(prev, words));
-        },
-        onEnd: endError => {
-          if (!current()) return;
-          sessionRef.current = null;
-          setListening(false);
-          setPartial('');
-          if (endError) setError(endError);
-        },
-      })
+        { vocabulary: vocabularyRef.current }
+      )
       .then(session => {
         if (current()) sessionRef.current = session;
         else session.stop().catch(console.error);

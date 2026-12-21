@@ -8,7 +8,10 @@ import type {
   SpeechToTextSession,
 } from '@notesgraph/core/modules/voice-tasks';
 
-import { LocalSpeechToText } from './plugins/local-speech-to-text';
+import {
+  LocalSpeechToText,
+  type LocalSpeechToTextModel,
+} from './plugins/local-speech-to-text';
 import {
   SpeechToText,
   type SpeechToTextEndEvent,
@@ -19,6 +22,8 @@ type NativeRecognizer = Pick<typeof SpeechToText, 'stop' | 'addListener'> & {
   start(options: {
     lang: string;
     record?: boolean;
+    model?: LocalSpeechToTextModel;
+    hotwords?: string[];
   }): Promise<{ session: number }>;
 };
 
@@ -45,7 +50,7 @@ async function readRecording({ path, mimeType }: RecordingFile) {
 async function listenOn(
   plugin: NativeRecognizer,
   handlers: SpeechToTextHandlers,
-  { lang, record }: SpeechToTextOptions
+  options: SpeechToTextOptions & { model?: LocalSpeechToTextModel }
 ): Promise<SpeechToTextSession> {
   let session: number | null = null;
   let ended = false;
@@ -79,7 +84,7 @@ async function listenOn(
   };
 
   try {
-    session = (await plugin.start({ lang, record })).session;
+    session = (await plugin.start(options)).session;
   } catch (err) {
     const code = (err as { code?: string }).code;
     end(
@@ -91,55 +96,74 @@ async function listenOn(
     stop: async () => {
       if (!ended) await plugin.stop();
     },
-    recording: record ? recording : undefined,
+    recording: options.record ? recording : undefined,
   };
 }
 
-/** Whisper small.en, the on-device model, only knows English. */
+/** Whisper small.en only knows English. The streaming model also knows Chinese, untried here. */
 const onDeviceLanguage = (lang: string) => /^en\b/i.test(lang);
 
-async function modelReady() {
+async function modelReady(model: LocalSpeechToTextModel) {
   try {
-    return (await LocalSpeechToText.status()).state === 'ready';
+    return (await LocalSpeechToText.status({ model })).state === 'ready';
   } catch (err) {
     console.error('speech: on-device model status', err);
     return false;
   }
 }
 
-const onDeviceModel: OnDeviceSpeechModel = {
-  status: () => LocalSpeechToText.status(),
-  supportsLanguage: onDeviceLanguage,
-  download: async onProgress => {
-    const listener = await LocalSpeechToText.addListener('progress', event =>
-      onProgress(event)
-    );
-    try {
-      await LocalSpeechToText.download();
-    } finally {
-      listener.remove().catch(console.error);
-    }
-  },
-};
-
 /**
  * Speech recognition for the web layer, which has none of its own in the
- * Android WebView. Once the on-device model is downloaded it does the
+ * Android WebView. Once an on-device model is downloaded it does the
  * listening (noise filtered out, sharper than the system's); before that, or
  * in a language it doesn't know, Android's own recognizer does.
+ *
+ * `streaming` says whether the streaming model is the one wanted. Until it is
+ * downloaded, Whisper goes on listening if it is there.
  */
-export const nativeSpeechToText: SpeechToTextProvider = {
-  isAvailable: async () =>
-    (await SpeechToText.isAvailable()).available || (await modelReady()),
+export function createNativeSpeechToText(
+  streaming: () => boolean
+): SpeechToTextProvider {
+  const wanted = (): LocalSpeechToTextModel =>
+    streaming() ? 'streaming' : 'whisper';
 
-  start: async (handlers, options) => {
-    const onDevice = onDeviceLanguage(options.lang) && (await modelReady());
-    return listenOn(
-      onDevice ? LocalSpeechToText : SpeechToText,
-      handlers,
-      options
-    );
-  },
+  /** The downloaded model to listen with, or null for Android's recognizer. */
+  const pickModel = async (): Promise<LocalSpeechToTextModel | null> => {
+    if (await modelReady(wanted())) return wanted();
+    return streaming() && (await modelReady('whisper')) ? 'whisper' : null;
+  };
 
-  onDeviceModel,
-};
+  const onDeviceModel: OnDeviceSpeechModel = {
+    status: () => LocalSpeechToText.status({ model: wanted() }),
+    supportsLanguage: onDeviceLanguage,
+    download: async onProgress => {
+      const model = wanted();
+      const listener = await LocalSpeechToText.addListener(
+        'progress',
+        event => {
+          if (event.model === model) onProgress(event);
+        }
+      );
+      try {
+        await LocalSpeechToText.download({ model });
+      } finally {
+        listener.remove().catch(console.error);
+      }
+    },
+  };
+
+  return {
+    isAvailable: async () =>
+      (await SpeechToText.isAvailable()).available ||
+      (await pickModel()) !== null,
+
+    start: async (handlers, options) => {
+      const model = onDeviceLanguage(options.lang) ? await pickModel() : null;
+      return model
+        ? listenOn(LocalSpeechToText, handlers, { ...options, model })
+        : listenOn(SpeechToText, handlers, options);
+    },
+
+    onDeviceModel,
+  };
+}
