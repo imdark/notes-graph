@@ -36,6 +36,7 @@ import {
   RESEARCH_TOOL_RULES,
   type ResearchToolsService,
 } from './research-tools';
+import { SKILL_BUDGET, skillsSection, type SkillText } from './skills-prompt';
 import {
   type AgentTarget,
   agentTargetBlockIds,
@@ -373,6 +374,44 @@ export class AgentExecutorService extends Service implements AgentExecutor {
     } catch {
       return '';
     }
+  }
+
+  /**
+   * The agent's skills as a prompt section, for a run in the tab: no runner
+   * installs a skill folder there, so the skill's text goes in the prompt,
+   * cut to what the model has room for. `log` says what it was given.
+   */
+  private async skillsPrompt(
+    agent: Agent,
+    harness: Exclude<AgentHarness, 'remote'>
+  ): Promise<{ text: string; log: string }> {
+    const refs = agent.skills ?? [];
+    if (!refs.length) return { text: '', log: '' };
+    const workspaceId = this.workspaceId;
+    let texts: SkillText[];
+    try {
+      if (!workspaceId) throw new Error('no workspace is open');
+      texts = await this.remoteRunner.skillTexts(workspaceId, refs);
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      return { text: '', log: `Skills: none loaded (${why}).` };
+    }
+    const onDevice = harness === 'on-device' || this.researchOnDevice(harness);
+    const section = skillsSection(
+      texts,
+      onDevice ? SKILL_BUDGET.onDevice : SKILL_BUDGET.server
+    );
+    const missing = refs.length - section.given.length;
+    const parts = [
+      section.given.length
+        ? `Skills: ${section.given.join(', ')}`
+        : 'Skills: none loaded',
+      section.cut.length
+        ? `${section.cut.join(', ')} cut to fit the ${onDevice ? 'on-device' : "server's"} model`
+        : '',
+      missing > 0 ? `${missing} not found` : '',
+    ].filter(Boolean);
+    return { text: section.text, log: `${parts.join('; ')}.` };
   }
 
   /**
@@ -1043,7 +1082,11 @@ export class AgentExecutorService extends Service implements AgentExecutor {
       // Opened before anything is logged, so a server with no copilot fails
       // the run with its reason rather than after a half-written transcript.
       const model = await this.modelFor(agent, harness);
-      const agentRules = await this.agentRulesPrompt(agent, context);
+      const skills = await this.skillsPrompt(agent, harness);
+      if (skills.log) yield record(logLine(skills.log));
+      const agentRules =
+        (await this.agentRulesPrompt(agent, context)) +
+        (skills.text ? `\n\n${skills.text}` : '');
 
       // An agent given file tools, in a workspace with a folder bound, runs
       // the tool loop, as does every research run (its tools are the point);

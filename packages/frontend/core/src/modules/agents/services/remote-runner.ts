@@ -5,6 +5,7 @@ import { FetchService, type WorkspaceServerService } from '../../cloud';
 import type { AgentAccess } from '../stores/agents';
 import type { ChecksState, MergeReadiness } from './deployments';
 import type { RunChanges } from './run-changes';
+import type { SkillText } from './skills-prompt';
 
 /**
  * Runs an agent on a registered device instead of in this browser.
@@ -1026,6 +1027,19 @@ export class RemoteAgentRunnerService extends Service {
     } catch {
       return [];
     }
+  }
+
+  /**
+   * The text of an agent's skills (catalog names, `note:` and `library:`
+   * refs), for a run in the tab to put in its prompt. Throws when the
+   * server can't give them, so the run can say why it went without.
+   */
+  async skillTexts(workspaceId: string, refs: string[]): Promise<SkillText[]> {
+    const data = await this.json<{ skills?: SkillText[] }>(
+      `${this.base(workspaceId)}/skills/text`,
+      { method: 'POST', body: JSON.stringify({ refs }) }
+    );
+    return data.skills ?? [];
   }
 
   /** The workspace's skill library; none for a local workspace. */
