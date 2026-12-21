@@ -44,10 +44,57 @@ Find the feature in [features/README.md](features/README.md): one file per
 feature, with its route, the steps to reach each screen, and what needs a
 cloud workspace.
 
-Write the checks before driving: for each claim, the page region, the actions
-and the end state in UI terms. Whoever wrote the change doesn't write its
-checks: brief a subagent with the task text and the feature file only, not the
-diff or your reasoning, and drive the checks it returns.
+### Draft the checks
+
+Write the checks before driving. Whoever wrote the change doesn't write its
+checks: brief a subagent with the task text, the feature file and this
+section only, not the diff or your reasoning, and drive the checks it
+returns. A check is one behaviour as a person meets it (the page region, the
+actions, the end state in UI terms, never a function or a component), plus
+these fields:
+
+- `source`: the task note's own words, copied verbatim, that the check was
+  read from; the sentence or clause that carries the requirement. A check the
+  task doesn't ask for says so instead: `invented: <the assumption>`, for the
+  user to correct, or `asked: <question> / <answer>` (see "Read the diff
+  once").
+- `why`: the bug it would catch, or what goes wrong if the behaviour doesn't
+  hold. "A valid selection is thrown away on every load" is a reason; "checks
+  that selection works" is the claim again.
+- `intent`: `changes` (it proves the change did something) or `preserves` (it
+  guards something the change could break; name the changed screen or
+  setting that could break it).
+- `baseline`: `fail`, `pass` or `unknown`: what the app before the change does
+  with it. A `changes` check is normally `fail`, a `preserves` check `pass`.
+  Picture last week's app while you fill this in: a free pass shows up now,
+  not after the run comes back green. `unknown` is an honest answer.
+- `witness`: `success` (something works) or `refusal` (something is rightly
+  turned away, hidden, cleared or disabled).
+- `needs`: what it relies on besides this checkout's server and Chrome: a
+  backend on :3010, a cloud workspace, a server outside the app (weather,
+  search), or nothing.
+- `proof`: what in the shot or `eval` read shows the check ran in this run:
+  the run marker on what it created, a marked attempt the app turned away,
+  or, when the check creates nothing, a value read during the run.
+
+### Read the diff once
+
+With the checks drafted, read the diff once, against the task text, for
+gaps. List:
+
+- each addition the task never asked for;
+- each removal or narrowing: a deleted route, a dropped case, a tighter
+  pattern, a reordered rule, a changed default.
+
+Each one is a question for the user, through `mcp__run__ask_user` (a run that
+may not ask, such as a worker, puts them in its result): name the change and
+ask what the behaviour should be. Never answer it from the code, and never
+turn it into a check yourself: a check read off the code agrees with
+whatever the code does, so it can't fail. An answer becomes a check with an
+`asked:` source and goes through the review below. A question the user waves
+off is listed in the PR as not checked.
+
+### Review the checks
 
 Reject a check, and have it rewritten, when it:
 
@@ -57,7 +104,67 @@ Reject a check, and have it rewritten, when it:
 - depends on state the run doesn't control (another checkout, prod data, the
   clock);
 - uses a selector no `verify-app.sh eval` on the running page has confirmed
-  (a guessed `affine-paragraph` matches nothing: blocks are `notesgraph-*`).
+  (a guessed `affine-paragraph` matches nothing: blocks are `notesgraph-*`);
+- lacks a field, or quotes words the task note doesn't contain (copy the
+  words, or relabel the source `invented:`);
+- has a `why` that restates the claim;
+- is `intent: changes` with `baseline: pass`: it passed before the change
+  existed, so it proves nothing;
+- creates a note, title or block without the run marker in it.
+
+Reject the set, and have checks added, when:
+
+- no check is `intent: changes` with `witness: success`. A set of refusals
+  passes on an app that refuses everything; the new thing has to be seen
+  working;
+- a rule with an on and an off is checked one way only. A check that
+  something is cleared, hidden, rejected, disabled or filtered gets its
+  opposite: a valid one is kept, shown, accepted, enabled or let through.
+  Over-eager code passes the first by accident:
+
+| The task says             | The obvious check         | The one that catches the bug |
+| ------------------------- | ------------------------- | ---------------------------- |
+| clear a stale selection   | a stale one is cleared    | a valid one survives         |
+| hide the panel when empty | an empty one is hidden    | a non-empty one still shows  |
+| reject an invalid key     | an invalid key is refused | a valid key still works      |
+
+### Second opinion
+
+Before driving, a session that didn't write the checks and sees only the task
+text and the checks attacks them with [reviewer.txt](reviewer.txt). Write its
+prompt to a new empty folder (`mktemp -d`): reviewer.txt without its `#`
+lines, then `THE TASK:` and the task text verbatim, then `THE CHECKS:` and
+the checks with their fields. Run the first of these that answers:
+
+```bash
+codex exec -s read-only --skip-git-repo-check -C <dir> - < <dir>/prompt.txt
+claude -p --safe-mode --tools "" --no-session-persistence --system-prompt "You review verification checks." < <dir>/prompt.txt
+```
+
+Codex is another vendor, with other blind spots. For `claude -p`, `--tools ""`
+leaves it nothing to open, `--system-prompt` replaces the default prompt that
+carries the git status, and `--safe-mode` skips CLAUDE.md. Where neither
+answers (no Codex, and `claude -p` says "Not logged in", as on the cloud
+runner), brief a fresh subagent with the prompt file's text and tell it to
+open no files.
+
+Its output is advice. For each check it calls redundant or unreachable, and
+each check it says is missing, change the set or keep it and say why. Put the
+reviewer's name and verdicts beside the checks table in the PR. With no
+reviewer at all, say so: the checks were reviewed only by the session that
+wrote them.
+
+### Drive them
+
+Start the evidence run before the first action (`scripts/verify-app.sh run
+start [label]`, see Evidence). Its folder name is the run marker's:
+`run .verify/evidence/20261221-153012-tags` gives `vfy-20261221-153012-tags`.
+Every note, title or block a check creates carries the marker; type it into
+the title or the text. A pass needs the marker visible in the check's shot,
+or in the text its `eval` returned, on the thing the check created. A refusal
+check sends a marked attempt and shows it turned away. A check that creates
+nothing passes on a value read during the run, quoted with the shot. A status
+code or the absence of an error is never evidence.
 
 ```bash
 scripts/verify-app.sh open @/journals            # @/ = the current workspace
@@ -84,7 +191,8 @@ observation of the app (a wrong value on screen, an error in the console) means
 the product is wrong. Two runs per check, then stop and report what each run
 showed.
 
-Done when every claim the change makes has been looked at on screen.
+Done when every check has been driven, and each pass shows its proof in a read
+shot or `eval` output.
 
 ## 4. Evidence
 
@@ -149,3 +257,9 @@ Done when it prints no warning about the port.
 A skill never executed is a draft. After changing this file,
 `scripts/verify-app.sh` or a feature file, run Launch to Cleanup once and keep
 the shots.
+
+The check fields, the rules on the set, the diff read, the run marker and
+[reviewer.txt](reviewer.txt) are ported from Opslane Verify
+(https://github.com/opslane/verify, `skills/verify/SKILL.md` and
+`scripts/prompts/reviewer.txt` at f7ed07b). MIT License, Copyright (c) 2026
+Opslane.
