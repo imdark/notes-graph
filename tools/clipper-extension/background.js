@@ -1,7 +1,18 @@
 /**
  * NotesGraph Web Clipper — background service worker.
  *
- * Flow: open the NotesGraph app's /clipper/import receiver in a background tab
+ * A clip into a cloud workspace goes to the server's clipper API
+ * (clip-api.js), with no NotesGraph tab: the note is made from the tab's
+ * title and link at once, the page is read meanwhile, its images and videos
+ * are uploaded as blobs and the note filled. Which workspace is the
+ * `clipWorkspace` setting (options.js).
+ *
+ * The tab flow below is kept for what the API can't do: a local workspace,
+ * which lives only in the app's own storage in this browser; no NotesGraph
+ * session (the tab lets the user sign in); and no server to reach (the app
+ * writes the note offline and syncs it later).
+ *
+ * Tab flow: open the NotesGraph app's /clipper/import receiver in a background tab
  * and hand it a pending ClipperInput (title + link) via window.postMessage, so
  * the note exists at once. Meanwhile inject the extractor into the active tab
  * (the user's authenticated session) and capture title/text/images (fetched IN
@@ -16,8 +27,15 @@
  */
 
 /* global importScripts, youtubeVideoId, requestYoutubeVideo,
-   requestYoutubeTranscript, transcriptMarkdown */
-importScripts('youtube-video.js', 'youtube-transcript.js');
+   requestYoutubeTranscript, transcriptMarkdown, listClipWorkspaces,
+   createClipNote, clipTargets, fileClipNote, sendClipContent */
+importScripts('youtube-video.js', 'youtube-transcript.js', 'clip-api.js');
+
+/** What clip-api.js reaches the server with. */
+const apiIo = {
+  fetch: (url, init) => fetch(url, init),
+  subtle: crypto.subtle,
+};
 
 const DEFAULT_APP_BASE = 'https://app.notesgraph.com';
 
@@ -682,6 +700,7 @@ async function askAppTab(tabId, request, timeoutMs) {
  * Resolves with the app's answer, `{ ok, targets?, error? }`, or null.
  */
 async function askApp(clip, request) {
+  if (clip.mode === 'api') return askApi(clip, request);
   const full = {
     ...request,
     id: crypto.randomUUID(),
@@ -706,6 +725,64 @@ async function askApp(clip, request) {
   } finally {
     chrome.tabs.remove(tab.id).catch(() => {});
   }
+}
+
+/** askApp for a clip made through the server's API. */
+async function askApi(clip, request) {
+  try {
+    if (request.action === 'targets') {
+      return {
+        ok: true,
+        targets: await clipTargets(
+          apiIo,
+          clip.appBase,
+          clip.workspace.id,
+          clip.docId
+        ),
+      };
+    }
+    return await fileClipNote(
+      apiIo,
+      clip.appBase,
+      clip.workspace.id,
+      clip.docId,
+      request.filing
+    );
+  } catch (err) {
+    return { ok: false, error: String(err && err.message ? err.message : err) };
+  }
+}
+
+/**
+ * Where a clip goes: `{ workspace }`, a cloud workspace the API writes to,
+ * or `{ tabReason }`, why it goes through a NotesGraph tab ('' for a local
+ * workspace chosen in Settings, where that is expected).
+ */
+async function clipDestination(appBase) {
+  const { clipWorkspace } = await chrome.storage.sync
+    .get('clipWorkspace')
+    .catch(() => ({}));
+  if (clipWorkspace === 'local') return { tabReason: '' };
+  if (clipWorkspace && clipWorkspace.id) return { workspace: clipWorkspace };
+  // Not chosen yet: the only workspace there is, else the tab as before.
+  try {
+    const workspaces = await listClipWorkspaces(apiIo, appBase);
+    if (workspaces.length === 1) return { workspace: workspaces[0] };
+    return {
+      tabReason:
+        'Choose a workspace in Settings to clip without opening a NotesGraph tab.',
+    };
+  } catch (err) {
+    return { tabReason: tabReasonFor(err) };
+  }
+}
+
+/** Why a clip fell back to the tab, for the popup. */
+function tabReasonFor(err) {
+  if (err && err.kind === 'signed-out') {
+    return 'Not signed in to NotesGraph: finish in the NotesGraph tab.';
+  }
+  return `${err && err.message ? err.message : err} The clip went through a NotesGraph tab instead.`;
 }
 
 /** The app made the note: learn what it can be filed under. */
@@ -866,18 +943,25 @@ async function clipActiveTab({ tabId, again = false } = {}) {
     return { started: false, clipId: running.id };
   }
   const appBase = await getAppBase();
+  const destination = await clipDestination(appBase);
   // Opened behind the current tab, so reading the page isn't interrupted.
-  const appTab = await chrome.tabs.create({
-    url: `${appBase}/clipper/import`,
-    active: false,
-  });
+  const appTab = destination.workspace
+    ? null
+    : await chrome.tabs.create({
+        url: `${appBase}/clipper/import`,
+        active: false,
+      });
   void chrome.action.setBadgeText({ text: '' });
   const clip = {
     id: crypto.randomUUID(),
     tabId: tab.id,
     url: tab.url,
     appBase,
-    appTabId: appTab.id,
+    // 'api': written through the server; 'tab': through the app in a tab,
+    // `tabReason` saying why when that wasn't chosen.
+    mode: destination.workspace ? 'api' : 'tab',
+    tabReason: destination.tabReason || '',
+    appTabId: appTab ? appTab.id : null,
     // starting → reading (the note is made) → done, or failed with `error`,
     // or existing: the page was clipped before and `docId` is that note.
     phase: 'starting',
@@ -898,7 +982,7 @@ async function clipActiveTab({ tabId, again = false } = {}) {
   };
   await chrome.storage.session.set({ clip });
   runningClips.add(clip.id);
-  void finishClip(tab, appTab.id, clip.id, again)
+  void finishClip(tab, clip, destination.workspace, again)
     .then(
       outcome =>
         outcome === 'existing' || updateClip(clip.id, { phase: 'done' }),
@@ -928,12 +1012,86 @@ function reportClipFailure(err, clipId) {
  * Resolves 'existing' when the page had been clipped before and that note is
  * kept, 'clipped' when the page went to NotesGraph.
  */
-function finishClip(tab, appTabId, clipId, again) {
+function finishClip(tab, clip, workspace, again) {
   // The browser stops this worker after 30 seconds without an extension
   // call, and a slow video download or a page slow to answer is one long
   // wait. A stopped worker never sends the page's content: the note stays on
   // "Clipping the page…" with nothing to say why.
-  return whileAwake(() => finishClipWhileAwake(tab, appTabId, clipId, again));
+  return whileAwake(() =>
+    workspace
+      ? finishClipViaApi(tab, clip, workspace, again)
+      : finishClipWhileAwake(tab, clip.appTabId, clip.id, again)
+  );
+}
+
+/** The note a clip starts as, before the page is read. */
+function pendingMarkdown(title, url) {
+  return `# ${title}\n\n[Original](${url})\n\n_Clipping the page…_`;
+}
+
+/** A clip whose page couldn't be read: the reason, in the note. */
+function unreadClip(tab, title, err) {
+  return {
+    title,
+    contentMarkdown: `# ${title}\n\n[Original](${tab.url})\n\nCouldn't clip the page: ${
+      err && err.message ? err.message : err
+    }`,
+    sourceUrl: tab.url,
+    workspace: 'last-open-workspace',
+  };
+}
+
+/**
+ * A clip written through the server's API. Not signed in, or no server to
+ * reach when the note is made: the clip goes through a NotesGraph tab, as
+ * before the API.
+ */
+async function finishClipViaApi(tab, clip, workspace, again) {
+  const title = tab.title || 'Clipped page';
+  const created = createClipNote(apiIo, clip.appBase, workspace.id, {
+    title,
+    markdown: pendingMarkdown(title, tab.url),
+    sourceUrl: tab.url,
+    reuseExisting: !again,
+  }).then(
+    made => ({ made }),
+    err => ({ err })
+  );
+  // The page is read meanwhile; a video, which can take minutes, only once
+  // it's known the page wasn't clipped before.
+  const wanted = created.then(({ made }) => !!made && !made.existing);
+  const content = readClip(tab, wanted).catch(err =>
+    unreadClip(tab, title, err)
+  );
+  const { made, err } = await created;
+  if (err) {
+    if (err.kind !== 'signed-out' && err.kind !== 'unreachable') throw err;
+    const appTab = await chrome.tabs.create({
+      url: `${clip.appBase}/clipper/import`,
+      active: false,
+    });
+    await updateClip(clip.id, {
+      mode: 'tab',
+      appTabId: appTab.id,
+      tabReason: tabReasonFor(err),
+    });
+    // The page is read again there, video and all.
+    void content.catch(() => {});
+    return finishClipWhileAwake(tab, appTab.id, clip.id, again);
+  }
+  const noteWorkspace = { id: workspace.id, flavour: 'notesgraph-cloud' };
+  if (made.existing) {
+    await updateClip(clip.id, {
+      phase: 'existing',
+      workspace: noteWorkspace,
+      docId: made.docId,
+    });
+    return 'existing';
+  }
+  await noteCreated(clip.id, { workspace: noteWorkspace, docId: made.docId });
+  const page = await content;
+  await sendClipContent(apiIo, clip.appBase, workspace.id, made.docId, page);
+  return 'clipped';
 }
 
 async function finishClipWhileAwake(tab, appTabId, clipId, again) {
@@ -946,7 +1104,7 @@ async function finishClipWhileAwake(tab, appTabId, clipId, again) {
         pending: true,
         reuseExisting: !again,
         title,
-        contentMarkdown: `# ${title}\n\n[Original](${tab.url})\n\n_Clipping the page…_`,
+        contentMarkdown: pendingMarkdown(title, tab.url),
         sourceUrl: tab.url,
         workspace: 'last-open-workspace',
       })
@@ -977,14 +1135,9 @@ async function finishClipWhileAwake(tab, appTabId, clipId, again) {
   // The page is read meanwhile; a video, which can take minutes, only once
   // it's known the page wasn't clipped before.
   const wanted = noteMade.then(made => made !== 'existing');
-  const content = readClip(tab, wanted).catch(err => ({
-    title,
-    contentMarkdown: `# ${title}\n\n[Original](${tab.url})\n\nCouldn't clip the page: ${
-      err && err.message ? err.message : err
-    }`,
-    sourceUrl: tab.url,
-    workspace: 'last-open-workspace',
-  }));
+  const content = readClip(tab, wanted).catch(err =>
+    unreadClip(tab, title, err)
+  );
   const made = await noteMade;
   if (made === 'existing') {
     chrome.tabs.remove(appTabId).catch(() => {});

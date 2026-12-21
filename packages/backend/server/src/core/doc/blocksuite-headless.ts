@@ -743,3 +743,205 @@ export function blockFiles(
   }
   return files;
 }
+
+/** A YouTube video shown with YouTube's own player. */
+export interface YoutubeSpec {
+  url: string;
+  videoId: string;
+  title: string | null;
+}
+
+/** The doc's `notesgraph:note` block, or an error saying it has none. */
+function noteOf(blocks: Y.Map<Y.Map<unknown>>, docId: string): Y.Map<unknown> {
+  if (blocks.size === 0) {
+    throw new DocNotFoundInBinaryError(
+      `Binary for doc ${docId} did not decode into any blocks.`
+    );
+  }
+  let note: Y.Map<unknown> | undefined;
+  blocks.forEach(block => {
+    if (!note && block.get('sys:flavour') === 'notesgraph:note') note = block;
+  });
+  if (!note) {
+    throw new NoteBlockNotFoundError(
+      `Doc ${docId} has no notesgraph:note block to add to.`
+    );
+  }
+  return note;
+}
+
+function linksTo(block: Y.Map<unknown> | undefined, url: string): boolean {
+  const text = block?.get('prop:text');
+  if (!(text instanceof Y.Text)) return false;
+  return (text.toDelta() as { attributes?: { link?: string } }[]).some(
+    op => op.attributes?.link === url
+  );
+}
+
+/**
+ * Puts a clip's videos into its note as players, as the app's clipper import
+ * does (import-clipper/utils/playable-video.ts): each file as an embedded
+ * attachment that plays, then each YouTube video as YouTube's player, right
+ * below the link to the original page, else below the title heading, else
+ * first. A file or YouTube video the note already plays is skipped, so
+ * filling a clip again adds nothing twice. Returns only that change as an
+ * update.
+ */
+export function insertClipPlayers(
+  existingBinary: Uint8Array,
+  docId: string,
+  sourceUrl: string | null,
+  files: Omit<AttachmentSpec, 'embed' | 'caption'>[],
+  youtube: YoutubeSpec[]
+): Uint8Array {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, existingBinary);
+  const beforeState = Y.encodeStateVector(doc);
+  const blocks = doc.getMap<Y.Map<unknown>>('blocks');
+  const note = noteOf(blocks, docId);
+  const children = note.get('sys:children') as Y.Array<string>;
+
+  const playing = new Set<string>();
+  blocks.forEach(block => {
+    const flavour = block.get('sys:flavour');
+    if (flavour === 'notesgraph:attachment') {
+      playing.add(`file:${String(block.get('prop:sourceId'))}`);
+    } else if (flavour === 'notesgraph:embed-youtube') {
+      playing.add(`youtube:${String(block.get('prop:videoId'))}`);
+    }
+  });
+
+  const specs: BlockSpec[] = [];
+  for (const file of files) {
+    if (playing.has(`file:${file.sourceId}`)) continue;
+    playing.add(`file:${file.sourceId}`);
+    specs.push({
+      fill: block => {
+        block.set('sys:flavour', 'notesgraph:attachment');
+        block.set('sys:version', 1);
+        block.set('prop:name', file.name);
+        block.set('prop:size', file.size);
+        block.set('prop:type', file.type);
+        block.set('prop:sourceId', file.sourceId);
+        block.set('prop:embed', true);
+        block.set('prop:style', 'horizontalThin');
+        block.set('prop:index', 'a0');
+        block.set('prop:xywh', '[0,0,0,0]');
+        block.set('prop:lockedBySelf', false);
+        block.set('prop:rotate', 0);
+        block.set('prop:footnoteIdentifier', null);
+      },
+    });
+  }
+  for (const video of youtube) {
+    if (playing.has(`youtube:${video.videoId}`)) continue;
+    playing.add(`youtube:${video.videoId}`);
+    specs.push({
+      fill: block => {
+        block.set('sys:flavour', 'notesgraph:embed-youtube');
+        block.set('sys:version', 1);
+        block.set('prop:url', video.url);
+        block.set('prop:videoId', video.videoId);
+        block.set('prop:title', video.title);
+        block.set('prop:style', 'video');
+        block.set('prop:caption', null);
+        block.set('prop:image', null);
+        block.set('prop:description', null);
+        block.set('prop:creator', null);
+        block.set('prop:creatorUrl', null);
+        block.set('prop:creatorImage', null);
+        block.set('prop:index', 'a0');
+        block.set('prop:xywh', '[0,0,0,0]');
+        block.set('prop:lockedBySelf', false);
+        block.set('prop:rotate', 0);
+      },
+    });
+  }
+  if (!specs.length) return Y.encodeStateAsUpdate(doc, beforeState);
+
+  const ids = children.toArray();
+  let anchor = sourceUrl
+    ? ids.findIndex(id => linksTo(blocks.get(id), sourceUrl))
+    : -1;
+  if (anchor === -1 && isHeading(blocks.get(ids[0]))) anchor = 0;
+  const addBlock = blockAdder(blocks);
+  doc.transact(() => {
+    children.insert(anchor + 1, specs.map(addBlock));
+  });
+  return Y.encodeStateAsUpdate(doc, beforeState);
+}
+
+/** Flavours whose text can hold a reference to another note. */
+const TEXT_FLAVOURS = new Set(['notesgraph:paragraph', 'notesgraph:list']);
+/** Blocks that show another note, by `prop:pageId`. */
+const LINKED_DOC_FLAVOURS = new Set([
+  'notesgraph:embed-linked-doc',
+  'notesgraph:embed-synced-doc',
+]);
+
+/**
+ * Takes the links to `linkedDocId` out of a doc, as the app's
+ * DocsService.removeLinkedDoc does: a line holding nothing but references to
+ * it, and a card or embed of it. A line that also says something else is
+ * kept. Returns only that change as an update (empty when there was none).
+ */
+export function removeLinkedDocReferences(
+  existingBinary: Uint8Array,
+  docId: string,
+  linkedDocId: string
+): Uint8Array {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, existingBinary);
+  const beforeState = Y.encodeStateVector(doc);
+  const blocks = doc.getMap<Y.Map<unknown>>('blocks');
+  noteOf(blocks, docId);
+
+  const doomed = new Set<string>();
+  blocks.forEach((block, id) => {
+    const flavour = String(block.get('sys:flavour'));
+    if (LINKED_DOC_FLAVOURS.has(flavour)) {
+      if (block.get('prop:pageId') === linkedDocId) doomed.add(id);
+      return;
+    }
+    if (!TEXT_FLAVOURS.has(flavour)) return;
+    const text = block.get('prop:text');
+    if (!(text instanceof Y.Text)) return;
+    const ops = text.toDelta() as {
+      insert: unknown;
+      attributes?: { reference?: { pageId?: string } };
+    }[];
+    const isLink = (op: (typeof ops)[number]) =>
+      op.attributes?.reference?.pageId === linkedDocId;
+    if (
+      ops.some(isLink) &&
+      ops.every(
+        op => isLink(op) || (typeof op.insert === 'string' && !op.insert.trim())
+      )
+    ) {
+      doomed.add(id);
+    }
+  });
+  if (!doomed.size) return Y.encodeStateAsUpdate(doc, beforeState);
+
+  // A removed block's children go with it.
+  const remove = (id: string) => {
+    const block = blocks.get(id);
+    const kids = block?.get('sys:children');
+    if (kids instanceof Y.Array) {
+      for (const kid of kids.toArray() as string[]) remove(kid);
+    }
+    blocks.delete(id);
+  };
+  doc.transact(() => {
+    blocks.forEach(block => {
+      const kids = block.get('sys:children');
+      if (!(kids instanceof Y.Array)) return;
+      const list = kids.toArray() as string[];
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (doomed.has(list[i])) kids.delete(i, 1);
+      }
+    });
+    for (const id of doomed) remove(id);
+  });
+  return Y.encodeStateAsUpdate(doc, beforeState);
+}

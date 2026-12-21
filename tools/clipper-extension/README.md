@@ -5,7 +5,34 @@ readable text and images — into NotesGraph. It runs in **your own logged-in
 browser session**, so it captures content on sites a server crawler can't reach
 (LinkedIn, Facebook, paywalled pages).
 
-## How it works
+## Where a clip goes: the server, or a NotesGraph tab
+
+**Settings → Clip into** picks the workspace.
+
+- **A cloud workspace:** the clip goes straight to the server's clipper API
+  (`clip-api.js` → `/api/clipper/…`, in
+  `packages/backend/server/src/core/clipper-api`), sent with this browser's
+  NotesGraph cookies, and no tab opens. The note is made from the tab's
+  title and link at once; the page is read meanwhile; its images and videos
+  are uploaded as workspace blobs (keyed by SHA-256, as the app keys them, so
+  a file already there isn't sent again) and the note is filled: images as
+  `blob://` references, each video as a player below the Original link,
+  YouTube players, and the `clipSource` property. Filing under a parent
+  note and its project goes through the same API.
+- **A local workspace:** it lives only in the app's own storage in this
+  browser, which an extension can't open (Chrome keeps each site's storage to
+  that site). Each clip opens a NotesGraph tab as below, which saves it to
+  the workspace last open there. Settings says so when it's picked.
+- **Automatic** (the default): your only cloud workspace; with several, the
+  tab, and the popup asks you to pick one in Settings.
+
+A cloud clip still uses the tab when the server can't take it at the start:
+not signed in (the tab lets you sign in) or the server unreachable (the app
+writes the note offline and syncs it later). The popup says why. A file the
+server refuses (over 100 MB, or over the storage quota) is left out, and the
+note says so.
+
+## How it works (the tab)
 
 1. `background.js` opens the app's **`/clipper/import`** page in a background
    tab and posts it a pending `ClipperInput` (`pending: true`, the tab's title

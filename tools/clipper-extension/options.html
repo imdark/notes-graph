@@ -18,7 +18,8 @@
         font-weight: 600;
         margin-bottom: 6px;
       }
-      input {
+      input,
+      select {
         width: 100%;
         padding: 8px 10px;
         border: 1px solid #ccc;
@@ -39,6 +40,16 @@
         font-weight: 600;
         cursor: pointer;
       }
+      .note {
+        background: #fff7e0;
+        border: 1px solid #f0d78c;
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 13px;
+      }
+      .err {
+        color: #d93025;
+      }
       .saved {
         color: #0a7;
         margin-left: 10px;
@@ -50,8 +61,19 @@
     <label for="base">NotesGraph app URL</label>
     <input id="base" placeholder="https://app.notesgraph.com" />
     <p class="hint">
-      The workspace you clip into. Use your self-hosted URL, or
-      http://localhost:8080 for local development.
+      Use your self-hosted URL, or http://localhost:8080 for local development.
+    </p>
+    <label for="workspace" style="margin-top: 20px">Clip into</label>
+    <select id="workspace">
+      <option value="">Loading your workspaces…</option>
+    </select>
+    <p class="hint" id="workspace-status"></p>
+    <p class="note" id="local-note" hidden>
+      A local workspace is kept only inside the NotesGraph app in this browser,
+      and the clipper can't reach it. Each clip opens a NotesGraph tab, which
+      saves the note to the workspace you last had open there and closes when
+      it's done. Clips into a cloud workspace go straight to the server with no
+      tab.
     </p>
     <label for="yt" style="margin-top: 20px">
       <input id="yt" type="checkbox" style="width: auto" />
@@ -76,6 +98,7 @@
     </p>
     <button id="save">Save</button>
     <span class="saved" id="saved"></span>
+    <script src="clip-api.js"></script>
     <script src="options.js"></script>
   </body>
 </html>
