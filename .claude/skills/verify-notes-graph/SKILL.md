@@ -47,9 +47,11 @@ cloud workspace.
 ### Draft the checks
 
 Write the checks before driving. Whoever wrote the change doesn't write its
-checks: brief a subagent with the task text, the feature file and this
-section only, not the diff or your reasoning, and drive the checks it
-returns. A check is one behaviour as a person meets it (the page region, the
+checks: brief a subagent with the task text, the feature file, and the "Draft
+the checks" and "Review the checks" sections only, not the diff or your
+reasoning, and drive the checks it returns. When the change edits the feature
+file, give it the file as it was before (`git show <base>:<path>`), which
+doesn't describe the fix. A check is one behaviour as a person meets it (the page region, the
 actions, the end state in UI terms, never a function or a component), plus
 these fields:
 
@@ -81,7 +83,8 @@ these fields:
 ### Read the diff once
 
 With the checks drafted, read the diff once (the branch against its
-merge-base with stage, uncommitted changes included), against the task text,
+merge-base with stage, uncommitted changes included; for a change already
+merged, its merge commit against the first parent), against the task text,
 for gaps. List:
 
 - each addition the task never asked for;
@@ -114,6 +117,9 @@ Reject a check, and have it rewritten, when it:
   existed, so it proves nothing;
 - creates a note, title or block without the run marker in it.
 
+A selector that exists only once a check has run (a journal's paragraph)
+is confirmed on a throwaway copy of that state, then `reset`.
+
 Reject the set, and have checks added, when:
 
 - no check is `intent: changes` with `witness: success`. A set of refusals
@@ -136,19 +142,22 @@ Before driving, a session that didn't write the checks and sees only the task
 text and the checks attacks them with [reviewer.txt](reviewer.txt). Write its
 prompt to a new empty folder (`mktemp -d`): reviewer.txt without its `#`
 lines, then `THE TASK:` and the task text verbatim, then `THE CHECKS:` and
-the checks with their fields. Run the first of these that answers:
+the checks with their fields. Run the first of these that answers with JSON
+naming every check:
 
 ```bash
-codex exec -s read-only --skip-git-repo-check -C <dir> - < <dir>/prompt.txt
-claude -p --safe-mode --tools "" --no-session-persistence --system-prompt "You review verification checks." < <dir>/prompt.txt
+command codex exec -s read-only --skip-git-repo-check -C <dir> - < <dir>/prompt.txt
+command claude -p --safe-mode --tools "" --no-session-persistence --system-prompt "You review verification checks." < <dir>/prompt.txt
 ```
 
-Codex is another vendor, with other blind spots. For `claude -p`, `--tools ""`
-leaves it nothing to open, `--system-prompt` replaces the default prompt that
-carries the git status, and `--safe-mode` skips CLAUDE.md. Where neither
-answers (no Codex, and `claude -p` says "Not logged in", as on the cloud
-runner), brief a fresh subagent with the prompt file's text and tell it to
-open no files.
+`command` skips a shell alias of the same name: on the laptop `claude` is an
+alias for `wf ai`, which swaps in its own task's prompt, adds tools, writes to
+that task and still exits 0. Codex is another vendor, with other blind spots.
+For `claude -p`, `--tools ""` leaves it nothing to open, `--system-prompt`
+replaces the default prompt that carries the git status, and `--safe-mode`
+skips CLAUDE.md. Where neither answers (no Codex, and `claude -p` says "Not
+logged in", as on the cloud runner), brief a fresh subagent with the prompt
+file's text and tell it to open no files.
 
 Its output is advice. For each check it calls redundant or unreachable, and
 each check it says is missing, change the set or keep it and say why. Put the
@@ -166,7 +175,9 @@ carries the marker; type it into the title or the text. A pass needs the marker 
 or in the text its `eval` returned, on the thing the check created. A refusal
 check sends a marked attempt and shows it turned away. A check that creates
 nothing passes on a value read during the run, quoted with the shot. A status
-code or the absence of an error is never evidence.
+code or the absence of an error is never evidence. Before a shot or a read,
+wait in the `eval` for the check's region to render: straight after a load,
+the shot can be a blank page.
 
 ```bash
 scripts/verify-app.sh open @/journals            # @/ = the current workspace
@@ -191,7 +202,8 @@ is wrong when fewer actions ran than it planned, it slid down to "is visible",
 or 5 or more clicks made no progress: fix the check and run it once more. A concrete
 observation of the app (a wrong value on screen, an error in the console) means
 the product is wrong. Two runs per check, then stop and report what each run
-showed.
+showed. A pass on the second run doesn't cancel a fail on the first: a timing
+bug shows on some loads only.
 
 Done when every check has been driven, and each pass shows its proof in a read
 shot or `eval` output.
