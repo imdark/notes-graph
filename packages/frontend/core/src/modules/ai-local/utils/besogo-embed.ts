@@ -136,7 +136,14 @@ body {
 .besogo-svg-whiteStone { fill: url(#sgf-white); stroke: #b9b4aa; stroke-width: 1.5; }
 .besogo-svg-greyStone { fill: #8a8680; stroke: none; }
 .besogo-board text { font-family: inherit; }
-.besogo-board svg > text, .besogo-board svg > g > text { fill: #5c4a2e; }
+/* The coordinates (besogo draws them at 32): a wood brown. Labels on the
+   board keep besogo's colours, white on a black stone. */
+.besogo-board text[font-size='32'] { fill: #5c4a2e; }
+/* A coloured label (the last move's blue, a variation's red) gets a white
+   outline, so it reads on a black stone too. */
+.besogo-board text:not([font-size='32']):not([fill='white']):not([fill='black']) {
+  paint-order: stroke; stroke: #fff; stroke-width: 7px; stroke-linejoin: round;
+}
 
 .besogo-panels { padding: 0 0 0 10px !important; gap: 8px; }
 .besogo-container[style*='column'] .besogo-panels { padding: 10px 0 0 !important; }
@@ -228,6 +235,14 @@ body {
   border-radius: 8px;
   min-height: 48px;
 }
+/* The tree on the card's own colour, not on wood; its lines quiet, and the
+   current move a soft rounded highlight in place of besogo's turquoise. */
+.besogo-tree .besogo-svg-backer { fill: transparent; }
+.besogo-tree path[stroke='black'] { stroke: var(--muted); }
+.besogo-tree rect[fill='#06c2ac'] { fill: var(--accent); fill-opacity: 0.22; rx: 30px; }
+/* The label tool shows the label it puts next. */
+.besogo-tool .sgf-next-label text { font-weight: 600; }
+.besogo-tool .sgf-label-ring { fill: none; stroke: var(--fg); stroke-width: 6; }
 `;
 
 /** Gradients the stylesheet fills the board and stones with. */
@@ -352,6 +367,45 @@ ${BOARD_DEFS}
       actions.appendChild(button);
     });
     comment.insertBefore(actions, comment.firstChild);
+  }
+
+  // The label tool's button shows the label it puts next ("1", or "A"),
+  // not besogo's fixed "A1".
+  var labelTool = el.querySelector('.besogo-tool button[title="Label"]');
+  if (labelTool) {
+    labelTool.classList.add('sgf-next-label');
+    var labelInput = labelTool.parentNode.querySelector('input[type="text"]');
+    if (labelInput) {
+      labelInput.title = 'The next label';
+      labelInput.placeholder = editor.getLabel();
+    }
+    function showLabel() {
+      var next = editor.getLabel();
+      var numbers = /^-?d+$/.test(next);
+      var text = labelTool.querySelector('text');
+      if (text) {
+        var shown = next.length > 3 ? next.slice(0, 2) + '\u2026' : next;
+        text.textContent = shown;
+        text.setAttribute('font-size', String(shown.length === 1 ? 64 : shown.length === 2 ? 48 : 34));
+        // A stone outline around it: a number put on a stone.
+        if (!labelTool.querySelector('.sgf-label-ring')) {
+          var ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          ring.setAttribute('class', 'sgf-label-ring');
+          ring.setAttribute('cx', '0');
+          ring.setAttribute('cy', '0');
+          ring.setAttribute('r', '44');
+          text.parentNode.insertBefore(ring, text);
+        }
+      }
+      labelTool.title =
+        'Label stones ' + (numbers ? '1, 2, 3' : 'A, B, C') + '; next: ' + next +
+        '. Click again for ' + (numbers ? 'letters' : 'numbers') + '.';
+      if (labelInput) labelInput.placeholder = next;
+    }
+    showLabel();
+    editor.addListener(function (change) {
+      if (change.label !== undefined || change.tool !== undefined) showLabel();
+    });
   }
 
   // besogo writes an unknown rank as "(?)" after each name.
