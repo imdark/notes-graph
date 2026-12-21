@@ -18,6 +18,9 @@
  */
 function findVideoSources() {
   const MAX_SOURCES = 6;
+  // A post can hold several videos (X): a few files each.
+  const MAX_VIDEOS = 4;
+  const FILES_PER_VIDEO = 3;
   const out = [];
   const seen = {};
 
@@ -31,11 +34,17 @@ function findVideoSources() {
     }
   }
 
-  function push(url, height, site, rank) {
+  function push(url, height, site, rank, group) {
     const u = abs(url);
     if (!u || seen[u]) return;
     seen[u] = 1;
-    out.push({ url: u, height: height || 0, site: site, rank: rank });
+    out.push({
+      url: u,
+      height: height || 0,
+      site: site,
+      rank: rank,
+      group: group || 0,
+    });
   }
 
   function heightFromUrl(url) {
@@ -55,6 +64,7 @@ function findVideoSources() {
   const host = location.hostname;
   const isLinkedIn = /(^|\.)linkedin\.com$/.test(host);
   const isFacebook = /(^|\.)(facebook\.com|fb\.watch)$/.test(host);
+  const isX = /(^|\.)(x|twitter)\.com$/.test(host);
 
   // ---- <video> elements: data-sources (LinkedIn) and plain file src ----
   const videos = Array.prototype.slice.call(document.querySelectorAll('video'));
@@ -211,16 +221,98 @@ function findVideoSources() {
       });
   }
 
+  if (isX) {
+    // X plays a stream, but mse-hook.js keeps the MP4 files its API names.
+    // A player's poster (…/amplify_video_thumb/<id>/…) and a file
+    // (…/amplify_video/<id>/vid/avc1/1280x720/….mp4) share the media id; a
+    // GIF's share its name (tweet_video_thumb/<name>.jpg, tweet_video/<name>.mp4).
+    const mediaKey = function (url) {
+      const m = /\/(?:amplify_video|ext_tw_video)(?:_thumb)?\/(\d+)\//.exec(
+        url || ''
+      );
+      if (m) return m[1];
+      const gif = /\/tweet_video(?:_thumb)?\/([^/.?]+)/.exec(url || '');
+      return gif ? 'gif:' + gif[1] : null;
+    };
+    const holder = document.querySelector('[data-ng-clip-x-videos]');
+    const links = holder
+      ? (holder.textContent || '').split('\n').filter(Boolean)
+      : [];
+    // A thread shows replies' videos too: take the post's own article, the
+    // one whose timestamp links to the post in the address bar.
+    const statusId = (/\/status(?:es)?\/(\d+)/.exec(location.pathname) ||
+      [])[1];
+    let post = null;
+    if (statusId) {
+      post =
+        Array.prototype.find.call(
+          document.querySelectorAll('article'),
+          function (a) {
+            return a.querySelector('a[href$="/status/' + statusId + '"] time');
+          }
+        ) || null;
+    }
+    let players = Array.prototype.slice.call(
+      (post || document).querySelectorAll('video')
+    );
+    if (!post) {
+      // No post to go by (a timeline): the video being watched only.
+      players = players
+        .map(function (v) {
+          return { v: v, order: videoOrder(v) };
+        })
+        .sort(function (a, b) {
+          return a.order - b.order;
+        })
+        .slice(0, 1)
+        .map(function (e) {
+          return e.v;
+        });
+    }
+    const keys = [];
+    players.forEach(function (v) {
+      const key = mediaKey(v.poster || v.getAttribute('poster'));
+      if (key && keys.indexOf(key) === -1) keys.push(key);
+    });
+    keys.slice(0, MAX_VIDEOS).forEach(function (key, group) {
+      links
+        .filter(function (url) {
+          return mediaKey(url) === key;
+        })
+        .map(function (url) {
+          // …/1280x720/… or …/720x1280/…: the shorter side is the "720p".
+          const size = /\/(\d+)x(\d+)\//.exec(url);
+          return {
+            url: url,
+            height: size ? Math.min(Number(size[1]), Number(size[2])) : 0,
+          };
+        })
+        // Largest up to 1080p first, then the smaller ones, then larger.
+        .sort(function (a, b) {
+          const fa = a.height <= 1080;
+          const fb = b.height <= 1080;
+          if (fa !== fb) return fa ? -1 : 1;
+          return fa ? b.height - a.height : a.height - b.height;
+        })
+        .slice(0, FILES_PER_VIDEO)
+        .forEach(function (f, i) {
+          push(f.url, f.height, 'x', 10 + i, group);
+        });
+    });
+  }
+
   // Lower rank first; within a rank, the higher resolution first (but no
   // more than 1080p, to keep the file within the clip's size cap).
   out.sort(function (a, b) {
+    if (a.group !== b.group) return a.group - b.group;
     if (a.rank !== b.rank) return a.rank - b.rank;
     const ha = a.height > 1080 ? 0 : a.height;
     const hb = b.height > 1080 ? 0 : b.height;
     return hb - ha;
   });
-  return out.slice(0, MAX_SOURCES).map(function (s) {
-    return { url: s.url, height: s.height, site: s.site };
+  const limit = isX ? MAX_VIDEOS * FILES_PER_VIDEO : MAX_SOURCES;
+  return out.slice(0, limit).map(function (s) {
+    return { url: s.url, height: s.height, site: s.site, group: s.group };
   });
 }
 

@@ -295,12 +295,13 @@ async function fetchVideoInPage(url, maxBytes, timeoutMs) {
 }
 
 /**
- * Download the page's own video file (see video-source.js): the whole video
- * with its audio, whether or not it was played. Null when the page has no
- * file to download or none came through, so the caller can fall back to the
- * recorded playback.
+ * Download the page's own video files (see video-source.js): each whole
+ * video with its audio, whether or not it was played. A page usually has
+ * one; an X post can have several, each tried from its best file down. All
+ * of them share one size budget. Empty when the page has no file to download
+ * or none came through, so the caller can fall back to the recorded playback.
  */
-async function downloadPageVideo(tabId) {
+async function downloadPageVideos(tabId) {
   let sources = [];
   try {
     const [{ result }] = await withTimeout(
@@ -317,10 +318,32 @@ async function downloadPageVideo(tabId) {
     );
     sources = Array.isArray(result) ? result : [];
   } catch {
-    return null;
+    return [];
+  }
+  const groups = [];
+  for (const source of sources) {
+    const group = source.group || 0;
+    if (!groups[group]) groups[group] = [];
+    groups[group].push(source);
   }
   const deadline = Date.now() + DOWNLOAD_MS;
-  for (const source of sources) {
+  const videos = [];
+  let budget = MAX_VIDEO_BYTES;
+  for (const files of groups) {
+    if (!files) continue;
+    if (deadline <= Date.now() || budget < 1024 * 1024) break;
+    const video = await downloadOneVideo(tabId, files, deadline, budget);
+    if (video) {
+      videos.push(video);
+      budget -= video.bytes;
+    }
+  }
+  return videos;
+}
+
+/** The first of one video's files (best first) that downloads whole. */
+async function downloadOneVideo(tabId, files, deadline, maxBytes) {
+  for (const source of files) {
     const left = deadline - Date.now();
     if (left <= 0) break;
     // The extension's own request first: no CORS, and the bytes stay here.
@@ -329,13 +352,14 @@ async function downloadPageVideo(tabId) {
         credentials: 'include',
         signal: AbortSignal.timeout(left),
       });
-      const body = await readVideoBody(res, MAX_VIDEO_BYTES);
+      const body = await readVideoBody(res, maxBytes);
       if (body) {
         return {
           ext: /webm/.test(body.mime) ? 'webm' : 'mp4',
           mime: body.mime,
           hasAudio: true,
           downloaded: true,
+          bytes: body.bytes.length,
           dataUrl: bytesToDataUrl(body.bytes, body.mime),
         };
       }
@@ -346,11 +370,7 @@ async function downloadPageVideo(tabId) {
       const [{ result }] = await chrome.scripting.executeScript({
         target: { tabId },
         func: fetchVideoInPage,
-        args: [
-          source.url,
-          MAX_VIDEO_BYTES,
-          Math.max(1000, deadline - Date.now()),
-        ],
+        args: [source.url, maxBytes, Math.max(1000, deadline - Date.now())],
       });
       if (result && result.dataUrl) {
         return {
@@ -358,11 +378,12 @@ async function downloadPageVideo(tabId) {
           mime: result.mime,
           hasAudio: true,
           downloaded: true,
+          bytes: result.size || 0,
           dataUrl: result.dataUrl,
         };
       }
     } catch {
-      /* next source */
+      /* next file */
     }
   }
   return null;
@@ -484,22 +505,21 @@ function waitForTabComplete(tabId) {
   });
 }
 
-function buildMarkdown(
-  clip,
-  imageKeys,
-  videoKey,
-  video,
-  videoProblem,
-  transcript
-) {
+function buildMarkdown(clip, imageKeys, videos, videoProblem, transcript) {
   const parts = [`# ${clip.title || clip.siteName || 'Clipped page'}`, ''];
   parts.push(`[Original](${clip.url})`, '');
-  // The video rides in attachments, not as an image ref (that'd be a broken
-  // thumbnail): the app puts it in as a player right below the Original link,
-  // and YouTube players on the page too. This line says what was kept.
-  if (videoKey && video) {
+  // The videos ride in attachments, not as image refs (that'd be broken
+  // thumbnails): the app puts each in as a player right below the Original
+  // link, and YouTube players on the page too. This line says what was kept.
+  const video = videos[0];
+  if (video) {
     if (video.downloaded) {
-      parts.push('> 📹 Video downloaded.', '');
+      parts.push(
+        videos.length > 1
+          ? `> 📹 ${videos.length} videos downloaded.`
+          : '> 📹 Video downloaded.',
+        ''
+      );
     } else {
       const audioNote = video.hasAudio ? ' (with audio)' : ' (video only)';
       parts.push(`> 📹 Recorded the played part of the video${audioNote}.`, '');
@@ -1013,19 +1033,22 @@ async function readClip(tab, wanted) {
   // element was recorded via captureStream; webm (recorder) or mp4 (segment
   // fallback).
   // A YouTube page has no file of its own: the server downloads that one.
-  let videoKey = null;
   let videoProblem = null;
-  let video = await downloadPageVideo(tab.id);
-  if (!video && youtubeVideoId(tab.url || '')) {
+  let videos = await downloadPageVideos(tab.id);
+  if (!videos.length && youtubeVideoId(tab.url || '')) {
     const fromServer = await downloadYoutubeVideo(tab.url);
-    video = fromServer.video || null;
+    if (fromServer.video) videos = [fromServer.video];
     videoProblem = fromServer.reason || null;
   }
-  if (!video) video = await assembleCapturedVideo(tab.id);
-  if (video && video.dataUrl) {
-    videoKey = `video-0.${video.ext || 'webm'}`;
-    attachmentsData[videoKey] = video.dataUrl;
+  if (!videos.length) {
+    const captured = await assembleCapturedVideo(tab.id);
+    if (captured) videos = [captured];
   }
+  videos = videos.filter(video => video && video.dataUrl);
+  // In the post's order: the app adds a player for each, in turn.
+  videos.forEach((video, i) => {
+    attachmentsData[`video-${i}.${video.ext || 'webm'}`] = video.dataUrl;
+  });
 
   // A YouTube video's captions, when the popup's "Add the video's
   // transcript" box is ticked. Asked now, not at the start: the box may be
@@ -1045,8 +1068,7 @@ async function readClip(tab, wanted) {
     contentMarkdown: buildMarkdown(
       clip,
       imageKeys,
-      videoKey,
-      video,
+      videos,
       videoProblem,
       transcript
     ),
