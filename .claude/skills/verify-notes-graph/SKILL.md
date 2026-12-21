@@ -51,9 +51,9 @@ checks: brief a subagent with the task text, the feature file, and the "Draft
 the checks" and "Review the checks" sections only, not the diff or your
 reasoning, and drive the checks it returns. When the change edits the feature
 file, give it the file as it was before (`git show <base>:<path>`), which
-doesn't describe the fix. A check is one behaviour as a person meets it (the page region, the
-actions, the end state in UI terms, never a function or a component), plus
-these fields:
+doesn't describe the fix. A check is one behaviour as a person meets it (the
+page region, the actions, the end state in UI terms, never a function or a
+component), plus these fields:
 
 - `source`: the task note's own words, copied verbatim, that the check was
   read from; the sentence or clause that carries the requirement. A check the
@@ -171,13 +171,13 @@ Start the evidence run before the first action (`scripts/verify-app.sh run
 start [label]`, see Evidence). The run marker is `vfy-` and the run's folder
 name: `run .verify/evidence/20261221-153012-tags` gives
 `vfy-20261221-153012-tags`. Every note, title or block a check creates
-carries the marker; type it into the title or the text. A pass needs the marker visible in the check's shot,
-or in the text its `eval` returned, on the thing the check created. A refusal
-check sends a marked attempt and shows it turned away. A check that creates
-nothing passes on a value read during the run, quoted with the shot. A status
-code or the absence of an error is never evidence. Before a shot or a read,
-wait in the `eval` for the check's region to render: straight after a load,
-the shot can be a blank page.
+carries the marker; type it into the title or the text. A pass needs the
+marker visible in the check's shot, or in the text its `eval` returned, on the
+thing the check created. A refusal check sends a marked attempt and shows it
+turned away. A check that creates nothing passes on a value read during the
+run, quoted with the shot. A status code or the absence of an error is never
+evidence. Before a shot or a read, wait in the `eval` for the check's region
+to render: straight after a load, the shot can be a blank page.
 
 ```bash
 scripts/verify-app.sh open @/journals            # @/ = the current workspace
