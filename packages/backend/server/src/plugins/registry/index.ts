@@ -29,6 +29,7 @@ import { SessionNumbers } from './session-numbers';
 import { RegistryJobShareController, RegistryJobShareService } from './share';
 import { SkillNoteService } from './skill-notes';
 import { JobTaskClaims } from './task-claims';
+import { GaleGateway } from './gale-gateway';
 import { TerminalGateway } from './terminal-gateway';
 import { TerminalSessionService } from './terminal-sessions';
 
@@ -64,6 +65,7 @@ import { TerminalSessionService } from './terminal-sessions';
     AiSessionService,
     TerminalSessionService,
     TerminalGateway,
+    GaleGateway,
     ReleaseService,
     ReleaseCronJobs,
     CheckpointCronJobs,
