@@ -1,0 +1,68 @@
+19:50:07 attempt 1: attempt 1 begins: If tab 2 creates the 2027-01-15 journal while tab 1 shows No Journal for that day, then within 10 s tab 1 shows that journal without a Create button, and there is one journal
+19:50:09 attempt 1: new Chrome: its page is tab 1 now, the earlier tabs are gone
+19:50:11 attempt 1: tab 1 eval: (async () => { for (let i = 0; i < 60 && !/^\/workspace\/[^/]+\/./.test(location.pathname); i++) await new Promise(r => setTimeout(r, 250)); return location.pathname; })() -> "/workspace/wX1cG1doXThYUYq4PcBdP/MZq693PqFx"
+19:50:11 attempt 1: fresh browser data (verify-app.sh reset)
+19:50:11 attempt 1: tab 1 eval: (() => { const ws = location.pathname.split('/')[2]; location.assign('/workspace/' + ws + '/journals?date=2027-01-15'); return ws; })() -> "wX1cG1doXThYUYq4PcBdP"
+19:50:14 attempt 1: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=confirm-create-journal-button]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "1694 ms"
+19:50:17 attempt 1: tab 2 opened at /workspace/wX1cG1doXThYUYq4PcBdP/journals?date=2027-01-15
+19:50:17 attempt 1: tab 2 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=confirm-create-journal-button]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:50:17 attempt 1: tab 1 eval: ({ path: location.pathname, create: !!document.querySelector('[data-testid=confirm-create-journal-button]') }) -> {"path":"/workspace/wX1cG1doXThYUYq4PcBdP/journals","create":true}
+19:50:17 attempt 1: tab 2 eval: ({ path: location.pathname, create: !!document.querySelector('[data-testid=confirm-create-journal-button]') }) -> {"path":"/workspace/wX1cG1doXThYUYq4PcBdP/journals","create":true}
+19:50:17 attempt 1: tab 1 shot a1-before-tab1.png
+19:50:17 attempt 1: tab 2 brought to the front
+19:50:18 attempt 1: tab 2 eval: (() => { const b = document.querySelector('[data-testid=confirm-create-journal-button]'); const at = Date.now(); b?.click(); return at; })() -> 1797911418843
+19:50:19 attempt 1: tab 1 eval: (async () => { const end = Date.now() + 12000; while (Date.now() < end) { if (!document.querySelector('[data-testid=confirm-create-journal-button]') && !location.pathname.endsWith('/journals')) break; await new Promise(r => setTimeout(r, 100)); } return { at: Date.now(), path: location.pathname, cre -> {"at":1797911419859,"path":"/workspace/wX1cG1doXThYUYq4PcBdP/l-EdoqnO0gj3glSCaqfsF","create":false}
+19:50:19 attempt 1: tab 1 eval: ({ path: location.pathname, create: !!document.querySelector('[data-testid=confirm-create-journal-button]') }) -> {"path":"/workspace/wX1cG1doXThYUYq4PcBdP/l-EdoqnO0gj3glSCaqfsF","create":false}
+19:50:20 attempt 1: tab 2 eval: ({ path: location.pathname, create: !!document.querySelector('[data-testid=confirm-create-journal-button]') }) -> {"path":"/workspace/wX1cG1doXThYUYq4PcBdP/l-EdoqnO0gj3glSCaqfsF","create":false}
+19:50:20 attempt 1: tab 1 shot a1-after-tab1.png
+19:50:20 attempt 1: tab 2 shot a1-after-tab2.png
+19:50:20 attempt 1: tab 1 brought to the front
+19:50:20 attempt 1: tab 1 eval: (() => { const ws = location.pathname.split('/')[2]; location.assign('/workspace/' + ws + '/all'); return ws; })() -> "wX1cG1doXThYUYq4PcBdP"
+19:50:22 attempt 1: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelectorAll('[data-testid=doc-list-item]').length > 2) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "116 ms"
+19:50:23 attempt 1: tab 1 eval: [...document.querySelectorAll('[data-testid=doc-list-item]')].filter(e => /2027-01-15|Jan 15, 2027/.test(e.innerText)).map(e => e.dataset.docId) -> ["l-EdoqnO0gj3glSCaqfsF"]
+19:50:23 attempt 1: tab 2 brought to the front
+19:50:23 attempt 1: tab 2 eval: (() => { const ws = location.pathname.split('/')[2]; location.assign('/workspace/' + ws + '/all'); return ws; })() -> "wX1cG1doXThYUYq4PcBdP"
+19:50:24 attempt 1: tab 2 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelectorAll('[data-testid=doc-list-item]').length > 2) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:50:26 attempt 1: tab 2 eval: [...document.querySelectorAll('[data-testid=doc-list-item]')].filter(e => /2027-01-15|Jan 15, 2027/.test(e.innerText)).map(e => e.dataset.docId) -> ["l-EdoqnO0gj3glSCaqfsF"]
+19:50:43 attempt 1: check no_lost_text: unexercised (A2b types no text and stays online on a local workspace)
+19:50:43 attempt 1: check tabs_agree: held (both tabs show l-EdoqnO0gj3glSCaqfsF)
+19:50:43 attempt 1: check survives_reload: unexercised (A2b types no text and stays online on a local workspace)
+19:50:43 attempt 1: check one_journal_per_day: held (one row for Jan 15, 2027 in All docs of both tabs)
+19:50:43 attempt 1: check opens_new_journal: held (tab 1 (in the background) left No Journal for l-EdoqnO0gj3glSCaqfsF by the first look 1.0 s after tab 2 pressed Create; no Create button)
+19:50:43 attempt 1: check told_offline: unexercised (A2b types no text and stays online on a local workspace)
+19:50:43 attempt 1: check no_stuck_spinner: unexercised (A2b types no text and stays online on a local workspace)
+19:50:43 attempt 1: check all_consumers_agree: unexercised (A2b types no text and stays online on a local workspace)
+19:50:49 attempt 2: attempt 2 begins
+19:50:51 attempt 2: new Chrome: its page is tab 1 now, the earlier tabs are gone
+19:50:54 attempt 2: tab 1 eval: (async () => { for (let i = 0; i < 60 && !/^\/workspace\/[^/]+\/./.test(location.pathname); i++) await new Promise(r => setTimeout(r, 250)); return location.pathname; })() -> "/workspace/wXeGewIVOqLr2GSFI7ZJd/GjYgd0LR0L"
+19:50:54 attempt 2: fresh browser data (verify-app.sh reset)
+19:50:54 attempt 2: tab 1 eval: (() => { const ws = location.pathname.split('/')[2]; location.assign('/workspace/' + ws + '/journals?date=2027-01-15'); return ws; })() -> "wXeGewIVOqLr2GSFI7ZJd"
+19:50:56 attempt 2: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=confirm-create-journal-button]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "1637 ms"
+19:50:59 attempt 2: tab 2 opened at /workspace/wXeGewIVOqLr2GSFI7ZJd/journals?date=2027-01-15
+19:50:59 attempt 2: tab 2 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=confirm-create-journal-button]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:50:59 attempt 2: tab 1 eval: ({ path: location.pathname, create: !!document.querySelector('[data-testid=confirm-create-journal-button]') }) -> {"path":"/workspace/wXeGewIVOqLr2GSFI7ZJd/journals","create":true}
+19:50:59 attempt 2: tab 2 eval: ({ path: location.pathname, create: !!document.querySelector('[data-testid=confirm-create-journal-button]') }) -> {"path":"/workspace/wXeGewIVOqLr2GSFI7ZJd/journals","create":true}
+19:50:59 attempt 2: tab 1 shot a2-before-tab1.png
+19:50:59 attempt 2: tab 2 brought to the front
+19:51:01 attempt 2: tab 2 eval: (() => { const b = document.querySelector('[data-testid=confirm-create-journal-button]'); const at = Date.now(); b?.click(); return at; })() -> 1797911461034
+19:51:01 attempt 2: tab 1 eval: (async () => { const end = Date.now() + 12000; while (Date.now() < end) { if (!document.querySelector('[data-testid=confirm-create-journal-button]') && !location.pathname.endsWith('/journals')) break; await new Promise(r => setTimeout(r, 100)); } return { at: Date.now(), path: location.pathname, cre -> {"at":1797911461830,"path":"/workspace/wXeGewIVOqLr2GSFI7ZJd/mQ-i5F6c1VcBNHkMSh2O7","create":false}
+19:51:01 attempt 2: tab 1 eval: ({ path: location.pathname, create: !!document.querySelector('[data-testid=confirm-create-journal-button]') }) -> {"path":"/workspace/wXeGewIVOqLr2GSFI7ZJd/mQ-i5F6c1VcBNHkMSh2O7","create":false}
+19:51:01 attempt 2: tab 2 eval: ({ path: location.pathname, create: !!document.querySelector('[data-testid=confirm-create-journal-button]') }) -> {"path":"/workspace/wXeGewIVOqLr2GSFI7ZJd/mQ-i5F6c1VcBNHkMSh2O7","create":false}
+19:51:02 attempt 2: tab 1 shot a2-after-tab1.png
+19:51:02 attempt 2: tab 2 shot a2-after-tab2.png
+19:51:02 attempt 2: tab 1 brought to the front
+19:51:02 attempt 2: tab 1 eval: (() => { const ws = location.pathname.split('/')[2]; location.assign('/workspace/' + ws + '/all'); return ws; })() -> "wXeGewIVOqLr2GSFI7ZJd"
+19:51:04 attempt 2: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelectorAll('[data-testid=doc-list-item]').length > 2) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "290 ms"
+19:51:05 attempt 2: tab 1 eval: [...document.querySelectorAll('[data-testid=doc-list-item]')].filter(e => /2027-01-15|Jan 15, 2027/.test(e.innerText)).map(e => e.dataset.docId) -> ["mQ-i5F6c1VcBNHkMSh2O7"]
+19:51:05 attempt 2: tab 2 brought to the front
+19:51:05 attempt 2: tab 2 eval: (() => { const ws = location.pathname.split('/')[2]; location.assign('/workspace/' + ws + '/all'); return ws; })() -> "wXeGewIVOqLr2GSFI7ZJd"
+19:51:06 attempt 2: tab 2 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelectorAll('[data-testid=doc-list-item]').length > 2) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:51:08 attempt 2: tab 2 eval: [...document.querySelectorAll('[data-testid=doc-list-item]')].filter(e => /2027-01-15|Jan 15, 2027/.test(e.innerText)).map(e => e.dataset.docId) -> ["mQ-i5F6c1VcBNHkMSh2O7"]
+19:51:36 attempt 2: check no_lost_text: unexercised (A2b types no text and stays online on a local workspace)
+19:51:36 attempt 2: check tabs_agree: held (both tabs show mQ-i5F6c1VcBNHkMSh2O7)
+19:51:36 attempt 2: check survives_reload: unexercised (A2b types no text and stays online on a local workspace)
+19:51:36 attempt 2: check one_journal_per_day: held (one row for Jan 15, 2027 in All docs of both tabs)
+19:51:36 attempt 2: check opens_new_journal: held (tab 1 (in the background) left No Journal for mQ-i5F6c1VcBNHkMSh2O7 by the first look 0.8 s after tab 2 pressed Create; no Create button)
+19:51:36 attempt 2: check told_offline: unexercised (A2b types no text and stays online on a local workspace)
+19:51:36 attempt 2: check no_stuck_spinner: unexercised (A2b types no text and stays online on a local workspace)
+19:51:36 attempt 2: check all_consumers_agree: unexercised (A2b types no text and stays online on a local workspace)
