@@ -1,6 +1,11 @@
 import { testResultDir } from '@notesgraph-test/kit/playwright';
 import { devices, type PlaywrightTestConfig } from '@playwright/test';
 
+// A dev server already running elsewhere, such as this checkout's own one from
+// `scripts/verify-app.sh launch mobile`. Unset: :8080, started here when
+// nothing answers there.
+const coreUrl = process.env.PLAYWRIGHT_CORE_URL;
+
 /**
  * See https://playwright.dev/docs/test-configuration.
  */
@@ -29,7 +34,7 @@ const config: PlaywrightTestConfig = {
     timeout: process.env.CI ? 15_000 : 5_000,
   },
   use: {
-    baseURL: 'http://localhost:8080/',
+    baseURL: coreUrl ? `${coreUrl}/` : 'http://localhost:8080/',
     locale: 'en-US',
     // Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer
     // You can open traces locally(`npx playwright show-trace trace.zip`)
@@ -46,18 +51,20 @@ const config: PlaywrightTestConfig = {
   // See https://playwright.dev/docs/test-reporters#github-actions-annotations
   reporter: process.env.CI ? 'github' : 'list',
 
-  webServer: [
-    // Intentionally not building the web, reminds you to run it by yourself.
-    {
-      command: 'yarn run -T notesgraph dev -p @notesgraph/mobile',
-      timeout: 120 * 1000,
-      reuseExistingServer: !process.env.CI,
-      env: {
-        COVERAGE: process.env.COVERAGE || 'false',
-      },
-      url: 'http://localhost:8080',
-    },
-  ],
+  webServer: coreUrl
+    ? []
+    : [
+        // Intentionally not building the web, reminds you to run it by yourself.
+        {
+          command: 'yarn run -T notesgraph dev -p @notesgraph/mobile',
+          timeout: 120 * 1000,
+          reuseExistingServer: !process.env.CI,
+          env: {
+            COVERAGE: process.env.COVERAGE || 'false',
+          },
+          url: 'http://localhost:8080',
+        },
+      ],
 };
 
 if (process.env.CI) {
