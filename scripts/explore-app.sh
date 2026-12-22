@@ -7,11 +7,16 @@
 #
 #   scripts/explore-app.sh start quick|full        # new run: time box (3 / 15 min) and report folder
 #   scripts/explore-app.sh left                    # seconds left; exits 3 when the time box is over
-#   scripts/explore-app.sh probe '<hypothesis>' <command> [args...]
+#   scripts/explore-app.sh probe [--pair] '<hypothesis>' <command> [args...]
 #                                                  # one probe: log the hypothesis, run it, shot, console;
-#                                                  # <command> is verify-app.sh open|eval|type|shot|reset, or paste|lines
+#                                                  # <command> is verify-app.sh open|eval|type|shot|reset, or click|paste|lines;
+#                                                  # --pair also shoots just before it: an absence claim's before shot
 #   scripts/explore-app.sh observe pass|fail|unclear '<what the output and shot show>'
+#                                                  # a claim that nothing happened, with no pair, is noted unclear
 #   scripts/explore-app.sh replay <from> <to>      # reset, then rerun probes <from>..<to> exactly
+#   scripts/explore-app.sh check                   # report.md: lines that claim an absence and name no pair
+#   scripts/explore-app.sh click '<css>' ['<text>']
+#                                                  # a real mouse click on the first visible match (whose text starts so)
 #   scripts/explore-app.sh paste '<text>'          # paste plain text into the focused editor
 #   scripts/explore-app.sh lines <n> [prefix]      # paste n numbered lines (n blocks)
 #   scripts/explore-app.sh errors                  # console errors and failed requests since last asked
@@ -19,8 +24,9 @@
 #
 # A run lives in .verify/explore/<run>/: probes.md (the probe log, written
 # before each probe runs), probes.cmd (each probe's exact command, for
-# replay) and report.md (from the skill's template). Shots go where
-# verify-app.sh puts them, .verify/evidence/<run>-p<NN>.png.
+# replay), pairs.tsv (each pair probe's shots and timing) and report.md
+# (from the skill's template). Shots go where verify-app.sh puts them; the
+# log gives each one's path.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$ROOT"
@@ -31,6 +37,15 @@ export VERIFY_NO_RECORD=1
 BASE="$ROOT/.verify/explore"
 CURRENT="$BASE/current"
 TEMPLATE="$ROOT/.claude/skills/explore-notes-graph/report-template.md"
+CLAIMS_JS="$ROOT/scripts/lib/explore-claims.mjs"
+CLICK_JS="$ROOT/scripts/lib/cdp-click.mjs"
+
+# A pair probe's after shot starts this long after its command began: the
+# command's own overhead comes before the action, so the after shot lands
+# about 2 s after the action, inside a toast's 3 s. A pair whose after shot
+# began later than PAIR_LATE_MS (a command with waits in it) doesn't count.
+PAIR_AFTER_MS=2000
+PAIR_LATE_MS=2500
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -154,31 +169,65 @@ need_observed() {
   [ ! -f "$1/pending" ] || fail "observe the last probe first: read its shot, then $0 observe pass|fail|unclear '<what it shows>'"
 }
 
+now_ms() { node -e 'process.stdout.write(String(Date.now()))'; }
+secs() { printf '%d.%d' $(($1 / 1000)) $(($1 % 1000 / 100)); }
+
+# Takes a shot with verify-app.sh and prints the PNG's path, from its
+# "wrote <dir>/ (<name>.png, ..." line.
+take_shot() {
+  local name="$1" out dir
+  out="$("$VERIFY" shot "$name" 2>/dev/null)" || return 1
+  dir="$(printf '%s\n' "$out" | sed -n 's/^wrote \(.*\)\/ (.*/\1/p' | tail -1)"
+  [ -n "$dir" ] || return 1
+  printf '%s/%s.png' "$dir" "$name"
+}
+
 # Runs one verify-app.sh command as probe <label>, logging it to probes.md.
+# A pair probe (pair=pair) also shoots just before the command, and takes its
+# own shot PAIR_AFTER_MS after the command began instead of waiting for the
+# page: the before and after that a claim of "nothing happened" needs.
 run_probe() {
-  local d="$1" label="$2" hypothesis="$3"
-  shift 3
-  local cmd out code=0 shotname run
+  local d="$1" label="$2" pair="$3" hypothesis="$4"
+  shift 4
+  local cmd out code=0 shotname run shot="" before="" t0=0 took=0 after=0
   run="$(basename "$d")"
   case "$1" in
-    paste | lines) cmd="scripts/explore-app.sh$(shown "$@")" ;;
+    click | paste | lines) cmd="scripts/explore-app.sh$(shown "$@")" ;;
     *) cmd="scripts/verify-app.sh$(shown "$@")" ;;
   esac
-  : >"$d/pending"
-  printf '\n## %s (%s, %ss left)\n\nHypothesis: %s\n\nCommand: `%s`\n' \
-    "$label" "$(date +%H:%M:%S)" "$(seconds_left)" "$hypothesis" "$cmd" >>"$d/probes.md"
+  shotname="$run-$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]')"
+  printf '%s\n' "$label" >"$d/pending"
+  printf '\n## %s (%s, %ss left)\n\nHypothesis: %s\n\nCommand: `%s`%s\n' \
+    "$label" "$(date +%H:%M:%S)" "$(seconds_left)" "$hypothesis" "$cmd" "${pair:+, a pair}" >>"$d/probes.md"
+  if [ -n "$pair" ]; then
+    before="$(take_shot "$shotname-before")" || before=""
+    printf '\nBefore shot: %s\n' "${before:-none, the shot failed}" >>"$d/probes.md"
+    t0="$(now_ms)"
+  fi
   case "$1" in
-    paste | lines) out="$("$0" "$@" 2>&1)" || code=$? ;;
+    click | paste | lines) out="$("$0" "$@" 2>&1)" || code=$? ;;
     *) out="$("$VERIFY" "$@" 2>&1)" || code=$? ;;
   esac
   printf '\nOutput (exit %s):\n\n```\n%s\n```\n' "$code" "$(printf '%s' "$out" | head -c 2000)" >>"$d/probes.md"
   printf '%s\n' "$out"
   [ "$code" = 0 ] || echo "exit $code"
-  shotname="$run-$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]')"
-  wait_ready
-  if [ "${1:-}" != shot ] && "$VERIFY" shot "$shotname" >/dev/null 2>&1; then
-    printf '\nShot: .verify/evidence/%s.png\n' "$shotname" >>"$d/probes.md"
-    echo "shot .verify/evidence/$shotname.png"
+  if [ -n "$pair" ]; then
+    took=$(($(now_ms) - t0))
+    local rest=$((t0 + PAIR_AFTER_MS - $(now_ms)))
+    [ "$rest" -le 0 ] || sleep "$(printf '%d.%03d' $((rest / 1000)) $((rest % 1000)))"
+    after=$(($(now_ms) - t0))
+  else
+    wait_ready
+  fi
+  if [ "${1:-}" != shot ] && shot="$(take_shot "$shotname")"; then
+    printf '\nShot: %s\n' "$shot" >>"$d/probes.md"
+    echo "shot $shot"
+  fi
+  if [ -n "$pair" ]; then
+    printf '%s\t%s\t%s\t%s\t%s\n' "$label" "$before" "$shot" "$took" "$after" >>"$d/pairs.tsv"
+    printf '\nPair: before %s, after %s. The command took %s s; the after shot began %s s after it began.\n' \
+      "${before:-none}" "${shot:-none}" "$(secs "$took")" "$(secs "$after")" >>"$d/probes.md"
+    echo "pair: before ${before:-none}, after ${shot:-none}; after shot began $(secs "$after") s after the command"
   fi
   local errs
   errs="$(errors 2>&1 || true)"
@@ -187,33 +236,69 @@ run_probe() {
 }
 
 probe() {
+  local pair=""
+  if [ "${1:-}" = --pair ]; then pair=pair; shift; fi
   local hypothesis="${1:?probe needs a hypothesis, then a verify-app.sh command}"
   shift
   [ $# -gt 0 ] || fail "probe needs a verify-app.sh command after the hypothesis"
   case "$1" in
-    open | eval | type | shot | reset | paste | lines) ;;
-    *) fail "a probe runs verify-app.sh open, eval, type, shot or reset, or this script's paste or lines; not $1" ;;
+    open | eval | type | shot | reset | click | paste | lines) ;;
+    *) fail "a probe runs verify-app.sh open, eval, type, shot or reset, or this script's click, paste or lines; not $1" ;;
   esac
+  case "$pair:$1" in pair:shot | pair:reset) fail "a pair shoots before and after an action; $1 is not one" ;; esac
   local d left n
   d="$(run_dir)"
   left="$(seconds_left)"
   [ "$left" -gt 0 ] || { echo "time box over: stop probing and write the report" >&2; exit 3; }
   need_observed "$d"
   n="$(next_number "$d")"
+  [ -z "$pair" ] || printf -- '--pair ' >>"$d/probes.cmd"
   printf '%q ' "$@" >>"$d/probes.cmd"
   printf '\n' >>"$d/probes.cmd"
-  run_probe "$d" "$(printf 'P%02d' "$n")" "$hypothesis" "$@"
+  run_probe "$d" "$(printf 'P%02d' "$n")" "$pair" "$hypothesis" "$@"
 }
 
+# A claim that the app showed nothing (scripts/lib/explore-claims.mjs) counts
+# only on a pair probe whose after shot came in time, and only when the
+# observation says what both shots show. Otherwise it is noted unclear.
 observe() {
   local verdict="${1:?observe needs pass, fail or unclear}" text="${2:?observe needs what you saw}"
   case "$verdict" in pass | fail | unclear) ;; *) fail "observe takes pass, fail or unclear, not $verdict" ;; esac
-  local d
+  local d label phrase row="" note=""
   d="$(run_dir)"
   [ -f "$d/pending" ] || fail "no probe is waiting for an observation"
+  label="$(cat "$d/pending")"
+  if [ "$verdict" != unclear ] && phrase="$(node "$CLAIMS_JS" absence "$text")"; then
+    [ ! -f "$d/pairs.tsv" ] || row="$(awk -F'\t' -v l="$label" '$1 == l && $2 != "" && $3 != ""' "$d/pairs.tsv" | tail -1)"
+    if [ -z "$row" ]; then
+      note="\"$phrase\" claims an absence, and ${label:-the probe} has no before and after shot: rerun the action with probe --pair"
+    elif [ "$(printf '%s' "$row" | cut -f5)" -gt "$PAIR_LATE_MS" ]; then
+      note="\"$phrase\" claims an absence, and $label's after shot began $(secs "$(printf '%s' "$row" | cut -f5)") s after its command, not about 2: give a pair probe the action alone, no waits"
+    elif ! printf '%s' "$text" | grep -qi 'before:' || ! printf '%s' "$text" | grep -qi 'after:'; then
+      fail "\"$phrase\" claims an absence: read both shots of $label's pair, then say what each shows, as 'before: ...; after: ...'"
+    fi
+    if [ -n "$note" ]; then
+      note="was $verdict: $note"
+      verdict=unclear
+    fi
+  fi
   printf '\nObserved (%s): %s\n' "$verdict" "$text" >>"$d/probes.md"
+  [ -z "$note" ] || printf '\n(%s)\n' "$note" >>"$d/probes.md"
   rm -f "$d/pending"
   echo "noted on the last probe: $verdict"
+  [ -z "$note" ] || echo "($note)"
+}
+
+check() {
+  local d
+  d="$(run_dir)"
+  [ -f "$d/report.md" ] || fail "no report.md in ${d#"$ROOT"/}"
+  if node "$CLAIMS_JS" report "$d/report.md"; then
+    echo "report.md: no absence claim without a before/after pair"
+  else
+    echo "pair each one (a pair probe's -before shot in its section) or mark it unclear" >&2
+    exit 1
+  fi
 }
 
 wait_workspace() {
@@ -241,9 +326,21 @@ replay() {
   for ((n = from; n <= to; n++)); do
     line="$(sed -n "${n}p" "$d/probes.cmd")"
     local -a args
+    local pair=""
     eval "args=($line)"
-    run_probe "$d" "$(printf 'R%02d' "$n")" "replay of P$(printf '%02d' "$n")" "${args[@]}"
+    if [ "${args[0]}" = --pair ]; then pair=pair; args=("${args[@]:1}"); fi
+    run_probe "$d" "$(printf 'R%02d' "$n")" "$pair" "replay of P$(printf '%02d' "$n")" "${args[@]}"
   done
+}
+
+# A real mouse click: it gives the page focus and a user gesture, which an
+# eval's .click() does not, and without them a clipboard write is refused.
+click_element() {
+  "$VERIFY" doctor >/dev/null || fail "the app is not this checkout's; run scripts/verify-app.sh launch and doctor first"
+  local PORT CDP_PORT APP API_TARGET
+  # shellcheck disable=SC1091
+  . "$ROOT/.verify/state.env"
+  CDP_WS="$(cat "$ROOT/.verify/chrome.ws")" CDP_MATCH="localhost:$PORT" node "$CLICK_JS" "$@"
 }
 
 # A synthetic paste: the editor's paste handler turns each line into a block.
@@ -282,12 +379,14 @@ case "${1:-}" in
   probe) shift; probe "$@" ;;
   observe) observe "${2:-}" "${3:-}" ;;
   replay) replay "${2:-}" "${3:-}" ;;
+  check) check ;;
+  click) click_element "${2:?click needs a css selector}" "${3:-}" ;;
   paste) paste_text "${2:?paste needs text}" ;;
   lines) lines "${2:-}" "${3:-Line}" ;;
   errors) errors ;;
   status) status ;;
   *)
-    sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//'
+    awk 'NR < 3 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
     exit 2
     ;;
 esac
