@@ -848,3 +848,133 @@ function fakeClipServer(routes) {
   );
   console.log('clip-api smoke test: PASS');
 }
+
+// ---- X threads: the author's run of posts round the one clipped ----
+{
+  const {
+    extractClip: extract,
+    placeClipImages,
+    xPostsOnPage,
+    pickXThread,
+    readXThread,
+  } = require('./extract-clip.js');
+
+  const post = (handle, id, text, photos = []) => `
+    <article>
+      <a href="/${handle}">${handle}</a>
+      <a href="/${handle}/status/${id}"><time datetime="2026-12-20">Dec 20</time></a>
+      <div data-testid="tweetText">${text}</div>
+      ${photos
+        .map(src => `<div data-testid="tweetPhoto"><img src="${src}" /></div>`)
+        .join('')}
+      <img src="https://pbs.twimg.com/profile_images/1/me_normal.jpg" />
+    </article>`;
+  // Someone asks; the author answers in three posts (the middle one
+  // clipped); someone else replies.
+  const html = `<head><title>Thread / X</title>
+      <meta property="og:title" content="Ada on X: &quot;Part one&quot;" /></head>
+    <body><main>
+      ${post('bob', '100', 'Any tips?')}
+      ${post('Ada', '101', 'Part one', ['https://pbs.twimg.com/media/A1?format=jpg&name=small'])}
+      ${post('ada', '102', 'Part two')}
+      ${post('ada', '103', 'Part three', ['https://pbs.twimg.com/media/A3?format=png&name=900x900'])}
+      ${post('carol', '104', 'Great thread')}
+    </main></body>`;
+
+  await withPage('https://x.com/ada/status/102', html, async () => {
+    const posts = xPostsOnPage();
+    assert.deepStrictEqual(
+      posts.map(p => [p.author, p.id]),
+      [
+        ['bob', '100'],
+        ['ada', '101'],
+        ['ada', '102'],
+        ['ada', '103'],
+        ['carol', '104'],
+      ],
+      'each post with its author (lowercased) and id'
+    );
+    assert.deepStrictEqual(
+      posts[1].photos,
+      ['https://pbs.twimg.com/media/A1?format=jpg&name=large'],
+      "a post's photos at the large size, no avatars"
+    );
+
+    const thread = pickXThread(posts, '102');
+    assert.deepStrictEqual(
+      thread.posts.map(p => p.id),
+      ['101', '102', '103'],
+      "the author's run round the clipped post, not the others' posts"
+    );
+    assert.strictEqual(
+      thread.complete,
+      true,
+      'a reply by someone else ends it'
+    );
+
+    // Read with the scrolling reader: the thread is all there at once.
+    const read = await readXThread({ stepMs: 1 });
+    assert.deepStrictEqual(
+      read.posts.map(p => p.id),
+      ['101', '102', '103']
+    );
+    assert.strictEqual(read.complete, true);
+
+    const clip = extract({ xThread: read });
+    assert.deepStrictEqual(clip.thread, { posts: 3, complete: true });
+    assert.deepStrictEqual(clip.images, [
+      'https://pbs.twimg.com/media/A1?format=jpg&name=large',
+      'https://pbs.twimg.com/media/A3?format=png&name=large',
+    ]);
+    assert.ok(
+      clip.text.indexOf('Part one') < clip.text.indexOf('Part two') &&
+        clip.text.indexOf('Part two') < clip.text.indexOf('Part three'),
+      'posts in order'
+    );
+    assert.ok(
+      !clip.text.includes('Any tips') && !clip.text.includes('Great thread')
+    );
+
+    // The photos land after their own post; one that didn't load is left out.
+    const placed = placeClipImages(clip.text, {
+      'https://pbs.twimg.com/media/A1?format=jpg&name=large': 'image-0.jpeg',
+    });
+    assert.strictEqual(
+      placed.text,
+      'Part one\n\n![](image-0.jpeg)\n\nPart two\n\nPart three\n\n'
+    );
+    assert.deepStrictEqual(placed.used, ['image-0.jpeg']);
+  });
+
+  // A thread with no replies after it still counts as whole once the page
+  // ends; a lone post is not a thread and clips as before.
+  await withPage(
+    'https://x.com/ada/status/101',
+    `<body>${post('ada', '101', 'Part one')}${post('ada', '102', 'Part two')}</body>`,
+    async () => {
+      const read = await readXThread({ stepMs: 1 });
+      assert.deepStrictEqual(
+        read.posts.map(p => p.id),
+        ['101', '102']
+      );
+      assert.strictEqual(read.complete, true, 'the end of the page ends it');
+    }
+  );
+  await withPage(
+    'https://x.com/ada/status/101',
+    `<body><article><div>whole article text</div></article>${post('bob', '200', 'reply')}</body>`,
+    async () => {
+      const read = await readXThread({ stepMs: 1 });
+      const clip = extract({ xThread: read });
+      assert.strictEqual(clip.thread, null, 'no thread: the page as before');
+    }
+  );
+  assert.strictEqual(
+    await withPage('https://example.com/a/status/1', '<body></body>', () =>
+      readXThread({ stepMs: 1 })
+    ),
+    null,
+    'only X pages'
+  );
+  console.log('x thread smoke test: PASS');
+}

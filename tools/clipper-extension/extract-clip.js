@@ -8,7 +8,7 @@
  * The DOM-reading logic mirrors the server-side, unit-tested extractor in
  * packages/common/link-card/src/archive.ts.
  */
-function extractClip() {
+function extractClip(opts) {
   const MAX_IMAGES = 24;
   const MAX_VIDEOS = 8;
   const base = location.href;
@@ -229,21 +229,252 @@ function extractClip() {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
+  // An X thread (readXThread): its posts in order, each post's photos
+  // after its text as markers the clip's markdown turns into images.
+  const thread = opts && opts.xThread;
+  let clipText = text;
+  let clipImages = images;
+  if (thread && thread.posts && thread.posts.length > 1) {
+    const photos = [];
+    clipText =
+      thread.posts
+        .map(function (post) {
+          const lines = post.text ? [post.text] : [];
+          post.photos.forEach(function (url) {
+            if (photos.indexOf(url) < 0 && photos.length < MAX_IMAGES) {
+              photos.push(url);
+              lines.push(clipImageMarker(url));
+            }
+          });
+          return lines.join('\n\n');
+        })
+        .filter(Boolean)
+        .join('\n\n') + '\n';
+    clipImages = photos;
+  }
+
   return {
     title: title,
     url: base,
     siteName:
       meta('meta[property="og:site_name"]') ||
       location.hostname.replace(/^www\./, ''),
-    text: text,
-    images: images,
+    text: clipText,
+    images: clipImages,
+    thread:
+      thread && thread.posts && thread.posts.length > 1
+        ? { posts: thread.posts.length, complete: thread.complete }
+        : null,
     videos: videos,
     videoEmbeds: videoEmbeds,
     poster: poster,
   };
 }
 
+/** Where a clip's text holds an image: its own line, until it is placed. */
+function clipImageMarker(url) {
+  return '[[clip-image ' + url + ']]';
+}
+
+/**
+ * Puts the images a clip's text marks (clipImageMarker) in as image
+ * references, each on its own line, from `keyByUrl` (an image's URL to its
+ * attachment's name); a marked image that didn't load is left out. Returns
+ * the text and the names it used.
+ */
+function placeClipImages(text, keyByUrl) {
+  const used = [];
+  const placed = String(text || '').replace(
+    /^\[\[clip-image (\S+)\]\]\n?/gm,
+    function (_, url) {
+      const key = keyByUrl[url];
+      if (!key) return '';
+      used.push(key);
+      return '![](' + key + ')\n';
+    }
+  );
+  return { text: placed.replace(/\n{3,}/g, '\n\n'), used: used };
+}
+
+/** An X photo at its large size (the page shows a smaller one). */
+function xLargePhoto(src) {
+  try {
+    const u = new URL(src, location.href);
+    if (!/(^|\.)twimg\.com$/.test(u.hostname)) return null;
+    if (u.pathname.indexOf('/profile_images/') >= 0) return null;
+    if (u.searchParams.has('name')) u.searchParams.set('name', 'large');
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
+/** The X posts the page shows now: `{ id, author, text, photos, top }`. */
+function xPostsOnPage() {
+  const scrollY = (typeof window !== 'undefined' && window.scrollY) || 0;
+  const posts = [];
+  Array.prototype.forEach.call(
+    document.querySelectorAll('article'),
+    function (article) {
+      // A post's own link: its time (X's markup names it "<id>-time"; the
+      // older markup has a <time> in it), else the first link to a post
+      // itself rather than its photo or video. A quoted post's isn't a link.
+      const links = Array.prototype.slice.call(
+        article.querySelectorAll('a[href*="/status/"]')
+      );
+      const link =
+        links.find(function (a) {
+          return (a.id || '').endsWith('-time') || !!a.querySelector('time');
+        }) ||
+        links.find(function (a) {
+          return /^\/[^/]+\/status\/\d+\/?$/.test(a.getAttribute('href'));
+        });
+      if (!link) return;
+      let path = '';
+      try {
+        path = new URL(link.getAttribute('href'), location.href).pathname;
+      } catch {
+        return;
+      }
+      const m = /^\/([^/]+)\/status\/(\d+)/.exec(path);
+      if (!m) return;
+      const textEl =
+        article.querySelector('[data-testid="tweetText"]') ||
+        article.querySelector('[id$="-text"]') ||
+        // The post the page is about has no "-text" id.
+        article.querySelector('[dir="auto"][lang]');
+      // Photos: X's media images (pbs.twimg.com/media), not avatars.
+      const photos = [];
+      Array.prototype.forEach.call(
+        article.querySelectorAll('img[src*="/media/"]'),
+        function (img) {
+          const url = xLargePhoto(img.getAttribute('src'));
+          if (url && photos.indexOf(url) < 0) photos.push(url);
+        }
+      );
+      const rect = article.getBoundingClientRect
+        ? article.getBoundingClientRect()
+        : { top: 0 };
+      posts.push({
+        id: m[2],
+        author: m[1].toLowerCase(),
+        text: textEl
+          ? (textEl.innerText || textEl.textContent || '').trim()
+          : '',
+        photos: photos,
+        top: rect.top + scrollY,
+      });
+    }
+  );
+  return posts;
+}
+
+/**
+ * The thread round the post `mainId`: the run of posts by its author just
+ * before and after it, in the page's order. `complete` once a post by
+ * someone else is seen after the run, so the run is known to have ended.
+ */
+function pickXThread(posts, mainId) {
+  const sorted = posts.slice().sort(function (a, b) {
+    return a.top - b.top;
+  });
+  const at = sorted.findIndex(function (p) {
+    return p.id === mainId;
+  });
+  if (at < 0) return { posts: [], complete: false };
+  const author = sorted[at].author;
+  let start = at;
+  let end = at;
+  while (start > 0 && sorted[start - 1].author === author) start--;
+  while (end < sorted.length - 1 && sorted[end + 1].author === author) end++;
+  return {
+    posts: sorted.slice(start, end + 1),
+    complete: end < sorted.length - 1,
+  };
+}
+
+/**
+ * On an X post's page, the whole thread its author wrote round it. X shows
+ * each post as an <article> and only those near the screen, so the page is
+ * scrolled from the top through the thread, each post kept as it shows,
+ * and put back where it was. Null on any other page.
+ */
+async function readXThread(opts) {
+  const host = location.hostname.replace(/^(www|mobile)\./, '');
+  if (host !== 'x.com' && host !== 'twitter.com') return null;
+  const m = /^\/[^/]+\/status\/(\d+)/.exec(location.pathname);
+  if (!m) return null;
+  const mainId = m[1];
+  const budgetMs = (opts && opts.budgetMs) || 12000;
+  const stepMs = (opts && opts.stepMs) || 700;
+  const maxPosts = (opts && opts.maxPosts) || 150;
+  const sleep = function (ms) {
+    return new Promise(function (resolve) {
+      setTimeout(resolve, ms);
+    });
+  };
+  const seen = {};
+  const collect = function () {
+    let added = 0;
+    xPostsOnPage().forEach(function (post) {
+      if (!seen[post.id]) added++;
+      seen[post.id] = post;
+    });
+    return added;
+  };
+  const all = function () {
+    return Object.keys(seen).map(function (id) {
+      return seen[id];
+    });
+  };
+
+  const startY = window.scrollY;
+  const deadline = Date.now() + budgetMs;
+  // Whether the whole thread was seen: a post by someone else after it, the
+  // end of the page, or nothing more loading. Not when time or room ran out.
+  let ended = false;
+  collect();
+  let thread = pickXThread(all(), mainId);
+  // A single post with nothing by its author after it: nothing to scroll for.
+  if (thread.complete && thread.posts.length <= 1) return thread;
+  try {
+    window.scrollTo(0, 0);
+    await sleep(stepMs);
+    collect();
+    let idle = 0;
+    while (Date.now() < deadline && Object.keys(seen).length < maxPosts) {
+      thread = pickXThread(all(), mainId);
+      if (thread.complete) {
+        ended = true;
+        break;
+      }
+      const before = window.scrollY;
+      window.scrollBy(0, Math.round(window.innerHeight * 0.8));
+      await sleep(stepMs);
+      const added = collect();
+      const atBottom = window.scrollY === before;
+      idle = added ? 0 : idle + 1;
+      // The end of the page, or nothing new loads.
+      if ((atBottom && !added) || idle >= 4) {
+        ended = true;
+        break;
+      }
+    }
+  } finally {
+    window.scrollTo(0, startY);
+  }
+  thread = pickXThread(all(), mainId);
+  return { posts: thread.posts, complete: thread.complete || ended };
+}
+
 // Usable both as an injected content-script global and as a CJS module in tests.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { extractClip: extractClip };
+  module.exports = {
+    extractClip: extractClip,
+    clipImageMarker: clipImageMarker,
+    placeClipImages: placeClipImages,
+    xPostsOnPage: xPostsOnPage,
+    pickXThread: pickXThread,
+    readXThread: readXThread,
+  };
 }
