@@ -94,7 +94,25 @@ test('the report check lists absence claims with no pair, outside Charters and N
   );
 });
 
-test("the report template and the example run's report have no unpaired absence claims", () => {
+test("a product call's numbered options are proposals, not claims; its other lines are still checked", () => {
+  const report = [
+    '## Product calls',
+    '### PC1: X is off with no reason shown',
+    '- Asked (recommended first):',
+    '  1. Say why (Recommended): the smallest change',
+    '  2. Leave it: people get stuck the same way, and',
+    '     no change for anyone',
+    '- Evidence: clicking X did nothing',
+    '## Findings',
+    '  1. Share did nothing',
+  ].join('\n');
+  assert.deepEqual(
+    unpairedClaims(report).map(c => c.line),
+    [7, 9]
+  );
+});
+
+test("the report template and the example runs' reports have no unpaired absence claims", () => {
   for (const file of ['report-template.md', 'example-run/report.md']) {
     const text = readFileSync(join(here, '../../.claude/skills/explore-notes-graph', file), 'utf8');
     assert.deepEqual(unpairedClaims(text), [], file);

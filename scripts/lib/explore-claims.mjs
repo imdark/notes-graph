@@ -50,6 +50,11 @@ export function absencePhrase(text) {
 // state expectations (each probe's observation was checked when it was
 // written), and "Not checked" is where unclear claims belong.
 const EXEMPT = /^(?:charters|not checked)\b/i;
+// Under Product calls, a numbered item proposes a behaviour ("Leave it: no
+// change"); it runs to the next bullet, blank line or heading.
+const PRODUCT_CALLS = /^product calls\b/i;
+const OPTION_START = /^\s*\d+\.\s/;
+const OPTION_END = /^\s*(?:[-*]\s|#|$)/;
 // A shot of a pair: explore-app.sh names it <run>-pNN-before.png (or -rNN-).
 const PAIR_SHOT = /-[pr]\d+-before\.(?:png|jpe?g)/i;
 
@@ -71,11 +76,19 @@ export function unpairedClaims(markdown) {
 
   const out = [];
   let exempt = false;
+  let productCalls = false;
   for (const s of sections) {
-    if (s.level <= 2) exempt = EXEMPT.test(s.title);
+    if (s.level <= 2) {
+      exempt = EXEMPT.test(s.title);
+      productCalls = PRODUCT_CALLS.test(s.title);
+    }
     if (exempt || EXEMPT.test(s.title)) continue;
     if (s.lines.some(l => PAIR_SHOT.test(l.text))) continue;
+    let option = false;
     for (const l of s.lines) {
+      if (productCalls && OPTION_START.test(l.text)) option = true;
+      else if (OPTION_END.test(l.text)) option = false;
+      if (option) continue;
       const phrase = absencePhrase(l.text);
       if (phrase && !/\bunclear\b/i.test(l.text)) {
         out.push({ line: l.n, section: s.title, phrase, text: l.text.trim() });
