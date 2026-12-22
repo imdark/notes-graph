@@ -211,9 +211,11 @@ shot or `eval` output.
 ## 4. Evidence
 
 ```bash
-scripts/verify-app.sh run start [label]    # .verify/evidence/<time>[-label]/
+scripts/verify-app.sh run start [label]    # .verify/evidence/<time>[-label]/, then its precheck
+scripts/verify-app.sh check <id>           # the commands that follow drive check <id>
 scripts/verify-app.sh shot <name> [path]   # <run>/NNN-<name>/: <name>.png, .html, .console.json
 scripts/verify-app.sh run pass             # or: run fail [step], keeps that step and one either side
+scripts/verify-app.sh report               # the verdicts; also written to <run>/report.md
 ```
 
 One screenshot per claim. Each shot's folder also holds the page's HTML and
@@ -241,8 +243,99 @@ text, so never upload, attach or paste it (the cloud runner's
 A unit test or a plausible diff is not after-evidence. When the wrong state
 won't reproduce, the fix is unproven: say so.
 
-Done when each claim has a read screenshot and the shots are uploaded or
-listed.
+### Precheck
+
+`run start` probes the parts a check can depend on into `<run>/precheck.json`
+(each part's log in `prechecks/`): `server` (this checkout's server answers
+`/__checkout` with this checkout), `chrome` (the debug Chrome shows that
+server) and `backend` (a backend on :3010, or `DEV_API_TARGET`, answers
+`/info`; signed out against app.notesgraph.com counts as down). Every check
+needs the server and Chrome, and `backend` too when its `needs` says so. A
+down part makes only the checks that need it "could not run", never failed.
+A part no probe covers (a cloud workspace, a server outside the app) goes
+under Not checked, and a fail on a check that needs it is marked as maybe
+environmental. After a restart, run `scripts/verify-app.sh precheck` again.
+
+### Report
+
+Before each check's first action, run `check <id>`: the commands up to the
+next `check` are recorded in `<run>/drive.jsonl`, which compare replays.
+After driving, write three files in the run folder:
+
+- `checks.json`: one entry per check. `needs` names `backend`,
+  `cloud-workspace` or an outside server, or is empty. Other fields of the
+  check may go in too.
+- `claims.json`: each check id with the changed files it covers.
+  `scripts/verify-app.sh coverage` lists the changed files (the diff
+  against the merge-base with origin/stage, uncommitted and untracked files
+  included, tests left out) and the checks that claim each.
+- `results.json`: one entry per check. `outcome` is `pass`, `fail` or
+  `could-not-run`; `proofSeen` says the check's proof is in its shot or
+  `eval` read; `evidence` names files in the run folder. List each skipped
+  screen and each question the user waved off under `notChecked`.
+
+```jsonc
+// checks.json
+{ "checks": [{ "id": "C1", "title": "…", "intent": "changes", "needs": ["backend"] }] }
+// claims.json
+{ "C1": ["packages/frontend/core/src/desktop/pages/workspace/detail-page/journal-weather-band.tsx"] }
+// results.json
+{
+  "results": [
+    { "id": "C1", "outcome": "pass", "observed": "…", "proofSeen": true, "evidence": ["003-after-1/after-1.png"] }
+  ],
+  "notChecked": [{ "what": "…", "why": "…" }]
+}
+```
+
+`scripts/verify-app.sh report` prints one line per check, then four answers
+kept apart:
+
+- Proven: passes whose evidence file exists in the run, with `proofSeen`. A
+  pass naming no file, or a file that is missing (`run fail` prunes steps),
+  is not proven; a fail needs its file too.
+- Behaviour: passes and fails as reported.
+- Ran: the checks, and how many could not run (reported so, stopped by a
+  down part, or with no result).
+- Covered: changed files no check claims.
+
+Then Not checked, printed even when empty: your `notChecked`, the changed
+files with no check, parts no probe covers, and claims by an id that is no
+check. The report starts with `PASS` only when every check is proven. Paste
+it into the task note and the PR.
+
+### Compare against base
+
+When a check fails and nobody can tell whether the change broke it or the
+check, the harness or an older bug did, run the same checks on the
+merge-base. Only by hand, never as a routine step:
+
+```bash
+scripts/verify-app.sh compare up             # the merge-base in its own worktree, port and Chrome
+scripts/verify-app.sh compare run [id ...]   # replays the recorded checks; shots in <run>/base/
+scripts/verify-app.sh compare report         # once <run>/base/results.json is written
+scripts/verify-app.sh compare down
+```
+
+Read the base shots and `<run>/base/drive.log`, and write
+`<run>/base/results.json` the same way. Each check gets a label: regression
+(passes on base, fails here), pre-existing (fails on both), proves nothing
+(a `changes` check that passes on base too), intended (a `changes` check
+that fails on base), held (a `preserves` check that passes on both), fixed
+(a `preserves` check that fails on base), or no conclusion (either side
+could not run or is not proven). A base that could not come up concludes
+nothing: say so. `scripts/verify-app.sh --base <command>` runs any drive
+command on the base app. Put `<run>/compare.md` in the PR beside the report.
+
+The precheck, the verdicts, coverage and compare are ported from Opslane
+Verify (https://github.com/opslane/verify at f7ed07b:
+`pipeline/src/lib/verdict.ts`, `changed-files.ts`, `scripts/precheck.sh`,
+`scripts/compare.sh` and the report and compare sections of
+`skills/verify/SKILL.md`). MIT License, Copyright (c) 2026 Opslane.
+
+Done when each claim has a read screenshot, the shots are uploaded or
+listed, and the report (with `compare.md` when compare ran) is in the task
+note and the PR.
 
 ## Bank a passing drive
 
