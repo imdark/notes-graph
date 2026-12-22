@@ -28,6 +28,16 @@ import { ifDefined } from 'lit/directives/if-defined.js';
  */
 const prefixEditable = IS_MOBILE ? undefined : 'false';
 
+/**
+ * That editable prefix takes focus when tapped: the mousedown before the click
+ * puts the caret in the line and the keyboard opens. Ticking a to-do or folding
+ * a toggle is not editing, so cancel the mousedown. Dragging the caret handle
+ * sends no mouse events and is not affected.
+ */
+const onPrefixMouseDown = (e: MouseEvent) => {
+  if (IS_MOBILE) e.preventDefault();
+};
+
 const getListDeep = (model: ListBlockModel): number => {
   let deep = 0;
   let parent = model.store.getParent(model);
@@ -83,6 +93,7 @@ export function getListIcon(
         <div
           contenteditable=${ifDefined(prefixEditable)}
           class=${`notesgraph-list-block__prefix notesgraph-list-block__todo-prefix ${model.store.readonly ? 'readonly' : ''}`}
+          @mousedown=${onPrefixMouseDown}
           @click=${onClick}
         >
           ${model.props.checked
@@ -93,6 +104,7 @@ export function getListIcon(
       return html`<div
         contenteditable=${ifDefined(prefixEditable)}
         class="notesgraph-list-block__prefix"
+        @mousedown=${onPrefixMouseDown}
         @click=${onClick}
       >
         ${showChildren ? ToggleDownIcon() : ToggleRightIcon()}
