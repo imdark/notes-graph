@@ -113,7 +113,7 @@ test("a product call's numbered options are proposals, not claims; its other lin
 });
 
 test("the report template and the example runs' reports have no unpaired absence claims", () => {
-  for (const file of ['report-template.md', 'example-run/report.md']) {
+  for (const file of ['report-template.md', 'example-run/report.md', 'example-run/run3-report.md']) {
     const text = readFileSync(join(here, '../../.claude/skills/explore-notes-graph', file), 'utf8');
     assert.deepEqual(unpairedClaims(text), [], file);
   }
