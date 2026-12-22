@@ -1,6 +1,7 @@
 import { Button, Modal, notify, RadioGroup } from '@notesgraph/component';
 import { VerifyButton } from '@notesgraph/core/components/verify-button';
 import {
+  AgentExecutorService,
   type AgentRun,
   AgentRunLogsStore,
   AgentRunSessionService,
@@ -104,9 +105,10 @@ const EMPTY: RunLogState = {
  * - An on-device run happening in this tab: the live session.
  * - An on-device run that has ended: this browser's IndexedDB.
  */
-const useRunLog = (run: AgentRun | undefined): RunLogState => {
+export const useRunLog = (run: AgentRun | undefined): RunLogState => {
   const sessionService = useService(AgentRunSessionService);
   const logsStore = useService(AgentRunLogsStore);
+  const executor = useService(AgentExecutorService);
   const remoteRunner = useService(RemoteAgentRunnerService);
   const workspaceService = useService(WorkspaceService);
   const sessions = useLiveData(sessionService.sessions$);
@@ -166,6 +168,9 @@ const useRunLog = (run: AgentRun | undefined): RunLogState => {
             moveTo: job.moveTo ?? null,
             rating: job.rating ?? null,
           }));
+          // The row may lag because its tab closed; write the end it missed.
+          // A phone has nothing else that would.
+          if (!finished) executor.settleFromJob(runId, job);
         }
       })().catch(err => {
         if (controller.signal.aborted) return;
@@ -214,12 +219,13 @@ const useRunLog = (run: AgentRun | undefined): RunLogState => {
         });
     }
     return () => controller.abort();
-    // `finished` matters only for the local path: re-read once the run ends.
+    // On `finished`: a local log is re-read once the run ends.
   }, [
     runId,
     remoteJobId,
     isLive,
     finished,
+    executor,
     logsStore,
     remoteRunner,
     workspaceService,
@@ -412,11 +418,18 @@ export const AgentRunLogDialog = ({
   // a way back to it.
   const [deployRunId, setDeployRunId] = useState<string | null>(null);
   const [fixRunId, setFixRunId] = useState<string | null>(null);
+  // The run a message to an ended one started.
+  const [nextRunId, setNextRunId] = useState<string | null>(null);
   useEffect(() => {
     setDeployRunId(null);
     setFixRunId(null);
+    setNextRunId(null);
   }, [openedRunId]);
-  const runId = fixRunId ?? deployRunId ?? openedRunId;
+  const openFixRun = useCallback((id: string) => {
+    setNextRunId(null);
+    setFixRunId(id);
+  }, []);
+  const runId = nextRunId ?? fixRunId ?? deployRunId ?? openedRunId;
   const runsStore = useService(AgentRunsStore);
   const sessionService = useService(AgentRunSessionService);
   const remoteRunner = useService(RemoteAgentRunnerService);
@@ -519,17 +532,18 @@ export const AgentRunLogDialog = ({
   const returnTab = useRef<string | null>(null);
   useEffect(() => {
     setTab(
-      deployRunId
+      deployRunId || nextRunId
         ? LOG_TAB
         : (returnTab.current ?? initialTab ?? (ask ? ASK_TAB : LOG_TAB))
     );
     returnTab.current = null;
-  }, [runId, deployRunId, ask, initialTab]);
+  }, [runId, deployRunId, nextRunId, ask, initialTab]);
   const backToRun = useCallback(() => {
     returnTab.current = DEPLOY_TAB;
     setDeployRunId(null);
   }, []);
   const ended = !!run && run.status !== 'running';
+  const canContinue = !!run && !!runsStore.targetOf(run);
 
   // Where a run that hasn't ended is: a device run by its job, one in this
   // tab is running. An on-device run elsewhere has a note saying so instead.
@@ -601,7 +615,15 @@ export const AgentRunLogDialog = ({
       <div
         className={clsx(styles.logDialogBody, flatChat && styles.flatChatBody)}
       >
-        {fixRunId ? (
+        {nextRunId ? (
+          <button
+            className={styles.linkButton}
+            onClick={() => setNextRunId(null)}
+            data-testid="agent-run-log-back"
+          >
+            Back to the run it continues
+          </button>
+        ) : fixRunId ? (
           <button
             className={styles.linkButton}
             onClick={() => setFixRunId(null)}
@@ -712,9 +734,16 @@ export const AgentRunLogDialog = ({
               }
             />
 
-            {/* A device run takes new instructions until it ends. */}
-            {run?.status === 'running' && run.remoteJobId && !loading ? (
-              <AgentRunSteer jobId={run.remoteJobId} steers={steers} />
+            {/* A device run takes new instructions; once it has ended, they
+                start a run that goes on from it. Kept through the reload as
+                it ends, so what is being typed isn't lost. */}
+            {run?.remoteJobId && !askRow && (ended ? canContinue : !loading) ? (
+              <AgentRunSteer
+                key={run.id}
+                run={run}
+                steers={steers}
+                onContinued={setNextRunId}
+              />
             ) : null}
 
             {run && ended && !askRow && !loading ? (
@@ -723,11 +752,11 @@ export const AgentRunLogDialog = ({
                   run={run}
                   log={log}
                   summary={summary}
-                  onOpenRun={setFixRunId}
+                  onOpenRun={openFixRun}
                 />
                 <VerifyButton
                   target={{ kind: 'run', run, summary }}
-                  onOpenRun={setFixRunId}
+                  onOpenRun={openFixRun}
                 />
                 {run.status === 'error' ? (
                   <AgentRunMove
