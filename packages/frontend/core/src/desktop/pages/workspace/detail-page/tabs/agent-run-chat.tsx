@@ -1,23 +1,12 @@
 import {
-  AgentContextService,
   AgentExecutorService,
   type AgentRun,
   AgentRunLogsStore,
-  AgentRunSessionService,
   AgentRunsStore,
-  AgentsService,
   askTranscript,
-  canResume,
-  continuationBrief,
-  FOLLOW_UP_TRANSCRIPT_CHARS,
-  forkTranscript,
-  RemoteAgentRunnerService,
-  resumeBrief,
-  type RunChatContext,
   runChatMessages,
-  standInAgent,
+  RunContinueService,
 } from '@notesgraph/core/modules/agents';
-import { WorkspaceService } from '@notesgraph/core/modules/workspace';
 import { useService } from '@notesgraph/infra';
 import { useCallback, useMemo, useRef } from 'react';
 
@@ -53,61 +42,24 @@ export const AgentRunChat = ({
 }) => {
   const logsStore = useService(AgentRunLogsStore);
   const runsStore = useService(AgentRunsStore);
-  const remoteRunner = useService(RemoteAgentRunnerService);
-  const workspaceService = useService(WorkspaceService);
   const executor = useService(AgentExecutorService);
-  const agentsService = useService(AgentsService);
-  const contextService = useService(AgentContextService);
-  const sessionService = useService(AgentRunSessionService);
-
-  // The agent that ran it. A device run with no agent row (a subtask from
-  // start_agent_run, or an agent deleted since) gets one rebuilt from its job,
-  // on the device and model it ran on.
-  const runAgent = useCallback(async () => {
-    const saved = agentsService.agents$.value.find(a => a.id === run.agentId);
-    if (saved) return saved;
-    const job = run.remoteJobId
-      ? await remoteRunner
-          .get(workspaceService.workspace.id, run.remoteJobId)
-          .catch(() => null)
-      : null;
-    return standInAgent(run, job);
-  }, [agentsService, remoteRunner, run, workspaceService]);
+  const runContinue = useService(RunContinueService);
 
   // Asked of the agent that ran it, on the same runtime — a run on a device's
   // Claude Code is asked there, not on the server's model.
   const openModel = useCallback(async () => {
-    const agent = await runAgent();
+    const agent = await runContinue.agentOf(run);
     if (!agent) {
       throw new Error(
         `The agent that ran this (${run.agentName}) no longer exists, so there is no one to ask.`
       );
     }
     return executor.chatFor(agent);
-  }, [executor, runAgent, run.agentName]);
-
-  // Without the transcript the chat can still go on the input and answer.
-  // A follow-up run is given more of the transcript than the chat is.
-  const runRecord = useCallback(
-    async (limit?: number): Promise<RunChatContext> => {
-      if (run.remoteJobId) {
-        const job = await remoteRunner
-          .get(workspaceService.workspace.id, run.remoteJobId)
-          .catch(() => null);
-        return {
-          transcript: forkTranscript(job?.log ?? '', limit),
-          output: output ?? job?.result ?? undefined,
-        };
-      }
-      const log = await logsStore.get(run.id).catch(() => undefined);
-      return { transcript: forkTranscript(log ?? '', limit), output };
-    },
-    [logsStore, output, remoteRunner, run, workspaceService]
-  );
+  }, [executor, run, runContinue]);
 
   const opening = useCallback(
-    async () => runChatMessages(run, await runRecord()),
-    [run, runRecord]
+    async () => runChatMessages(run, await runContinue.recordOf(run, output)),
+    [output, run, runContinue]
   );
 
   // An ended run's session is gone, so it is carried on by a new one rebuilt
@@ -122,50 +74,21 @@ export const AgentRunChat = ({
             title:
               'Start a new run of the agent on this task, given this run’s transcript, this chat and what you typed',
             start: async (message, chat) => {
-              const agent = await runAgent();
-              if (!agent) {
-                throw new Error(
-                  `${run.agentName} has been deleted, so there is no agent to continue it.`
-                );
-              }
-              const target = runsStore.targetOf(run);
-              if (!target) {
-                throw new Error(
-                  "Which blocks the run was on wasn't recorded, so it can't be continued. Select them and run the agent with Ctrl/⌘ K."
-                );
-              }
-              // A run on a device whose runner keeps sessions goes on in its
-              // own session, on that device, where its worktree is.
-              if (canResume(run)) {
-                const task = await contextService
-                  .build(target)
-                  .catch(() => null);
-                sessionService
-                  .start(
-                    { ...agent, deviceKey: run.deviceKey },
-                    target,
-                    resumeBrief(task, run, message, chat)
-                  )
-                  .catch(console.error);
-                return `Continued in ${run.agentName}'s own session on ${run.deviceKey}, with what you typed: it has the run's work and history. It is in the run list and in the note's Agents panel.`;
-              }
-              const [task, record] = await Promise.all([
-                // Without it, the earlier run's input stands in.
-                contextService.build(target).catch(() => null),
-                runRecord(FOLLOW_UP_TRANSCRIPT_CHARS),
-              ]);
-              sessionService
-                .start(
-                  agent,
-                  target,
-                  continuationBrief(task, run, record, message, chat)
-                )
-                .catch(console.error);
-              return `Continued in a new run of ${run.agentName}, given this run's transcript and this chat. It is in the run list and in the note's Agents panel.`;
+              const { resumed, started } = await runContinue.continue(
+                run,
+                message,
+                { chat, output }
+              );
+              // An on-device run can wait its turn, so the note says it has
+              // started without waiting for its record.
+              started.catch(console.error);
+              return resumed
+                ? `Continued in ${run.agentName}'s own session on ${run.deviceKey}, with what you typed: it has the run's work and history. It is in the run list and in the note's Agents panel.`
+                : `Continued in a new run of ${run.agentName}, given this run's transcript and this chat. It is in the run list and in the note's Agents panel.`;
             },
           }
         : undefined,
-    [contextService, run, runAgent, runRecord, runsStore, sessionService]
+    [output, run, runContinue]
   );
 
   // The chat is a row of its own beside the runs, made as it is first asked,

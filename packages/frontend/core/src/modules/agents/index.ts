@@ -308,6 +308,7 @@ export {
   runDied,
   standInAgent,
 } from './services/run-chat';
+export { RunContinueService, type SentToRun } from './services/run-continue';
 export {
   type AgentRunSession,
   AgentRunSessionService,
@@ -399,6 +400,7 @@ import { NewSessionService } from './services/new-session';
 import { PlansService } from './services/plans';
 import { RemoteAgentRunnerService } from './services/remote-runner';
 import { ResearchToolsService } from './services/research-tools';
+import { RunContinueService } from './services/run-continue';
 import { RunReviewService } from './services/run-review';
 import { AgentRunSessionService } from './services/run-session';
 import { AgentTaskClaimService } from './services/task-claim';
@@ -443,6 +445,16 @@ export function configureAgentsModule(framework: Framework) {
     .service(AgentRunSessionService, [
       AgentExecutorService,
       AgentTaskClaimService,
+    ])
+    .service(RunContinueService, [
+      AgentsService,
+      AgentRunsStore,
+      AgentRunLogsStore,
+      AgentContextService,
+      AgentExecutorService,
+      AgentRunSessionService,
+      RemoteAgentRunnerService,
+      WorkspaceService,
     ])
     .service(FixTaskService, [
       DocsService,
