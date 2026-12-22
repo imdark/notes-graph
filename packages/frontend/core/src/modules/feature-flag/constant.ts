@@ -689,6 +689,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_streaming_dictation: {
+    commit: 'b080e33301e0b112a639e5c1c33855f4e38038c4',
+    category: 'notesgraph',
+    displayName: 'Streaming dictation',
+    description:
+      'Capture and voice tasks listen with a speech model that writes words as you say them and expects your commands and the names in your notes. English, on this phone, works offline. The next time you open Capture it offers the model to download (169 MB); until then dictation works as before.',
+    configurable: isAndroid,
+    defaultState: false,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

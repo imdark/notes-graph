@@ -36,6 +36,7 @@ import {
 } from '@notesgraph/core/modules/cloud';
 import { registerNativePreviewHandlers } from '@notesgraph/core/modules/code-block-preview-renderer';
 import { DocsService } from '@notesgraph/core/modules/doc';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { GlobalContextService } from '@notesgraph/core/modules/global-context';
 import { I18nProvider } from '@notesgraph/core/modules/i18n';
 import { JournalService } from '@notesgraph/core/modules/journal';
@@ -81,7 +82,7 @@ import {
   readEndpointToken,
   writeEndpointToken,
 } from './proxy';
-import { nativeSpeechToText } from './speech-to-text-glue';
+import { createNativeSpeechToText } from './speech-to-text-glue';
 
 const storeManagerClient = createStoreManagerClient();
 setTelemetryTransport(storeManagerClient.telemetry);
@@ -293,7 +294,10 @@ framework.impl(AppLockProvider, {
   setEnabled: enabled => AppLock.setEnabled({ enabled }),
 });
 
-framework.impl(SpeechToTextProvider, nativeSpeechToText);
+framework.impl(SpeechToTextProvider, p => {
+  const { flags } = p.get(FeatureFlagService);
+  return createNativeSpeechToText(() => flags.enable_streaming_dictation.value);
+});
 
 // ------ some apis for native ------
 (window as any).getCurrentServerBaseUrl = () => {
