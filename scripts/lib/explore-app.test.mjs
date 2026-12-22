@@ -169,6 +169,35 @@ test('replay redoes a pair probe as a pair', () => {
   assert.deepEqual(shots, ['p01-before', 'p01', 'r01-before', 'r01']);
 });
 
+test('click sends the selector and text to cdp-click.mjs for this checkout\'s Chrome, as a probe and on replay', () => {
+  const { root, sh, run } = tree();
+  writeFileSync(join(root, '.verify/state.env'), 'PORT=8099\nCDP_PORT=9340\nAPP=@notesgraph/web\nAPI_TARGET=\n');
+  writeFileSync(join(root, '.verify/chrome.ws'), 'ws://127.0.0.1:9340/devtools/browser/x\n');
+  writeFileSync(
+    join(root, 'scripts/lib/cdp-click.mjs'),
+    `import { appendFileSync } from 'node:fs';
+appendFileSync('clicks', JSON.stringify([process.env.CDP_WS, process.env.CDP_MATCH, ...process.argv.slice(2)]) + '\\n');
+if (process.argv[2] === '.gone') { console.error('nothing matches .gone'); process.exit(1); }
+console.log('clicked');
+`
+  );
+  const r = sh('probe', '--pair', 'Copy Link shows a toast', 'click', '[data-testid=menu] button', 'Copy Link');
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^clicked$/m);
+  assert.match(
+    readFileSync(join(run(), 'probes.md'), 'utf8'),
+    /Command: `scripts\/explore-app\.sh click '\[data-testid=menu\] button' 'Copy Link'`, a pair/
+  );
+  sh('observe', 'pass', 'before: the menu; after: the menu and a toast');
+  assert.equal(sh('replay', '1', '1').code, 0);
+  const click = ['ws://127.0.0.1:9340/devtools/browser/x', 'localhost:8099', '[data-testid=menu] button', 'Copy Link'];
+  const clicks = readFileSync(join(root, 'clicks'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.deepEqual(clicks, [click, click]);
+
+  sh('observe', 'pass', 'before: the menu; after: the menu and a toast');
+  assert.match(sh('probe', 'A missing button', 'click', '.gone').out, /nothing matches \.gone\nexit 1/);
+});
+
 test('check lists report lines that claim an absence with no pair', () => {
   const { sh, run } = tree();
   const report = join(run(), 'report.md');

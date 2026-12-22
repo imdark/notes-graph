@@ -9,12 +9,14 @@
 #   scripts/explore-app.sh left                    # seconds left; exits 3 when the time box is over
 #   scripts/explore-app.sh probe [--pair] '<hypothesis>' <command> [args...]
 #                                                  # one probe: log the hypothesis, run it, shot, console;
-#                                                  # <command> is verify-app.sh open|eval|type|shot|reset, or paste|lines;
+#                                                  # <command> is verify-app.sh open|eval|type|shot|reset, or click|paste|lines;
 #                                                  # --pair also shoots just before it: an absence claim's before shot
 #   scripts/explore-app.sh observe pass|fail|unclear '<what the output and shot show>'
 #                                                  # a claim that nothing happened, with no pair, is noted unclear
 #   scripts/explore-app.sh replay <from> <to>      # reset, then rerun probes <from>..<to> exactly
 #   scripts/explore-app.sh check                   # report.md: lines that claim an absence and name no pair
+#   scripts/explore-app.sh click '<css>' ['<text>']
+#                                                  # a real mouse click on the first visible match (whose text starts so)
 #   scripts/explore-app.sh paste '<text>'          # paste plain text into the focused editor
 #   scripts/explore-app.sh lines <n> [prefix]      # paste n numbered lines (n blocks)
 #   scripts/explore-app.sh errors                  # console errors and failed requests since last asked
@@ -34,6 +36,7 @@ BASE="$ROOT/.verify/explore"
 CURRENT="$BASE/current"
 TEMPLATE="$ROOT/.claude/skills/explore-notes-graph/report-template.md"
 CLAIMS_JS="$ROOT/scripts/lib/explore-claims.mjs"
+CLICK_JS="$ROOT/scripts/lib/cdp-click.mjs"
 
 # A pair probe's after shot starts this long after its command began: the
 # command's own overhead comes before the action, so the after shot lands
@@ -187,7 +190,7 @@ run_probe() {
   local cmd out code=0 shotname run shot="" before="" t0=0 took=0 after=0
   run="$(basename "$d")"
   case "$1" in
-    paste | lines) cmd="scripts/explore-app.sh$(shown "$@")" ;;
+    click | paste | lines) cmd="scripts/explore-app.sh$(shown "$@")" ;;
     *) cmd="scripts/verify-app.sh$(shown "$@")" ;;
   esac
   shotname="$run-$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]')"
@@ -200,7 +203,7 @@ run_probe() {
     t0="$(now_ms)"
   fi
   case "$1" in
-    paste | lines) out="$("$0" "$@" 2>&1)" || code=$? ;;
+    click | paste | lines) out="$("$0" "$@" 2>&1)" || code=$? ;;
     *) out="$("$VERIFY" "$@" 2>&1)" || code=$? ;;
   esac
   printf '\nOutput (exit %s):\n\n```\n%s\n```\n' "$code" "$(printf '%s' "$out" | head -c 2000)" >>"$d/probes.md"
@@ -237,8 +240,8 @@ probe() {
   shift
   [ $# -gt 0 ] || fail "probe needs a verify-app.sh command after the hypothesis"
   case "$1" in
-    open | eval | type | shot | reset | paste | lines) ;;
-    *) fail "a probe runs verify-app.sh open, eval, type, shot or reset, or this script's paste or lines; not $1" ;;
+    open | eval | type | shot | reset | click | paste | lines) ;;
+    *) fail "a probe runs verify-app.sh open, eval, type, shot or reset, or this script's click, paste or lines; not $1" ;;
   esac
   case "$pair:$1" in pair:shot | pair:reset) fail "a pair shoots before and after an action; $1 is not one" ;; esac
   local d left n
@@ -328,6 +331,16 @@ replay() {
   done
 }
 
+# A real mouse click: it gives the page focus and a user gesture, which an
+# eval's .click() does not, and without them a clipboard write is refused.
+click_element() {
+  "$VERIFY" doctor >/dev/null || fail "the app is not this checkout's; run scripts/verify-app.sh launch and doctor first"
+  local PORT CDP_PORT APP API_TARGET
+  # shellcheck disable=SC1091
+  . "$ROOT/.verify/state.env"
+  CDP_WS="$(cat "$ROOT/.verify/chrome.ws")" CDP_MATCH="localhost:$PORT" node "$CLICK_JS" "$@"
+}
+
 # A synthetic paste: the editor's paste handler turns each line into a block.
 paste_text() {
   local js
@@ -365,6 +378,7 @@ case "${1:-}" in
   observe) observe "${2:-}" "${3:-}" ;;
   replay) replay "${2:-}" "${3:-}" ;;
   check) check ;;
+  click) click_element "${2:?click needs a css selector}" "${3:-}" ;;
   paste) paste_text "${2:?paste needs text}" ;;
   lines) lines "${2:-}" "${3:-Line}" ;;
   errors) errors ;;
