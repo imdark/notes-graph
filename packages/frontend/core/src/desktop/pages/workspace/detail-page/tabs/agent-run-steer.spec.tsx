@@ -21,11 +21,12 @@ import {
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 const services = vi.hoisted(() => new Map<unknown, unknown>());
+// One object, as the real service is: effects depend on it.
+const workspace = vi.hoisted(() => ({ workspace: { id: 'ws' } }));
 
 vi.mock('@notesgraph/infra', async importOriginal => ({
   ...(await importOriginal<typeof Infra>()),
-  useService: (token: unknown) =>
-    services.get(token) ?? { workspace: { id: 'ws' } },
+  useService: (token: unknown) => services.get(token) ?? workspace,
 }));
 
 import { useRunLog } from './agent-run-log';
