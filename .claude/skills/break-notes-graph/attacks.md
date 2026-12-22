@@ -55,6 +55,9 @@ Whether the tab is cut off (run in each tab after `net offline`):
 fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message)
 ```
 
+All docs draws its rows only in the tab in front: `tab front <n>` before
+counting `[data-testid=doc-list-item]` (its `data-doc-id` is the note's id).
+
 What the sidebar says: `document.querySelector('[data-testid=network-status]')?.dataset.online`.
 
 ## Two tabs on one note
@@ -115,8 +118,10 @@ while cut off: `append_to_section` on the same note through MCP (below).
 After reconnect both the offline lines and the appended line must be in the
 tab and in `read_document`, in an order both agree on.
 
-`net offline` covers pages, shared and service workers and the dedicated
-workers pages start, and notes any it couldn't reach. Chrome may leave an
+`net offline` covers pages, shared and service workers, and notes any it
+couldn't reach; a dedicated worker is cut off with its page and noted as
+`inherited`. It holds `navigator.onLine` false on pages, because Chrome resets
+it after each CDP command (checked 2026-12-21). Chrome may leave an
 open WebSocket alone under emulation; the cut-off read and "nothing reached
 the server while offline" are what prove the fault held.
 

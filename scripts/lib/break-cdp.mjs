@@ -12,9 +12,11 @@
 // `net` holds the condition until it gets SIGTERM, then lifts it and exits:
 // Chrome drops a session's network emulation when the session detaches, so a
 // command that set it and exited would undo itself. It covers every page,
-// shared worker and service worker whose URL holds CDP_MATCH, the dedicated
-// workers those pages start, and ones that appear later. Each target it
-// reaches, or fails to reach, is one JSON line in <ready-file>.
+// shared worker and service worker whose URL holds CDP_MATCH, and ones that
+// appear later. Each target it reaches, or fails to reach, is one JSON line in
+// <ready-file>. A dedicated worker takes no conditions of its own in current
+// Chrome ("Not supported"): it is cut off with its page, and noted as
+// "inherited" (checked 2026-12-21, Chrome 159).
 
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -27,6 +29,13 @@ export const CONDITIONS = {
   slow: { offline: false, latency: 2000, downloadThroughput: 6250, uploadThroughput: 6250 },
   online: { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 },
 };
+
+// Chrome drops the navigator.onLine override whenever any session detaches, so
+// after each eval, type or shot the page would read "online" while still cut
+// off. Hold onLine false in the page itself until the fault is lifted. The
+// stray "online" event still fires; a listener that reads onLine sees false.
+export const PIN_OFFLINE = `Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false }), 1`;
+export const UNPIN_OFFLINE = `delete navigator.onLine, window.dispatchEvent(new Event('online')), 1`;
 
 const TYPES = ['page', 'shared_worker', 'service_worker', 'worker'];
 
@@ -45,6 +54,8 @@ export async function holdNet(cdp, mode, ready, match) {
   if (!conditions || mode === 'online') throw new Error(`net takes offline or slow, not ${mode}`);
   const seen = new Set();
   const applied = [];
+  const pinned = [];
+  const pending = new Set();
   writeFileSync(ready, '');
   const note = entry => appendFileSync(ready, JSON.stringify({ t: new Date().toISOString(), ...entry }) + '\n');
 
@@ -53,9 +64,14 @@ export async function holdNet(cdp, mode, ready, match) {
       await cdp.send('Network.enable', {}, sessionId);
       await cdp.send('Network.emulateNetworkConditions', conditions, sessionId);
       applied.push(sessionId);
+      if (t.type === 'page' && conditions.offline) {
+        await cdp.send('Runtime.evaluate', { expression: PIN_OFFLINE }, sessionId);
+        pinned.push(sessionId);
+      }
       note({ applied: mode, type: t.type, url: t.url, via });
     } catch (err) {
-      note({ failed: mode, type: t.type, url: t.url, via, error: err.message });
+      if (t.type === 'worker' && err.message === 'Not supported') note({ inherited: mode, type: t.type, url: t.url, via });
+      else note({ failed: mode, type: t.type, url: t.url, via, error: err.message });
     }
   };
 
@@ -75,20 +91,32 @@ export async function holdNet(cdp, mode, ready, match) {
 
   // Dedicated workers arrive as children of a page session.
   cdp.on('Target.attachedToTarget', async (params, parentSession) => {
-    if (!parentSession) return;
+    if (!parentSession || seen.has(params.targetInfo.targetId)) return;
+    seen.add(params.targetInfo.targetId);
     await apply(params.sessionId, params.targetInfo, 'page');
     if (params.waitingForDebugger) await cdp.send('Runtime.runIfWaitingForDebugger', {}, params.sessionId).catch(() => {});
   });
-  cdp.on('Target.targetCreated', ({ targetInfo }) => attach(targetInfo));
-  cdp.on('Target.targetInfoChanged', ({ targetInfo }) => attach(targetInfo));
+  // Discovery reports the open targets as created, so attaching starts here;
+  // "ready" waits for every one begun, not only those of the loop below.
+  const track = t => {
+    const p = attach(t).finally(() => pending.delete(p));
+    pending.add(p);
+    return p;
+  };
+  cdp.on('Target.targetCreated', ({ targetInfo }) => track(targetInfo));
+  cdp.on('Target.targetInfoChanged', ({ targetInfo }) => track(targetInfo));
   await cdp.send('Target.setDiscoverTargets', { discover: true });
   const { targetInfos } = await cdp.send('Target.getTargets');
-  for (const t of targetInfos) await attach(t);
+  for (const t of targetInfos) await track(t);
+  while (pending.size) await Promise.all(pending);
   note({ ready: mode, targets: applied.length });
 
   return async () => {
     for (const sessionId of applied) {
       await cdp.send('Network.emulateNetworkConditions', CONDITIONS.online, sessionId).catch(() => {});
+    }
+    for (const sessionId of pinned) {
+      await cdp.send('Runtime.evaluate', { expression: UNPIN_OFFLINE }, sessionId).catch(() => {});
     }
     note({ lifted: mode, targets: applied.length });
   };

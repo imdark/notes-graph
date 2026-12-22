@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { CONDITIONS, holdNet, pagesOf, shouldAttach } from './break-cdp.mjs';
+import { CONDITIONS, holdNet, pagesOf, PIN_OFFLINE, shouldAttach, UNPIN_OFFLINE } from './break-cdp.mjs';
 import { attachPage } from './cdp.mjs';
 
 const ours = 'localhost:8090';
@@ -114,4 +114,63 @@ test('net refuses online and unknown modes; slow keeps the link up', async () =>
   await assert.rejects(holdNet(fakeCdp([]), 'flaky', '/dev/null', ours), /offline or slow, not flaky/);
   assert.equal(CONDITIONS.slow.offline, false);
   assert.ok(CONDITIONS.slow.latency >= 1000);
+});
+
+test('ready is written after the targets discovery reports are cut off, not before', async () => {
+  const cdp = fakeCdp(targets);
+  const send = cdp.send.bind(cdp);
+  cdp.send = async (method, params, sessionId) => {
+    // Chrome reports the open targets as created before it answers.
+    if (method === 'Target.setDiscoverTargets') for (const targetInfo of targets) void cdp.emit('Target.targetCreated', { targetInfo });
+    if (method === 'Network.enable') await new Promise(r => setTimeout(r, 5));
+    return send(method, params, sessionId);
+  };
+  const ready = join(mkdtempSync(join(tmpdir(), 'break-cdp-')), 'net.jsonl');
+  await holdNet(cdp, 'offline', ready, ours);
+  const lines = readFileSync(ready, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.equal(lines.at(-1).ready, 'offline');
+  assert.equal(lines.at(-1).targets, 4);
+});
+
+test('a dedicated worker that takes no conditions is noted once, as cut off with its page', async () => {
+  const cdp = fakeCdp(targets);
+  const send = cdp.send.bind(cdp);
+  cdp.send = async (method, params, sessionId) => {
+    if (method === 'Network.enable' && sessionId === 's-dw') throw new Error('Not supported');
+    return send(method, params, sessionId);
+  };
+  const ready = join(mkdtempSync(join(tmpdir(), 'break-cdp-')), 'net.jsonl');
+  await holdNet(cdp, 'offline', ready, ours);
+  const child = { sessionId: 's-dw', targetInfo: { targetId: 'dw', type: 'worker', url: `http://${ours}/w.js` } };
+  await cdp.emit('Target.attachedToTarget', child, 's-p1');
+  await cdp.emit('Target.targetCreated', { targetInfo: child.targetInfo });
+  const lines = readFileSync(ready, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.deepEqual(lines.filter(l => l.inherited || l.failed).map(l => [l.inherited, l.type]), [['offline', 'worker']]);
+});
+
+test('offline holds navigator.onLine false on pages until it is lifted; slow leaves it alone', async () => {
+  const pins = async mode => {
+    const cdp = fakeCdp(targets);
+    const lift = await holdNet(cdp, mode, join(mkdtempSync(join(tmpdir(), 'break-cdp-')), 'net.jsonl'), ours);
+    await lift();
+    return cdp.sent.filter(([m]) => m === 'Runtime.evaluate').map(([, p, s]) => [s, p.expression]);
+  };
+  assert.deepEqual(await pins('offline'), [
+    ['s-p1', PIN_OFFLINE],
+    ['s-p2', PIN_OFFLINE],
+    ['s-p1', UNPIN_OFFLINE],
+    ['s-p2', UNPIN_OFFLINE],
+  ]);
+  assert.deepEqual(await pins('slow'), []);
+
+  // The page's side: what an "online" listener reads, pinned and after.
+  const window = new EventTarget();
+  const navigator = Object.create({ onLine: true });
+  const seen = [];
+  window.addEventListener('online', () => seen.push(navigator.onLine));
+  const run = code => new Function('window', 'navigator', `return (${code})`)(window, navigator);
+  run(PIN_OFFLINE);
+  window.dispatchEvent(new Event('online'));
+  run(UNPIN_OFFLINE);
+  assert.deepEqual(seen, [false, true], 'false on a stray event while cut off, true on the one that lifts it');
 });
