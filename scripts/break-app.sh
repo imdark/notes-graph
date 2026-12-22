@@ -294,8 +294,9 @@ check() {
   echo "$guarantee: $result on attack $(cat "$d/attack") attempt $(cat "$d/attempt")"
 }
 
-# A clean state for the next attempt: verify-app.sh reset restarts Chrome on
-# new browser data, so every tab id changes. Tab 1 becomes the new page.
+# A clean state for the next attempt. verify-app.sh reset restarts Chrome on
+# new browser data; the next tab command would adopt its page too, but this
+# also lifts a held network fault first and waits for the new workspace.
 reset() {
   local d i pages="[]" first=""
   d="$(run_dir)"
@@ -310,6 +311,7 @@ reset() {
   done
   [ -n "$first" ] || fail "no single workspace page 30s after the reset: $pages"
   printf '1\t%s\n' "$first" >"$d/tabs.tsv"
+  printf '%s\n' "$CDP_WS" >"$d/chrome.ws"
   log_line "reset: new browser data and a new local workspace; tab 1 is the new page"
   echo "reset: a new local workspace in tab 1; the other tabs are gone"
 }

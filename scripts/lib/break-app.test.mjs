@@ -121,6 +121,30 @@ test("after verify-app.sh reset the new Chrome's page becomes tab 1, and the old
   assert.match(sh('tab', 'eval', '2', '1').err, /no tab 2 in this run/);
 });
 
+test('reset waits for the new workspace page and makes it tab 1; close says closed', () => {
+  const { root, run, sh } = tree();
+  writeFileSync(join(run, 'chrome.ws'), 'ws://127.0.0.1:1/devtools/browser/x\n');
+  writeFileSync(join(run, 'tabs.tsv'), '1\tT1\n2\tT2\n');
+  writeFileSync(join(root, 'scripts/verify-app.sh'), '#!/usr/bin/env bash\necho "$*" >>"$(dirname "$0")/../verify.calls"\n', { mode: 0o755 });
+  stubCdp(root, ['T1', 'T2']);
+  sh('attack', 'A1', 'If tab 2 closes mid-typing, tab 1 keeps every line');
+  assert.equal(sh('tab', 'close', '2').out.trim(), 'tab 2 closed');
+
+  // What verify-app.sh reset leaves: another browser endpoint, one page on a workspace.
+  writeFileSync(join(root, '.verify/chrome.ws'), 'ws://127.0.0.1:2/devtools/browser/y\n');
+  writeFileSync(join(root, 'pages.json'), JSON.stringify([{ targetId: 'N1', url: 'http://localhost:8090/workspace/w2/doc' }]));
+  const r = sh('reset');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(readFileSync(join(root, 'verify.calls'), 'utf8').trim(), 'reset');
+  assert.equal(readFileSync(join(run, 'tabs.tsv'), 'utf8'), '1\tN1\n', 'the old tab ids are gone with the old browser');
+  assert.equal(readFileSync(join(run, 'chrome.ws'), 'utf8').trim(), 'ws://127.0.0.1:2/devtools/browser/y');
+
+  assert.equal(sh('tab', 'eval', '1', '1').code, 0);
+  const log = readFileSync(join(run, 'attacks/A1/log.txt'), 'utf8');
+  assert.match(log, /tab 2 closed[\s\S]*reset: new browser data/);
+  assert.doesNotMatch(log, /new Chrome/, 'the reset already took the new page; the next command does not adopt it again');
+});
+
 test('no arguments prints the usage', () => {
   const { sh } = tree();
   const r = sh();
