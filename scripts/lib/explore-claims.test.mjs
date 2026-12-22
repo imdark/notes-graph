@@ -94,9 +94,11 @@ test('the report check lists absence claims with no pair, outside Charters and N
   );
 });
 
-test("the example run's report has no unpaired absence claims", () => {
-  const text = readFileSync(join(here, '../../.claude/skills/explore-notes-graph/example-run/report.md'), 'utf8');
-  assert.deepEqual(unpairedClaims(text), []);
+test("the report template and the example run's report have no unpaired absence claims", () => {
+  for (const file of ['report-template.md', 'example-run/report.md']) {
+    const text = readFileSync(join(here, '../../.claude/skills/explore-notes-graph', file), 'utf8');
+    assert.deepEqual(unpairedClaims(text), [], file);
+  }
 });
 
 test('the command line answers with its exit code', () => {
