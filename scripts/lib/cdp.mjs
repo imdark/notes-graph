@@ -7,7 +7,8 @@
 // global WebSocket, so there are no npm dependencies.
 //
 // Override discovery with CDP_WS=ws://... ; pick a page with CDP_MATCH=<url
-// substring> ; the profile dir defaults to CHROME_PROFILE.
+// substring>, or one tab with CDP_TARGET=<targetId> ; the profile dir
+// defaults to CHROME_PROFILE.
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -76,12 +77,27 @@ export async function connect() {
   return new CDP(ws);
 }
 
-// Attach to a page target (CDP_MATCH url-substring wins, else the first page)
-// with a flattened session, and return its sessionId.
-export async function attachPage(cdp, match = process.env.CDP_MATCH || '') {
+// Attach to a page target with a flattened session, and return its sessionId.
+// CDP_TARGET=<targetId> picks one tab and fails when it is gone or shows
+// another server; otherwise the first page whose URL holds CDP_MATCH wins,
+// else the first page.
+export async function attachPage(
+  cdp,
+  match = process.env.CDP_MATCH || '',
+  targetId = process.env.CDP_TARGET || ''
+) {
   const { targetInfos } = await cdp.send('Target.getTargets');
   const pages = targetInfos.filter(t => t.type === 'page');
-  const target = (match && pages.find(t => (t.url || '').includes(match))) || pages[0];
+  let target;
+  if (targetId) {
+    target = pages.find(t => t.targetId === targetId);
+    if (!target) throw new Error(`tab ${targetId} is gone (closed or crashed)`);
+    if (match && !(target.url || '').includes(match)) {
+      throw new Error(`tab ${targetId} shows ${target.url}, not ${match}`);
+    }
+  } else {
+    target = (match && pages.find(t => (t.url || '').includes(match))) || pages[0];
+  }
   if (!target) throw new Error('no CDP page target found');
   const { sessionId } = await cdp.send('Target.attachToTarget', {
     targetId: target.targetId,
