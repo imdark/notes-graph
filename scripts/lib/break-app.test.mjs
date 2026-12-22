@@ -22,6 +22,7 @@ function tree() {
   writeFileSync(join(root, '.verify/breaks/current'), run + '\n');
   writeFileSync(join(run, 'marker'), 'brk-20261222-101500\n');
   writeFileSync(join(run, 'tabs.tsv'), '1\tT1\n');
+  writeFileSync(join(run, 'chrome.ws'), 'ws://127.0.0.1:1/devtools/browser/x\n');
   writeFileSync(join(run, 'guarantees.tsv'), '# time\tattack\tattempt\tguarantee\tresult\tevidence\n');
   // What verify-app.sh launch leaves: enough for load_state, no Chrome behind it.
   writeFileSync(join(root, '.verify/state.env'), 'PORT=8090\nCDP_PORT=9340\nAPP=@notesgraph/web\nAPI_TARGET=\n');
@@ -73,6 +74,51 @@ test('marker and log need a run; a tab that is not in the run is refused before 
 
   writeFileSync(join(root, '.verify/breaks/current'), join(root, '.verify/breaks/gone') + '\n');
   assert.match(sh('marker').err, /the run folder .* is gone/);
+});
+
+// Stand-ins for the CDP scripts: each records its call, and `tabs` answers
+// with the page targets given.
+function stubCdp(root, pages) {
+  const calls = join(root, 'calls.txt');
+  writeFileSync(calls, '');
+  writeFileSync(join(root, 'pages.json'), JSON.stringify(pages.map(targetId => ({ targetId, url: 'http://localhost:8090/' }))));
+  for (const name of ['break-cdp', 'cdp-eval', 'cdp-type', 'cdp-shot']) {
+    writeFileSync(
+      join(root, `scripts/lib/${name}.mjs`),
+      `import { appendFileSync, readFileSync } from 'node:fs';
+appendFileSync(${JSON.stringify(calls)}, ['${name}', ...process.argv.slice(2), process.env.CDP_TARGET ?? ''].join(' ').trim() + '\\n');
+if (process.argv[2] === 'tabs') console.log(readFileSync(${JSON.stringify(join(root, 'pages.json'))}, 'utf8'));
+`
+    );
+  }
+  return () => readFileSync(calls, 'utf8').trim().split('\n');
+}
+
+test('type and shot bring their tab to the front first; eval leaves it where it is', () => {
+  const { root, run, sh } = tree();
+  const calls = stubCdp(root, ['T1', 'T2']);
+  sh('attack', 'A1', 'h');
+  sh('tab', 'eval', '1', '1');
+  sh('tab', 'type', '1', 'hi');
+  sh('tab', 'shot', '1', 'x');
+  sh('tab', 'front', '1');
+  assert.deepEqual(
+    calls().map(c => c.split(' ').slice(0, 2).join(' ')),
+    ['cdp-eval 1', 'break-cdp front', 'cdp-type hi', 'break-cdp front', `cdp-shot ${join(run, 'attacks/A1/a1-x-tab1.png')}`, 'break-cdp front']
+  );
+});
+
+test("after verify-app.sh reset the new Chrome's page becomes tab 1, and the old tabs are dropped", () => {
+  const { root, run, sh } = tree();
+  writeFileSync(join(run, 'chrome.ws'), 'ws://127.0.0.1:1/devtools/browser/old\n');
+  writeFileSync(join(run, 'tabs.tsv'), '1\tT1\n2\tT2\n');
+  const calls = stubCdp(root, ['N1', 'N2']);
+  assert.match(sh('tab', 'eval', '1', '1').err, /Chrome was restarted and shows 2 pages/);
+  stubCdp(root, ['N1']);
+  assert.equal(sh('tab', 'eval', '1', '1').code, 0);
+  assert.equal(calls().at(-1), 'cdp-eval 1 N1');
+  assert.equal(readFileSync(join(run, 'tabs.tsv'), 'utf8'), '1\tN1\n');
+  assert.match(sh('tab', 'eval', '2', '1').err, /no tab 2 in this run/);
 });
 
 test('no arguments prints the usage', () => {

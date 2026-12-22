@@ -35,11 +35,15 @@ The marker lines of the open note, waiting up to 10 s for at least `N`:
 (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('MARKER')); for (let i = 0; i < 20 && read().length < N; i++) await new Promise(r => setTimeout(r, 500)); return read(); })()
 ```
 
-Put the caret at the end of the note's last paragraph (then `tab type <n>
-'{Enter}MARKER-t1-1'`):
+Put the caret at the end of the last marker line, or of the first paragraph
+when there is none yet (`tab front <n>` first, then `tab type <n>
+'{Enter}MARKER-t1-1'`). It has to sit inside the text node: a range on the
+element around it is one the editor doesn't map, and the keys go nowhere. Not
+"the last paragraph": in a journal that read also matches the Inbox's to-do,
+which nests under its heading (checked 2026-12-21).
 
 ```js
-(() => { const ps = document.querySelectorAll('notesgraph-paragraph [contenteditable=true]'); const el = ps[ps.length - 1]; el.focus(); const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); return ps.length; })()
+(async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('MARKER')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')].at(-1).childNodes].filter(c => c.nodeType === 3).at(-1); getSelection().collapse(n, n.length); await new Promise(r => setTimeout(r, 300)); return el.innerText; })()
 ```
 
 Focus sometimes drops between two calls (journal.md): read the line back

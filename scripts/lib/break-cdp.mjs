@@ -4,6 +4,7 @@
 //
 //   node scripts/lib/break-cdp.mjs tabs                 # JSON: this server's pages [{targetId, url}]
 //   node scripts/lib/break-cdp.mjs open <url>           # a new tab; prints its targetId
+//   node scripts/lib/break-cdp.mjs front <targetId>     # bring it to the front: a hidden tab gets no frames
 //   node scripts/lib/break-cdp.mjs close <targetId>     # close it the way a closed window goes
 //   node scripts/lib/break-cdp.mjs crash <targetId>     # crash its renderer: nothing on the page runs
 //   node scripts/lib/break-cdp.mjs net offline|slow <ready-file>
@@ -111,6 +112,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         console.log(targetId);
         break;
       }
+      case 'front':
+        if (!arg) die('front needs a targetId');
+        await cdp.send('Target.activateTarget', { targetId: arg });
+        console.log(`front ${arg}`);
+        break;
       case 'close':
         if (!arg) die('close needs a targetId');
         await cdp.send('Target.closeTarget', { targetId: arg });
@@ -139,7 +145,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         break;
       }
       default:
-        die('usage: break-cdp.mjs tabs | open <url> | close <id> | crash <id> | net offline|slow <ready-file>');
+        die('usage: break-cdp.mjs tabs | open <url> | front <id> | close <id> | crash <id> | net offline|slow <ready-file>');
     }
     cdp.close();
     process.exit(0);

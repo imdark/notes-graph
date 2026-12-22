@@ -13,7 +13,8 @@
 #   scripts/break-app.sh log '<text>'           # a timestamped line in the attack's log.txt
 #   scripts/break-app.sh tab open [path]        # one more tab on this checkout's server ("@/x" as in verify-app.sh)
 #   scripts/break-app.sh tab list               # the run's tabs and what each shows (or "gone")
-#   scripts/break-app.sh tab eval <n> '<js>'    # verify-app.sh eval, on tab n
+#   scripts/break-app.sh tab front <n>          # bring tab n to the front; type and shot do it themselves (a hidden tab draws no frames)
+#   scripts/break-app.sh tab eval <n> '<js>'    # verify-app.sh eval, on tab n, in front or not
 #   scripts/break-app.sh tab type <n> '<text>' [sel]
 #   scripts/break-app.sh tab shot <n> <name>    # PNG in the attack's folder
 #   scripts/break-app.sh tab close <n>          # close tab n (no beforeunload prompt)
@@ -85,6 +86,19 @@ tab_id() {
 # This server's pages as JSON: [{targetId, url}].
 tabs_json() { node "$LIB/break-cdp.mjs" tabs; }
 
+# verify-app.sh reset (or a relaunch) starts a new Chrome, where none of the
+# run's tabs exist. Take its one page as tab 1 and drop the others.
+adopt_new_chrome() {
+  local d="$1" pages count
+  [ "$(cat "$d/chrome.ws" 2>/dev/null)" != "$CDP_WS" ] || return 0
+  pages="$(tabs_json)"
+  count="$(node -e 'console.log(JSON.parse(process.argv[1]).length)' "$pages")"
+  [ "$count" = 1 ] || fail "Chrome was restarted and shows $count pages on :$PORT, not 1; wait for the app to load (scripts/verify-app.sh doctor), or close all but one"
+  printf '1\t%s\n' "$(node -e 'console.log(JSON.parse(process.argv[1])[0].targetId)' "$pages")" >"$d/tabs.tsv"
+  printf '%s\n' "$CDP_WS" >"$d/chrome.ws"
+  log_line "new Chrome: its page is tab 1 now, the earlier tabs are gone"
+}
+
 start() {
   local label="${1:-}" id d pages count
   case "$label" in *[!A-Za-z0-9._-]*) fail "a run label uses letters, digits, . _ - only" ;; esac
@@ -99,6 +113,7 @@ start() {
   printf 'brk-%s\n' "$(date '+%Y%m%d-%H%M%S')" >"$d/marker"
   printf '1\t%s\n' "$(node -e 'console.log(JSON.parse(process.argv[1])[0].targetId)' "$pages")" >"$d/tabs.tsv"
   printf '# time\tattack\tattempt\tguarantee\tresult\tevidence\n' >"$d/guarantees.tsv"
+  printf '%s\n' "$CDP_WS" >"$d/chrome.ws"
   printf '%s\n' "$d" >"$CURRENT"
   log_line "run $id started at commit $(git rev-parse --short HEAD) on :$PORT"
   echo "run ${d#"$ROOT"/}"
@@ -155,6 +170,7 @@ tab() {
   shift || true
   load_state
   d="$(run_dir)"
+  adopt_new_chrome "$d"
   case "$sub" in
     open)
       local path id n
@@ -183,6 +199,7 @@ tab() {
       if [ "$sub" = eval ]; then
         out="$(CDP_TARGET="$id" node "$LIB/cdp-eval.mjs" "${2:?tab eval needs a JS expression}")"
       else
+        node "$LIB/break-cdp.mjs" front "$id" >/dev/null
         out="$(CDP_TARGET="$id" node "$LIB/cdp-type.mjs" "${2?tab type needs text}" "${3:-}")"
       fi
       log_line "tab $n $sub: ${2:0:300} -> ${out:0:300}"
@@ -194,9 +211,17 @@ tab() {
       id="$(tab_id "$d" "$n")"
       a="$(attack_dir "$d")"
       out="$a/a$(cat "$d/attempt")-$name-tab$n.png"
+      node "$LIB/break-cdp.mjs" front "$id" >/dev/null
       CDP_TARGET="$id" node "$LIB/cdp-shot.mjs" "$out" >/dev/null
       log_line "tab $n shot ${out#"$a"/}"
       echo "wrote ${out#"$ROOT"/} (open it with Read before you call it)"
+      ;;
+    front)
+      local n="${1:?tab front needs a tab number}" id
+      id="$(tab_id "$d" "$n")"
+      node "$LIB/break-cdp.mjs" front "$id" >/dev/null
+      log_line "tab $n brought to the front"
+      echo "tab $n in front"
       ;;
     close | crash)
       local n="${1:?tab $sub needs a tab number}" id
@@ -206,7 +231,7 @@ tab() {
       log_line "tab $n ${sub}ed"
       echo "tab $n ${sub}ed"
       ;;
-    *) fail "tab takes open, list, eval, type, shot, close or crash, not ${sub:-nothing}" ;;
+    *) fail "tab takes open, list, front, eval, type, shot, close or crash, not ${sub:-nothing}" ;;
   esac
 }
 
