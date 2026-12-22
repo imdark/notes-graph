@@ -120,10 +120,11 @@ export class RunContinueService extends Service {
 
   /** Start a run that goes on from `run`, which has ended, with `message`. */
   async continue(
-    run: AgentRun,
+    ended: AgentRun,
     message: string,
     { chat, output }: { chat?: SavedAskChat['turns']; output?: string } = {}
   ): Promise<ContinuedRun> {
+    const run = await this.whereItEnded(ended);
     const agent = await this.agentOf(run);
     if (!agent) {
       throw new Error(
@@ -188,8 +189,6 @@ export class RunContinueService extends Service {
             ...run,
             status: job.status,
             error: job.error ?? undefined,
-            remoteJobId: job.id,
-            deviceKey: job.deviceKey,
           },
           message
         );
@@ -209,6 +208,18 @@ export class RunContinueService extends Service {
     await this.sessionEnded(run.id);
     const { started } = await this.continue(run, message);
     return { kind: 'continued', runId: await started };
+  }
+
+  /**
+   * The run with the job and device it ended on. Its row can still name the
+   * ones it moved away from, where there is no session to go on in. A run
+   * moved while it was queued keeps its job and changes only its device.
+   */
+  private async whereItEnded(run: AgentRun): Promise<AgentRun> {
+    if (!run.remoteJobId) return run;
+    const job = await this.currentJob(run.remoteJobId).catch(() => null);
+    if (!job) return run;
+    return { ...run, remoteJobId: job.id, deviceKey: job.deviceKey };
   }
 
   /** The job carrying a run now: another one once it moved devices. */

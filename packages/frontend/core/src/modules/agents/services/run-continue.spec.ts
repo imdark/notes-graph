@@ -196,6 +196,29 @@ describe('RunContinueService.send', () => {
     expect(started).toEqual([]);
   });
 
+  test.each(['running', 'done'] as const)(
+    'a run that moved and ended goes on from where it ended (row: %s)',
+    async status => {
+      const { service, started } = setup({
+        jobs: {
+          'job-1': job({ status: 'moved', movedTo: 'job-2', log: 'before' }),
+          'job-2': job({ id: 'job-2', deviceKey: 'desktop' }),
+        },
+      });
+      await service.send(run({ status, deviceKey: 'laptop' }), 'Merge the PR');
+      expect(started).toHaveLength(1);
+      expect(started[0].deviceKey).toBe('desktop');
+      expect(started[0].brief.continues).toBe('job-2');
+    }
+  );
+
+  test('a run moved to the cloud while queued goes on from its transcript', async () => {
+    const { service, started } = setup();
+    await service.send(run({ deviceKey: 'laptop' }), 'Merge the PR');
+    expect(started[0].brief.continues).toBeUndefined();
+    expect(started[0].brief.text).toContain('opened the PR');
+  });
+
   test.each([
     ["someone else's run", refusal(403, 'Only the person who started it')],
     ['a lost answer', refusal(504, 'Network error')],
