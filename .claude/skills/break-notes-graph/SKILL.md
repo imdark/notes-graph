@@ -446,9 +446,10 @@ in plain language:
 
 For each finding seen twice, unless the user asked for a report only:
 
-1. Check it isn't filed: `rg -il '<two words from the title>' ~/.wf/tasks/personal`,
-   the open PRs (`gh pr list --search '<words>'`) and NotesGraph
-   (`keyword_search`). If it is, add your reproduction to that task instead.
+1. Check it isn't filed: `rg -il '<two words from the title>' ~/.wf/tasks`
+   (every project: personal on a laptop, cloud on the runner), the open PRs
+   (`gh pr list --search '<words>'`) and NotesGraph (`keyword_search`). If it
+   is, add your reproduction to that task instead.
 2. Upload the shots with `mcp__run__upload_artifact` when that tool is
    loaded.
 3. Write the description to `bug-<n>.md` in the run folder (the wrong state
