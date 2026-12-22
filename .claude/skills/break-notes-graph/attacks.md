@@ -121,9 +121,13 @@ tab and in `read_document`, in an order both agree on.
 `net offline` covers pages, shared and service workers, and notes any it
 couldn't reach; a dedicated worker is cut off with its page and noted as
 `inherited`. It holds `navigator.onLine` false on pages, because Chrome resets
-it after each CDP command (checked 2026-12-21). Chrome may leave an
-open WebSocket alone under emulation; the cut-off read and "nothing reached
-the server while offline" are what prove the fault held.
+it after each CDP command (checked 2026-12-21). Chrome
+refuses new WebSockets under emulation but leaves open ones running, so going
+offline also closes the app's (`closed` in `net.jsonl`; seen 2026-12-21: before
+that, offline lines reached the server). It is a clean close: a link that dies
+without one, where the client keeps sending into nothing until its ping times
+out, is not covered. The cut-off read and "nothing reached the server while
+offline" are what prove the fault held.
 
 ## Close the tab mid-typing
 

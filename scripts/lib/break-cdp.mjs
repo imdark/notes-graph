@@ -16,7 +16,8 @@
 // appear later. Each target it reaches, or fails to reach, is one JSON line in
 // <ready-file>. A dedicated worker takes no conditions of its own in current
 // Chrome ("Not supported"): it is cut off with its page, and noted as
-// "inherited" (checked 2026-12-21, Chrome 159).
+// "inherited" (checked 2026-12-21, Chrome 159). Going offline also closes the
+// open WebSockets, noted as "closed".
 
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -37,6 +38,26 @@ export const CONDITIONS = {
 export const PIN_OFFLINE = `Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false }), 1`;
 export const UNPIN_OFFLINE = `delete navigator.onLine, window.dispatchEvent(new Event('online')), 1`;
 
+// Chrome refuses new WebSockets while offline is emulated but leaves the open
+// ones running, and the sync gateway goes over one. Close them from inside.
+// The dev server's own live-reload socket (/ws) stays.
+export const CLOSE_SOCKETS = `function () {
+  const open = this.filter(w => w.readyState <= 1 && new URL(w.url).pathname !== '/ws');
+  open.forEach(w => w.close());
+  return open.map(w => w.url.split('?')[0]);
+}`;
+
+async function closeSockets(cdp, sessionId) {
+  const { result } = await cdp.send('Runtime.evaluate', { expression: 'WebSocket.prototype' }, sessionId);
+  const { objects } = await cdp.send('Runtime.queryObjects', { prototypeObjectId: result.objectId }, sessionId);
+  const closed = await cdp.send(
+    'Runtime.callFunctionOn',
+    { objectId: objects.objectId, functionDeclaration: CLOSE_SOCKETS, returnByValue: true },
+    sessionId
+  );
+  return closed.result.value;
+}
+
 const TYPES = ['page', 'shared_worker', 'service_worker', 'worker'];
 
 // Whether `net` should attach to a browser-level target.
@@ -46,6 +67,16 @@ export const pagesOf = (targetInfos, match) =>
   targetInfos
     .filter(t => t.type === 'page' && (!match || (t.url || '').includes(match)))
     .map(t => ({ targetId: t.targetId, url: t.url }));
+
+// Activating a tab also raises Chrome's window, which then takes whatever the
+// person at the machine is typing: only do it for a tab that is hidden.
+export async function bringToFront(cdp, targetId, match) {
+  const { sessionId } = await attachPage(cdp, match, targetId);
+  const { result } = await cdp.send('Runtime.evaluate', { expression: 'document.visibilityState', returnByValue: true }, sessionId);
+  if (result?.value === 'visible') return false;
+  await cdp.send('Target.activateTarget', { targetId });
+  return true;
+}
 
 // Puts every target on this server under the mode's conditions and returns
 // the function that lifts them.
@@ -58,6 +89,16 @@ export async function holdNet(cdp, mode, ready, match) {
   const pending = new Set();
   writeFileSync(ready, '');
   const note = entry => appendFileSync(ready, JSON.stringify({ t: new Date().toISOString(), ...entry }) + '\n');
+
+  const cutSockets = async (sessionId, t) => {
+    if (!conditions.offline) return;
+    try {
+      const closed = await closeSockets(cdp, sessionId);
+      if (closed.length) note({ closed, type: t.type, url: t.url });
+    } catch (err) {
+      note({ failed: 'closing sockets', type: t.type, url: t.url, error: err.message });
+    }
+  };
 
   const apply = async (sessionId, t, via) => {
     try {
@@ -73,6 +114,7 @@ export async function holdNet(cdp, mode, ready, match) {
       if (t.type === 'worker' && err.message === 'Not supported') note({ inherited: mode, type: t.type, url: t.url, via });
       else note({ failed: mode, type: t.type, url: t.url, via, error: err.message });
     }
+    await cutSockets(sessionId, t);
   };
 
   const attach = async t => {
@@ -142,8 +184,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       }
       case 'front':
         if (!arg) die('front needs a targetId');
-        await cdp.send('Target.activateTarget', { targetId: arg });
-        console.log(`front ${arg}`);
+        console.log((await bringToFront(cdp, arg, match)) ? `front ${arg}` : `already in front ${arg}`);
         break;
       case 'close':
         if (!arg) die('close needs a targetId');

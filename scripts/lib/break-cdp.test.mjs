@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { CONDITIONS, holdNet, pagesOf, PIN_OFFLINE, shouldAttach, UNPIN_OFFLINE } from './break-cdp.mjs';
+import { bringToFront, CLOSE_SOCKETS, CONDITIONS, holdNet, pagesOf, PIN_OFFLINE, shouldAttach, UNPIN_OFFLINE } from './break-cdp.mjs';
 import { attachPage } from './cdp.mjs';
 
 const ours = 'localhost:8090';
 
 // A CDP client that answers from a fixed target list and records every call.
-function fakeCdp(targets, { failEnable = [] } = {}) {
+function fakeCdp(targets, { failEnable = [], sockets = {} } = {}) {
   const sent = [];
   const listeners = new Map();
   return {
@@ -30,6 +30,9 @@ function fakeCdp(targets, { failEnable = [] } = {}) {
       if (method === 'Network.enable' && failEnable.includes(sessionId)) {
         throw new Error("'Network.enable' wasn't found");
       }
+      if (method === 'Runtime.evaluate') return { result: { objectId: `proto-${sessionId}` } };
+      if (method === 'Runtime.queryObjects') return { objects: { objectId: `sockets-${sessionId}` } };
+      if (method === 'Runtime.callFunctionOn') return { result: { value: sockets[sessionId] ?? [] } };
       return {};
     },
     close() {},
@@ -153,7 +156,7 @@ test('offline holds navigator.onLine false on pages until it is lifted; slow lea
     const cdp = fakeCdp(targets);
     const lift = await holdNet(cdp, mode, join(mkdtempSync(join(tmpdir(), 'break-cdp-')), 'net.jsonl'), ours);
     await lift();
-    return cdp.sent.filter(([m]) => m === 'Runtime.evaluate').map(([, p, s]) => [s, p.expression]);
+    return cdp.sent.filter(([m, p]) => m === 'Runtime.evaluate' && p.expression !== 'WebSocket.prototype').map(([, p, s]) => [s, p.expression]);
   };
   assert.deepEqual(await pins('offline'), [
     ['s-p1', PIN_OFFLINE],
@@ -173,4 +176,42 @@ test('offline holds navigator.onLine false on pages until it is lifted; slow lea
   window.dispatchEvent(new Event('online'));
   run(UNPIN_OFFLINE);
   assert.deepEqual(seen, [false, true], 'false on a stray event while cut off, true on the one that lifts it');
+});
+
+test('front raises a hidden tab, and leaves the window alone when the tab is showing', async () => {
+  for (const [state, raised] of [['visible', []], ['hidden', ['p2']]]) {
+    const cdp = fakeCdp(targets);
+    const send = cdp.send.bind(cdp);
+    cdp.send = async (method, params, sessionId) => {
+      const answer = await send(method, params, sessionId);
+      return method === 'Runtime.evaluate' ? { result: { value: state } } : answer;
+    };
+    await bringToFront(cdp, 'p2', ours);
+    assert.deepEqual(cdp.sent.filter(([m]) => m === 'Target.activateTarget').map(([, p]) => p.targetId), raised, state);
+  }
+});
+
+test('offline closes the WebSockets already open, in workers too, and says which; slow leaves them', async () => {
+  const run = async mode => {
+    const cdp = fakeCdp(targets, { sockets: { 's-shw': ['ws://localhost:8090/socket.io/'] } });
+    const ready = join(mkdtempSync(join(tmpdir(), 'break-cdp-')), 'net.jsonl');
+    await holdNet(cdp, mode, ready, ours);
+    const lines = readFileSync(ready, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    return [cdp.sent.filter(([m]) => m === 'Runtime.callFunctionOn').map(([, , s]) => s), lines.filter(l => l.closed).map(l => [l.type, l.closed])];
+  };
+  assert.deepEqual(await run('offline'), [
+    ['s-p1', 's-p2', 's-shw', 's-sw'],
+    [['shared_worker', ['ws://localhost:8090/socket.io/']]],
+  ]);
+  assert.deepEqual(await run('slow'), [[], []]);
+
+  // In the page: the app's open sockets close, the dev server's and dead ones don't.
+  const socket = (url, readyState) => ({ url, readyState, close() { this.closed = true; } });
+  const all = [
+    socket('ws://localhost:8090/ws', 1),
+    socket('ws://localhost:8090/socket.io/?EIO=4', 1),
+    socket('ws://localhost:8090/socket.io/?EIO=4', 3),
+  ];
+  assert.deepEqual(new Function(`return (${CLOSE_SOCKETS})`)().call(all), ['ws://localhost:8090/socket.io/']);
+  assert.deepEqual(all.map(w => !!w.closed), [false, true, false]);
 });
