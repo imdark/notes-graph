@@ -1,0 +1,249 @@
+19:58:07 attempt 1: attempt 1 begins: If the network drops for 30 s while typing in a cloud note and MCP appends to the same note meanwhile, then after reconnecting the tab and MCP read_document both hold the offline lines and the appended line, in the same order
+19:58:08 attempt 1: new Chrome: its page is tab 1 now, the earlier tabs are gone
+19:58:10 attempt 1: tab 1 eval: (async () => { for (let i = 0; i < 60 && !/^\/workspace\/[^/]+\/./.test(location.pathname); i++) await new Promise(r => setTimeout(r, 250)); return location.pathname; })() -> "/workspace/JxuNf4X4bAvmlUykiHzCT/l9nEzQoNI3"
+19:58:10 attempt 1: fresh browser data (verify-app.sh reset)
+19:58:11 attempt 1: tab 1 eval: location.pathname.split('/')[2] -> "JxuNf4X4bAvmlUykiHzCT"
+19:58:11 attempt 1: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="sidebar-user-avatar"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispatchEvent( -> "ok"
+19:58:11 attempt 1: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('input[placeholder="Enter your email address"]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:58:12 attempt 1: tab 1 type: dev@notesgraph.com -> typed 18 chars
+19:58:12 attempt 1: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="continue-login-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispatchEven -> "ok"
+19:58:12 attempt 1: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=password-input]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:58:12 attempt 1: tab 1 type: dev -> typed 3 chars
+19:58:12 attempt 1: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="sign-in-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispatchEvent(new P -> "ok"
+19:58:13 attempt 1: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (!document.querySelector('[data-testid=sign-in-button]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "115 ms"
+19:58:13 attempt 1: tab 1 shot a1-signed-in-tab1.png
+19:58:13 attempt 1: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="slider-bar-workspace-setting-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) e -> "ok"
+19:58:13 attempt 1: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="workspace-setting:preference"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispa -> "ok"
+19:58:13 attempt 1: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="publish-enable-notesgraph-cloud-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup'] -> "ok"
+19:58:13 attempt 1: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="confirm-enable-notesgraph-cloud-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup'] -> "ok"
+19:58:14 attempt 1: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (!location.pathname.includes('JxuNf4X4bAvmlUykiHzCT') && location.pathname.split('/')[2]) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:58:17 attempt 1: tab 1 eval: location.pathname -> "/workspace/281d5e74-3834-4d27-bc32-f9d3ed7b5406/all"
+19:58:17 attempt 1: tab 1 shot a1-cloud-tab1.png
+19:58:40 attempt 1: tab 1 eval: (() => { const ws = location.pathname.split('/')[2]; location.assign('/workspace/' + ws + '/journals'); return ws; })() -> "281d5e74-3834-4d27-bc32-f9d3ed7b5406"
+19:58:41 attempt 1: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=confirm-create-journal-button]') || document.querySelector('notesgraph-paragraph [contenteditable=true]')) return Math.round(performance.now() - t0) + ' ms'; await new Promi -> "514 ms"
+19:58:43 attempt 1: tab 1 eval: document.querySelector('[data-testid=confirm-create-journal-button]')?.click() ?? 'had one' -> "had one"
+19:58:43 attempt 1: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('notesgraph-paragraph [contenteditable=true]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "297 ms"
+19:58:45 attempt 1: tab 1 eval: location.pathname.split('/')[2] -> "281d5e74-3834-4d27-bc32-f9d3ed7b5406"
+19:58:45 attempt 1: tab 1 eval: location.pathname.split('/').pop() -> "6wJCKPdGXoiqrZ6gEXUAR"
+19:58:45 attempt 1: tab 1 brought to the front
+19:58:46 attempt 1: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "it"
+19:58:46 attempt 1: tab 1 type: brk-20261221-193805-on-0 -> typed 24 chars
+19:58:50 attempt 1: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-on-0'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> false
+19:58:54 attempt 1: tab 1 shot a1-no-land-tab1.png
+19:58:56 attempt 1: tab 1 eval: ({path:location.pathname, modal:!!document.querySelector('[data-modal=true],[role=dialog]'), dlg:document.querySelector('[role=dialog]')?.innerText?.slice(0,200), active:document.activeElement?.tagName, ps:[...document.querySelectorAll('notesgraph-paragraph [contenteditable]')].map(e=>[e.contentEdit -> {"path":"/workspace/281d5e74-3834-4d27-bc32-f9d3ed7b5406/6wJCKPdGXoiqrZ6gEXUAR","modal":false,"active":"NOTESGRAPH-FOCUSABLE-PAGE-ROOT","ps":[["true","itbrk-20261221-193805-on-0"],["false","\n                  Type '/' for commands\n                "],["false",""],["true","Inbox"],["false","\n      
+19:59:33 attempt 1: check no_lost_text: could-not-run (stray "it" typed into the raised Chrome window; redone in a headless Chrome)
+19:59:33 attempt 1: check tabs_agree: unexercised (attempt void: keystrokes from someone at the laptop landed in the note before the first line; no fault injected)
+19:59:33 attempt 1: check survives_reload: unexercised (attempt void: keystrokes from someone at the laptop landed in the note before the first line; no fault injected)
+19:59:33 attempt 1: check one_journal_per_day: unexercised (attempt void: keystrokes from someone at the laptop landed in the note before the first line; no fault injected)
+19:59:33 attempt 1: check opens_new_journal: unexercised (attempt void: keystrokes from someone at the laptop landed in the note before the first line; no fault injected)
+19:59:33 attempt 1: check told_offline: unexercised (attempt void: keystrokes from someone at the laptop landed in the note before the first line; no fault injected)
+19:59:33 attempt 1: check no_stuck_spinner: unexercised (attempt void: keystrokes from someone at the laptop landed in the note before the first line; no fault injected)
+19:59:33 attempt 1: check all_consumers_agree: unexercised (attempt void: keystrokes from someone at the laptop landed in the note before the first line; no fault injected)
+19:59:34 attempt 2: attempt 2 begins
+19:59:37 attempt 2: new Chrome: its page is tab 1 now, the earlier tabs are gone
+19:59:37 attempt 2: tab 1 eval: (async () => { for (let i = 0; i < 60 && !/^\/workspace\/[^/]+\/./.test(location.pathname); i++) await new Promise(r => setTimeout(r, 250)); return location.pathname; })() -> "/workspace/iykTBugKsHEXGNsr9tUOX/TU962fyoOu"
+19:59:37 attempt 2: fresh browser data (verify-app.sh reset)
+19:59:38 attempt 2: tab 1 eval: location.pathname.split('/')[2] -> "iykTBugKsHEXGNsr9tUOX"
+19:59:38 attempt 2: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="sidebar-user-avatar"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispatchEvent( -> "ok"
+19:59:38 attempt 2: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('input[placeholder="Enter your email address"]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:59:39 attempt 2: tab 1 type: dev@notesgraph.com -> typed 18 chars
+19:59:39 attempt 2: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="continue-login-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispatchEven -> "ok"
+19:59:39 attempt 2: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=password-input]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:59:39 attempt 2: tab 1 type: dev -> typed 3 chars
+19:59:39 attempt 2: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="sign-in-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispatchEvent(new P -> "ok"
+19:59:39 attempt 2: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (!document.querySelector('[data-testid=sign-in-button]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "110 ms"
+19:59:40 attempt 2: tab 1 shot a2-signed-in-tab1.png
+19:59:40 attempt 2: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="slider-bar-workspace-setting-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) e -> "ok"
+19:59:40 attempt 2: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="workspace-setting:preference"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispa -> "ok"
+19:59:40 attempt 2: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="publish-enable-notesgraph-cloud-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup'] -> "ok"
+19:59:40 attempt 2: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="confirm-enable-notesgraph-cloud-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup'] -> "ok"
+19:59:40 attempt 2: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (!location.pathname.includes('iykTBugKsHEXGNsr9tUOX') && location.pathname.split('/')[2]) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "185 ms"
+19:59:44 attempt 2: tab 1 eval: location.pathname -> "/workspace/9c26a4c6-dd62-42da-88e2-8bd41a3d981b/all"
+19:59:44 attempt 2: tab 1 shot a2-cloud-tab1.png
+19:59:45 attempt 2: tab 1 eval: (() => { const ws = location.pathname.split('/')[2]; location.assign('/workspace/' + ws + '/journals'); return ws; })() -> "9c26a4c6-dd62-42da-88e2-8bd41a3d981b"
+19:59:46 attempt 2: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=confirm-create-journal-button]') || document.querySelector('notesgraph-paragraph [contenteditable=true]')) return Math.round(performance.now() - t0) + ' ms'; await new Promi -> "296 ms"
+19:59:47 attempt 2: tab 1 eval: document.querySelector('[data-testid=confirm-create-journal-button]')?.click() ?? 'had one' -> "had one"
+19:59:48 attempt 2: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('notesgraph-paragraph [contenteditable=true]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "241 ms"
+19:59:50 attempt 2: tab 1 eval: location.pathname.split('/')[2] -> "9c26a4c6-dd62-42da-88e2-8bd41a3d981b"
+19:59:50 attempt 2: tab 1 eval: location.pathname.split('/').pop() -> "Mc0PMIV1RzSjUDOv2wSv0"
+19:59:50 attempt 2: tab 1 brought to the front
+19:59:50 attempt 2: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "​"
+19:59:51 attempt 2: tab 1 type: brk-20261221-193805-on-0 -> typed 24 chars
+19:59:51 attempt 2: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-on-0'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:59:51 attempt 2: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true], notesgraph-list [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i <  -> ["M-on-0"]
+19:59:51 attempt 2: tab 1 eval: document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' -> "true"
+19:59:52 attempt 2: net offline on: 2 target(s), 0 failed
+19:59:52 attempt 2: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "cut off: Failed to fetch"
+19:59:52 attempt 2: tab 1 brought to the front
+19:59:52 attempt 2: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-on-0"
+19:59:53 attempt 2: tab 1 type: {Enter}brk-20261221-193805-off-1 -> typed 32 chars
+19:59:53 attempt 2: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-1'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:59:53 attempt 2: tab 1 brought to the front
+19:59:53 attempt 2: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-off-1"
+19:59:54 attempt 2: tab 1 type: {Enter}brk-20261221-193805-off-2 -> typed 32 chars
+19:59:54 attempt 2: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-2'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:59:54 attempt 2: MCP append_to_section brk-20261221-193805-mcp-1 under Inbox -> HTTP 200 {"success":true,"docId":"Mc0PMIV1RzSjUDOv2wSv0","heading":"Inbox","added":1,"blockIds":["mi6y1R87eX"]} 
+19:59:54 attempt 2: tab 1 brought to the front
+19:59:55 attempt 2: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-mcp-1"
+19:59:56 attempt 2: tab 1 type: {Enter}brk-20261221-193805-off-3 -> typed 32 chars
+19:59:56 attempt 2: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-3'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:59:56 attempt 2: tab 1 shot a2-offline-typed-tab1.png
+20:00:22 attempt 2: tab 1 eval: document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' -> "false"
+20:00:22 attempt 2: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "cut off: Failed to fetch"
+20:00:22 attempt 2: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true], notesgraph-list [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i <  -> ["M-on-0","M-off-1","M-off-2","M-mcp-1","M-off-3"]
+20:00:23 attempt 2: net back online
+20:00:23 attempt 2: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' === 'true') return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOU -> "0 ms"
+20:00:23 attempt 2: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true], notesgraph-list [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i <  -> ["M-on-0","M-off-1","M-off-2","M-mcp-1","M-off-3"]
+20:00:23 attempt 2: server marker lines after settling: M-on-0 M-off-1 M-off-2 M-mcp-1 M-off-3 
+20:00:23 attempt 2: tab 1 shot a2-settled-tab1.png
+20:00:23 attempt 2: tab 1 eval: (() => { setTimeout(() => location.reload(), 50); return 1; })() -> 1
+20:00:26 attempt 2: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true], notesgraph-list [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i <  -> ["M-on-0","M-off-1","M-off-2","M-mcp-1","M-off-3"]
+20:00:26 attempt 2: tab 1 shot a2-reloaded-tab1.png
+20:00:41 attempt 2: check no_lost_text: could-not-run (server had off-1..3 while the tab was offline: the open WebSocket was not cut)
+20:00:41 attempt 2: check tabs_agree: unexercised (fault did not hold: the open WebSocket kept syncing while fetch was cut off, so nothing here was tested offline)
+20:00:41 attempt 2: check survives_reload: unexercised (fault did not hold: the open WebSocket kept syncing while fetch was cut off, so nothing here was tested offline)
+20:00:41 attempt 2: check one_journal_per_day: unexercised (fault did not hold: the open WebSocket kept syncing while fetch was cut off, so nothing here was tested offline)
+20:00:41 attempt 2: check opens_new_journal: unexercised (fault did not hold: the open WebSocket kept syncing while fetch was cut off, so nothing here was tested offline)
+20:00:41 attempt 2: check told_offline: unexercised (fault did not hold: the open WebSocket kept syncing while fetch was cut off, so nothing here was tested offline)
+20:00:41 attempt 2: check no_stuck_spinner: unexercised (fault did not hold: the open WebSocket kept syncing while fetch was cut off, so nothing here was tested offline)
+20:00:41 attempt 2: check all_consumers_agree: unexercised (fault did not hold: the open WebSocket kept syncing while fetch was cut off, so nothing here was tested offline)
+20:00:49 attempt 2: net offline on: 2 target(s), 0 failed
+20:00:52 attempt 2: net back online
+20:01:16 attempt 2: net offline on: 2 target(s), 0 failed
+20:01:19 attempt 2: net back online
+20:01:28 attempt 3: attempt 3 begins
+20:01:30 attempt 3: new Chrome: its page is tab 1 now, the earlier tabs are gone
+20:01:31 attempt 3: tab 1 eval: (async () => { for (let i = 0; i < 60 && !/^\/workspace\/[^/]+\/./.test(location.pathname); i++) await new Promise(r => setTimeout(r, 250)); return location.pathname; })() -> "/workspace/uomr22-Z3Pb6k-zg65iNp/6ybmeGBu5r"
+20:01:31 attempt 3: fresh browser data (verify-app.sh reset)
+20:01:32 attempt 3: tab 1 eval: location.pathname.split('/')[2] -> "uomr22-Z3Pb6k-zg65iNp"
+20:01:32 attempt 3: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="sidebar-user-avatar"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispatchEvent( -> "ok"
+20:01:32 attempt 3: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('input[placeholder="Enter your email address"]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+20:01:33 attempt 3: tab 1 type: dev@notesgraph.com -> typed 18 chars
+20:01:33 attempt 3: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="continue-login-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispatchEven -> "ok"
+20:01:33 attempt 3: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=password-input]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+20:01:34 attempt 3: tab 1 type: dev -> typed 3 chars
+20:01:34 attempt 3: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="sign-in-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispatchEvent(new P -> "ok"
+20:01:34 attempt 3: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (!document.querySelector('[data-testid=sign-in-button]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "148 ms"
+20:01:34 attempt 3: tab 1 shot a3-signed-in-tab1.png
+20:01:34 attempt 3: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="slider-bar-workspace-setting-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) e -> "ok"
+20:01:34 attempt 3: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="workspace-setting:preference"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispa -> "ok"
+20:01:34 attempt 3: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="publish-enable-notesgraph-cloud-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup'] -> "ok"
+20:01:35 attempt 3: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="confirm-enable-notesgraph-cloud-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup'] -> "ok"
+20:01:35 attempt 3: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (!location.pathname.includes('uomr22-Z3Pb6k-zg65iNp') && location.pathname.split('/')[2]) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+20:01:38 attempt 3: tab 1 eval: location.pathname -> "/workspace/3f43b5d1-dcad-4040-b416-7f2931656d7b/all"
+20:01:38 attempt 3: tab 1 shot a3-cloud-tab1.png
+20:01:40 attempt 3: tab 1 eval: (() => { const ws = location.pathname.split('/')[2]; location.assign('/workspace/' + ws + '/journals'); return ws; })() -> "3f43b5d1-dcad-4040-b416-7f2931656d7b"
+20:01:41 attempt 3: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=confirm-create-journal-button]') || document.querySelector('notesgraph-paragraph [contenteditable=true]')) return Math.round(performance.now() - t0) + ' ms'; await new Promi -> "474 ms"
+20:01:43 attempt 3: tab 1 eval: document.querySelector('[data-testid=confirm-create-journal-button]')?.click() ?? 'had one' -> "had one"
+20:01:43 attempt 3: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('notesgraph-paragraph [contenteditable=true]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "261 ms"
+20:01:45 attempt 3: tab 1 eval: location.pathname.split('/')[2] -> "3f43b5d1-dcad-4040-b416-7f2931656d7b"
+20:01:45 attempt 3: tab 1 eval: location.pathname.split('/').pop() -> "_nZbUuVGgl9RE9jU3cin5"
+20:01:45 attempt 3: tab 1 brought to the front
+20:01:46 attempt 3: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "​"
+20:01:46 attempt 3: tab 1 type: brk-20261221-193805-on-0 -> typed 24 chars
+20:01:46 attempt 3: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-on-0'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+20:01:47 attempt 3: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true], notesgraph-list [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i <  -> ["M-on-0"]
+20:01:47 attempt 3: tab 1 eval: document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' -> "true"
+20:01:48 attempt 3: net offline on: 2 target(s), 0 failed
+20:01:48 attempt 3: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "cut off: Failed to fetch"
+20:01:48 attempt 3: tab 1 brought to the front
+20:01:48 attempt 3: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-on-0"
+20:01:49 attempt 3: tab 1 type: {Enter}brk-20261221-193805-off-1 -> typed 32 chars
+20:01:49 attempt 3: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-1'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+20:01:49 attempt 3: tab 1 brought to the front
+20:01:49 attempt 3: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-off-1"
+20:01:50 attempt 3: tab 1 type: {Enter}brk-20261221-193805-off-2 -> typed 32 chars
+20:01:50 attempt 3: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-2'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+20:01:50 attempt 3: MCP append_to_section brk-20261221-193805-mcp-1 under Inbox -> HTTP 200 {"success":true,"docId":"_nZbUuVGgl9RE9jU3cin5","heading":"Inbox","added":1,"blockIds":["mRuRhFky11"]} 
+20:01:50 attempt 3: tab 1 brought to the front
+20:01:51 attempt 3: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-off-2"
+20:01:51 attempt 3: tab 1 type: {Enter}brk-20261221-193805-off-3 -> typed 32 chars
+20:01:51 attempt 3: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-3'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+20:01:52 attempt 3: tab 1 shot a3-offline-typed-tab1.png
+20:02:18 attempt 3: tab 1 eval: document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' -> "false"
+20:02:18 attempt 3: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "cut off: Failed to fetch"
+20:02:18 attempt 3: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true], notesgraph-list [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i <  -> ["M-on-0","M-off-1","M-off-2","M-off-3"]
+20:02:18 attempt 3: net back online
+20:02:19 attempt 3: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' === 'true') return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOU -> "0 ms"
+20:02:20 attempt 3: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true], notesgraph-list [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i <  -> ["M-on-0","M-off-1","M-off-2","M-off-3","M-mcp-1"]
+20:02:21 attempt 3: server marker lines after settling: M-on-0 M-off-1 M-off-2 M-off-3 M-mcp-1 
+20:02:21 attempt 3: tab 1 shot a3-settled-tab1.png
+20:02:21 attempt 3: tab 1 eval: (() => { setTimeout(() => location.reload(), 50); return 1; })() -> 1
+20:02:23 attempt 3: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true], notesgraph-list [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i <  -> ["M-on-0","M-off-1","M-off-2","M-off-3","M-mcp-1"]
+20:02:24 attempt 3: tab 1 shot a3-reloaded-tab1.png
+20:02:30 attempt 3: check no_lost_text: held (on-0, off-1..3 and mcp-1 in the tab after reconnecting; offline the server had only on-0 and mcp-1, the tab only on-0 and off-1..3)
+20:02:30 attempt 3: check tabs_agree: unexercised (A4 uses one tab, no Create race and no weather)
+20:02:30 attempt 3: check survives_reload: held (same 5 lines, same order, after the reload)
+20:02:30 attempt 3: check one_journal_per_day: unexercised (A4 uses one tab, no Create race and no weather)
+20:02:30 attempt 3: check opens_new_journal: unexercised (A4 uses one tab, no Create race and no weather)
+20:02:30 attempt 3: check told_offline: held (data-online false at 30 s cut off, true at the first read after reconnecting)
+20:02:30 attempt 3: check no_stuck_spinner: unexercised (A4 uses one tab, no Create race and no weather)
+20:02:30 attempt 3: check all_consumers_agree: held (tab and MCP read_document both: on-0,off-1,off-2,off-3,mcp-1)
+20:02:31 attempt 4: attempt 4 begins
+20:02:32 attempt 4: new Chrome: its page is tab 1 now, the earlier tabs are gone
+20:02:34 attempt 4: tab 1 eval: (async () => { for (let i = 0; i < 60 && !/^\/workspace\/[^/]+\/./.test(location.pathname); i++) await new Promise(r => setTimeout(r, 250)); return location.pathname; })() -> "/workspace/u0KMA_m3sosi1yiXU7jFG/OAGQaPigpu"
+20:02:34 attempt 4: fresh browser data (verify-app.sh reset)
+20:02:35 attempt 4: tab 1 eval: location.pathname.split('/')[2] -> "u0KMA_m3sosi1yiXU7jFG"
+20:02:35 attempt 4: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="sidebar-user-avatar"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispatchEvent( -> "ok"
+20:02:35 attempt 4: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('input[placeholder="Enter your email address"]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+20:02:36 attempt 4: tab 1 type: dev@notesgraph.com -> typed 18 chars
+20:02:36 attempt 4: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="continue-login-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispatchEven -> "ok"
+20:02:36 attempt 4: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=password-input]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+20:02:36 attempt 4: tab 1 type: dev -> typed 3 chars
+20:02:36 attempt 4: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="sign-in-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispatchEvent(new P -> "ok"
+20:02:37 attempt 4: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (!document.querySelector('[data-testid=sign-in-button]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "114 ms"
+20:02:37 attempt 4: tab 1 shot a4-signed-in-tab1.png
+20:02:37 attempt 4: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="slider-bar-workspace-setting-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) e -> "ok"
+20:02:37 attempt 4: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="workspace-setting:preference"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) el.dispa -> "ok"
+20:02:37 attempt 4: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="publish-enable-notesgraph-cloud-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup'] -> "ok"
+20:02:37 attempt 4: tab 1 eval: (async () => { let el; for (let i = 0; i < 40 && !el; i++) { el = document.querySelector('[data-testid="confirm-enable-notesgraph-cloud-button"]'); if (!el) await new Promise(r => setTimeout(r, 250)); } if (!el) return 'NOT FOUND'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup'] -> "ok"
+20:02:37 attempt 4: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (!location.pathname.includes('u0KMA_m3sosi1yiXU7jFG') && location.pathname.split('/')[2]) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+20:02:41 attempt 4: tab 1 eval: location.pathname -> "/workspace/30e8dc56-e17c-4fb9-86db-7b130a07609f/all"
+20:02:41 attempt 4: tab 1 shot a4-cloud-tab1.png
+20:02:42 attempt 4: tab 1 eval: (() => { const ws = location.pathname.split('/')[2]; location.assign('/workspace/' + ws + '/journals'); return ws; })() -> "30e8dc56-e17c-4fb9-86db-7b130a07609f"
+20:02:43 attempt 4: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=confirm-create-journal-button]') || document.querySelector('notesgraph-paragraph [contenteditable=true]')) return Math.round(performance.now() - t0) + ' ms'; await new Promi -> "117 ms"
+20:02:44 attempt 4: tab 1 eval: document.querySelector('[data-testid=confirm-create-journal-button]')?.click() ?? 'had one' -> "had one"
+20:02:44 attempt 4: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('notesgraph-paragraph [contenteditable=true]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "273 ms"
+20:02:47 attempt 4: tab 1 eval: location.pathname.split('/')[2] -> "30e8dc56-e17c-4fb9-86db-7b130a07609f"
+20:02:47 attempt 4: tab 1 eval: location.pathname.split('/').pop() -> "iWX2Ha8ivkvLHmqtS0oxQ"
+20:02:47 attempt 4: tab 1 brought to the front
+20:02:47 attempt 4: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "​"
+20:02:48 attempt 4: tab 1 type: brk-20261221-193805-on-0 -> typed 24 chars
+20:02:48 attempt 4: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-on-0'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+20:02:48 attempt 4: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true], notesgraph-list [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i <  -> ["M-on-0"]
+20:02:48 attempt 4: tab 1 eval: document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' -> "true"
+20:02:49 attempt 4: net offline on: 2 target(s), 0 failed
+20:02:49 attempt 4: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "cut off: Failed to fetch"
+20:02:49 attempt 4: tab 1 brought to the front
+20:02:50 attempt 4: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-on-0"
+20:02:51 attempt 4: tab 1 type: {Enter}brk-20261221-193805-off-1 -> typed 32 chars
+20:02:51 attempt 4: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-1'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+20:02:51 attempt 4: tab 1 brought to the front
+20:02:51 attempt 4: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-off-1"
+20:02:52 attempt 4: tab 1 type: {Enter}brk-20261221-193805-off-2 -> typed 32 chars
+20:02:52 attempt 4: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-2'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+20:02:52 attempt 4: MCP append_to_section brk-20261221-193805-mcp-1 under Inbox -> HTTP 200 {"success":true,"docId":"iWX2Ha8ivkvLHmqtS0oxQ","heading":"Inbox","added":1,"blockIds":["D5lzEkW9Uo"]} 
+20:02:52 attempt 4: tab 1 brought to the front
+20:02:52 attempt 4: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-off-2"
+20:02:53 attempt 4: tab 1 type: {Enter}brk-20261221-193805-off-3 -> typed 32 chars
+20:02:53 attempt 4: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-3'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+20:02:53 attempt 4: tab 1 shot a4-offline-typed-tab1.png
+20:03:20 attempt 4: tab 1 eval: document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' -> "false"
+20:03:20 attempt 4: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "cut off: Failed to fetch"
+20:03:20 attempt 4: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true], notesgraph-list [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i <  -> ["M-on-0","M-off-1","M-off-2","M-off-3"]
+20:03:20 attempt 4: net back online
+20:03:20 attempt 4: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' === 'true') return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOU -> "0 ms"
+20:03:22 attempt 4: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true], notesgraph-list [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i <  -> ["M-on-0","M-off-1","M-off-2","M-off-3","M-mcp-1"]
+20:03:23 attempt 4: server marker lines after settling: M-on-0 M-off-1 M-off-2 M-off-3 M-mcp-1 
+20:03:23 attempt 4: tab 1 shot a4-settled-tab1.png
+20:03:23 attempt 4: tab 1 eval: (() => { setTimeout(() => location.reload(), 50); return 1; })() -> 1
+20:03:25 attempt 4: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true], notesgraph-list [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i <  -> ["M-on-0","M-off-1","M-off-2","M-off-3","M-mcp-1"]
+20:03:26 attempt 4: tab 1 shot a4-reloaded-tab1.png
+20:03:34 attempt 4: check no_lost_text: held (on-0, off-1..3 and mcp-1 in the tab after reconnecting; offline the server had only on-0 and mcp-1, the tab only on-0 and off-1..3)
+20:03:34 attempt 4: check tabs_agree: unexercised (A4 uses one tab, no Create race and no weather)
+20:03:34 attempt 4: check survives_reload: held (same 5 lines, same order, after the reload)
+20:03:34 attempt 4: check one_journal_per_day: unexercised (A4 uses one tab, no Create race and no weather)
+20:03:34 attempt 4: check opens_new_journal: unexercised (A4 uses one tab, no Create race and no weather)
+20:03:34 attempt 4: check told_offline: held (data-online false at 30 s cut off, true at the first read after reconnecting)
+20:03:34 attempt 4: check no_stuck_spinner: unexercised (A4 uses one tab, no Create race and no weather)
+20:03:34 attempt 4: check all_consumers_agree: held (tab and MCP read_document both: on-0,off-1,off-2,off-3,mcp-1)

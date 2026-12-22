@@ -1,0 +1,121 @@
+# time	attack	attempt	guarantee	result	evidence
+19:44:10	A1	1	no_lost_text	held	all 7 typed lines (t1-0..t1-3, t2-1..t2-3) in both tabs within 10 s of the last line
+19:44:10	A1	1	tabs_agree	held	both tabs: t1-0,t1-1,t2-1,t1-2,t2-2,t1-3,t2-3
+19:44:10	A1	1	survives_reload	held	same 7 lines, same order, in both tabs after reloading both
+19:44:10	A1	1	one_journal_per_day	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:44:10	A1	1	opens_new_journal	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:44:10	A1	1	told_offline	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:44:10	A1	1	no_stuck_spinner	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:44:10	A1	1	all_consumers_agree	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:44:49	A1	2	no_lost_text	held	all 7 typed lines in both tabs within 10 s of the last line
+19:44:49	A1	2	tabs_agree	held	both tabs: t1-0,t1-1,t2-1,t1-2,t2-2,t1-3,t2-3
+19:44:49	A1	2	survives_reload	held	same 7 lines, same order, in both tabs after reloading both
+19:44:49	A1	2	one_journal_per_day	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:44:49	A1	2	opens_new_journal	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:44:49	A1	2	told_offline	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:44:49	A1	2	no_stuck_spinner	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:44:49	A1	2	all_consumers_agree	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:46:21	A1	3	no_lost_text	held	all 7 typed lines in both tabs, disableSharedWorker=true, no shared_worker target in Chrome
+19:46:21	A1	3	tabs_agree	held	both tabs: t1-0,t1-1,t2-1,t1-2,t2-2,t1-3,t2-3
+19:46:21	A1	3	survives_reload	held	same 7 lines, same order, in both tabs after reloading both
+19:46:21	A1	3	one_journal_per_day	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:46:22	A1	3	opens_new_journal	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:46:22	A1	3	told_offline	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:46:22	A1	3	no_stuck_spinner	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:46:22	A1	3	all_consumers_agree	unexercised	A1 types in two tabs online on a local workspace; nothing here exercises it
+19:47:13	A2	1	no_lost_text	unexercised	A2 types no text and stays online on a local workspace
+19:47:13	A2	1	tabs_agree	broke	10 s after the presses each tab still shows a different one of the two journals (sidebar highlight differs, a1-after-tab1/2.png)
+19:47:13	A2	1	survives_reload	unexercised	A2 types no text and stays online on a local workspace
+19:47:13	A2	1	one_journal_per_day	broke	two journals for 2027-01-15 in All docs of both tabs: KDjyYl3O4HQ542mRkQi7S and THr1WMzs-4yoOtXyCSZml (pressed in the same ms)
+19:47:13	A2	1	opens_new_journal	unexercised	A2 types no text and stays online on a local workspace
+19:47:13	A2	1	told_offline	unexercised	A2 types no text and stays online on a local workspace
+19:47:13	A2	1	no_stuck_spinner	unexercised	A2 types no text and stays online on a local workspace
+19:47:13	A2	1	all_consumers_agree	unexercised	A2 types no text and stays online on a local workspace
+19:49:15	A2	2	no_lost_text	unexercised	A2 types no text and stays online on a local workspace
+19:49:15	A2	2	tabs_agree	broke	10 s after the presses each tab still shows its own journal; opening the day again shows urfI in both, dejA only from the lists
+19:49:15	A2	2	survives_reload	unexercised	A2 types no text and stays online on a local workspace
+19:49:15	A2	2	one_journal_per_day	broke	two journals: tab 1 created dejAI7fRzBAhFoEwK5tHs, tab 2 urfIUQaVwpTxQVErKiTOg, pressed 2 ms apart; two rows for Jan 15, 2027 in All docs of both tabs (a2-all-docs-tab1/2.png)
+19:49:15	A2	2	opens_new_journal	unexercised	A2 types no text and stays online on a local workspace
+19:49:15	A2	2	told_offline	unexercised	A2 types no text and stays online on a local workspace
+19:49:15	A2	2	no_stuck_spinner	unexercised	A2 types no text and stays online on a local workspace
+19:49:15	A2	2	all_consumers_agree	unexercised	A2 types no text and stays online on a local workspace
+19:50:04	A2	3	no_lost_text	unexercised	window measurement: tabs pressed in turn, 128 ms apart; by then tab 2 had opened the new journal and had no Create button, so the race did not happen
+19:50:05	A2	3	tabs_agree	held	both tabs show the one journal Au2BMnS7bCJO24Vfr62Zm
+19:50:05	A2	3	survives_reload	unexercised	window measurement: tabs pressed in turn, 128 ms apart; by then tab 2 had opened the new journal and had no Create button, so the race did not happen
+19:50:05	A2	3	one_journal_per_day	unexercised	window measurement: tabs pressed in turn, 128 ms apart; by then tab 2 had opened the new journal and had no Create button, so the race did not happen
+19:50:05	A2	3	opens_new_journal	unexercised	window measurement: tabs pressed in turn, 128 ms apart; by then tab 2 had opened the new journal and had no Create button, so the race did not happen
+19:50:05	A2	3	told_offline	unexercised	window measurement: tabs pressed in turn, 128 ms apart; by then tab 2 had opened the new journal and had no Create button, so the race did not happen
+19:50:05	A2	3	no_stuck_spinner	unexercised	window measurement: tabs pressed in turn, 128 ms apart; by then tab 2 had opened the new journal and had no Create button, so the race did not happen
+19:50:05	A2	3	all_consumers_agree	unexercised	window measurement: tabs pressed in turn, 128 ms apart; by then tab 2 had opened the new journal and had no Create button, so the race did not happen
+19:50:43	A2b	1	no_lost_text	unexercised	A2b types no text and stays online on a local workspace
+19:50:43	A2b	1	tabs_agree	held	both tabs show l-EdoqnO0gj3glSCaqfsF
+19:50:43	A2b	1	survives_reload	unexercised	A2b types no text and stays online on a local workspace
+19:50:43	A2b	1	one_journal_per_day	held	one row for Jan 15, 2027 in All docs of both tabs
+19:50:43	A2b	1	opens_new_journal	held	tab 1 (in the background) left No Journal for l-EdoqnO0gj3glSCaqfsF by the first look 1.0 s after tab 2 pressed Create; no Create button
+19:50:43	A2b	1	told_offline	unexercised	A2b types no text and stays online on a local workspace
+19:50:43	A2b	1	no_stuck_spinner	unexercised	A2b types no text and stays online on a local workspace
+19:50:43	A2b	1	all_consumers_agree	unexercised	A2b types no text and stays online on a local workspace
+19:51:36	A2b	2	no_lost_text	unexercised	A2b types no text and stays online on a local workspace
+19:51:36	A2b	2	tabs_agree	held	both tabs show mQ-i5F6c1VcBNHkMSh2O7
+19:51:36	A2b	2	survives_reload	unexercised	A2b types no text and stays online on a local workspace
+19:51:36	A2b	2	one_journal_per_day	held	one row for Jan 15, 2027 in All docs of both tabs
+19:51:36	A2b	2	opens_new_journal	held	tab 1 (in the background) left No Journal for mQ-i5F6c1VcBNHkMSh2O7 by the first look 0.8 s after tab 2 pressed Create; no Create button
+19:51:36	A2b	2	told_offline	unexercised	A2b types no text and stays online on a local workspace
+19:51:36	A2b	2	no_stuck_spinner	unexercised	A2b types no text and stays online on a local workspace
+19:51:36	A2b	2	all_consumers_agree	unexercised	A2b types no text and stays online on a local workspace
+19:55:50	A3	1	no_lost_text	held	on-0, off-1..off-3 all there after 30 s cut off
+19:55:50	A3	1	tabs_agree	unexercised	A3 uses one tab and no Create race, on a local workspace
+19:55:50	A3	1	survives_reload	held	same 4 lines after the reload
+19:55:50	A3	1	one_journal_per_day	unexercised	A3 uses one tab and no Create race, on a local workspace
+19:55:50	A3	1	opens_new_journal	unexercised	A3 uses one tab and no Create race, on a local workspace
+19:55:50	A3	1	told_offline	could-not-run	the harness reset navigator.onLine after each command; status reads void, fixed for attempt 2
+19:55:50	A3	1	no_stuck_spinner	held	London 42° Clear with hours shown 5 s after reconnecting and after the reload
+19:55:50	A3	1	all_consumers_agree	unexercised	A3 uses one tab and no Create race, on a local workspace
+19:56:58	A3	2	no_lost_text	held	on-0, off-1..off-3 all there after 30 s cut off
+19:56:58	A3	2	tabs_agree	unexercised	A3 uses one tab and no Create race, on a local workspace
+19:56:58	A3	2	survives_reload	held	same 4 lines after the reload
+19:56:58	A3	2	one_journal_per_day	unexercised	A3 uses one tab and no Create race, on a local workspace
+19:56:58	A3	2	opens_new_journal	unexercised	A3 uses one tab and no Create race, on a local workspace
+19:56:58	A3	2	told_offline	held	data-online false at 30 s cut off, true at the first read after reconnecting
+19:56:58	A3	2	no_stuck_spinner	held	London 42° Clear with hours shown 5 s after reconnecting and after the reload
+19:56:58	A3	2	all_consumers_agree	unexercised	A3 uses one tab and no Create race, on a local workspace
+19:58:01	A3	3	no_lost_text	held	on-0, off-1..off-3 all there after 30 s cut off
+19:58:01	A3	3	tabs_agree	unexercised	A3 uses one tab and no Create race, on a local workspace
+19:58:01	A3	3	survives_reload	held	same 4 lines after the reload
+19:58:01	A3	3	one_journal_per_day	unexercised	A3 uses one tab and no Create race, on a local workspace
+19:58:01	A3	3	opens_new_journal	unexercised	A3 uses one tab and no Create race, on a local workspace
+19:58:01	A3	3	told_offline	held	data-online false at 30 s cut off, true at the first read after reconnecting
+19:58:01	A3	3	no_stuck_spinner	held	London 42° Clear with hours shown 5 s after reconnecting and after the reload
+19:58:01	A3	3	all_consumers_agree	unexercised	A3 uses one tab and no Create race, on a local workspace
+19:59:33	A4	1	no_lost_text	could-not-run	stray "it" typed into the raised Chrome window; redone in a headless Chrome
+19:59:33	A4	1	tabs_agree	unexercised	attempt void: keystrokes from someone at the laptop landed in the note before the first line; no fault injected
+19:59:33	A4	1	survives_reload	unexercised	attempt void: keystrokes from someone at the laptop landed in the note before the first line; no fault injected
+19:59:33	A4	1	one_journal_per_day	unexercised	attempt void: keystrokes from someone at the laptop landed in the note before the first line; no fault injected
+19:59:33	A4	1	opens_new_journal	unexercised	attempt void: keystrokes from someone at the laptop landed in the note before the first line; no fault injected
+19:59:33	A4	1	told_offline	unexercised	attempt void: keystrokes from someone at the laptop landed in the note before the first line; no fault injected
+19:59:33	A4	1	no_stuck_spinner	unexercised	attempt void: keystrokes from someone at the laptop landed in the note before the first line; no fault injected
+19:59:33	A4	1	all_consumers_agree	unexercised	attempt void: keystrokes from someone at the laptop landed in the note before the first line; no fault injected
+20:00:41	A4	2	no_lost_text	could-not-run	server had off-1..3 while the tab was offline: the open WebSocket was not cut
+20:00:41	A4	2	tabs_agree	unexercised	fault did not hold: the open WebSocket kept syncing while fetch was cut off, so nothing here was tested offline
+20:00:41	A4	2	survives_reload	unexercised	fault did not hold: the open WebSocket kept syncing while fetch was cut off, so nothing here was tested offline
+20:00:41	A4	2	one_journal_per_day	unexercised	fault did not hold: the open WebSocket kept syncing while fetch was cut off, so nothing here was tested offline
+20:00:41	A4	2	opens_new_journal	unexercised	fault did not hold: the open WebSocket kept syncing while fetch was cut off, so nothing here was tested offline
+20:00:41	A4	2	told_offline	unexercised	fault did not hold: the open WebSocket kept syncing while fetch was cut off, so nothing here was tested offline
+20:00:41	A4	2	no_stuck_spinner	unexercised	fault did not hold: the open WebSocket kept syncing while fetch was cut off, so nothing here was tested offline
+20:00:41	A4	2	all_consumers_agree	unexercised	fault did not hold: the open WebSocket kept syncing while fetch was cut off, so nothing here was tested offline
+20:02:30	A4	3	no_lost_text	held	on-0, off-1..3 and mcp-1 in the tab after reconnecting; offline the server had only on-0 and mcp-1, the tab only on-0 and off-1..3
+20:02:30	A4	3	tabs_agree	unexercised	A4 uses one tab, no Create race and no weather
+20:02:30	A4	3	survives_reload	held	same 5 lines, same order, after the reload
+20:02:30	A4	3	one_journal_per_day	unexercised	A4 uses one tab, no Create race and no weather
+20:02:30	A4	3	opens_new_journal	unexercised	A4 uses one tab, no Create race and no weather
+20:02:30	A4	3	told_offline	held	data-online false at 30 s cut off, true at the first read after reconnecting
+20:02:30	A4	3	no_stuck_spinner	unexercised	A4 uses one tab, no Create race and no weather
+20:02:30	A4	3	all_consumers_agree	held	tab and MCP read_document both: on-0,off-1,off-2,off-3,mcp-1
+20:03:34	A4	4	no_lost_text	held	on-0, off-1..3 and mcp-1 in the tab after reconnecting; offline the server had only on-0 and mcp-1, the tab only on-0 and off-1..3
+20:03:34	A4	4	tabs_agree	unexercised	A4 uses one tab, no Create race and no weather
+20:03:34	A4	4	survives_reload	held	same 5 lines, same order, after the reload
+20:03:34	A4	4	one_journal_per_day	unexercised	A4 uses one tab, no Create race and no weather
+20:03:34	A4	4	opens_new_journal	unexercised	A4 uses one tab, no Create race and no weather
+20:03:34	A4	4	told_offline	held	data-online false at 30 s cut off, true at the first read after reconnecting
+20:03:34	A4	4	no_stuck_spinner	unexercised	A4 uses one tab, no Create race and no weather
+20:03:34	A4	4	all_consumers_agree	held	tab and MCP read_document both: on-0,off-1,off-2,off-3,mcp-1
