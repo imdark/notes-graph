@@ -23,6 +23,7 @@
 #   scripts/break-app.sh net online
 #   scripts/break-app.sh check <guarantee> held|broke|unexercised|could-not-run '<evidence>'
 #   scripts/break-app.sh tally                  # held N of M per guarantee and attack
+#   scripts/break-app.sh reset                  # a clean state: network back, verify-app.sh reset, tab 1 = the new page
 #   scripts/break-app.sh stop                   # network back, extra tabs closed; the run folder stays
 #
 # While a second tab is open, drive every tab here: verify-app.sh eval, type
@@ -228,8 +229,10 @@ tab() {
       [ "$n" != 1 ] || [ "$sub" = crash ] || fail "tab 1 is verify-app.sh's page; close another, or crash it and relaunch"
       id="$(tab_id "$d" "$n")"
       node "$LIB/break-cdp.mjs" "$sub" "$id" >/dev/null
-      log_line "tab $n ${sub}ed"
-      echo "tab $n ${sub}ed"
+      local what=closed
+      [ "$sub" = close ] || what=crashed
+      log_line "tab $n $what"
+      echo "tab $n $what"
       ;;
     *) fail "tab takes open, list, front, eval, type, shot, close or crash, not ${sub:-nothing}" ;;
   esac
@@ -291,6 +294,26 @@ check() {
   echo "$guarantee: $result on attack $(cat "$d/attack") attempt $(cat "$d/attempt")"
 }
 
+# A clean state for the next attempt: verify-app.sh reset restarts Chrome on
+# new browser data, so every tab id changes. Tab 1 becomes the new page.
+reset() {
+  local d i pages="[]" first=""
+  d="$(run_dir)"
+  net online >/dev/null
+  "$VERIFY" reset >/dev/null
+  load_state
+  for ((i = 1; i <= 30; i++)); do
+    pages="$(tabs_json 2>/dev/null || echo '[]')"
+    first="$(node -e 'const p = JSON.parse(process.argv[1]).filter(x => x.url.includes("/workspace/")); console.log(p.length === 1 ? p[0].targetId : "")' "$pages")"
+    [ -n "$first" ] && break
+    sleep 1
+  done
+  [ -n "$first" ] || fail "no single workspace page 30s after the reset: $pages"
+  printf '1\t%s\n' "$first" >"$d/tabs.tsv"
+  log_line "reset: new browser data and a new local workspace; tab 1 is the new page"
+  echo "reset: a new local workspace in tab 1; the other tabs are gone"
+}
+
 stop() {
   local d n id
   d="$(run_dir)"
@@ -313,6 +336,7 @@ case "${1:-}" in
   net) net "${2:-}" ;;
   check) check "${2:-}" "${3:-}" "${4:-}" ;;
   tally) node "$LIB/break-tally.mjs" "$(run_dir)/guarantees.tsv" ;;
+  reset) reset ;;
   stop) stop ;;
   *)
     sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'

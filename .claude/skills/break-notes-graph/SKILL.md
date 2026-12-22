@@ -117,7 +117,9 @@ cheaply:
   writes. Say so in the report.
 - Give each attack its own note (and on the backend, its own workspace when
   it changes workspace state), so one attack's leftovers don't decide the
-  next one's outcome. `verify-app.sh reset` gives a new local workspace.
+  next one's outcome. `break-app.sh reset` gives a new local workspace and
+  keeps the run (`verify-app.sh reset` alone would leave the run's tabs
+  pointing at the old browser).
 
 When the stack is missing something (Docker, a config key, a dependency),
 work around it and list it under **Setup gaps**.
@@ -400,7 +402,7 @@ Chrome lists first.
 
 Before a break becomes a finding:
 
-- **See it again** from a clean state (`verify-app.sh reset`, a new note),
+- **See it again** from a clean state (`break-app.sh reset`, a new note),
   with the same steps and the same forced interleaving, as a new attempt of
   the same attack. A failure seen on several random attempts counts, with
   their timelines.
