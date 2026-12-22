@@ -104,9 +104,14 @@ scripts/explore-app.sh probe 'A 300-character title wraps and stays readable' ty
 
 `probe` refuses once the clock runs out (exit 3). Each probe prints the
 command's output, the shot's path (also in `probes.md`) and the console
-errors since the last probe. A probe can also run this script's `paste '<text>'` or `lines 500`,
-which put text into the focused editor in one step (typing 500 blocks would
-use the whole box): `probe '500 pasted lines make 500 blocks' lines 500`.
+errors since the last probe. A probe can also run this script's own commands:
+
+- `click '<css>' ['<text>']`: a real mouse click on the first visible match
+  whose text starts with `<text>`. It clicks nothing, and says why, when the
+  match is missing, disabled or covered. Prefer it to an eval's `.click()`.
+- `paste '<text>'` or `lines 500`: text into the focused editor in one step
+  (typing 500 blocks would use the whole box), as in
+  `probe '500 pasted lines make 500 blocks' lines 500`.
 
 On each screen, check:
 
@@ -133,11 +138,11 @@ whether anything happens, run it as a pair:
 
 ```bash
 scripts/explore-app.sh probe 'Share on a local workspace opens its menu' \
-  eval "document.querySelector('[data-testid=local-share-menu-button] button').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))"
+  click '[data-testid=local-share-menu-button] button'
 scripts/explore-app.sh observe pass 'shot: the Share menu with Enable NotesGraph Cloud and Copy Link'
 scripts/explore-app.sh probe --pair 'Copy Link shows "Copied link to clipboard"' \
-  eval "[...document.querySelectorAll('[data-testid=local-share-menu] button')].find(b => b.textContent.startsWith('Copy Link')).click()"
-scripts/explore-app.sh observe fail 'before: <what the before shot shows>; after: <what the after shot shows>'
+  click '[data-testid=local-share-menu] button' 'Copy Link'
+scripts/explore-app.sh observe pass 'before: the Share menu, no toast; after: the same menu and the toast at the bottom right'
 ```
 
 `--pair` shoots just before its command and again 2 s after the command
@@ -157,7 +162,10 @@ comes first, so the after shot lands about 2 s after the action, inside the
 - Check the check before blaming the app. Menus here are Radix menus
   (`packages/frontend/component/src/ui/menu/desktop/root.tsx`), which open on
   `pointerdown`: an eval's `.click()` on a menu trigger does nothing,
-  whatever the app does.
+  whatever the app does. An eval's `.click()` also has no user gesture and
+  doesn't focus the page, so the browser refuses a clipboard write: run 3
+  saw Copy Link show no toast that way, twice, and show it with `click`.
+  Rerun an absence with `click` before you call it a failure.
 - A still pair can't show how long something took or what came and went
   between the shots ("slow", "it flickered", "the spinner never stopped").
   Note those `unclear`, or measure in the eval (`performance.now()` before
@@ -297,4 +305,6 @@ report in the PR or the task note that asked for the run.
 After changing this file, `scripts/explore-app.sh` or the template, do one
 quick run and keep its report and shots. The first two runs are in
 [example-run/report.md](example-run/report.md): a filled-in report, a
-finding confirmed by replay and one that wasn't.
+finding confirmed by replay and one that wasn't. Run 3,
+[example-run/run3-report.md](example-run/run3-report.md), has the pair
+probes: a claim refused, one that stood, and one the harness caused.
