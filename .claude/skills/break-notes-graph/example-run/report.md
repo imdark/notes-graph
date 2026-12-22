@@ -22,7 +22,7 @@ All four attacks from the charter ran, A1 to A4, in about 30 minutes. One findin
 - **Window:** forced by running the two presses in parallel, 0 to 2 ms apart. In turn, 128 ms apart, tab 2 had already opened the new journal and there was only one. One person is unlikely to hit this by hand.
 - **Rule broken:** `one_journal_per_day`. Before: no journal for the day. After: two (`dejAI7fRzBAhFoEwK5tHs` and `urfIUQaVwpTxQVErKiTOg` on attempt 2).
 - **Shots:** [`A2-a1-after-tab1`](A2-a1-after-tab1.jpg), [`A2-a1-after-tab2`](A2-a1-after-tab2.jpg), [`A2-a2-all-docs-tab1`](A2-a2-all-docs-tab1.jpg), [`base-A2-a1-all-docs-tab1`](base-A2-a1-all-docs-tab1.jpg).
-- **Task:** drafted in `bug-1.md` below.
+- **Task:** CLOUD-162, filed from `bug-1.md` by the CLOUD-161 run after its own duplicate check (`~/.wf/tasks`, open PRs, NotesGraph).
 
 **Duplicate check**
 - `rg -il` in `~/.wf/tasks/personal` for "two journals", "second journal", "journal…twice", "duplicate journal", `ensureJournalByDate`, and journal with race / two tabs / two devices.

@@ -72,6 +72,13 @@ recipes for notes-graph.
    scripts/verify-app.sh launch
    ```
 
+   When it ends on `FAIL: the debug Chrome shows about:blank`, the doctor
+   ran before the page loaded: run `scripts/verify-app.sh doctor` again. On a
+   machine someone is using, the debug Chrome's window takes the keyboard and
+   their typing lands in your test notes (the first run lost an attempt to
+   it). Run Chrome headless there: point `CHROME=` at a small script that
+   execs Chrome with `--headless=new` and the arguments it was given.
+
 2. For seams that need a server (cloud sync, MCP writes, the agent runner,
    automations), start the local backend **before** `launch`, so the page's
    API calls go to it:
