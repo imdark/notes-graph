@@ -321,6 +321,80 @@ def _edge(G, side, cols, rows, lines_mask, wood, shape):
     return "edge" if on_wood > 0.5 * seen else "cut"
 
 
+def _hit_rate(G, pts, lines_mask, shape):
+    """Of the grid points 'pts' that fall inside the picture, the share
+    with a line drawn on the board there."""
+    h, w = shape
+    seen = hit = 0
+    for c, r in pts:
+        p = G @ [c, r, 1]
+        if abs(p[2]) < 1e-9:
+            continue
+        x, y = p[:2] / p[2]
+        if not (2 <= x < w - 2 and 2 <= y < h - 2):
+            continue
+        seen += 1
+        xi, yi = int(round(x)), int(round(y))
+        hit += bool(lines_mask[yi - 2: yi + 3, xi - 2: xi + 3].any())
+    return (hit / seen) if seen >= 3 else None
+
+
+def _outer_lines(G, cols, rows, lines_mask, shape, most):
+    """The grid's outermost lines checked against the picture. A real grid
+    line has the lines across it running up to it, so an outer line they
+    don't reach (the board's wooden edge, its shadow) is dropped. A line the
+    line finder missed beyond the last one (far off to one side, where the
+    lines are faint and slanted) is added when the lines across carry on
+    past the last one and a line shows where the next should be, while the
+    board has room for it."""
+    c0, c1 = cols
+    r0, r1 = rows
+
+    def reached(axis, k, inward):
+        # Halfway from line k to its neighbour: the lines across pass there.
+        if axis == "c":
+            return _hit_rate(G, [(k + inward * 0.5, r) for r in range(r0, r1 + 1)], lines_mask, shape)
+        return _hit_rate(G, [(c, k + inward * 0.5) for c in range(c0, c1 + 1)], lines_mask, shape)
+
+    def drawn(axis, k):
+        # Along line k, between the lines across (not on the crossings).
+        if axis == "c":
+            return _hit_rate(G, [(k, r + 0.5) for r in range(r0, r1)], lines_mask, shape)
+        return _hit_rate(G, [(c + 0.5, k) for c in range(c0, c1)], lines_mask, shape)
+
+    for _ in range(2 * most):
+        changed = False
+        for axis in ("c", "r"):
+            lo, hi = (c0, c1) if axis == "c" else (r0, r1)
+            if hi - lo >= 4:
+                rate = reached(axis, hi, -1)
+                if rate is not None and rate < 0.3:
+                    hi -= 1
+                    changed = True
+                rate = reached(axis, lo, 1)
+                if rate is not None and rate < 0.3:
+                    lo += 1
+                    changed = True
+            for end, step in ((hi, 1), (lo, -1)):
+                if hi - lo + 1 >= most:
+                    break
+                past = reached(axis, end, step)
+                line = drawn(axis, end + step)
+                if past is not None and line is not None and past >= 0.5 and line >= 0.5:
+                    if step > 0:
+                        hi += 1
+                    else:
+                        lo -= 1
+                    changed = True
+            if axis == "c":
+                c0, c1 = lo, hi
+            else:
+                r0, r1 = lo, hi
+        if not changed:
+            break
+    return (c0, c1), (r0, r1)
+
+
 def read_photo(image):
     h0, w0 = image.shape[:2]
     scale = WORK / max(h0, w0)
@@ -366,6 +440,7 @@ def read_photo(image):
         G = G @ np.array([[-1, 0, cols[0] + cols[1]], [0, 1, 0], [0, 0, 1]], float)
     if flip_r:
         G = G @ np.array([[1, 0, 0], [0, -1, rows[0] + rows[1]], [0, 0, 1]], float)
+    cols, rows = _outer_lines(G, cols, rows, lines_mask, shape, SIZES[-1])
     nc, nr = cols[1] - cols[0] + 1, rows[1] - rows[0] + 1
     longest = max(nc, nr)
     if longest > SIZES[-1]:
