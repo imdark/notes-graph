@@ -33,19 +33,14 @@ import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.json.JSONException
 import timber.log.Timber
 import java.io.File
-import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -129,28 +124,22 @@ class LocalSpeechToTextPlugin : Plugin() {
     private fun SpeechModel.file(name: String) =
         if (name == VAD_NAME) vadFile else File(File(speechDir, folder), name)
 
-    private fun SpeechModel.ready() = files.all { file(it.name).length() == it.size }
+    private fun SpeechModel.download() = ModelDownload(files) { file(it.name) }
 
     private fun modelOf(call: PluginCall) = SpeechModel.of(call.getString("model"))
 
     @PluginMethod
     fun status(call: PluginCall) {
         val model = modelOf(call)
+        val download = model.download()
         val state = when {
             synchronized(waiting) { waiting.any { it.first == model } } -> "downloading"
-            model.ready() -> "ready"
+            download.ready() -> "ready"
             else -> "missing"
         }
         call.resolve(
-            JSObject()
-                .put("state", state)
-                .put("downloaded", model.files.sumOf { minOf(partialLength(model.file(it.name)), it.size) })
-                .put("total", model.totalBytes),
+            JSObject().put("state", state).put("downloaded", download.downloaded).put("total", download.total),
         )
-    }
-
-    private fun partialLength(done: File): Long {
-        return if (done.exists()) done.length() else File(done.path + ".part").length()
     }
 
     /** Fetch a model. Resolves once all of it is in place; a cut-off download resumes. */
@@ -222,10 +211,11 @@ class LocalSpeechToTextPlugin : Plugin() {
     private fun startNow(call: PluginCall) {
         main.post {
             val model = modelOf(call)
-            if (!model.ready()) {
+            if (!model.download().ready()) {
                 call.reject("The speech model isn't downloaded", "unavailable")
                 return@post
             }
+            ReadAloud.pauseForMicrophone()
             recording?.finish(null)
             session += 1
             main.removeCallbacks(releaseIdle)
@@ -704,71 +694,14 @@ class LocalSpeechToTextPlugin : Plugin() {
     }
 
     private fun fetch(model: SpeechModel) {
-        val client = OkHttpClient.Builder()
-            .readTimeout(60, TimeUnit.SECONDS)
-            .build()
-        val total = model.totalBytes
-        var done = model.files.sumOf { if (model.file(it.name).length() == it.size) it.size else 0L }
-        var lastReported = -1L
-        val report = { bytes: Long ->
-            // About every 1%, so the bridge isn't flooded.
-            if (bytes - lastReported >= total / 100 || bytes == total) {
-                lastReported = bytes
-                emitNow(
-                    session,
-                    "progress",
-                    JSObject().put("model", model.id).put("downloaded", bytes).put("total", total),
-                )
-            }
+        val download = model.download()
+        download.fetch { bytes ->
+            emitNow(
+                session,
+                "progress",
+                JSObject().put("model", model.id).put("downloaded", bytes).put("total", download.total),
+            )
         }
-        report(done)
-        for (file in model.files) {
-            val target = model.file(file.name)
-            if (target.length() == file.size) continue
-            target.parentFile?.mkdirs()
-            val part = File(target.path + ".part")
-            if (part.length() > file.size) part.delete()
-            val have = part.length()
-            val request = Request.Builder().url(file.url).apply {
-                if (have > 0) header("Range", "bytes=$have-")
-            }.build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code} for ${file.name}")
-                val append = have > 0 && response.code == 206
-                var written = if (append) have else 0L
-                FileOutputStream(part, append).use { out ->
-                    val input = response.body.byteStream()
-                    val buf = ByteArray(1 shl 16)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        written += n
-                        report(done + written)
-                    }
-                }
-            }
-            if (part.length() != file.size || sha256(part) != file.sha256) {
-                part.delete()
-                throw IllegalStateException("${file.name} didn't download intact")
-            }
-            if (!part.renameTo(target)) throw IllegalStateException("Couldn't save ${file.name}")
-            done += file.size
-            report(done)
-        }
-    }
-
-    private fun sha256(file: File): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buf = ByteArray(1 shl 16)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                md.update(buf, 0, n)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
     /** Run on the decode thread, unless the plugin is already gone. */

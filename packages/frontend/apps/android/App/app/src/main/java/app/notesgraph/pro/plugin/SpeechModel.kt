@@ -1,8 +1,5 @@
 package app.notesgraph.pro.plugin
 
-/** One file of a speech model: where it comes from, and what it must be. */
-internal class ModelFile(val name: String, val url: String, val size: Long, val sha256: String)
-
 /**
  * The speech models dictation can run on. None is in the APK: each is
  * downloaded once, file by file, and checked against its hash.
@@ -82,8 +79,6 @@ internal enum class SpeechModel(
             ),
         ),
     );
-
-    val totalBytes = files.sumOf { it.size }
 
     companion object {
         /** The model by the web layer's name for it; Whisper unless told otherwise. */
