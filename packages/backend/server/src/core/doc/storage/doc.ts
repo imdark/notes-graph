@@ -99,13 +99,24 @@ export abstract class DocStorageAdapter extends Connection {
       const docUpdate = await this.squash(
         snapshot ? [snapshot, ...updates] : updates
       );
-      return await this.squashUpdatesToSnapshot(
-        spaceId,
-        docId,
-        updates,
-        snapshot,
-        docUpdate
-      );
+      try {
+        return await this.squashUpdatesToSnapshot(
+          spaceId,
+          docId,
+          updates,
+          snapshot,
+          docUpdate
+        );
+      } catch (error) {
+        // The merge could not be saved (the database was too busy to start its
+        // transaction, most often): the doc is still read as merged, and its
+        // updates stay pending for the next merge to save.
+        this.logger.warn(
+          `Could not save the merged doc, read it unsaved, spaceId: ${spaceId}, docId: ${docId}: ${error instanceof Error ? error.message : String(error)}`
+        );
+        const { bin, timestamp, editor } = docUpdate;
+        return { spaceId, docId, bin, timestamp, editor };
+      }
     }
 
     return snapshot;

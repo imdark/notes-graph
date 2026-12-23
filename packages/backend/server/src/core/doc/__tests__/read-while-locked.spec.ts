@@ -91,3 +91,12 @@ test('a doc held by another writer is read with its updates, and nothing is save
   t.is(a.updates.length, 1);
   // (The writer that held it saves the merge; the next read sees it saved.)
 });
+
+test('a doc whose merge cannot be saved is still read with its updates', async t => {
+  // (Here no transaction can be started, as when the database is too busy.)
+  const a = store();
+  const doc = await a.getDoc('w', 'w');
+  t.is(textOf(doc!.bin), 'hello world');
+  t.is(a.saved, 0);
+  t.is(a.updates.length, 1);
+});
