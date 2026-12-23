@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { type Job, NotesGraphApi } from '../api';
@@ -119,6 +123,70 @@ describe('automation jobs', () => {
     expect(ng.claimKinds[0]).toEqual(['agent', 'automation']);
     expect(ng.claimKinds.slice(1).every(k => k.join() === 'agent')).toBe(true);
     expect(lines.join('\n')).toMatch(/taking agent jobs only/);
+  });
+
+  test('automations run in a lane of their own while an agent run holds its slot', async () => {
+    let letGo!: () => void;
+    const gate = new Promise<void>(resolve => (letGo = resolve));
+    let started = 0;
+    const waiting = (() => {
+      started += 1;
+      return (async function* () {
+        await gate;
+      })();
+    }) as any;
+    const agent: Job = {
+      id: 'agent-1',
+      agentName: 'long',
+      instructions: 'Take all night',
+      context: '',
+      model: 'claude-code',
+      status: 'running',
+      title: null,
+      kind: 'agent',
+      profile: {
+        systemPrompt: 'Be the agent.',
+        allowedTools: [],
+        mcpServers: [],
+        workdir: 'job',
+        toolTimeoutMs: 60_000,
+        automation: { setup: [], tools: [], teardown: [] },
+      },
+    };
+    const root = await mkdtemp(join(tmpdir(), 'agent-runner-'));
+    ng.queue = [
+      agent,
+      { ...agent, id: 'agent-2' },
+      automationJob('return 1', { id: 'auto-1' }),
+      automationJob('return 2', { id: 'auto-2' }),
+    ];
+    const stop = new AbortController();
+    const served = serve(
+      options({
+        signal: stop.signal,
+        query: waiting,
+        maxJobs: 1,
+        settings: { workRoot: root, anthropicApiKey: 'sk-test' } as any,
+      })
+    );
+    try {
+      await until(
+        () =>
+          ng.reports.filter(r => r.fields.status === 'done').length === 2
+      );
+      const done = ng.reports.filter(r => r.fields.status === 'done');
+      expect(done.map(r => r.jobId)).toEqual(['auto-1', 'auto-2']);
+      expect(started).toBe(1);
+      // The second agent run waits for the first; automations aren't asked
+      // for past their lane, nor agent runs past theirs.
+      expect(ng.queue.map(j => j.id)).toEqual(['agent-2']);
+      expect(ng.claimKinds.some(k => k.join() === 'automation')).toBe(true);
+    } finally {
+      letGo();
+      stop.abort();
+      await served;
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   test('with automations off, it asks for agent jobs only', async () => {
