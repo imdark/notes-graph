@@ -1,6 +1,15 @@
 import type { InitProgressReport, MLCEngineInterface } from '@mlc-ai/web-llm';
 import { LiveData, Service } from '@notesgraph/infra';
 
+import {
+  CHARS_PER_TOKEN,
+  CHARS_PER_TOKEN_TIGHT,
+  fitToWindow,
+  isContextWindowError,
+  LOCAL_CONTEXT_WINDOW,
+  LOCAL_REPLY_TOKENS,
+} from './fit-to-window';
+
 export interface LocalChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
@@ -80,15 +89,19 @@ export class LocalLLMService extends Service {
           /* not fatal — caching still works, just evictable */
         }
         const { CreateMLCEngine } = await import('@mlc-ai/web-llm');
-        const engine = await CreateMLCEngine(modelId, {
-          initProgressCallback: (report: InitProgressReport) => {
-            this.status$.next({
-              state: 'loading',
-              progress: report.progress,
-              text: report.text,
-            });
+        const engine = await CreateMLCEngine(
+          modelId,
+          {
+            initProgressCallback: (report: InitProgressReport) => {
+              this.status$.next({
+                state: 'loading',
+                progress: report.progress,
+                text: report.text,
+              });
+            },
           },
-        });
+          { context_window_size: LOCAL_CONTEXT_WINDOW }
+        );
         this.engine = engine;
         this.modelId = modelId;
         this.status$.next({ state: 'ready' });
@@ -120,15 +133,36 @@ export class LocalLLMService extends Service {
     const engine = this.engine;
     if (!engine || this.modelId !== (options?.model ?? DEFAULT_LOCAL_MODEL))
       throw new Error('Local model is not loaded');
-    const completion = await engine.chat.completions.create({
-      messages: normalizeMessages(messages),
-      stream: true,
-      temperature: options?.temperature ?? 0.7,
-    });
-    for await (const chunk of completion) {
-      if (options?.signal?.aborted) break;
-      const delta = chunk.choices[0]?.delta?.content;
-      if (delta) yield delta;
+    const normalized = normalizeMessages(messages);
+    const room = LOCAL_CONTEXT_WINDOW - LOCAL_REPLY_TOKENS;
+    // Counted by characters, so a prompt dense in tokens can still be too
+    // long: the model says so before its first token, and one retry cut
+    // tighter goes through.
+    for (const charsPerToken of [CHARS_PER_TOKEN, CHARS_PER_TOKEN_TIGHT]) {
+      let yielded = false;
+      try {
+        const completion = await engine.chat.completions.create({
+          messages: fitToWindow(normalized, room, charsPerToken),
+          stream: true,
+          temperature: options?.temperature ?? 0.7,
+        });
+        for await (const chunk of completion) {
+          if (options?.signal?.aborted) break;
+          const delta = chunk.choices[0]?.delta?.content;
+          if (delta) {
+            yielded = true;
+            yield delta;
+          }
+        }
+        return;
+      } catch (err) {
+        if (
+          yielded ||
+          !isContextWindowError(err) ||
+          charsPerToken === CHARS_PER_TOKEN_TIGHT
+        )
+          throw err;
+      }
     }
   }
 
