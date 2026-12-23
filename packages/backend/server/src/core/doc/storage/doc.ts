@@ -82,7 +82,15 @@ export abstract class DocStorageAdapter extends Connection {
   }
 
   async getDoc(spaceId: string, docId: string): Promise<DocRecord | null> {
-    await using _lock = await this.lockDocForUpdate(spaceId, docId);
+    const lock = await this.lockDocForUpdate(spaceId, docId).catch(() => null);
+    if (!lock) {
+      // Another writer holds the doc (the job that merges its pending updates,
+      // most often, on a doc as busy as a workspace's root): reading it need
+      // not wait for that. Its updates are merged here without being saved;
+      // the writer saves them.
+      return await this.readDocUnlocked(spaceId, docId);
+    }
+    await using _lock = lock;
 
     const snapshot = await this.getDocSnapshot(spaceId, docId);
     const updates = await this.getDocUpdates(spaceId, docId);
@@ -91,16 +99,44 @@ export abstract class DocStorageAdapter extends Connection {
       const docUpdate = await this.squash(
         snapshot ? [snapshot, ...updates] : updates
       );
-      return await this.squashUpdatesToSnapshot(
-        spaceId,
-        docId,
-        updates,
-        snapshot,
-        docUpdate
-      );
+      try {
+        return await this.squashUpdatesToSnapshot(
+          spaceId,
+          docId,
+          updates,
+          snapshot,
+          docUpdate
+        );
+      } catch (error) {
+        // The merge could not be saved (the database was too busy to start its
+        // transaction, most often): the doc is still read as merged, and its
+        // updates stay pending for the next merge to save.
+        this.logger.warn(
+          `Could not save the merged doc, read it unsaved, spaceId: ${spaceId}, docId: ${docId}: ${error instanceof Error ? error.message : String(error)}`
+        );
+        const { bin, timestamp, editor } = docUpdate;
+        return { spaceId, docId, bin, timestamp, editor };
+      }
     }
 
     return snapshot;
+  }
+
+  /** The doc as it is now, its pending updates merged in memory only. */
+  private async readDocUnlocked(
+    spaceId: string,
+    docId: string
+  ): Promise<DocRecord | null> {
+    this.logger.verbose(
+      `Reading doc without its lock (held by another writer), spaceId: ${spaceId}, docId: ${docId}`
+    );
+    const snapshot = await this.getDocSnapshot(spaceId, docId);
+    const updates = await this.getDocUpdates(spaceId, docId);
+    if (!updates.length) return snapshot;
+    const { bin, timestamp, editor } = await this.squash(
+      snapshot ? [snapshot, ...updates] : updates
+    );
+    return { spaceId, docId, bin, timestamp, editor };
   }
 
   /// get final binary only but not updating the snapshot in database
@@ -108,7 +144,10 @@ export abstract class DocStorageAdapter extends Connection {
     spaceId: string,
     docId: string
   ): Promise<Uint8Array | undefined> {
-    await using _lock = await this.lockDocForUpdate(spaceId, docId);
+    // (It saves nothing: with the doc held by another writer, it is read as it is.)
+    await using _lock = await this.lockDocForUpdate(spaceId, docId).catch(
+      () => null
+    );
 
     const snapshot = await this.getDocSnapshot(spaceId, docId);
     const updates = await this.getDocUpdates(spaceId, docId);
