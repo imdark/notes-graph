@@ -701,7 +701,7 @@ export const NOTESGRAPH_FLAGS = {
   // Not to be on by default before the terms of service carry the use
   // restrictions of the voice's licence (Open RAIL-M, paragraphs 4a and 5).
   enable_read_aloud: {
-    commit: '',
+    commit: '42c9e49ede811695456fd13259941576400f64e7',
     category: 'notesgraph',
     displayName: 'Read aloud',
     description:
