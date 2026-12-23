@@ -4,6 +4,7 @@ import {
   addCustomSection,
   addLink,
   addPanel,
+  addTopSection,
   hiddenLinks,
   hiddenPanels,
   landingIndex,
@@ -11,6 +12,8 @@ import {
   type LegacySidebarFlags,
   moveItem,
   moveSection,
+  moveSectionFromTop,
+  moveSectionToTop,
   normalizeLayout,
   OPERATIONS_SECTION_ID,
   removeItem,
@@ -18,6 +21,7 @@ import {
   renameSection,
   setSectionDocs,
   type SidebarLayout,
+  type SidebarTopEntry,
   TOP_LINKS,
 } from '../layout';
 
@@ -250,5 +254,190 @@ describe('editing', () => {
     layout = addPanel(layout, 'notes');
     expect(ids(layout)).toEqual([OPERATIONS_SECTION_ID, 'projects', 'notes']);
     expect(addPanel(layout, 'notes')).toBe(layout);
+  });
+});
+
+describe('sections inside the top links', () => {
+  const base = () => layoutFromLegacy(defaults, 'Operations');
+  const top = (layout: SidebarLayout, id: string) =>
+    layout.links.find(
+      (e): e is Extract<SidebarTopEntry, { type: 'section' }> =>
+        e.type === 'section' && e.id === id
+    );
+
+  test('add one, fill it from the top links, rename and remove it', () => {
+    let layout = addTopSection(base(), 't1', 'Daily');
+    expect(linkIds(layout)).toEqual(['graph', 'discover', 'journals', 't1']);
+    // journals (index 2) into the section
+    layout = moveItem(
+      layout,
+      { container: TOP_LINKS, index: 2 },
+      { container: 't1', index: 0 }
+    );
+    layout = setSectionDocs(layout, 't1', ['d1']);
+    layout = renameSection(layout, 't1', 'Today');
+    expect(top(layout, 't1')).toEqual({
+      type: 'section',
+      id: 't1',
+      title: 'Today',
+      items: [
+        { type: 'link', id: 'journals' },
+        { type: 'doc', id: 'd1' },
+      ],
+    });
+    expect(hiddenLinks(layout)).not.toContain('journals');
+
+    layout = removeSection(layout, 't1');
+    expect(linkIds(layout)).toEqual(['graph', 'discover']);
+    expect(hiddenLinks(layout)).toContain('journals');
+  });
+
+  test('a section moves among the top links but never into a section', () => {
+    let layout = addTopSection(base(), 't1', 'Daily');
+    layout = addTopSection(layout, 't2', 'Work');
+    layout = moveItem(
+      layout,
+      { container: TOP_LINKS, index: 3 },
+      { container: TOP_LINKS, index: 0 }
+    );
+    expect(linkIds(layout)).toEqual([
+      't1',
+      'graph',
+      'discover',
+      'journals',
+      't2',
+    ]);
+    const before = layout;
+    expect(
+      moveItem(
+        layout,
+        { container: TOP_LINKS, index: 0 },
+        { container: 't2', index: 0 }
+      )
+    ).toBe(before);
+    expect(
+      moveItem(
+        layout,
+        { container: TOP_LINKS, index: 0 },
+        { container: OPERATIONS_SECTION_ID, index: 0 }
+      )
+    ).toBe(before);
+  });
+
+  test('items move between a top section and a section below', () => {
+    let layout = addTopSection(base(), 't1', 'Ops');
+    layout = moveItem(
+      layout,
+      { container: OPERATIONS_SECTION_ID, index: 0 },
+      { container: 't1', index: 0 }
+    );
+    expect(top(layout, 't1')?.items).toEqual([{ type: 'link', id: 'agents' }]);
+    layout = moveItem(
+      layout,
+      { container: 't1', index: 0 },
+      { container: OPERATIONS_SECTION_ID, index: 0 }
+    );
+    expect(top(layout, 't1')?.items).toEqual([]);
+  });
+
+  test('a custom section moves between the top links and below, with its items', () => {
+    let layout = moveSectionToTop(base(), OPERATIONS_SECTION_ID, 1);
+    expect(linkIds(layout)).toEqual([
+      'graph',
+      OPERATIONS_SECTION_ID,
+      'discover',
+      'journals',
+    ]);
+    expect(top(layout, OPERATIONS_SECTION_ID)).toEqual({
+      type: 'section',
+      id: OPERATIONS_SECTION_ID,
+      title: 'Operations',
+      items: [
+        { type: 'link', id: 'agents' },
+        { type: 'link', id: 'automations' },
+        { type: 'link', id: 'deployments' },
+        { type: 'link', id: 'monitoring' },
+        { type: 'link', id: 'secrets' },
+      ],
+    });
+    expect(ids(layout)).toEqual(['notes', 'projects']);
+    expect(hiddenLinks(layout)).toEqual([]);
+
+    layout = moveSectionFromTop(layout, OPERATIONS_SECTION_ID, 1);
+    expect(linkIds(layout)).toEqual(['graph', 'discover', 'journals']);
+    expect(ids(layout)).toEqual(['notes', OPERATIONS_SECTION_ID, 'projects']);
+    expect(layout.sections[1]).toEqual({
+      kind: 'custom',
+      id: OPERATIONS_SECTION_ID,
+      title: 'Operations',
+      items: expect.arrayContaining([{ type: 'link', id: 'agents' }]),
+    });
+  });
+
+  test('a built-in panel stays below; an unknown id changes nothing', () => {
+    const layout = base();
+    expect(moveSectionToTop(layout, 'notes', 0)).toBe(layout);
+    expect(moveSectionToTop(layout, 'nope', 0)).toBe(layout);
+    expect(moveSectionFromTop(layout, OPERATIONS_SECTION_ID, 0)).toBe(layout);
+  });
+
+  test('picking pages for the top links keeps its sections', () => {
+    let layout = addTopSection(base(), 't1', 'Daily');
+    layout = setSectionDocs(layout, TOP_LINKS, ['d1']);
+    expect(linkIds(layout)).toEqual([
+      'graph',
+      'discover',
+      'journals',
+      't1',
+      'd1',
+    ]);
+  });
+
+  test('ids are unique across the top and the sections below', () => {
+    const layout = addTopSection(base(), 't1', 'Daily');
+    expect(addTopSection(layout, 't1', 'Again')).toBe(layout);
+    expect(addTopSection(layout, OPERATIONS_SECTION_ID, 'x')).toBe(layout);
+    expect(addTopSection(layout, TOP_LINKS, 'x')).toBe(layout);
+    expect(addCustomSection(layout, 't1', 'x')).toBe(layout);
+  });
+
+  test('normalizeLayout keeps top sections and drops what is wrong in them', () => {
+    const layout = normalizeLayout({
+      links: [
+        { type: 'link', id: 'graph' },
+        { type: 'doc', id: 'd1' },
+        {
+          type: 'section',
+          id: 't1',
+          title: 'Daily',
+          items: [
+            { type: 'link', id: 'graph' },
+            { type: 'link', id: 'journals' },
+            { type: 'section', id: 'nested', title: 'x', items: [] },
+            { type: 'doc', id: 'd1' },
+          ],
+        },
+        { type: 'doc', id: 'd1' },
+        { type: 'section', id: 't1', title: 'Twice', items: [] },
+        { type: 'section', id: 7, title: 'Bad id', items: [] },
+      ],
+      sections: [{ kind: 'custom', id: 't1', title: 'Clash', items: [] }],
+    });
+    expect(layout).toEqual({
+      links: [
+        { type: 'link', id: 'graph' },
+        { type: 'doc', id: 'd1' },
+        {
+          type: 'section',
+          id: 't1',
+          title: 'Daily',
+          items: [
+            { type: 'link', id: 'journals' },
+            { type: 'doc', id: 'd1' },
+          ],
+        },
+      ],
+      sections: [],
+    });
   });
 });
