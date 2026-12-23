@@ -1368,7 +1368,7 @@ test('claiming a job starts its tasks', async t => {
   t.is(calls.length, 1);
 });
 
-test('a device set to N jobs at once hands out none while N are held', async t => {
+test('a device set to N jobs at once hands out no agent run while N are held', async t => {
   const job = {
     id: 'job-1',
     workspaceId,
@@ -1376,7 +1376,7 @@ test('a device set to N jobs at once hands out none while N are held', async t =
     tools: [],
     createdAt: new Date(0),
   };
-  const claimed: string[] = [];
+  const claimed: string[][] = [];
   const service = (held: number, maxJobs: number | null) =>
     new RegistryJobService({
       registryDevice: {
@@ -1384,9 +1384,12 @@ test('a device set to N jobs at once hands out none while N are held', async t =
         get: async () => ({ key: 'cloud', maxJobs }),
       },
       registryJob: {
-        countHeld: async () => held,
-        claim: async () => {
-          claimed.push('claim');
+        countHeld: async (_w: string, _d: string, kinds: string[]) => {
+          t.deepEqual(kinds, ['agent']);
+          return held;
+        },
+        claim: async (...args: any[]) => {
+          claimed.push(args[4]);
           return job;
         },
       },
@@ -1411,6 +1414,26 @@ test('a device set to N jobs at once hands out none while N are held', async t =
   );
   t.is(unset.job?.id, 'job-1');
   t.is(unset.maxJobs, null);
+
+  // Full of agent runs, a claim for either kind can still get an automation.
+  claimed.length = 0;
+  const both = await service(2, 2).claimNext(
+    workspaceId,
+    'cloud',
+    'runner',
+    300,
+    ['agent', 'automation']
+  );
+  t.is(both.job?.id, 'job-1');
+  t.deepEqual(claimed, [['automation']]);
+  t.is(
+    (
+      await service(2, 2).claimNext(workspaceId, 'cloud', 'runner', 300, [
+        'automation',
+      ])
+    ).job?.id,
+    'job-1'
+  );
 });
 
 test('a job that ends, however it ends, hands its tasks back', async t => {

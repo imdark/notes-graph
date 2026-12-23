@@ -1437,8 +1437,9 @@ export class RegistryJobService {
    * many jobs the device may run at once (null: the runner's own setting),
    * so a runner can follow what was set in the app.
    *
-   * The limit counts jobs holding a live lease on the device, from every
-   * runner on it: a run waiting on its starter still holds its slot.
+   * The limit counts agent runs holding a live lease on the device, from
+   * every runner on it: a run waiting on its starter still holds its slot.
+   * Automations don't count, and are handed out whatever it says.
    */
   async claimNext(
     workspaceId: string,
@@ -1478,19 +1479,26 @@ export class RegistryJobService {
     } catch (err) {
       this.logger.warn(`reading ${deviceKey}'s job limit failed: ${err}`);
     }
+    // The limit is on agent runs. Automations are short code with a lane of
+    // their own on the runner, so a device full of long runs still takes
+    // them.
+    let wanted: readonly JobKind[] = kinds ?? ['agent'];
     if (
       maxJobs !== null &&
-      (await this.models.registryJob.countHeld(workspaceId, deviceKey)) >=
-        maxJobs
+      wanted.includes('agent') &&
+      (await this.models.registryJob.countHeld(workspaceId, deviceKey, [
+        'agent',
+      ])) >= maxJobs
     ) {
-      return { job: null, maxJobs };
+      wanted = wanted.filter(kind => kind !== 'agent');
+      if (!wanted.length) return { job: null, maxJobs };
     }
     const job = await this.models.registryJob.claim(
       workspaceId,
       deviceKey,
       runnerId || 'runner',
       leaseSeconds,
-      kinds
+      wanted
     );
     if (!job) return { job: null, maxJobs };
     return { job: await this.claimed(job), maxJobs };

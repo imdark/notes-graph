@@ -863,7 +863,7 @@ describe('serving', () => {
       expect(started).toHaveLength(1);
       expect(ng.queue).toHaveLength(2);
 
-      // Raised while it's full: noticed without a claim, and a second runs.
+      // Raised while it's full: noticed, and a second runs.
       ng.maxJobs = 2;
       await until(() => started.length === 2);
       await new Promise(r => setTimeout(r, 100));
