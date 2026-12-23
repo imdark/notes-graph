@@ -545,6 +545,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_sidebar_top_sections: {
+    commit: 'f6a54976451cfea15a9c87e2fa96ff9b7bbb14ca',
+    category: 'notesgraph',
+    displayName: 'Sections in the top links',
+    description:
+      'The sidebar layout editor can add sections inside the top links: a named, collapsible group of links and pages that sits among them, in the part of the sidebar that does not scroll.',
+    configurable: true,
+    defaultState: true,
+  },
   enable_sidebar_search: {
     commit: '2f7113534161c31e27609ff36629c7a68dd775a5',
     category: 'notesgraph',

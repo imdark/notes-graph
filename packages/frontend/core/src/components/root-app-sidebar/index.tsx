@@ -28,10 +28,10 @@ import {
   OPERATIONS_SECTION_ID,
   shownLinks,
   type SidebarButton,
-  type SidebarItem,
   SidebarLayoutService,
   type SidebarPanel,
   type SidebarSection,
+  type SidebarTopEntry,
 } from '@notesgraph/core/modules/app-sidebar';
 import {
   AddPageButton,
@@ -447,8 +447,23 @@ const PANELS: Record<SidebarPanel, ComponentType> = {
   projects: NavigationPanelProjects,
 };
 
-const SidebarItems = ({ items }: { items: SidebarItem[] }) =>
+const SidebarItems = ({ items }: { items: SidebarTopEntry[] }) =>
   items.map(item => {
+    if (item.type === 'section') {
+      return (
+        <CollapsibleSection
+          key={`section:${item.id}`}
+          path={['top-section', item.id]}
+          defaultCollapsed={false}
+          title={item.title}
+          testId={`sidebar-top-section-${item.id}`}
+          className={pinnedSectionStyle}
+          contentStyle={{ padding: '6px 6px 0 6px' }}
+        >
+          <SidebarItems items={item.items} />
+        </CollapsibleSection>
+      );
+    }
     if (item.type === 'doc') {
       return <SidebarDocLink key={`doc:${item.id}`} docId={item.id} />;
     }

@@ -8,8 +8,11 @@ import {
  * The sidebar's sections a user arranges in Settings → Appearance: the links
  * at the top (under All docs) and, below them, an ordered list of sections.
  * A built-in panel (Notes, Tags, ...) shows when it is in the list; a custom
- * section holds app links and pages the user picked. Anything left out of
- * the layout is hidden, and can be added back from the editor.
+ * section holds app links and pages the user picked. The top links can hold
+ * sections of their own too, among the links, in the part of the sidebar
+ * that doesn't scroll; those hold links and pages but no further sections.
+ * Anything left out of the layout is hidden, and can be added back from the
+ * editor.
  */
 
 export const SIDEBAR_PANELS = [
@@ -29,12 +32,25 @@ export type SidebarSection =
   | { kind: 'panel'; id: SidebarPanel }
   | { kind: 'custom'; id: string; title: string; items: SidebarItem[] };
 
+/** A section among the top links: a titled, collapsible group of items. */
+export interface SidebarTopSection {
+  type: 'section';
+  id: string;
+  title: string;
+  items: SidebarItem[];
+}
+
+export type SidebarTopEntry = SidebarItem | SidebarTopSection;
+
 export interface SidebarLayout {
-  links: SidebarItem[];
+  links: SidebarTopEntry[];
   sections: SidebarSection[];
 }
 
-/** Where an item lives: the top links, or a custom section by id. */
+/**
+ * Where an item lives: the top links, a section among them, or a custom
+ * section below them, by id.
+ */
 export const TOP_LINKS = 'top';
 export type ItemContainer = typeof TOP_LINKS | string;
 
@@ -111,9 +127,14 @@ export function normalizeLayout(raw: unknown): SidebarLayout | null {
     return null;
   }
   const seenLinks = new Set<string>();
-  const items = (list: unknown): SidebarItem[] => {
+  const seenSections = new Set<string>([TOP_LINKS]);
+  // A page is listed once per list; the top links' runs between sections
+  // count as one list.
+  const items = (
+    list: unknown,
+    seenDocs = new Set<string>()
+  ): SidebarItem[] => {
     if (!Array.isArray(list)) return [];
-    const seenDocs = new Set<string>();
     const out: SidebarItem[] = [];
     for (const item of list) {
       if (!isRecord(item) || typeof item.id !== 'string') continue;
@@ -131,9 +152,30 @@ export function normalizeLayout(raw: unknown): SidebarLayout | null {
     return out;
   };
 
-  const links = items(raw.links);
+  const links: SidebarTopEntry[] = [];
+  const topDocs = new Set<string>();
+  const loose: unknown[] = [];
+  const flush = () => {
+    links.push(...items(loose.splice(0), topDocs));
+  };
+  for (const entry of raw.links) {
+    if (!isRecord(entry) || entry.type !== 'section') {
+      loose.push(entry);
+      continue;
+    }
+    flush();
+    if (typeof entry.id !== 'string' || seenSections.has(entry.id)) continue;
+    seenSections.add(entry.id);
+    links.push({
+      type: 'section',
+      id: entry.id,
+      title: typeof entry.title === 'string' ? entry.title : '',
+      items: items(entry.items),
+    });
+  }
+  flush();
+
   const sections: SidebarSection[] = [];
-  const seenSections = new Set<string>([TOP_LINKS]);
   for (const section of raw.sections) {
     if (!isRecord(section) || typeof section.id !== 'string') continue;
     if (seenSections.has(section.id)) continue;
@@ -158,8 +200,11 @@ export function normalizeLayout(raw: unknown): SidebarLayout | null {
 /** Every link the layout shows, wherever it is. */
 export function shownLinks(layout: SidebarLayout): Set<SidebarButton> {
   const out = new Set<SidebarButton>();
-  const collect = (items: SidebarItem[]) => {
-    for (const item of items) if (item.type === 'link') out.add(item.id);
+  const collect = (items: SidebarTopEntry[]) => {
+    for (const item of items) {
+      if (item.type === 'link') out.add(item.id);
+      else if (item.type === 'section') collect(item.items);
+    }
   };
   collect(layout.links);
   for (const section of layout.sections) {
@@ -182,25 +227,55 @@ export function hiddenPanels(layout: SidebarLayout): SidebarPanel[] {
   return SIDEBAR_PANELS.filter(p => !shown.has(p));
 }
 
+const topSection = (layout: SidebarLayout, id: string) =>
+  layout.links.find(
+    (e): e is SidebarTopSection => e.type === 'section' && e.id === id
+  );
+
+/** Whether an id names the top links or any section, at the top or below. */
+const isContainerId = (layout: SidebarLayout, id: string) =>
+  id === TOP_LINKS ||
+  !!topSection(layout, id) ||
+  layout.sections.some(s => s.id === id);
+
+/**
+ * The entries of a list. Only the top links' own list holds sections; a
+ * section's list (at the top or below) holds links and pages.
+ */
 export function itemsOf(
   layout: SidebarLayout,
   container: ItemContainer
-): SidebarItem[] | null {
+): SidebarTopEntry[] | null {
   if (container === TOP_LINKS) return layout.links;
+  const top = topSection(layout, container);
+  if (top) return top.items;
   const section = layout.sections.find(s => s.id === container);
   return section?.kind === 'custom' ? section.items : null;
 }
 
+const notSection = (e: SidebarTopEntry): e is SidebarItem =>
+  e.type !== 'section';
+
 function withItems(
   layout: SidebarLayout,
   container: ItemContainer,
-  items: SidebarItem[]
+  items: SidebarTopEntry[]
 ): SidebarLayout {
   if (container === TOP_LINKS) return { ...layout, links: items };
+  // Sections don't nest: whatever else asks, a section's list keeps none.
+  const plain = items.filter(notSection);
+  if (topSection(layout, container)) {
+    return {
+      ...layout,
+      links: layout.links.map(e =>
+        e.type === 'section' && e.id === container ? { ...e, items: plain } : e
+      ),
+    };
+  }
   return {
     ...layout,
     sections: layout.sections.map(s =>
-      s.id === container && s.kind === 'custom' ? { ...s, items } : s
+      s.id === container && s.kind === 'custom' ? { ...s, items: plain } : s
     ),
   };
 }
@@ -251,6 +326,8 @@ export function moveItem(
   const source = itemsOf(layout, from.container);
   const item = source?.[from.index];
   if (!source || !item) return layout;
+  // A section moves only among the top links, never into another section.
+  if (item.type === 'section' && to.container !== TOP_LINKS) return layout;
   const remaining = source.filter((_, i) => i !== from.index);
   const after = withItems(layout, from.container, remaining);
   const target = itemsOf(after, to.container);
@@ -266,6 +343,54 @@ export function moveItem(
   const next = [...target];
   next.splice(index, 0, item);
   return withItems(after, to.container, next);
+}
+
+/**
+ * Moves a custom section from below into the top links, landing at `toIndex`
+ * among them. A built-in panel stays below.
+ */
+export function moveSectionToTop(
+  layout: SidebarLayout,
+  sectionId: string,
+  toIndex: number
+): SidebarLayout {
+  const section = layout.sections.find(s => s.id === sectionId);
+  if (section?.kind !== 'custom') return layout;
+  const links = [...layout.links];
+  links.splice(Math.max(0, Math.min(toIndex, links.length)), 0, {
+    type: 'section',
+    id: section.id,
+    title: section.title,
+    items: section.items,
+  });
+  return {
+    links,
+    sections: layout.sections.filter(s => s.id !== sectionId),
+  };
+}
+
+/**
+ * Moves a section out of the top links into the sections below, landing at
+ * `toIndex` among them.
+ */
+export function moveSectionFromTop(
+  layout: SidebarLayout,
+  sectionId: string,
+  toIndex: number
+): SidebarLayout {
+  const section = topSection(layout, sectionId);
+  if (!section) return layout;
+  const sections = [...layout.sections];
+  sections.splice(Math.max(0, Math.min(toIndex, sections.length)), 0, {
+    kind: 'custom',
+    id: section.id,
+    title: section.title,
+    items: section.items,
+  });
+  return {
+    links: layout.links.filter(e => e !== section),
+    sections,
+  };
 }
 
 export function removeItem(
@@ -306,9 +431,9 @@ export function setSectionDocs(
   const items = itemsOf(layout, container);
   if (!items) return layout;
   const wanted = new Set(docIds);
-  const kept = items.filter(i => i.type === 'link' || wanted.has(i.id));
+  const kept = items.filter(i => i.type !== 'doc' || wanted.has(i.id));
   const present = new Set(kept.filter(i => i.type === 'doc').map(i => i.id));
-  const added: SidebarItem[] = [...wanted]
+  const added: SidebarTopEntry[] = [...wanted]
     .filter(id => !present.has(id))
     .map(id => ({ type: 'doc', id }));
   return withItems(layout, container, [...kept, ...added]);
@@ -319,12 +444,23 @@ export function addCustomSection(
   id: string,
   title: string
 ): SidebarLayout {
-  if (id === TOP_LINKS || layout.sections.some(s => s.id === id)) {
-    return layout;
-  }
+  if (isContainerId(layout, id)) return layout;
   return {
     ...layout,
     sections: [...layout.sections, { kind: 'custom', id, title, items: [] }],
+  };
+}
+
+/** Adds an empty section at the end of the top links. */
+export function addTopSection(
+  layout: SidebarLayout,
+  id: string,
+  title: string
+): SidebarLayout {
+  if (isContainerId(layout, id)) return layout;
+  return {
+    ...layout,
+    links: [...layout.links, { type: 'section', id, title, items: [] }],
   };
 }
 
@@ -346,6 +482,9 @@ export function renameSection(
 ): SidebarLayout {
   return {
     ...layout,
+    links: layout.links.map(e =>
+      e.type === 'section' && e.id === sectionId ? { ...e, title } : e
+    ),
     sections: layout.sections.map(s =>
       s.id === sectionId && s.kind === 'custom' ? { ...s, title } : s
     ),
@@ -354,7 +493,8 @@ export function renameSection(
 
 /**
  * Takes a section out of the sidebar. A panel can be added back later; a
- * custom section is gone, and the app links in it become hidden.
+ * custom section, below or among the top links, is gone, and the app links
+ * in it become hidden.
  */
 export function removeSection(
   layout: SidebarLayout,
@@ -362,6 +502,9 @@ export function removeSection(
 ): SidebarLayout {
   return {
     ...layout,
+    links: layout.links.filter(
+      e => !(e.type === 'section' && e.id === sectionId)
+    ),
     sections: layout.sections.filter(s => s.id !== sectionId),
   };
 }
