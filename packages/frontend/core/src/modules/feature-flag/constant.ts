@@ -546,7 +546,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_sidebar_top_sections: {
-    commit: '',
+    commit: 'f6a54976451cfea15a9c87e2fa96ff9b7bbb14ca',
     category: 'notesgraph',
     displayName: 'Sections in the top links',
     description:
