@@ -98,6 +98,8 @@ await serve({
   maxJobs: Number(process.env.RUNNER_MAX_JOBS ?? 1),
   // Automations run workspace code here; RUNNER_AUTOMATIONS=0 turns them off.
   automations: process.env.RUNNER_AUTOMATIONS?.trim() !== '0',
+  // Beside the agent run, in their own lane: they are short and light.
+  automationJobs: Number(process.env.RUNNER_AUTOMATION_JOBS ?? 1),
   settings: {
     workRoot: process.env.RUNNER_WORK_ROOT?.trim() || '/work',
     repo: process.env.RUNNER_REPO?.trim() || undefined,
