@@ -4,12 +4,12 @@ import {
   DeleteIcon,
   EdgelessIcon,
   FolderIcon,
+  HeadphonePanelIcon,
   InformationIcon,
   MicrophoneIcon,
   MoreHorizontalIcon,
   PageIcon,
   TocIcon,
-  VolumePanelIcon,
 } from '@blocksuite/icons/rc';
 import { TextSelection } from '@blocksuite/notesgraph/std';
 import {
@@ -178,7 +178,7 @@ export const PageHeaderMenuButton = ({
       )}
       {handleReadAloud && mode === 'page' && (
         <MobileMenuItem
-          prefixIcon={<VolumePanelIcon />}
+          prefixIcon={<HeadphonePanelIcon />}
           data-testid="editor-option-menu-read-aloud"
           onSelect={handleReadAloud}
         >

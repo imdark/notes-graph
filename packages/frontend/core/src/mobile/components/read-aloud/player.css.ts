@@ -2,7 +2,11 @@ import {
   bodyEmphasized,
   footnoteRegular,
 } from '@toeverything/theme/typography';
-import { cssVarV2 } from '@toeverything/theme/v2';
+import {
+  cssVarV2,
+  darkCssVariablesV2,
+  lightCssVariablesV2,
+} from '@toeverything/theme/v2';
 import { globalStyle, style } from '@vanilla-extract/css';
 
 import { globalVars } from '../../styles/variables.css';
@@ -10,12 +14,18 @@ import { globalVars } from '../../styles/variables.css';
 /** The name in CSS.highlights of the sentence being read. */
 export const SENTENCE_HIGHLIGHT = 'read-aloud-sentence';
 
-// The theme's yellow is close to the page in dark mode, so the underline is
-// what marks the sentence there.
-globalStyle(`::highlight(${SENTENCE_HIGHLIGHT})`, {
-  backgroundColor: cssVarV2('text/highlight/bg/yellow'),
-  textDecoration: `underline 2px ${cssVarV2('text/highlight/fg/yellow')}`,
-});
+// The theme's own values rather than its variables: a web view as old as
+// Chrome 113 paints nothing for a var() in ::highlight(). In dark mode the
+// yellow is close to the page, and the underline is what marks the sentence.
+for (const [theme, colors] of [
+  ['light', lightCssVariablesV2],
+  ['dark', darkCssVariablesV2],
+] as const) {
+  globalStyle(`[data-theme="${theme}"] *::highlight(${SENTENCE_HIGHLIGHT})`, {
+    backgroundColor: colors['--notesgraph-v2-text-highlight-bg-yellow'],
+    textDecoration: `underline 2px ${colors['--notesgraph-v2-text-highlight-fg-yellow']}`,
+  });
+}
 
 // Last in the page and sticky: it floats above the tab bar while the note
 // scrolls, and has its own room below the note's last line.
@@ -156,18 +166,13 @@ export const speed = style([
   },
 ]);
 
+// The icon is itself a filled disc, and stands in for the button's.
 export const play = style([
   control,
   {
     borderRadius: '50%',
-    background: cssVarV2('button/primary'),
-    color: cssVarV2('button/pureWhiteText'),
-    selectors: {
-      '&:hover, &:active': {
-        background: cssVarV2('button/primary'),
-        filter: 'brightness(0.9)',
-      },
-    },
+    fontSize: 48,
+    color: cssVarV2('button/primary'),
   },
 ]);
 

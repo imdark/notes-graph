@@ -1,6 +1,7 @@
 import { SwipeDialog } from '@notesgraph/core/mobile/dialogs/setting/swipe-dialog';
 import openWhisprLicence from '@notesgraph/core/modules/read-aloud/licenses/openwhispr-mit.txt';
 import supertonicLicence from '@notesgraph/core/modules/read-aloud/licenses/supertonic-3-openrail-m.txt';
+import { flowLicence } from '@notesgraph/core/modules/read-aloud/utils/flow-licence';
 
 import * as styles from './player.css';
 
@@ -27,14 +28,14 @@ export const VoiceLicenceDialog = ({
         paragraph 5 and Attachment A, at the end of the text below. They apply
         to you when you use the voice.
       </p>
-      <div className={styles.licenceText}>{supertonicLicence}</div>
+      <div className={styles.licenceText}>{flowLicence(supertonicLicence)}</div>
 
       <h2 className={styles.licenceHeading}>OpenWhispr</h2>
       <p className={styles.text}>
         The rules for splitting a note into sentences and spelling out dates
         come from OpenWhispr, under this licence.
       </p>
-      <div className={styles.licenceText}>{openWhisprLicence}</div>
+      <div className={styles.licenceText}>{flowLicence(openWhisprLicence)}</div>
     </div>
   </SwipeDialog>
 );
