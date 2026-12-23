@@ -312,7 +312,7 @@ const JobsAtOnce = ({ device }: { device: RegistryDevice }) => {
       <span>
         {parsed === undefined
           ? `A whole number from 1 to ${MAX_JOBS_AT_ONCE}, or blank for the runner's own setting.`
-          : "Blank for the runner's own setting (--max-jobs, or RUNNER_MAX_JOBS on the cloud runner)."}
+          : "Agent runs at once; the cloud runner runs automations beside them. Blank for the runner's own setting (--max-jobs, or RUNNER_MAX_JOBS on the cloud runner)."}
       </span>
     </div>
   );

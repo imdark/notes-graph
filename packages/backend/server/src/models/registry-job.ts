@@ -380,14 +380,20 @@ export class RegistryJobModel extends BaseModel {
   }
 
   /**
-   * Jobs on a device a runner holds: running on a live lease. A lapsed lease
-   * is no longer held; the job is claimable again (see `claimable`).
+   * Jobs of `kinds` on a device a runner holds: running on a live lease. A
+   * lapsed lease is no longer held; the job is claimable again (see
+   * `claimable`).
    */
-  async countHeld(workspaceId: string, deviceKey: string): Promise<number> {
+  async countHeld(
+    workspaceId: string,
+    deviceKey: string,
+    kinds: readonly JobKind[] = ['agent']
+  ): Promise<number> {
     return this.db.registryJob.count({
       where: {
         workspaceId,
         deviceKey,
+        kind: { in: [...kinds] },
         status: 'running',
         leaseExpiresAt: { gte: new Date() },
       },

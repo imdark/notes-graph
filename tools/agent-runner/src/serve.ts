@@ -24,9 +24,15 @@ export interface ServeOptions {
   runnerId: string;
   settings: RunnerSettings;
   query: typeof sdkQuery;
+  /** Agent runs at once, unless the device is set to a number in the app. */
   maxJobs?: number;
   /** Also take automation jobs (run code); on unless set false. */
   automations?: boolean;
+  /**
+   * Automation jobs at once, in a lane of their own beside the agent runs,
+   * so a long run never holds up a minute of code. 1 unless set.
+   */
+  automationJobs?: number;
   pollMs?: number;
   /** How often a running job's new transcript is sent. */
   tickMs?: number;
@@ -234,18 +240,22 @@ const sleep = (ms: number, signal?: AbortSignal) =>
   });
 
 /**
- * Up to `maxJobs` at once across the workspaces, or what the device is set
- * to run at once in the app ("jobs at once") when it is; with every slot
- * taken nothing more is claimed, so the rest stay queued. Resolves once
- * `signal` aborts and the running jobs have ended.
+ * Two lanes, each across the workspaces. Agent runs: up to `maxJobs` at once,
+ * or what the device is set to run at once in the app ("jobs at once") when
+ * it is. Automations: up to `automationJobs` at once, whatever the agent runs
+ * are doing. With a lane full, nothing more of its kind is claimed, so the
+ * rest stay queued. Resolves once `signal` aborts and the running jobs have
+ * ended.
  */
 export async function serve(opts: ServeOptions): Promise<void> {
   const log = opts.log ?? (() => {});
   const ownMax = Math.max(1, opts.maxJobs ?? 2);
+  const automationLane =
+    opts.automations === false ? 0 : Math.max(0, opts.automationJobs ?? 1);
   // What each workspace set this device to run at once in the app, from its
-  // last claim; unset ones leave it to `ownMax`. The server also refuses a
-  // claim past its own workspace's setting, so this only decides how many
-  // this runner tries for.
+  // last claim; unset ones leave it to `ownMax`. The server also refuses an
+  // agent run past its own workspace's setting, so this only decides how
+  // many this runner tries for.
   const setInApp = new Map<string, number | null>();
   const maxJobs = () => {
     const set = [...setInApp.values()].filter((n): n is number => n !== null);
@@ -261,16 +271,20 @@ export async function serve(opts: ServeOptions): Promise<void> {
         : `${workspaceId}: jobs at once set to ${limit} in the app`
     );
   };
-  const running = new Set<Promise<unknown>>();
+  const agents = new Set<Promise<unknown>>();
+  const automations = new Set<Promise<unknown>>();
   // Workspaces where this runner's token may not take automation jobs (the
   // claim reveals secrets, so it needs workspace settings access): they get
   // agent jobs only, rather than no jobs at all.
   const agentOnly = new Set<string>();
-  const claim = async (workspaceId: string) => {
-    const kinds: JobKind[] =
-      opts.automations === false || agentOnly.has(workspaceId)
-        ? ['agent']
-        : ['agent', 'automation'];
+  /** The kinds with a free slot that this workspace may hand out. */
+  const wanted = (workspaceId: string): JobKind[] => [
+    ...(agents.size < maxJobs() ? (['agent'] as const) : []),
+    ...(automations.size < automationLane && !agentOnly.has(workspaceId)
+      ? (['automation'] as const)
+      : []),
+  ];
+  const claim = async (workspaceId: string, kinds: JobKind[]) => {
     try {
       return await opts.api.claim(
         workspaceId,
@@ -289,6 +303,7 @@ export async function serve(opts: ServeOptions): Promise<void> {
         log(
           `${workspaceId}: this token may not run automations; taking agent jobs only`
         );
+        if (!kinds.includes('agent')) return null;
         return await opts.api.claim(
           workspaceId,
           opts.deviceKey,
@@ -303,13 +318,18 @@ export async function serve(opts: ServeOptions): Promise<void> {
 
   while (!opts.signal?.aborted) {
     let claimed = false;
+    let asked = false;
     for (const workspaceId of opts.workspaces) {
-      if (running.size >= maxJobs() || opts.signal?.aborted) break;
+      if (opts.signal?.aborted) break;
+      const kinds = wanted(workspaceId);
+      if (!kinds.length) continue;
+      asked = true;
       let job: Job | null;
       try {
-        const claimed = await claim(workspaceId);
-        setLimit(workspaceId, claimed.maxJobs);
-        job = claimed.job;
+        const got = await claim(workspaceId, kinds);
+        if (!got) continue;
+        setLimit(workspaceId, got.maxJobs);
+        job = got.job;
       } catch (err) {
         log(`claim failed: ${err}`);
         await sleep(Math.min((opts.pollMs ?? 5000) * 4, 60_000), opts.signal);
@@ -320,21 +340,26 @@ export async function serve(opts: ServeOptions): Promise<void> {
       log(
         `claimed ${job.id} (${job.kind === 'automation' ? 'automation' : (job.model ?? 'plain')}) in ${workspaceId}`
       );
+      const lane = job.kind === 'automation' ? automations : agents;
       const work = runClaimed(opts, workspaceId, job).then(
         end => log(`${end} ${job.id}`),
         err => log(`failed ${job.id}: ${err}`)
       );
-      running.add(work);
+      lane.add(work);
       work
-        .finally(() => running.delete(work))
+        .finally(() => lane.delete(work))
         .catch(err => log(`failed ${job.id}: ${err}`));
     }
-    if (running.size >= maxJobs()) {
-      // Wait for a slot to free up, and meanwhile notice, without claiming,
-      // that the device was given more in the app.
-      await Promise.race([...running, sleep(opts.pollMs ?? 5000, opts.signal)]);
+    if (!asked) {
+      // Every lane is full: wait for a slot to free up, and meanwhile notice,
+      // without claiming, that the device was given more in the app.
+      await Promise.race([
+        ...agents,
+        ...automations,
+        sleep(opts.pollMs ?? 5000, opts.signal),
+      ]);
       for (const workspaceId of opts.workspaces) {
-        if (running.size < maxJobs() || opts.signal?.aborted) break;
+        if (agents.size < maxJobs() || opts.signal?.aborted) break;
         try {
           setLimit(
             workspaceId,
@@ -348,5 +373,5 @@ export async function serve(opts: ServeOptions): Promise<void> {
       await sleep(opts.pollMs ?? 5000, opts.signal);
     }
   }
-  await Promise.allSettled(running);
+  await Promise.allSettled([...agents, ...automations]);
 }
