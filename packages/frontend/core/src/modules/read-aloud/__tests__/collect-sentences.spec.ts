@@ -61,9 +61,9 @@ describe('collectSentences', () => {
     const id = add('paragraph', 'One. Two.');
 
     expect(collect('Title')).toEqual([
-      { blockId: null, start: 0, end: 5, text: 'Title' },
-      { blockId: id, start: 0, end: 4, text: 'One.' },
-      { blockId: id, start: 5, end: 9, text: 'Two.' },
+      { blockId: null, start: 0, end: 5, source: 'Title', text: 'Title' },
+      { blockId: id, start: 0, end: 4, source: 'One.', text: 'One.' },
+      { blockId: id, start: 5, end: 9, source: 'Two.', text: 'Two.' },
     ]);
   });
 
@@ -96,7 +96,12 @@ describe('collectSentences', () => {
     ] as never);
 
     expect(collect()).toMatchObject([
-      { start: 0, end: 13, text: 'Read Vol. 2 Plans first.' },
+      {
+        start: 0,
+        end: 13,
+        source: 'Read   first.',
+        text: 'Read Vol. 2 Plans first.',
+      },
       { start: 14, end: 22, text: 'Then go.' },
     ]);
   });

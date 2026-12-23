@@ -64,6 +64,7 @@ import { configurePermissionsModule } from './permissions';
 import { configurePluginModule } from './plugin';
 import { configureProjectsModule } from './projects';
 import { configureQuickSearchModule } from './quicksearch';
+import { configureReadAloudModule } from './read-aloud';
 import { configureScheduleModule } from './schedule';
 import { configSearchMenuModule } from './search-menu';
 import { configureShareDocsModule } from './share-doc';
@@ -156,6 +157,7 @@ export function configureCommonModules(framework: Framework) {
   configureAIButtonModule(framework);
   configureAppLockModule(framework);
   configureVoiceTasksModule(framework);
+  configureReadAloudModule(framework);
   configureAIDraftModule(framework);
   configureAIToolsConfigModule(framework);
   configureAIModelModule(framework);

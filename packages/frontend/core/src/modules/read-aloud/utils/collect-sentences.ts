@@ -16,6 +16,8 @@ export interface Sentence {
   /** Its range in the block's text. */
   start: number;
   end: number;
+  /** The block's text there, to tell whether it has been edited since. */
+  source: string;
   /** What the voice is given to say. */
   text: string;
 }
@@ -62,6 +64,7 @@ function sentencesOf(
   titleOf: CollectOptions['titleOf']
 ): Sentence[] {
   const linked = new Map<number, string>();
+  const source = deltas.map(({ insert }) => insert).join('');
   let text = '';
   // Character for character as long as the block's text, so ranges hold in both.
   for (const delta of deltas) {
@@ -87,7 +90,17 @@ function sentencesOf(
         text[index] === LINKED_NOTE ? (linked.get(index) ?? '') : text[index];
     }
     const spoken = speakableText(said);
-    return spoken ? [{ blockId, start, end, text: spoken }] : [];
+    return spoken
+      ? [
+          {
+            blockId,
+            start,
+            end,
+            source: source.slice(start, end),
+            text: spoken,
+          },
+        ]
+      : [];
   });
 }
 
