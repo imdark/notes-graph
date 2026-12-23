@@ -351,6 +351,30 @@ export class TerminalGateway implements OnGatewayDisconnect {
     @CurrentUser() user: CurrentUser,
     @MessageBody() body: SessionRef & { data: string; offset?: number }
   ) {
+    // One piece at a time per session, in the order they came: the check
+    // below waits, and a piece whose check ends sooner must not be added
+    // before one sent ahead of it, or the output is kept and relayed in
+    // another order than the device printed it.
+    const key = `${body?.workspaceId}:${body?.sessionId}`;
+    const turn = (this.outputTurns.get(key) ?? Promise.resolve())
+      .catch(() => {})
+      .then(() => this.takeOutput(user, body));
+    this.outputTurns.set(key, turn);
+    turn
+      .finally(() => {
+        if (this.outputTurns.get(key) === turn) this.outputTurns.delete(key);
+      })
+      .catch(() => {});
+    return turn;
+  }
+
+  /** Each session's last piece of output being taken: the next waits for it. */
+  private readonly outputTurns = new Map<string, Promise<unknown>>();
+
+  private async takeOutput(
+    user: CurrentUser,
+    body: SessionRef & { data: string; offset?: number }
+  ) {
     await this.assertAllowed(user, body?.workspaceId);
     if (typeof body.data !== 'string' || body.data.length > MAX_OUTPUT) {
       throw new BadRequest('output must be a string under 256 KB');
