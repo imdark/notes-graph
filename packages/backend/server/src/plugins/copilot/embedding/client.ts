@@ -30,6 +30,10 @@ class ProductionEmbeddingClient extends EmbeddingClient {
     super();
   }
 
+  get modelId() {
+    return this.taskPolicy.resolveEmbeddingModelId();
+  }
+
   override async configured(): Promise<boolean> {
     const result = await this.runtime.embeddingConfigured(
       this.taskPolicy.resolveEmbeddingModelId()
@@ -253,6 +257,10 @@ export class OpenAICompatibleEmbeddingClient extends EmbeddingClient {
     super();
   }
 
+  get modelId() {
+    return this.model;
+  }
+
   private fail(message: string): never {
     throw new CopilotFailedToGenerateEmbedding({
       provider: `${this.model} at ${this.url}`,
@@ -384,6 +392,10 @@ export class CopilotEmbeddingClientService {
 }
 
 export class MockEmbeddingClient extends EmbeddingClient {
+  get modelId() {
+    return 'mock-embedding';
+  }
+
   private embed(content: string) {
     const seed = createHash('sha256').update(content).digest();
     return Array.from({ length: EMBEDDING_DIMENSIONS }, (_, index) => {

@@ -237,6 +237,12 @@ export function normalizeEmbeddingCallOptions(
 }
 
 export abstract class EmbeddingClient {
+  /**
+   * The model the embeddings come from. Saved on every vector, so vectors
+   * from another model can be found and made again.
+   */
+  abstract get modelId(): string;
+
   async configured() {
     return true;
   }

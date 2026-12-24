@@ -35,11 +35,13 @@ export class CopilotEmbeddingRealtimeProvider implements OnModuleInit {
         input,
         handle: async (user, payload) => {
           await this.assertCopilot(user.id, payload.workspaceId);
-          if (!this.context.canEmbedding) {
+          const model = this.context.embeddingClient?.modelId;
+          if (!this.context.canEmbedding || !model) {
             return { total: 0, embedded: 0 };
           }
           return await this.models.copilotWorkspace.getEmbeddingStatus(
-            payload.workspaceId
+            payload.workspaceId,
+            model
           );
         },
       },

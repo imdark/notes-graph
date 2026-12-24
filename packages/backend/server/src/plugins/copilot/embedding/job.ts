@@ -155,7 +155,10 @@ export class CopilotEmbeddingJob {
 
     if (enableDocEmbedding) {
       const toBeEmbedDocIds =
-        await this.models.copilotWorkspace.findDocsToEmbed(workspaceId);
+        await this.models.copilotWorkspace.findDocsToEmbed(
+          workspaceId,
+          this.embeddingClient.modelId
+        );
       if (!toBeEmbedDocIds.length) {
         return;
       }
@@ -228,9 +231,12 @@ export class CopilotEmbeddingJob {
       `workspace:embedding:${doc.workspaceId}:${doc.docId}`,
       'copilot.embedding.docs'
     );
+    // No client: embedding was never set up here, so there's nothing to clear.
+    if (!this.embeddingClient) return;
     await this.models.copilotContext.deleteWorkspaceEmbedding(
       doc.workspaceId,
-      doc.docId
+      doc.docId,
+      this.embeddingClient.modelId
     );
   }
 
@@ -303,14 +309,16 @@ export class CopilotEmbeddingJob {
           await this.models.copilotContext.insertFileEmbedding(
             contextId,
             fileId,
-            embeddings
+            embeddings,
+            this.embeddingClient.modelId
           );
         } else {
           // for workspace files
           await this.models.copilotWorkspace.insertFileEmbeddings(
             workspaceId,
             fileId,
-            embeddings
+            embeddings,
+            this.embeddingClient.modelId
           );
         }
       }
@@ -356,7 +364,8 @@ export class CopilotEmbeddingJob {
         await this.models.copilotWorkspace.insertBlobEmbeddings(
           workspaceId,
           blobId,
-          embeddings
+          embeddings,
+          this.embeddingClient.modelId
         );
       }
 
@@ -403,9 +412,9 @@ export class CopilotEmbeddingJob {
 
   /**
    * Embed a doc one chunk at a time, saving each as it's done, so a long doc
-   * isn't one request that can time out and lose all its work. Chunks already
-   * saved with the same content (a run cut short) are skipped. Returns false
-   * if the workspace's embedding was stopped partway.
+   * isn't one request that can time out and lose all its work. Chunks this
+   * model already saved with the same content (a run cut short) are skipped.
+   * Returns false if the workspace's embedding was stopped partway.
    */
   private async embedDocChunks(
     workspaceId: string,
@@ -414,6 +423,7 @@ export class CopilotEmbeddingJob {
     signal: AbortSignal
   ): Promise<boolean> {
     if (!this.embeddingClient) return false;
+    const model = this.embeddingClient.modelId;
     const file = new File(
       [fragment.summary],
       `${fragment.title || 'Untitled'}.md`
@@ -424,7 +434,8 @@ export class CopilotEmbeddingJob {
     );
     const saved = await this.models.copilotContext.getWorkspaceChunks(
       workspaceId,
-      docId
+      docId,
+      model
     );
     const options = this.workspaceIndexingOptions(workspaceId, signal);
     for (const chunk of chunks) {
@@ -438,7 +449,7 @@ export class CopilotEmbeddingJob {
         workspaceId,
         docId,
         embeddings,
-        { pending: true }
+        { model, pending: true }
       );
     }
     await this.models.copilotContext.finishWorkspaceEmbedding(
@@ -487,6 +498,7 @@ export class CopilotEmbeddingJob {
     if (!this.supportEmbedding || !this.embeddingClient) return;
     if (workspaceId === docId || docId.includes('$')) return;
     const signal = this.getWorkspaceSignal(workspaceId);
+    const model = this.embeddingClient.modelId;
 
     try {
       const hasNewDoc = await this.models.doc.exists(
@@ -496,7 +508,8 @@ export class CopilotEmbeddingJob {
       const needEmbedding =
         await this.models.copilotWorkspace.checkDocNeedEmbedded(
           workspaceId,
-          docId
+          docId,
+          model
         );
       this.logger.debug(
         `Check if doc ${docId} in workspace ${workspaceId} needs embedding: ${needEmbedding}`
@@ -515,10 +528,13 @@ export class CopilotEmbeddingJob {
         if (!hasNewDoc && fragment) {
           // fast fall for empty doc, journal is easily to create a empty doc
           if (fragment.summary.trim()) {
+            // Only what this model embedded counts: chunks another model
+            // made can't be searched with this one's vectors.
             const existsContent =
               await this.models.copilotContext.getWorkspaceContent(
                 workspaceId,
-                docId
+                docId,
+                { model }
               );
             if (
               existsContent &&
@@ -553,7 +569,8 @@ export class CopilotEmbeddingJob {
             );
             await this.models.copilotContext.fulfillEmptyEmbedding(
               workspaceId,
-              docId
+              docId,
+              model
             );
           }
         } else {
@@ -562,7 +579,8 @@ export class CopilotEmbeddingJob {
           );
           await this.models.copilotContext.fulfillEmptyEmbedding(
             workspaceId,
-            docId
+            docId,
+            model
           );
         }
       }
@@ -593,7 +611,8 @@ export class CopilotEmbeddingJob {
         // if the doc is empty, we still need to fulfill the embedding
         await this.models.copilotContext.fulfillEmptyEmbedding(
           workspaceId,
-          docId
+          docId,
+          model
         );
         return;
       }
@@ -610,6 +629,8 @@ export class CopilotEmbeddingJob {
   async cleanupTrashedDocEmbeddings({
     workspaceId,
   }: Jobs['copilot.embedding.cleanupTrashedDocEmbeddings']) {
+    // No client: embedding was never set up here, so there's nothing to clear.
+    if (!this.embeddingClient) return;
     const workspace = await this.models.workspace.get(workspaceId);
     if (!workspace) {
       this.logger.warn(`workspace ${workspaceId} not found`);
@@ -681,7 +702,8 @@ export class CopilotEmbeddingJob {
       if (isPlaceholder) continue;
       await this.models.copilotContext.deleteWorkspaceEmbedding(
         workspaceId,
-        docId
+        docId,
+        this.embeddingClient.modelId
       );
     }
 
