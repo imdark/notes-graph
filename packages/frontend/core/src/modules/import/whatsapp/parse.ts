@@ -27,7 +27,7 @@ const HEADER_RE = new RegExp(
 
 export type WhatsAppPart =
   | { type: 'text'; text: string }
-  | { type: 'attachment'; fileName: string; marker: string };
+  | { type: 'attachment'; fileName: string };
 
 export interface WhatsAppMessage {
   /**
@@ -225,11 +225,7 @@ export function splitAttachments(
     const line = stripMarks(rawLine);
     const android = ANDROID_MARKER_RE.exec(line.trim());
     if (android && isMarker(android[2], android[1], 'file attached')) {
-      parts.push({
-        type: 'attachment',
-        fileName: android[1],
-        marker: line.trim(),
-      });
+      parts.push({ type: 'attachment', fileName: android[1] });
       continue;
     }
     let last = 0;
@@ -240,7 +236,7 @@ export function splitAttachments(
       found = true;
       const before = line.slice(last, match.index).trim();
       if (before) pushText(before);
-      parts.push({ type: 'attachment', fileName, marker: match[0] });
+      parts.push({ type: 'attachment', fileName });
       last = (match.index ?? 0) + match[0].length;
     }
     if (found) {

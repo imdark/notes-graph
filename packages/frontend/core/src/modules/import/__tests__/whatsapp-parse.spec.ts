@@ -59,11 +59,7 @@ describe('parseWhatsAppChat', () => {
     ]);
     expect(photo.date).toBe('2026-01-01');
     expect(photo.parts).toEqual([
-      {
-        type: 'attachment',
-        fileName: 'IMG-20260101-WA0001.jpg',
-        marker: 'IMG-20260101-WA0001.jpg (file attached)',
-      },
+      { type: 'attachment', fileName: 'IMG-20260101-WA0001.jpg' },
       { type: 'text', text: 'Fireworks' },
     ]);
     expect(omitted.parts).toEqual([{ type: 'text', text: '<Media omitted>' }]);
@@ -93,7 +89,6 @@ describe('parseWhatsAppChat', () => {
       {
         type: 'attachment',
         fileName: '00000042-PHOTO-2025-12-31-21-42-00.jpg',
-        marker: '<attached: 00000042-PHOTO-2025-12-31-21-42-00.jpg>',
       },
     ]);
     expect(number).toMatchObject({
@@ -120,9 +115,9 @@ describe('parseWhatsAppChat', () => {
     expect(parseWhatsAppChat(text, { daysFirst: true }).messages[0].date).toBe(
       '2026-06-05'
     );
-    expect(
-      parseWhatsAppChat(text, { daysFirst: false }).messages[0].date
-    ).toBe('2026-05-06');
+    expect(parseWhatsAppChat(text, { daysFirst: false }).messages[0].date).toBe(
+      '2026-05-06'
+    );
     // one ambiguous date: the fallback decides
     expect(
       parseWhatsAppChat(text, { fallbackDaysFirst: false }).daysFirst
@@ -138,13 +133,17 @@ describe('parseWhatsAppChat', () => {
   });
 
   test('recognises a marker in another language when the zip has the file', () => {
-    const line = '01/01/26, 09:05 - Alex: IMG-20260101-WA0001.jpg (Datei angehängt)';
+    const line =
+      '01/01/26, 09:05 - Alex: IMG-20260101-WA0001.jpg (Datei angehängt)';
     expect(parseWhatsAppChat(line).messages[0].parts[0].type).toBe('text');
     expect(
       parseWhatsAppChat(line, {
         mediaNames: new Set(['IMG-20260101-WA0001.jpg']),
       }).messages[0].parts[0]
-    ).toMatchObject({ type: 'attachment', fileName: 'IMG-20260101-WA0001.jpg' });
+    ).toMatchObject({
+      type: 'attachment',
+      fileName: 'IMG-20260101-WA0001.jpg',
+    });
   });
 });
 
@@ -190,7 +189,7 @@ describe('splitAttachments', () => {
   test('keeps text before and after an inline iOS marker', () => {
     expect(splitAttachments('look <attached: a.jpg> nice')).toEqual([
       { type: 'text', text: 'look' },
-      { type: 'attachment', fileName: 'a.jpg', marker: '<attached: a.jpg>' },
+      { type: 'attachment', fileName: 'a.jpg' },
       { type: 'text', text: 'nice' },
     ]);
   });
