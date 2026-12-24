@@ -13,7 +13,9 @@ import {
 import {
   findOrgTimestampIn,
   isNoteLevelContainer,
+  isTypedOrgStatus,
   ORG_STATUS_CANONICAL,
+  orgStatusLabel,
   orgStatusMatches,
   parseOrgStatusPrefix,
 } from '@blocksuite/notesgraph-shared/utils';
@@ -248,7 +250,15 @@ export class QueryListDataSource extends OrgTaskRowsDataSource {
     const embedStatus = first?.attributes?.orgStatus;
     if (typeof embedStatus === 'string') return embedStatus;
     const prefix = parseOrgStatusPrefix(text.toString());
-    if (prefix) return prefix.statusText;
+    if (
+      prefix &&
+      (isTypedOrgStatus(prefix.statusText) ||
+        this.storedStatusOptions().some(option =>
+          orgStatusMatches(prefix.statusText, option.value)
+        ))
+    ) {
+      return prefix.statusText;
+    }
     const props = model.props as { type?: string; checked?: boolean };
     if (props.type === 'todo') return props.checked ? '[X]' : '[ ]';
     return null;
@@ -272,6 +282,14 @@ export class QueryListDataSource extends OrgTaskRowsDataSource {
 
   private matchesCriteria(model: BlockModel): boolean {
     if (this.isEmptyTask(model)) return false;
+    // The index takes any capitalised first word for a status, so a plain
+    // bullet like "API docs" comes back as a task. It isn't one.
+    if (
+      this._model.props.queryProjectId$.value &&
+      this.modelStatusText(model) === null
+    ) {
+      return false;
+    }
 
     const statuses = this._model.props.queryStatus$.value;
     if (statuses && statuses.length > 0) {
@@ -294,6 +312,44 @@ export class QueryListDataSource extends OrgTaskRowsDataSource {
     }
     return true;
   }
+
+  /** The Status column's own options, without the lanes added below. */
+  private storedStatusOptions(): StatusOption[] {
+    const column = this._model.props.columns$.value.find(
+      ({ type, name }) =>
+        type === 'select' && name.trim().toLowerCase() === 'status'
+    );
+    const options = column?.data.options;
+    return Array.isArray(options) ? options : [];
+  }
+
+  /**
+   * A project's lanes: the column's own options, and one for each other status
+   * its tasks have (BLOCKED, MERGED…), so no task is left without a lane.
+   * Worked out on read, never written: looking at a board doesn't edit it.
+   */
+  private readonly projectLanes$: ReadonlySignal<StatusOption[]> = computed(
+    () => {
+      void this.sourceTextVersion$.value;
+      return withStatusLanes(
+        this.storedStatusOptions(),
+        this.sourceRowModels$.value.map(model => this.modelStatusText(model))
+      );
+    }
+  );
+
+  override propertyDataGet(propertyId: string): Record<string, unknown> {
+    const data = super.propertyDataGet(propertyId);
+    if (
+      !this._model.props.queryProjectId$.value ||
+      !this.isOrgStatusProperty(propertyId)
+    ) {
+      return data;
+    }
+    return { ...data, options: this.projectLanes$.value };
+  }
+
+  override canAddRow = false;
 
   private isDocReady(docId: string): boolean {
     if (docId === this._model.store.id) return true;
@@ -472,12 +528,18 @@ export class QueryListDataSource extends OrgTaskRowsDataSource {
     attempt(pending, 0);
   }
 
+  private docCreated(docId: string): number {
+    return this._model.store.workspace.meta.getDocMeta(docId)?.createDate ?? 0;
+  }
+
   private _resolveHits(allHits: BlockTaskHit[]): void {
     // Only the working set is materialized (see MAX_RESOLVED_HITS). Slicing
     // here rather than in the query keeps the index result intact, so the
     // scope/count the board was asked for is unchanged — this only bounds
     // how much of it becomes live rows.
-    const hits = allHits.slice(0, MAX_RESOLVED_HITS);
+    const hits = pickHits(allHits, MAX_RESOLVED_HITS, docId =>
+      this.docCreated(docId)
+    );
     const generation = ++this._resolveGeneration;
     const currentKeys = new Set(hits.map(QueryListDataSource.hitKey));
     for (const key of this.resolvedByHit.keys()) {
@@ -528,6 +590,86 @@ export class QueryListDataSource extends OrgTaskRowsDataSource {
     }
     return [...stores];
   });
+}
+
+export type StatusOption = { id: string; value: string; color: string };
+
+/** Lanes in the order work moves through them; others go before Done. */
+const LANE_ORDER = [
+  'todo',
+  'queued',
+  'in progress',
+  'blocked',
+  'committed',
+  'merged',
+  'deployed',
+];
+
+const LANE_COLORS: Record<string, string> = {
+  queued: 'var(--notesgraph-tag-gray)',
+  blocked: 'var(--notesgraph-tag-red)',
+  failed: 'var(--notesgraph-tag-red)',
+  committed: 'var(--notesgraph-tag-purple)',
+  merged: 'var(--notesgraph-tag-teal)',
+  deployed: 'var(--notesgraph-tag-orange)',
+};
+
+/**
+ * `stored` plus a lane for each status in `statuses` it lacks. Lane ids come
+ * from the status, so every device that works them out gets the same ones.
+ */
+export function withStatusLanes(
+  stored: StatusOption[],
+  statuses: (string | null)[]
+): StatusOption[] {
+  const lanes = [...stored];
+  for (const status of new Set(statuses)) {
+    if (!status || lanes.some(lane => orgStatusMatches(status, lane.value))) {
+      continue;
+    }
+    const key = orgStatusLabel(status).toLowerCase();
+    lanes.push({
+      id: `task-status-${key}`,
+      value: key.charAt(0).toUpperCase() + key.slice(1),
+      color: LANE_COLORS[key] ?? 'var(--notesgraph-tag-gray)',
+    });
+  }
+  // Nothing added: the order is the one the user gave the column.
+  if (lanes.length === stored.length) return stored;
+  const rank = ({ value }: StatusOption) => {
+    const key = value.toLowerCase();
+    if (key === 'done') return LANE_ORDER.length + 1;
+    const index = LANE_ORDER.indexOf(key);
+    return index < 0 ? LANE_ORDER.length : index;
+  };
+  return lanes.sort(
+    (a, b) => rank(a) - rank(b) || a.value.localeCompare(b.value)
+  );
+}
+
+/**
+ * The hits a board loads when there are more than it can: tasks still open
+ * before finished ones, then those in the newest notes. The hits come sorted
+ * by note id, so taking the first ones left out tasks at random. The picked
+ * ones keep their order.
+ */
+export function pickHits(
+  hits: BlockTaskHit[],
+  limit: number,
+  docCreated: (docId: string) => number
+): BlockTaskHit[] {
+  if (hits.length <= limit) return hits;
+  const picked = new Set(
+    hits
+      .map(hit => ({ hit, created: docCreated(hit.docId) }))
+      .sort(
+        (a, b) =>
+          Number(!!a.hit.done) - Number(!!b.hit.done) || b.created - a.created
+      )
+      .slice(0, limit)
+      .map(({ hit }) => hit)
+  );
+  return hits.filter(hit => picked.has(hit));
 }
 
 /**
@@ -763,6 +905,102 @@ export const addProjectTaskListBlock = (
     opts.index
   );
   return id ?? null;
+};
+
+/** Ids of the columns and views of a project's board; see below. */
+const TIMELINE_START_ID = 'timeline-start';
+const TIMELINE_END_ID = 'timeline-end';
+const DEPENDS_ON_ID = 'depends-on';
+const PARENT_ID = 'parent';
+
+/**
+ * A project's board: its tasks, wherever they are written, as a kanban by
+ * status and as a Gantt chart. Every id is given and nothing depends on the
+ * time or the device, because project-board.ts needs two devices that make
+ * the same board to write the same thing.
+ */
+export const addProjectBoardBlock = (
+  store: Store,
+  parentId: string,
+  opts: { id: string; projectId: string }
+): void => {
+  const date = (id: string, name: string) => ({
+    id,
+    type: 'date',
+    name,
+    data: {},
+  });
+  const relation = (id: string, name: string) => ({
+    id,
+    type: 'relation',
+    name,
+    data: {},
+  });
+  const noFilter = { type: 'group', op: 'and', conditions: [] };
+  const columns = [
+    declarativeTaskColumns()[0],
+    date('scheduled', 'Scheduled'),
+    date('deadline', 'Deadline'),
+    date(TIMELINE_START_ID, 'Timeline start'),
+    date(TIMELINE_END_ID, 'Timeline end'),
+    relation(DEPENDS_ON_ID, 'Depends on'),
+    relation(PARENT_ID, 'Parent'),
+  ];
+  const onCards = new Set(['title', 'scheduled', 'deadline']);
+  const views = [
+    {
+      id: 'board',
+      name: 'Board',
+      mode: 'kanban',
+      columns: ['title', ...columns.map(column => column.id)].map(id => ({
+        id,
+        hide: !onCards.has(id),
+      })),
+      filter: noFilter,
+      groupBy: {
+        type: 'groupBy',
+        columnId: STATUS_COLUMN_ID,
+        name: 'select',
+        // Shown when empty, to have somewhere to drop a card.
+        hideEmpty: false,
+      },
+      header: { titleColumn: 'title', iconColumn: 'type' },
+      // Every task here has a status, so the lane for none stays empty.
+      groupProperties: [{ key: 'Ungroups', hide: true, manuallyCardSort: [] }],
+    },
+    {
+      id: 'gantt',
+      name: 'Gantt chart',
+      mode: 'gantt',
+      filter: noFilter,
+      sort: {
+        manuallySort: [],
+        sortBy: [{ ref: { type: 'ref', name: TIMELINE_START_ID }, desc: false }],
+      },
+      date: { startColumnId: TIMELINE_START_ID, endColumnId: TIMELINE_END_ID },
+      dependsOn: { columnId: DEPENDS_ON_ID },
+      parent: { columnId: PARENT_ID },
+      // Bars take their lane's colour.
+      type: { columnId: STATUS_COLUMN_ID },
+      card: { titleColumnId: 'title' },
+      ui: { zoom: 'week', planningReady: true, openAtToday: true },
+    },
+  ];
+  store.addBlock(
+    'notesgraph:database',
+    {
+      id: opts.id,
+      title: new Text(''),
+      queryTags: [],
+      queryProps: [],
+      queryProjectId: opts.projectId,
+      queryNoProject: false,
+      collapsed: false,
+      columns: columns as DatabaseBlockModel['props']['columns'],
+      views: views as unknown as DatabaseBlockModel['props']['views'],
+    },
+    parentId
+  );
 };
 
 /**

@@ -36,6 +36,8 @@ type GanttViewDataShape = {
     offDays?: number[];
     /** Set once the planning columns (e.g. Parent) have been auto-provisioned. */
     planningReady?: boolean;
+    /** Open scrolled to today rather than to the first task. */
+    openAtToday?: boolean;
   };
 };
 

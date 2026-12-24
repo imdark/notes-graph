@@ -172,6 +172,7 @@ export class KanbanGroup extends SignalWatcher(
       <div class="group-header" ${dragHandler(this.group.key)}>
         ${GroupTitle(this.group, {
           readonly: this.view.readonly$.value,
+          canAdd: this.view.manager.dataSource.canAddRow,
           clickAdd: this.clickAddCardInStart,
           clickOps: this.clickGroupOptions,
         })}
@@ -191,7 +192,8 @@ export class KanbanGroup extends SignalWatcher(
             `;
           }
         )}
-        ${this.view.readonly$.value
+        ${this.view.readonly$.value ||
+        !this.view.manager.dataSource.canAddRow
           ? nothing
           : html`<div class="add-card" @click="${this.clickAddCard}">
               <div

@@ -13,6 +13,8 @@ export interface BlockTaskHit {
   text?: string;
   /** Breadcrumb of ancestor block text, for display. */
   trail?: string;
+  /** Whether the index has the task down as finished. */
+  done?: boolean;
 }
 
 /** Separator the indexer joins `todoTrail` segments with. */

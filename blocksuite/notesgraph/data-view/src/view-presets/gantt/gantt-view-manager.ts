@@ -95,6 +95,11 @@ export class GanttSingleView extends SingleViewBase<GanttStoredViewData> {
     return this.manager.readonly$.value;
   });
 
+  /** Whether tasks can be added from this view (not on a query's rows). */
+  get canAddRow() {
+    return !this.readonly$.value && this.manager.dataSource.canAddRow;
+  }
+
   mainProperties$ = computed(() => {
     return {
       titleColumn:
@@ -146,6 +151,10 @@ export class GanttSingleView extends SingleViewBase<GanttStoredViewData> {
   zoom$: ReadonlySignal<GanttZoom> = computed(() => {
     return this.data$.value?.ui?.zoom ?? 'day';
   });
+
+  openAtToday$: ReadonlySignal<boolean> = computed(
+    () => this.data$.value?.ui?.openAtToday ?? false
+  );
 
   /** Non-working weekday indices (0=Sun…6=Sat); defaults to weekends. */
   offDays$: ReadonlySignal<number[]> = computed(() => {

@@ -20,6 +20,7 @@ export * from './model';
 export * from './number-prefix';
 export * from './org-lanes';
 export * from './org-status';
+export * from './org-timeline';
 export * from './org-timestamp';
 export * from './org-type';
 export * from './popper-position';

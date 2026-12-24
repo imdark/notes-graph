@@ -282,7 +282,7 @@ export class GanttViewUILogic extends DataViewUILogicBase<GanttSingleView> {
 
   /** Track which row boundary the "insert" affordance should attach to. */
   updateInsert(rowId: string, rowIndex: number, event: MouseEvent) {
-    if (this.view.readonly$.value || this.reorder || this.interaction) return;
+    if (!this.view.canAddRow || this.reorder || this.interaction) return;
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const topHalf = event.clientY < rect.top + rect.height / 2;
     const edge: 'top' | 'bottom' = topHalf ? 'top' : 'bottom';
@@ -311,13 +311,24 @@ export class GanttViewUILogic extends DataViewUILogicBase<GanttSingleView> {
     this.ui?.requestUpdate();
   }
 
-  scrollToToday() {
+  private openedAtToday = false;
+
+  /** Once the rows are in, go to today if the view asks to open there. */
+  openAtToday() {
+    if (this.openedAtToday || !this.view.openAtToday$.value) return;
+    const loading = this.view.manager.dataSource.rowsLoading$.value;
+    if (loading || !this.view.bars$.value.length) return;
+    this.openedAtToday = true;
+    this.scrollToToday('instant');
+  }
+
+  scrollToToday(behavior: ScrollBehavior = 'smooth') {
     const scroll = this.scrollRef.value;
     if (!scroll || !this.geometry) return;
     const x = dayOffset(Date.now(), this.geometry) * this.geometry.pxPerDay;
     scroll.scrollTo({
       left: Math.max(0, NAME_WIDTH + x - scroll.clientWidth / 2),
-      behavior: 'smooth',
+      behavior,
     });
   }
 
@@ -852,6 +863,7 @@ export class GanttViewUILogic extends DataViewUILogicBase<GanttSingleView> {
           }),
           menu.action({
             name: 'Add subtask',
+            hide: () => !this.view.canAddRow,
             prefix: PlusIcon(),
             select: () => {
               const id = this.view.addSubtask(rowId);
@@ -1355,6 +1367,11 @@ export class GanttViewUI extends DataViewUIBase<GanttViewUILogic> {
     super.disconnectedCallback();
   }
 
+  override updated(changed: Map<PropertyKey, unknown>): void {
+    super.updated(changed);
+    this.logic.openAtToday();
+  }
+
   private barGeometry(bar: GanttBar, geo: Geometry) {
     let start = bar.startAt;
     let end = bar.endAt;
@@ -1786,7 +1803,7 @@ export class GanttViewUI extends DataViewUIBase<GanttViewUILogic> {
         ${TodayIcon()}<span>Today</span>
       </button>
       <div class="gantt-spacer"></div>
-      ${this.logic.view.readonly$.value
+      ${!this.logic.view.canAddRow
         ? nothing
         : html`<button
               class="gantt-tool-button"
@@ -1810,7 +1827,7 @@ export class GanttViewUI extends DataViewUIBase<GanttViewUILogic> {
       >
         ${ExportToHtmlIcon()}<span>Export</span>
       </button>
-      ${this.logic.view.readonly$.value
+      ${!this.logic.view.canAddRow
         ? nothing
         : html`<button
             class="gantt-tool-button ${this.logic.importing ? 'active' : ''}"

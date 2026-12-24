@@ -4,6 +4,8 @@ import {
   formatLaneDeclaration,
   inferLaneRole,
   type InsertToPosition,
+  isDoneStatus,
+  isTypedOrgStatus,
   LANE_DECLARATION_PREFIX,
   type LaneRole,
   orgKeywordForDateColumn,
@@ -15,7 +17,10 @@ import {
   parseTaskType,
   setOrgTimestampIn,
   TASK_TYPES,
+  taskTimeline,
   taskTypeInfo,
+  type TimelineEdge,
+  timelineEdgeForDateColumn,
 } from '@blocksuite/notesgraph-shared/utils';
 import { type BlockModel, type Store, Text } from '@blocksuite/store';
 import {
@@ -368,8 +373,31 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
       };
     }
     const prefix = parseOrgStatusPrefix(text.toString());
-    if (!prefix) return null;
+    if (!prefix || !this.isStatusAnnotation(prefix.statusText)) return null;
     return { ...prefix, embedded: false };
+  }
+
+  /**
+   * Whether a typed first word is a status: a known keyword, or the name of
+   * one of the board's own lanes. Without this "API docs" had the status
+   * "API", and moving its card replaced the word with the new status.
+   */
+  private isStatusAnnotation(statusText: string): boolean {
+    if (isTypedOrgStatus(statusText)) return true;
+    const propertyId = this.orgStatusPropertyId();
+    return (
+      !!propertyId &&
+      this.statusOptions(propertyId).some(option =>
+        orgStatusMatches(statusText, option.value)
+      )
+    );
+  }
+
+  /** The row's status text: its annotation, else its native checkbox. */
+  private rowStatusText(rowId: string): string | null {
+    return (
+      this.rowOrgStatus(rowId)?.statusText ?? this.nativeCheckboxOrgText(rowId)
+    );
   }
 
   /**
@@ -400,6 +428,39 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
     return orgKeywordForDateColumn(this.propertyNameGet(propertyId));
   }
 
+  /**
+   * Date columns named "Timeline start" / "Timeline end" are worked out from
+   * all of the task's stamps (see taskTimeline), so a Gantt view has a bar for
+   * a task nobody has planned yet. Moving a bar plans the task: the start is
+   * written as SCHEDULED, the end as DEADLINE, or CLOSED once it is done.
+   */
+  protected timelineEdge(propertyId: string): TimelineEdge | null {
+    if (this.propertyTypeGet(propertyId) !== 'date') return null;
+    return timelineEdgeForDateColumn(this.propertyNameGet(propertyId));
+  }
+
+  private rowTimeline(rowId: string) {
+    const model = this.getModelById(rowId);
+    if (!model) return { start: null, end: null };
+    const stamp = (keyword: OrgPlanningKeyword) =>
+      this.rowTimestamp(rowId, keyword)?.epochMs;
+    return taskTimeline(
+      {
+        scheduled: stamp('SCHEDULED'),
+        deadline: stamp('DEADLINE'),
+        started: stamp('STARTED'),
+        closed: stamp('CLOSED'),
+        created:
+          stamp('CREATED') ??
+          (model.props as { 'meta:createdAt'?: number })['meta:createdAt'],
+        noteCreated: model.store.workspace.meta.getDocMeta(model.store.id)
+          ?.createDate,
+        statusText: this.rowStatusText(rowId),
+      },
+      Date.now()
+    );
+  }
+
   /** Finds a keyword's timestamp on a row — chip embed or raw typed text. */
   protected rowTimestamp(rowId: string, keyword: OrgPlanningKeyword) {
     const text = this.getModelById(rowId)?.text;
@@ -417,6 +478,11 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
   }
 
   override cellValueGet(rowId: string, propertyId: string): unknown {
+    const edge = this.timelineEdge(propertyId);
+    if (edge) {
+      void this.sourceTextVersion$.value;
+      return this.rowTimeline(rowId)[edge];
+    }
     const dateKeyword = this.orgDateKeyword(propertyId);
     if (dateKeyword) {
       void this.sourceTextVersion$.value;
@@ -433,9 +499,7 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
     }
     if (this.isOrgStatusProperty(propertyId)) {
       void this.sourceTextVersion$.value;
-      const statusText =
-        this.rowOrgStatus(rowId)?.statusText ??
-        this.nativeCheckboxOrgText(rowId);
+      const statusText = this.rowStatusText(rowId);
       if (!statusText) return null;
       const option = this.statusOptions(propertyId).find(o =>
         orgStatusMatches(statusText, o.value)
@@ -458,8 +522,7 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
    */
   taskDoneGet(rowId: string): boolean | undefined {
     void this.sourceTextVersion$.value;
-    const statusText =
-      this.rowOrgStatus(rowId)?.statusText ?? this.nativeCheckboxOrgText(rowId);
+    const statusText = this.rowStatusText(rowId);
     if (!statusText) return undefined;
     return orgStatusLabel(statusText) === 'Done';
   }
@@ -495,7 +558,14 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
     propertyId: string,
     value: unknown
   ): void {
-    const dateKeyword = this.orgDateKeyword(propertyId);
+    const edge = this.timelineEdge(propertyId);
+    const dateKeyword = edge
+      ? edge === 'start'
+        ? 'SCHEDULED'
+        : isDoneStatus(this.rowStatusText(rowId))
+          ? 'CLOSED'
+          : 'DEADLINE'
+      : this.orgDateKeyword(propertyId);
     if (dateKeyword) {
       const store = this.getModelById(rowId)?.store;
       if (!store) return;

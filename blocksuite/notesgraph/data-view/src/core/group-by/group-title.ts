@@ -19,6 +19,8 @@ const GroupTitleMobile = (
   groupData: Group,
   ops: {
     readonly: boolean;
+    /** False leaves out the add button; the lane's menu stays. */
+    canAdd?: boolean;
     clickAdd: (evt: MouseEvent) => void;
     clickOps: (evt: MouseEvent) => void;
   }
@@ -99,9 +101,14 @@ const GroupTitleMobile = (
     ${ops.readonly
       ? nothing
       : html` <div class="group-header-ops">
-          <div @click="${ops.clickAdd}" class="group-header-op add-card">
-            ${PlusIcon()}
-          </div>
+          ${ops.canAdd === false
+            ? nothing
+            : html`<div
+                @click="${ops.clickAdd}"
+                class="group-header-op add-card"
+              >
+                ${PlusIcon()}
+              </div>`}
           <div @click="${ops.clickOps}" class="group-header-op">
             ${MoreHorizontalIcon()}
           </div>
@@ -113,6 +120,8 @@ export const GroupTitle = (
   groupData: Group,
   ops: {
     readonly: boolean;
+    /** False leaves out the add button; the lane's menu stays. */
+    canAdd?: boolean;
     clickAdd: (evt: MouseEvent) => void;
     clickOps: (evt: MouseEvent) => void;
   }
@@ -214,9 +223,14 @@ export const GroupTitle = (
     ${ops.readonly
       ? nothing
       : html` <div class="group-header-ops">
-          <div @click="${ops.clickAdd}" class="group-header-op add-card">
-            ${PlusIcon()}
-          </div>
+          ${ops.canAdd === false
+            ? nothing
+            : html`<div
+                @click="${ops.clickAdd}"
+                class="group-header-op add-card"
+              >
+                ${PlusIcon()}
+              </div>`}
           <div @click="${ops.clickOps}" class="group-header-op">
             ${MoreHorizontalIcon()}
           </div>

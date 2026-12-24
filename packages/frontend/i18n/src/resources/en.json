@@ -2692,5 +2692,6 @@
   "com.notesgraph.virtualViews.whatsapp.add": "Add",
   "com.notesgraph.virtualViews.whatsapp.loading": "Reading this chat from the Mac…",
   "com.notesgraph.virtualViews.whatsapp.empty": "No messages in this chat on the Mac.",
-  "com.notesgraph.virtualViews.whatsapp.read-again": "Read again"
+  "com.notesgraph.virtualViews.whatsapp.read-again": "Read again",
+  "com.notesgraph.projects.board": "Board and Gantt chart"
 }
