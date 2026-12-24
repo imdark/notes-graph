@@ -2,12 +2,18 @@ import { Progress } from '@notesgraph/component';
 import { useI18n } from '@notesgraph/i18n';
 import { cssVarV2 } from '@toeverything/theme/v2';
 
-import { embeddingProgress, embeddingProgressTitle } from './styles-css';
+import {
+  embeddingProgress,
+  embeddingProgressPaused,
+  embeddingProgressTitle,
+} from './styles-css';
 
 interface EmbeddingProgressProps {
   status: {
     embedded: number;
     total: number;
+    /** Why the server's embedding job is paused, while it is. */
+    pausedReason?: string;
   } | null;
 }
 
@@ -15,6 +21,7 @@ const EmbeddingProgress: React.FC<EmbeddingProgressProps> = ({ status }) => {
   const t = useI18n();
 
   const loading = status === null;
+  const pausedReason = status?.pausedReason;
 
   const percent = loading
     ? 0
@@ -29,20 +36,32 @@ const EmbeddingProgress: React.FC<EmbeddingProgressProps> = ({ status }) => {
       <div
         className={embeddingProgressTitle}
         data-testid="embedding-progress-title"
-        data-progress={loading ? 'loading' : synced ? 'synced' : 'syncing'}
+        data-progress={
+          loading
+            ? 'loading'
+            : pausedReason
+              ? 'paused'
+              : synced
+                ? 'synced'
+                : 'syncing'
+        }
       >
         <div>
           {loading
             ? t[
                 'com.notesgraph.settings.workspace.indexer-embedding.embedding.progress.loading-sync-status'
               ]()
-            : synced
+            : pausedReason
               ? t[
-                  'com.notesgraph.settings.workspace.indexer-embedding.embedding.progress.synced'
+                  'com.notesgraph.settings.workspace.indexer-embedding.embedding.progress.paused'
                 ]()
-              : t[
-                  'com.notesgraph.settings.workspace.indexer-embedding.embedding.progress.syncing'
-                ]()}
+              : synced
+                ? t[
+                    'com.notesgraph.settings.workspace.indexer-embedding.embedding.progress.synced'
+                  ]()
+                : t[
+                    'com.notesgraph.settings.workspace.indexer-embedding.embedding.progress.syncing'
+                  ]()}
         </div>
         {loading ? null : (
           <div data-testid="embedding-progress-count">{`${status.embedded}/${status.total}`}</div>
@@ -57,6 +76,19 @@ const EmbeddingProgress: React.FC<EmbeddingProgressProps> = ({ status }) => {
           color: cssVarV2('text/primary'),
         }}
       />
+      {pausedReason ? (
+        <div
+          className={embeddingProgressPaused}
+          data-testid="embedding-progress-paused"
+        >
+          <div>
+            {t[
+              'com.notesgraph.settings.workspace.indexer-embedding.embedding.progress.paused-description'
+            ]()}
+          </div>
+          <div>{pausedReason}</div>
+        </div>
+      ) : null}
     </div>
   );
 };

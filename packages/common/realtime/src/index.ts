@@ -65,7 +65,12 @@ export interface RealtimeRequestMap {
   };
   'workspace.embedding.progress.get': {
     input: { workspaceId: string };
-    output: { total: number; embedded: number };
+    output: {
+      total: number;
+      embedded: number;
+      /** Why the server's embedding job is paused, while it is. */
+      pausedReason?: string;
+    };
   };
   'copilot.transcript.task.get': {
     input: {
