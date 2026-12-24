@@ -922,6 +922,13 @@ export const askDialog = style({
   overscrollBehavior: 'contain',
   paddingBottom: `calc(${fallbackVar(globalVars.appKeyboardHeight, '0px')} + env(safe-area-inset-bottom, 0px) + 20px)`,
 });
+// Opened from a phone's notification: Allow and Deny sit side by side, so
+// each is a full finger's size there.
+globalStyle(`${askDialog} button`, {
+  '@media': {
+    '(pointer: coarse)': { minWidth: 44, minHeight: 44 },
+  },
+});
 
 export const flatChatBody = style({
   flex: 1,
