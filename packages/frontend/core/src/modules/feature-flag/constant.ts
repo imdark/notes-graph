@@ -555,7 +555,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_whatsapp_view: {
-    commit: '',
+    commit: '03f65f6176c2a16e511d4840813458061d5f3caa',
     category: 'notesgraph',
     displayName: 'WhatsApp view',
     description:
