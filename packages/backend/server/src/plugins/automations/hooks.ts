@@ -5,6 +5,7 @@ import { DISCOVER_TEMPLATES } from './discover-template';
 import { GO_BOARD_TEMPLATES } from './go-board-template';
 import { INTERVIEW_TEMPLATES } from './interview-template';
 import { NIGHTLY_TEMPLATES } from './nightly-templates';
+import { WHATSAPP_TEMPLATES } from './whatsapp-template';
 import { YOUTUBE_TRANSCRIPT_TEMPLATES } from './youtube-transcript-template';
 
 /**
@@ -135,6 +136,7 @@ export const AUTOMATION_TEMPLATES = [
   ...DISCOVER_TEMPLATES,
   ...YOUTUBE_TRANSCRIPT_TEMPLATES,
   ...GO_BOARD_TEMPLATES,
+  ...WHATSAPP_TEMPLATES,
   {
     id: 'fail-tasks-on-error',
     name: 'Mark tasks FAILED when a run fails',

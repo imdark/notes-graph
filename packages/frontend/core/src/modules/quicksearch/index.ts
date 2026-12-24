@@ -59,6 +59,7 @@ export function configureQuickSearchModule(framework: Framework) {
       WorkbenchService,
       DocsService,
       UrlService,
+      VirtualViewsService,
     ])
     .service(RecentDocsService, [WorkspaceLocalState, DocsService])
     .entity(QuickSearch)

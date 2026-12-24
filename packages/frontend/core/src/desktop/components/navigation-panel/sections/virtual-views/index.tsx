@@ -10,8 +10,13 @@ import {
 } from '@blocksuite/icons/rc';
 import { IconButton, Menu, MenuItem, notify } from '@notesgraph/component';
 import { RenameModal } from '@notesgraph/component/rename-modal';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { NavigationPanelService } from '@notesgraph/core/modules/navigation-panel';
-import { VirtualViewsService } from '@notesgraph/core/modules/virtual-views';
+import {
+  VirtualViewsService,
+  WHATSAPP_REFRESH_MS,
+  WHATSAPP_VIEW_TYPE,
+} from '@notesgraph/core/modules/virtual-views';
 import { useI18n } from '@notesgraph/i18n';
 import { useLiveData, useServices } from '@notesgraph/infra';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -21,13 +26,22 @@ import { NavigationPanelVirtualViewNode } from '../../nodes/virtual-view';
 import { NavigationPanelTreeRoot } from '../../tree';
 import { EmailAddModal } from './email-add-modal';
 import { TrackerAddModal } from './tracker-add-modal';
+import { WhatsAppAddModal } from './whatsapp-add-modal';
+import { WhatsAppChatModal } from './whatsapp-chat-modal';
 
 export const NavigationPanelVirtualViews = () => {
   const t = useI18n();
-  const { virtualViewsService, navigationPanelService } = useServices({
-    VirtualViewsService,
-    NavigationPanelService,
-  });
+  const { virtualViewsService, navigationPanelService, featureFlagService } =
+    useServices({
+      VirtualViewsService,
+      NavigationPanelService,
+      FeatureFlagService,
+    });
+  const whatsAppEnabled = useLiveData(
+    featureFlagService.flags.enable_whatsapp_view.$
+  );
+  const [whatsAppOpen, setWhatsAppOpen] = useState(false);
+  const openChat = useLiveData(virtualViewsService.openChat$);
   const path = useMemo(() => ['virtual-views'], []);
   const collapsed = useLiveData(navigationPanelService.collapsed$(path));
   // Which source type we're adding, or null when not adding.
@@ -66,6 +80,20 @@ export const NavigationPanelVirtualViews = () => {
     virtualViewsService.refreshStale().catch(console.error);
   }, [virtualViewsService]);
 
+  // WhatsApp changes by the minute: while the sidebar shows a WhatsApp view,
+  // read it again every couple of minutes (refreshStale skips fresh ones).
+  const hasWhatsApp = (views ?? []).some(
+    view => view.type === WHATSAPP_VIEW_TYPE
+  );
+  useEffect(() => {
+    if (!hasWhatsApp) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      virtualViewsService.refreshStale().catch(console.error);
+    }, WHATSAPP_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [hasWhatsApp, virtualViewsService]);
+
   return (
     <CollapsibleSection
       path={path}
@@ -94,6 +122,15 @@ export const NavigationPanelVirtualViews = () => {
                 >
                   {t['com.notesgraph.virtualViews.add-slack']()}
                 </MenuItem>
+                {whatsAppEnabled ? (
+                  <MenuItem
+                    prefixIcon={<ChatPanelIcon />}
+                    onClick={() => setWhatsAppOpen(true)}
+                    data-testid="virtual-views-add-whatsapp"
+                  >
+                    {t['com.notesgraph.virtualViews.add-whatsapp']()}
+                  </MenuItem>
+                ) : null}
                 <MenuItem
                   prefixIcon={<TagsIcon />}
                   onClick={() => setTrackerOpen(true)}
@@ -140,6 +177,24 @@ export const NavigationPanelVirtualViews = () => {
             />
           )}
           <TrackerAddModal open={trackerOpen} onOpenChange={setTrackerOpen} />
+          {openChat && (
+            <WhatsAppChatModal
+              key={`${openChat.viewId}:${openChat.jid}`}
+              viewId={openChat.viewId}
+              jid={openChat.jid}
+              name={openChat.name}
+              onClose={() => virtualViewsService.openChat$.setValue(null)}
+            />
+          )}
+          {whatsAppOpen && (
+            <WhatsAppAddModal
+              open
+              onOpenChange={open => {
+                setWhatsAppOpen(open);
+                if (!open) navigationPanelService.setCollapsed(path, false);
+              }}
+            />
+          )}
           {emailMode && (
             <EmailAddModal
               mode={emailMode}

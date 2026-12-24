@@ -187,8 +187,15 @@ export class VirtualViewsStore extends Store {
         thumbnail: item.thumbnail ?? null,
         publishedAt: item.publishedAt ?? null,
       };
-      if (this.itemsTable.get(id)) {
-        this.itemsTable.update(id, row);
+      const existing = this.itemsTable.get(id) as VirtualItem | null;
+      if (existing) {
+        // An unchanged row is left alone: every write syncs through the
+        // workspace DB, and a view refreshed every few minutes (WhatsApp)
+        // would otherwise rewrite all its rows each time.
+        const same = (Object.keys(row) as (keyof typeof row)[]).every(
+          key => (existing[key] ?? null) === row[key]
+        );
+        if (!same) this.itemsTable.update(id, row);
       } else {
         this.itemsTable.create(row);
       }
