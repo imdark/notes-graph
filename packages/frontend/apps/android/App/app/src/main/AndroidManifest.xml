@@ -102,6 +102,12 @@
             </intent-filter>
         </service>
 
+        <!-- Goes on reading a note aloud with the screen off -->
+        <service
+            android:name=".plugin.ReadAloudService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <receiver
             android:name=".push.AgentAnswerReceiver"
             android:exported="false" />
@@ -153,4 +159,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Dictating tasks (SpeechToTextPlugin); asked for on first use -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Reading aloud with the screen off (ReadAloudService); granted at install -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 </manifest>

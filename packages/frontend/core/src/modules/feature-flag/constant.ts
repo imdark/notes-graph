@@ -707,6 +707,17 @@ export const NOTESGRAPH_FLAGS = {
     configurable: isAndroid,
     defaultState: false,
   },
+  // Not to be on by default before the terms of service carry the use
+  // restrictions of the voice's licence (Open RAIL-M, paragraphs 4a and 5).
+  enable_read_aloud: {
+    commit: '42c9e49ede811695456fd13259941576400f64e7',
+    category: 'notesgraph',
+    displayName: 'Read aloud',
+    description:
+      'The menu of a note offers to read it aloud, with a voice that runs on this phone. English, works offline. The first time, it asks before downloading the voice (145 MB).',
+    configurable: isAndroid,
+    defaultState: false,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

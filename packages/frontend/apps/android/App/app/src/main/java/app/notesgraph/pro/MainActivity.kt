@@ -38,6 +38,7 @@ import app.notesgraph.pro.plugin.NbStorePlugin
 import app.notesgraph.pro.plugin.NoteWidgetPlugin
 import app.notesgraph.pro.plugin.PreviewPlugin
 import app.notesgraph.pro.plugin.LocalSpeechToTextPlugin
+import app.notesgraph.pro.plugin.ReadAloudPlugin
 import app.notesgraph.pro.plugin.SpeechToTextPlugin
 import app.notesgraph.pro.push.NotificationTarget
 import app.notesgraph.pro.widget.NoteWidgetWorker
@@ -87,6 +88,7 @@ class MainActivity : BridgeActivity(), AIButtonPlugin.Callback, NotesGraphThemeP
                 NbStorePlugin::class.java,
                 NoteWidgetPlugin::class.java,
                 PreviewPlugin::class.java,
+                ReadAloudPlugin::class.java,
                 SpeechToTextPlugin::class.java,
             )
         )

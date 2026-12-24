@@ -105,8 +105,8 @@ android {
  * the Gradle cache dir and checked against the release's hash.
  */
 def sherpaOnnxAar() {
-    def version = '2.0.1'
-    def sha256 = 'a8d09d1d32f3eb8520482c6d3d43fae674681c5b050385967c70a3c2c9bf0ee7'
+    def version = '2.0.4'
+    def sha256 = '1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc'
     def aar = new File(gradle.gradleUserHomeDir, "caches/notesgraph/sherpa-onnx-${version}.aar")
     def digest = { File f ->
         def md = java.security.MessageDigest.getInstance('SHA-256')

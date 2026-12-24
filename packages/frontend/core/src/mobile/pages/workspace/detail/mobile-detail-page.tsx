@@ -22,6 +22,7 @@ import {
   SuggestedParentBanner,
 } from '@notesgraph/core/mobile/components';
 import { NoteChatSheet } from '@notesgraph/core/mobile/components/note-chat';
+import { ReadAloudCard } from '@notesgraph/core/mobile/components/read-aloud';
 import { VoiceTasksSheet } from '@notesgraph/core/mobile/components/voice-tasks';
 import { AIButtonService } from '@notesgraph/core/modules/ai-button';
 import { ServerService } from '@notesgraph/core/modules/cloud';
@@ -290,6 +291,7 @@ const DetailPageImpl = ({
           </NotesGraphErrorBoundary>
         </div>
       </div>
+      {mode === 'page' && <ReadAloudCard />}
       {!readonly && <VoiceTasksSheet />}
       <NoteChatSheet open={chatOpen} onOpenChange={onChatOpenChange} />
     </FrameworkScope>

@@ -69,14 +69,19 @@ internal class StreamingDictation(
 
         private val NOT_SPOKEN = Regex("""[^\p{L}\p{N}']+""")
 
+        /** What the hotword vocabulary (x_asr_bpe_vocab) has pieces for. */
+        private val SPELLABLE = Regex("""[A-Za-z' ]+""")
+
         /**
          * Phrases to listen out for, the way sherpa-onnx takes them: one
          * string, `/` between phrases. `:`, `#` and `@` would set scores and
-         * thresholds, so only letters, digits and apostrophes are let through.
+         * thresholds, so they are taken out. A phrase the vocabulary can't
+         * spell is left out whole: since 2.0.4 one such phrase makes
+         * sherpa-onnx drop the entire list.
          */
         fun hotwords(phrases: List<String>): String =
             phrases.map { it.replace(NOT_SPOKEN, " ").trim() }
-                .filter { it.isNotEmpty() }
+                .filter { SPELLABLE.matches(it) }
                 .distinct()
                 .joinToString("/")
     }

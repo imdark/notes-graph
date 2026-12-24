@@ -86,11 +86,17 @@ class StreamingDictationTest {
     @Test
     fun hotwordsAreJoinedWithoutTheirControlCharacters() {
         assertEquals(
-            "undo that last line/NotesGraph/don't stop/either or/boost 9",
+            "undo that last line/NotesGraph/don't stop/either or/boost it",
             StreamingDictation.hotwords(
-                listOf("undo that last line", "NotesGraph", "NotesGraph", "don't stop", "either/or", "boost :9", "#@"),
+                listOf("undo that last line", "NotesGraph", "NotesGraph", "don't stop", "either/or", "boost :it", "#@"),
             ),
         )
         assertEquals("", StreamingDictation.hotwords(emptyList()))
+    }
+
+    /** One phrase with no spelling would cost every other phrase its boost. */
+    @Test
+    fun hotwordsTheVocabularyCannotSpellAreLeftOut() {
+        assertEquals("NotesGraph", StreamingDictation.hotwords(listOf("Zoë", "NotesGraph", "Pixel 9", "日本")))
     }
 }

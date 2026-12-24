@@ -41,6 +41,7 @@ import { GlobalContextService } from '@notesgraph/core/modules/global-context';
 import { I18nProvider } from '@notesgraph/core/modules/i18n';
 import { JournalService } from '@notesgraph/core/modules/journal';
 import { LifecycleService } from '@notesgraph/core/modules/lifecycle';
+import { ReadAloudProvider } from '@notesgraph/core/modules/read-aloud';
 import {
   configureLocalStorageStateStorageImpls,
   NbstoreProvider,
@@ -82,6 +83,7 @@ import {
   readEndpointToken,
   writeEndpointToken,
 } from './proxy';
+import { nativeReadAloud } from './read-aloud-glue';
 import { createNativeSpeechToText } from './speech-to-text-glue';
 
 const storeManagerClient = createStoreManagerClient();
@@ -298,6 +300,8 @@ framework.impl(SpeechToTextProvider, p => {
   const { flags } = p.get(FeatureFlagService);
   return createNativeSpeechToText(() => flags.enable_streaming_dictation.value);
 });
+
+framework.impl(ReadAloudProvider, nativeReadAloud);
 
 // ------ some apis for native ------
 (window as any).getCurrentServerBaseUrl = () => {

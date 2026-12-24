@@ -1,4 +1,9 @@
+import { ArrowRightSmallIcon } from '@blocksuite/icons/rc';
+import { VoiceLicenceDialog } from '@notesgraph/core/mobile/components/read-aloud/voice-licence';
+import { ReadAloudService } from '@notesgraph/core/modules/read-aloud';
 import { useI18n } from '@notesgraph/i18n';
+import { useLiveData, useService } from '@notesgraph/infra';
+import { useState } from 'react';
 
 import { SettingGroup } from '../group';
 import { RowLayout } from '../row.layout';
@@ -21,7 +26,25 @@ export const AboutGroup = () => {
           ? hiddenVersionVariant(BUILD_CONFIG.editorVersion)
           : BUILD_CONFIG.editorVersion}
       </RowLayout>
+
+      <VoiceLicence />
     </SettingGroup>
+  );
+};
+
+/** Whose voice reads notes aloud, and its licence. Only where there is one. */
+const VoiceLicence = () => {
+  const enabled = useLiveData(useService(ReadAloudService).enabled$);
+  const [open, setOpen] = useState(false);
+  if (!enabled) return null;
+
+  return (
+    <>
+      <RowLayout label="Read-aloud voice" onClick={() => setOpen(true)}>
+        <ArrowRightSmallIcon fontSize={22} />
+      </RowLayout>
+      <VoiceLicenceDialog open={open} onOpenChange={setOpen} />
+    </>
   );
 };
 
