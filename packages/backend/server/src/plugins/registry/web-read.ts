@@ -357,7 +357,7 @@ const resolveHost: Resolve = async host =>
   (await lookup(host, { all: true })).map(entry => entry.address);
 
 // Names that only mean something on the runner's own network.
-export const LOCAL_NAME =/(^|\.)(localhost|local|internal|lan|home\.arpa)$/;
+export const LOCAL_NAME = /(^|\.)(localhost|local|internal|lan|home\.arpa)$/;
 
 /**
  * Whether a host is on the public internet: an address outside the private
