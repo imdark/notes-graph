@@ -707,6 +707,41 @@ describe('AgentExecutorService.chatFor', () => {
     });
     expect(enqueued[0].instructions).toMatch(/still going/);
     expect(enqueued[0].context).toContain('Which branch should it use?');
+    // The server reads the run's permissions from the run named here.
+    expect(enqueued[0].forkOf).toBe('r1');
+  });
+
+  test('a fork of a workflow run is not a task of its own', async () => {
+    const enqueued: any[] = [];
+    const { executor } = setup(
+      [],
+      {},
+      {
+        remoteRunner: {
+          enqueue: async (_ws: string, input: any) => {
+            enqueued.push(input);
+            return job({ id: 'f1', status: 'queued' });
+          },
+          watch: async function* () {
+            yield {
+              job: job({ id: 'f1', status: 'done', result: 'Yes.' }),
+              logDelta: '',
+            };
+          },
+        },
+      }
+    );
+    const chat = await executor.forkOf(
+      job({ id: 'r1', deviceKey: 'laptop', model: 'workflow' })
+    );
+    for await (const _ of chat(
+      [{ role: 'user', content: 'Is it safe?' }],
+      new AbortController().signal
+    )) {
+      // drain
+    }
+    // A workflow job opens a ticket and a worktree before it starts.
+    expect(enqueued[0].model).toBe('claude-code');
   });
 
   test('a fork turn waiting for a slot says so, and stops saying once it runs', async () => {

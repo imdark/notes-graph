@@ -1,6 +1,7 @@
 import { Button } from '@notesgraph/component';
 import {
   AgentExecutorService,
+  FOLLOW_UP_TRANSCRIPT_CHARS,
   forkMessages,
   forkTranscript,
   RemoteAgentRunnerService,
@@ -20,8 +21,8 @@ import { AgentSideChat, ChatReplyText } from './agent-side-chat';
  * until the reader sends an answer from the card.
  *
  * It is a fork of the run: asked on the device the run is on, as the agent it
- * runs as, starting from its transcript — not on the server's model, which a
- * server may not have. A turn takes a job slot there, so with every slot held
+ * runs as, starting from its task and transcript, with its permissions — not
+ * on the server's model, which a server may not have. A turn takes a job slot there, so with every slot held
  * by runs waiting on the reader it waits too, and says so.
  */
 export const AgentQuestionFork = ({
@@ -56,11 +57,13 @@ export const AgentQuestionFork = ({
   }, [jobId, remoteRunner, workspaceService]);
 
   const opening = useCallback(async () => {
-    // Without the transcript the fork can still talk about the question.
-    const log = await readJob()
-      .then(job => job.log ?? '')
-      .catch(() => '');
-    return forkMessages(question, forkTranscript(log));
+    // Without the run the fork can still talk about the question.
+    const job = await readJob().catch(() => null);
+    return forkMessages(
+      question,
+      forkTranscript(job?.log ?? '', FOLLOW_UP_TRANSCRIPT_CHARS),
+      job ?? undefined
+    );
   }, [question, readJob]);
 
   const openModel = useCallback(
@@ -92,7 +95,7 @@ export const AgentQuestionFork = ({
   return (
     <AgentSideChat
       title="Talk it through"
-      hint="A fork of the run on its device, with what the agent has done so far. The agent doesn't see it and keeps waiting for your answer."
+      hint="A fork of the run on its device, with its permissions and what the agent has done so far. The agent doesn't see it and keeps waiting for your answer."
       placeholder="Ask anything about this before you answer"
       opening={opening}
       openModel={openModel}

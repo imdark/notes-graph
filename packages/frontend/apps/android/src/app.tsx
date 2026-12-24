@@ -458,8 +458,8 @@ try {
 }
 /**
  * Open what a tapped notification or home-screen widget is about: a finished
- * run's log on the Agents page, a monitor's block, the journal page for a
- * date, or capture mode. Native calls this until it returns true; false means
+ * run's log on the Agents page, a chat about what a run is asking, a monitor's
+ * block, the journal page for a date, or capture mode. Native calls this until it returns true; false means
  * the app has no workspace open yet. Another workspace is opened by its URL,
  * which reloads into it.
  */
@@ -471,6 +471,8 @@ try {
   journal?: string;
   /** A finished run's job: its log on the Agents page, over the note. */
   jobId?: string;
+  /** With `jobId`: a question of that run's, to open a chat about. */
+  askQuestionId?: string;
   /** Capture mode, from the "NotesGraph Capture" launcher icon. */
   capture?: boolean;
 }): boolean => {
@@ -487,7 +489,11 @@ try {
     : payload?.journal
       ? `/journals?date=${encodeURIComponent(payload.journal)}`
       : payload?.jobId
-        ? `/agents?job=${encodeURIComponent(payload.jobId)}`
+        ? `/agents?job=${encodeURIComponent(payload.jobId)}${
+            payload.askQuestionId
+              ? `&ask=${encodeURIComponent(payload.askQuestionId)}`
+              : ''
+          }`
         : null;
   if (workspaceId !== currentWorkspaceId) {
     const blocks = payload?.blockId

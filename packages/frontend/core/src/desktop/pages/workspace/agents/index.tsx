@@ -26,6 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { RemoteTerminal } from '../../../../components/remote-terminal';
+import { AgentAskDialog, useAskLink } from '../detail-page/tabs/agent-ask-dialog';
 import { AgentQuestionCard } from '../detail-page/tabs/agent-question';
 import { AgentReviewCard } from '../detail-page/tabs/agent-review-card';
 import {
@@ -166,8 +167,10 @@ const AgentsPage = () => {
   // An "Edited via MCP" stamp's run link lands here with `?job=<jobId>`:
   // open that run's log. Once per job, so closing the log doesn't reopen
   // it; the runs may sync in after the page.
+  // With `&ask=<questionId>` that question's chat opens instead.
   const [searchParams] = useSearchParams();
-  const jobParam = searchParams.get('job');
+  const askLink = useAskLink();
+  const jobParam = askLink ? null : searchParams.get('job');
   const openedJob = useRef<string | null>(null);
   useEffect(() => {
     if (!jobParam || openedJob.current === jobParam) return;
@@ -601,6 +604,7 @@ const AgentsPage = () => {
         initialTab={logTab}
         onClose={closeLog}
       />
+      <AgentAskDialog ask={askLink} />
     </>
   );
 };

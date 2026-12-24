@@ -25,12 +25,14 @@ import {
 } from './file-tools';
 import { stampLines } from './log-lines';
 import {
+  CLAUDE_CODE_MODEL,
   CLOUD_DEVICE_KEY,
   openQuestions,
   type RemoteAgentRunnerService,
   type RemoteJob,
   type RemoteQuestion,
   RESEARCH_MODEL,
+  WORKFLOW_MODEL,
 } from './remote-runner';
 import {
   RESEARCH_TOOL_RULES,
@@ -171,7 +173,9 @@ const FORK_ON_DEVICE_INSTRUCTIONS = [
   'The conversation below opens with what the fork is for and the run so far.',
   'Follow its system message and reply to the last user message only.',
   '',
-  'Only answer. Do not edit notes or files, run commands that change',
+  'You have the permissions the run has. Use them only to look things up when',
+  'that makes a better answer: read a file or a note, or run a command that',
+  'changes nothing. Do not edit notes or files, run commands that change',
   'anything, or carry on the run — it is waiting and the user replies to it.',
 ].join('\n');
 
@@ -528,7 +532,8 @@ export class AgentExecutorService extends Service implements AgentExecutor {
    * A fork of a device or cloud run that is waiting on the reader: a chat on
    * the device the run is on, as the agent it runs as, so it needs no model
    * on the server. Each turn is a short job given the conversation so far
-   * (the fork's opening carries the run's transcript).
+   * (the fork's opening carries the run's task and transcript), and has the
+   * run's permissions, which the server reads from the run itself.
    */
   async forkOf(
     job: RemoteJob,
@@ -536,6 +541,7 @@ export class AgentExecutorService extends Service implements AgentExecutor {
     onWaiting?: (note: string | null) => void
   ): Promise<ChatModel> {
     return this.chatOnDevice({
+      forkOf: job.id,
       deviceKey: job.deviceKey,
       agentId: job.agentId,
       agentName: job.agentName,
@@ -551,6 +557,8 @@ export class AgentExecutorService extends Service implements AgentExecutor {
    * told to only answer; its result is the reply.
    */
   private chatOnDevice(asker: {
+    /** The run it is a fork of, whose permissions it has. */
+    forkOf?: string;
     deviceKey: string;
     agentId: string;
     agentName: string;
@@ -577,7 +585,10 @@ export class AgentExecutorService extends Service implements AgentExecutor {
           .map(message => `## ${message.role}\n\n${message.content}`)
           .join('\n\n'),
         title: `Question for ${asker.agentName}`,
-        model: asker.model,
+        ...(asker.forkOf ? { forkOf: asker.forkOf } : {}),
+        // A workflow job opens a ticket and a worktree for its task before it
+        // starts; a question is not a task, so plain Claude Code answers it.
+        model: asker.model === WORKFLOW_MODEL ? CLAUDE_CODE_MODEL : asker.model,
         tools: [],
         maxSteps: asker.maxSteps ?? CHAT_ON_DEVICE_STEPS,
         maxCostUsd: asker.maxCostUsd,
