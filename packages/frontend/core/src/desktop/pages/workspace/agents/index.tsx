@@ -26,7 +26,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { RemoteTerminal } from '../../../../components/remote-terminal';
-import { AgentAskDialog, useAskLink } from '../detail-page/tabs/agent-ask-dialog';
+import {
+  AgentAskDialog,
+  useAskLink,
+} from '../detail-page/tabs/agent-ask-dialog';
 import { AgentQuestionCard } from '../detail-page/tabs/agent-question';
 import { AgentReviewCard } from '../detail-page/tabs/agent-review-card';
 import {
