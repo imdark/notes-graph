@@ -2455,6 +2455,8 @@
   "com.notesgraph.import.google-keep.tooltip": "Pick your Google Takeout 'Keep' folder — each note's .json is imported and its labels become tags.",
   "com.notesgraph.import.orgzly": "Orgzly (org-mode)",
   "com.notesgraph.import.orgzly.tooltip": "Pick your Orgzly sync folder — each .org notebook is imported, its outline becoming headings and TODO/DONE items becoming checkboxes.",
+  "com.notesgraph.import.whatsapp": "WhatsApp chat export",
+  "com.notesgraph.import.whatsapp.tooltip": "Pick the .txt or .zip that WhatsApp's Export chat made. Each chat becomes one note with a heading per day. Importing a newer export of the same chat adds only its new messages.",
   "com.notesgraph.schedule.todo.inbox": "Inbox",
   "com.notesgraph.integration.calendar.add-note": "Add note",
   "com.notesgraph.integration.calendar.open-note": "Open note",

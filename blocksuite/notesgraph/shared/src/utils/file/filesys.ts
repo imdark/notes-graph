@@ -126,6 +126,14 @@ const FileTypes: NonNullable<OpenFilePickerOptions['types']> = [
       'text/xml': ['.mm', '.opml', '.xml'],
     },
   },
+  {
+    // a chat's "Export chat" file: the .txt, or a .zip of it with its media
+    description: 'WhatsApp',
+    accept: {
+      'text/plain': ['.txt'],
+      'application/zip': ['.zip'],
+    },
+  },
 ];
 
 /**
@@ -140,7 +148,8 @@ type AcceptTypes =
   | 'Html'
   | 'Zip'
   | 'Docx'
-  | 'MindMap';
+  | 'MindMap'
+  | 'WhatsApp';
 
 /**
  * Android WebView backs `<input type=file>` picks with content:// URIs whose

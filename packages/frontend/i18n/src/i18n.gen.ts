@@ -9841,6 +9841,14 @@ export function useNotesGraphI18N(): {
       */
     ["com.notesgraph.import.orgzly.tooltip"](): string;
     /**
+      * `WhatsApp chat export`
+      */
+    ["com.notesgraph.import.whatsapp"](): string;
+    /**
+      * `Pick the .txt or .zip that WhatsApp's Export chat made. Each chat becomes one note with a heading per day. Importing a newer export of the same chat adds only its new messages.`
+      */
+    ["com.notesgraph.import.whatsapp.tooltip"](): string;
+    /**
       * `Inbox`
       */
     ["com.notesgraph.schedule.todo.inbox"](): string;

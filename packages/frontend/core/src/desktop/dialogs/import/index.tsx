@@ -1,5 +1,6 @@
 import {
   CloudWorkspaceIcon,
+  CommentIcon,
   ExportToHtmlIcon,
   ExportToMarkdownIcon,
   FileIcon,
@@ -41,12 +42,14 @@ import {
   GlobalDialogService,
   type WORKSPACE_DIALOG_SCHEMA,
 } from '@notesgraph/core/modules/dialogs';
+import { DocsService } from '@notesgraph/core/modules/doc';
 import { ExplorerIconService } from '@notesgraph/core/modules/explorer-icon/services/explorer-icon';
 import {
   type ImporterSpec,
   ImportRegistryService,
   type RegisteredImporter,
 } from '@notesgraph/core/modules/import';
+import { importWhatsAppExports } from '@notesgraph/core/modules/import/whatsapp';
 import { OrganizeService } from '@notesgraph/core/modules/organize';
 import { TagService } from '@notesgraph/core/modules/tag';
 import { UrlService } from '@notesgraph/core/modules/url';
@@ -248,6 +251,7 @@ type ImportType =
   | 'localFolder'
   | 'googleKeep'
   | 'orgzly'
+  | 'whatsapp'
   | 'notion'
   | 'obsidian'
   | 'logseq'
@@ -257,7 +261,14 @@ type ImportType =
   | 'bookmarks'
   | 'docx'
   | 'dotnotesgraphfile';
-type AcceptType = 'Markdown' | 'Zip' | 'Html' | 'Docx' | 'Directory' | 'Skip'; // Skip is used for dotnotesgraphfile
+type AcceptType =
+  | 'Markdown'
+  | 'Zip'
+  | 'Html'
+  | 'Docx'
+  | 'WhatsApp'
+  | 'Directory'
+  | 'Skip'; // Skip is used for dotnotesgraphfile
 type Status = 'idle' | 'importing' | 'success' | 'error';
 type ImportResult = {
   docIds: string[];
@@ -279,7 +290,8 @@ type ImportConfig = {
     handleImportNotesGraphFile: () => Promise<WorkspaceMetadata | undefined>,
     organizeService?: OrganizeService,
     explorerIconService?: ExplorerIconService,
-    tagService?: TagService
+    tagService?: TagService,
+    docsService?: DocsService
   ) => Promise<ImportResult>;
 };
 
@@ -344,6 +356,19 @@ const importOptions = [
     suffixTooltip: 'com.notesgraph.import.orgzly.tooltip',
     testId: 'editor-option-menu-import-orgzly',
     type: 'orgzly' as ImportType,
+  },
+  {
+    key: 'whatsapp',
+    label: 'com.notesgraph.import.whatsapp',
+    prefixIcon: (
+      <CommentIcon color={cssVarV2('icon/primary')} width={20} height={20} />
+    ),
+    suffixIcon: (
+      <HelpIcon color={cssVarV2('icon/primary')} width={20} height={20} />
+    ),
+    suffixTooltip: 'com.notesgraph.import.whatsapp.tooltip',
+    testId: 'editor-option-menu-import-whatsapp',
+    type: 'whatsapp' as ImportType,
   },
   {
     key: 'html',
@@ -705,6 +730,25 @@ const importConfigs: Record<ImportType, ImportConfig> = {
           : undefined;
 
       return { docIds, rootFolderId };
+    },
+  },
+  whatsapp: {
+    fileOptions: { acceptType: 'WhatsApp', multiple: true },
+    importFunction: async (
+      _docCollection,
+      files,
+      _handleImportNotesGraphFile,
+      _organizeService,
+      _explorerIconService,
+      _tagService,
+      docsService
+    ) => {
+      if (!docsService) {
+        throw new Error('WhatsApp import needs an open workspace');
+      }
+      // One note per chat; a chat imported before gets only its new messages.
+      const results = await importWhatsAppExports(docsService, files);
+      return { docIds: results.map(result => result.docId) };
     },
   },
   googleKeep: {
@@ -1335,6 +1379,7 @@ export const ImportDialog = ({
   const organizeService = useService(OrganizeService);
   const explorerIconService = useService(ExplorerIconService);
   const tagService = useService(TagService);
+  const docsService = useService(DocsService);
 
   const globalDialogService = useService(GlobalDialogService);
   const serverService = useServiceOptional(ServerService);
@@ -1435,7 +1480,8 @@ export const ImportDialog = ({
           handleImportNotesGraphFile,
           organizeService,
           explorerIconService,
-          tagService
+          tagService,
+          docsService
         );
 
         setImportResult({
@@ -1471,6 +1517,7 @@ export const ImportDialog = ({
     },
     [
       docCollection,
+      docsService,
       explorerIconService,
       handleImportNotesGraphFile,
       organizeService,
