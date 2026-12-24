@@ -36,6 +36,8 @@ type PlannedBlock =
   // a marker whose file the export didn't include
   | { kind: 'missing'; id: string; realId: string; fileName: string };
 
+const BATCH_SIZE = 500;
+
 interface PlannedDay {
   id: string;
   date: string;
@@ -303,9 +305,20 @@ export async function writeWhatsAppChat(
   }
 
   // `cursor` is the last block placed or found, in chat order; new blocks go
-  // right after it. `anchor` caches where that is.
+  // right after it.
   let cursor: string | null = null;
-  let anchor: { parent: string; index: number } | null = null;
+  // New blocks wait in a batch, added in one transaction, so a long chat is
+  // stored and synced as a few updates rather than one per line. Until a
+  // transaction ends the store doesn't see what it added, so `written`
+  // answers for those blocks, and a batch is flushed before the next
+  // position is looked up.
+  let batch: {
+    parent: string;
+    index: number;
+    blocks: Array<[flavour: string, props: Record<string, unknown>]>;
+  } | null = null;
+  const written = new Set<string>();
+  const has = (id: string) => written.has(id) || store.hasBlock(id);
 
   const anchorAfter = (id: string | null) => {
     if (!id) return { parent: noteId, index: 0 };
@@ -319,59 +332,80 @@ export async function writeWhatsAppChat(
         : children.findIndex(child => child.id === id) + 1;
     return { parent: parent.id, index };
   };
+  const flush = () => {
+    if (!batch) return;
+    const { parent, index, blocks } = batch;
+    batch = null;
+    store.transact(() => {
+      blocks.forEach(([flavour, props], i) => {
+        store.addBlock(flavour, props, parent, index + i);
+      });
+    });
+  };
   const found = (id: string) => {
+    flush();
     cursor = id;
-    anchor = null;
   };
   const add = (flavour: string, props: Record<string, unknown>) => {
-    anchor ??= anchorAfter(cursor);
-    store.addBlock(flavour, props, anchor.parent, anchor.index);
-    anchor.index++;
+    batch ??= { ...anchorAfter(cursor), blocks: [] };
+    batch.blocks.push([flavour, props]);
     cursor = props.id as string;
+    written.add(cursor);
   };
+  const pending = () => batch?.blocks.length ?? 0;
 
   let added = 0;
   let existing = 0;
-  store.transact(() => {
-    for (const day of days) {
-      // Once a block of the day is in the note, the day has its place.
-      let placed = store.hasBlock(day.id);
-      if (placed) found(day.id);
-      for (const blocks of day.messages) {
-        let isNew = false;
-        for (const block of blocks) {
-          if (store.hasBlock(block.id)) {
-            found(block.id);
-            placed = true;
-            continue;
-          }
-          if (block.kind === 'missing' && store.hasBlock(block.realId)) {
-            continue;
-          }
-          if (!placed) {
-            add('notesgraph:paragraph', {
-              id: day.id,
-              type: 'h2',
-              text: new Text(day.date),
-            });
-            placed = true;
-          }
-          const placeholder =
-            block.kind === 'attachment' &&
-            store.getModelById(block.placeholderId);
-          if (placeholder) found(placeholder.id);
-          add(...blockFor(block, files));
-          if (placeholder) {
-            store.deleteBlock(placeholder);
-            anchor = null;
-          }
-          isNew = true;
+  // A day the file comes back to (the phone's clock was set back) goes on
+  // where the file is, not under its heading further up.
+  const visited = new Set<string>();
+  for (const day of days) {
+    // Once a block of the day is in the note, the day has its place.
+    let placed = has(day.id);
+    if (placed && !visited.has(day.id)) found(day.id);
+    visited.add(day.id);
+    for (const blocks of day.messages) {
+      let isNew = false;
+      for (const block of blocks) {
+        if (has(block.id)) {
+          found(block.id);
+          placed = true;
+          continue;
         }
-        if (isNew) added++;
-        else existing++;
+        if (block.kind === 'missing' && has(block.realId)) {
+          continue;
+        }
+        if (!placed) {
+          add('notesgraph:paragraph', {
+            id: day.id,
+            type: 'h2',
+            text: new Text(day.date),
+          });
+          placed = true;
+        }
+        const placeholder =
+          block.kind === 'attachment' &&
+          store.getModelById(block.placeholderId);
+        if (placeholder) found(placeholder.id);
+        add(...blockFor(block, files));
+        if (placeholder) {
+          // the file goes where its placeholder was
+          flush();
+          store.deleteBlock(placeholder);
+        }
+        isNew = true;
+      }
+      if (isNew) added++;
+      else existing++;
+      // Writing thousands of lines takes seconds; let the page paint and
+      // take input between batches.
+      if (pending() >= BATCH_SIZE) {
+        flush();
+        await new Promise(resolve => setTimeout(resolve, 0));
       }
     }
-  });
+  }
+  flush();
 
   return { added, existing };
 }

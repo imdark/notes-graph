@@ -139,6 +139,47 @@ describe('writeWhatsAppChat', () => {
     expect(lines()).toEqual(['2025-12-31', '21:41 Alex: ok', '21:41 Alex: ok']);
   });
 
+  test('writes a chat longer than one batch in order, once', async () => {
+    const text = Array.from(
+      { length: 1100 },
+      (_, i) =>
+        `0${1 + Math.floor(i / 400)}/01/26, 10:${String(i % 60).padStart(2, '0')} - Alex: line ${i}`
+    ).join('\n');
+
+    expect(await write(text)).toEqual({ added: 1100, existing: 0 });
+    expect(await write(text)).toEqual({ added: 0, existing: 1100 });
+
+    const written = lines();
+    expect(written).toHaveLength(1103);
+    expect(written.filter(line => /^\d{4}-/.test(line))).toEqual([
+      '2026-01-01',
+      '2026-01-02',
+      '2026-01-03',
+    ]);
+    const order = written
+      .filter(line => line.includes('line '))
+      .map(line => Number(line.split('line ')[1]));
+    expect(order).toEqual(Array.from({ length: 1100 }, (_, i) => i));
+  }, 120_000);
+
+  test('keeps file order when a date comes back (a phone clock change)', async () => {
+    await write(
+      [
+        '31/12/25, 23:50 - Alex: first',
+        '01/01/26, 00:05 - Sam: second',
+        '31/12/25, 23:58 - Alex: third, sent with the clock behind',
+      ].join('\n')
+    );
+
+    expect(lines()).toEqual([
+      '2025-12-31',
+      '23:50 Alex: first',
+      '2026-01-01',
+      '00:05 Sam: second',
+      '23:58 Alex: third, sent with the clock behind',
+    ]);
+  });
+
   test('adds the file once an export includes it', async () => {
     // exported without the zip: the marker has no file yet
     await write(FIRST_EXPORT);

@@ -364,6 +364,11 @@ async function readSharedFiles(files: SharePayload['files'] = []) {
 // share and gets only the new messages after that. Open it and say how many
 // came in, since a re-share can add nothing.
 async function importSharedChat(workspace: Workspace, files: File[]) {
+  // A long chat takes a while; say so until it's in.
+  const progressToast = notify(
+    { title: I18n['com.notesgraph.import.whatsapp.importing']() },
+    { duration: Infinity }
+  );
   try {
     const results = await importWhatsAppExports(
       workspace.scope.get(DocsService),
@@ -400,6 +405,8 @@ async function importSharedChat(workspace: Workspace, files: File[]) {
       title: I18n['com.notesgraph.import.whatsapp.failed'](),
       message: err instanceof Error ? err.message : String(err),
     });
+  } finally {
+    notify.dismiss(progressToast);
   }
 }
 

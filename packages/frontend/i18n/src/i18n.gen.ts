@@ -9849,6 +9849,10 @@ export function useNotesGraphI18N(): {
       */
     ["com.notesgraph.import.whatsapp.tooltip"](): string;
     /**
+      * `Importing the WhatsApp chat`
+      */
+    ["com.notesgraph.import.whatsapp.importing"](): string;
+    /**
       * `Imported {{count}} message`
       */
     ["com.notesgraph.import.whatsapp.imported_one"](options: {

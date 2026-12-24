@@ -2457,6 +2457,7 @@
   "com.notesgraph.import.orgzly.tooltip": "Pick your Orgzly sync folder — each .org notebook is imported, its outline becoming headings and TODO/DONE items becoming checkboxes.",
   "com.notesgraph.import.whatsapp": "WhatsApp chat export",
   "com.notesgraph.import.whatsapp.tooltip": "Pick the .txt or .zip that WhatsApp's Export chat made. Each chat becomes one note with a heading per day. Importing a newer export of the same chat adds only its new messages.",
+  "com.notesgraph.import.whatsapp.importing": "Importing the WhatsApp chat",
   "com.notesgraph.import.whatsapp.imported_one": "Imported {{count}} message",
   "com.notesgraph.import.whatsapp.imported_other": "Imported {{count}} messages",
   "com.notesgraph.import.whatsapp.added_one": "Added {{count}} new message",
