@@ -31,8 +31,13 @@ class FakeClient extends EmbeddingClient {
     return [lines.map((content, index) => ({ index, content }))];
   }
 
+  // Doc chunks only; the job's model check calls getEmbeddings directly.
+  override async generateEmbeddings(chunks: Chunk[]) {
+    this.embedded.push(...chunks.map(chunk => chunk.content));
+    return await super.generateEmbeddings(chunks);
+  }
+
   async getEmbeddings(input: string[]) {
-    this.embedded.push(...input);
     return input.map((content, index) => ({
       index,
       content,
@@ -114,7 +119,8 @@ function setup(summary: string) {
     models,
     {} as any,
     {} as any,
-    {} as any
+    {} as any,
+    { set: async () => true, delete: async () => true } as any
   );
   (job as any).supportEmbedding = true;
   const embedWith = async (client: FakeClient) => {

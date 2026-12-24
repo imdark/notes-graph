@@ -18,6 +18,7 @@ import {
   EmbeddingClient,
   normalizeEmbeddingCallOptions,
   type ReRankResult,
+  wrongDimensions,
 } from './types';
 
 class ProductionEmbeddingClient extends EmbeddingClient {
@@ -302,9 +303,7 @@ export class OpenAICompatibleEmbeddingClient extends EmbeddingClient {
     }
     for (const item of data) {
       if (item.embedding?.length !== EMBEDDING_DIMENSIONS) {
-        this.fail(
-          `Expected ${EMBEDDING_DIMENSIONS} dimensions, got ${item.embedding?.length}; pick a model that outputs ${EMBEDDING_DIMENSIONS}`
-        );
+        this.fail(wrongDimensions(item.embedding?.length));
       }
     }
     return data.map(item => item.embedding);

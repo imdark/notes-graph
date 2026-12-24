@@ -2,8 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import {
   BlobNotFound,
+  Cache,
   CallMetric,
   CopilotContextFileNotSupported,
+  CopilotFailedToGenerateEmbedding,
   EventBus,
   JobQueue,
   mapAnyError,
@@ -11,16 +13,32 @@ import {
   OneDay,
   OnEvent,
   OnJob,
+  UserFriendlyError,
 } from '../../../base';
 import { DocReader } from '../../../core/doc';
 import { WorkspaceBlobStorage } from '../../../core/storage';
 import { readAllDocIdsFromWorkspaceSnapshot } from '../../../core/utils/blocksuite';
-import { Models } from '../../../models';
+import { EMBEDDING_DIMENSIONS, Models } from '../../../models';
 import { CopilotStorage } from '../storage';
 import { readStream } from '../utils';
 import { CopilotEmbeddingClientService } from './client';
 import type { Chunk, DocFragment, EmbeddingCallOptions } from './types';
-import { EmbeddingClient } from './types';
+import { EMBEDDING_PAUSE_KEY, EmbeddingClient, wrongDimensions } from './types';
+
+/** Embedded once before a client's first use, to check its model. */
+const PROBE_TEXT = 'NotesGraph embedding check';
+/** A check that takes longer than this counts as no answer. */
+const PROBE_TIMEOUT_MS = 60_000;
+/** How long a paused job waits before checking the model again. */
+export const PROBE_RETRY_MS = 60_000;
+
+type Probe = {
+  client: EmbeddingClient;
+  /** When it started, so a failed one is tried again PROBE_RETRY_MS later. */
+  at: number;
+  /** Why the model can't be used, or null when it can. */
+  failure: Promise<string | null>;
+};
 
 @Injectable()
 export class CopilotEmbeddingJob {
@@ -30,6 +48,9 @@ export class CopilotEmbeddingJob {
 
   private supportEmbedding = false;
   private client: EmbeddingClient | undefined;
+  private probe: Probe | undefined;
+  /** Why embedding is paused, or null while it runs. */
+  private pausedReason: string | null = null;
 
   constructor(
     private readonly embeddingClients: CopilotEmbeddingClientService,
@@ -38,7 +59,8 @@ export class CopilotEmbeddingJob {
     private readonly models: Models,
     private readonly queue: JobQueue,
     private readonly storage: CopilotStorage,
-    private readonly workspaceStorage: WorkspaceBlobStorage
+    private readonly workspaceStorage: WorkspaceBlobStorage,
+    private readonly cache: Cache
   ) {}
 
   @OnEvent('config.init')
@@ -59,23 +81,115 @@ export class CopilotEmbeddingJob {
     }
   }
 
-  /**
-   * The database can store embeddings but no provider serves the embedding
-   * model, so every doc would fail the same way: hundreds of identical
-   * errors an hour, and none of them fixable per doc. Say so once and stop
-   * until the config changes (`config.changed` runs setup again).
-   */
-  private pauseForMissingProvider(error: NoCopilotProviderAvailable) {
-    if (!this.supportEmbedding) return;
-    this.supportEmbedding = false;
-    this.logger.warn(
-      `Embedding paused until the copilot config changes: ${error.message}`
-    );
-  }
-
   // public this client to allow overriding in tests
   get embeddingClient() {
     return this.client as EmbeddingClient;
+  }
+
+  /**
+   * The client to embed with, or undefined while embedding is off: the
+   * database can't store vectors, or the model failed its check.
+   *
+   * A model that can't serve this database (it isn't answering, or its
+   * vectors are the wrong size) would fail every doc the same way, none of
+   * them fixable per doc. So each client embeds a short probe before its
+   * first use; if that fails, the job pauses with the reason stored and
+   * tries again PROBE_RETRY_MS later, the next time there's work.
+   */
+  private async readyClient(): Promise<EmbeddingClient | undefined> {
+    if (!this.supportEmbedding) return undefined;
+    const client = this.embeddingClient;
+    if (!client) return undefined;
+    let probe = this.probe;
+    if (probe?.client !== client) probe = this.startProbe(client);
+    let failure = await probe.failure;
+    if (
+      failure &&
+      this.probe === probe &&
+      Date.now() - probe.at >= PROBE_RETRY_MS
+    ) {
+      probe = this.startProbe(client);
+      failure = await probe.failure;
+    }
+    return failure ? undefined : client;
+  }
+
+  private startProbe(client: EmbeddingClient): Probe {
+    const probe: Probe = {
+      client,
+      at: Date.now(),
+      failure: Promise.resolve(null),
+    };
+    // Current before it runs, so even a client that throws at once is
+    // recorded as this client's result.
+    this.probe = probe;
+    probe.failure = this.runProbe(client);
+    return probe;
+  }
+
+  private async runProbe(client: EmbeddingClient): Promise<string | null> {
+    let failure: string | null = null;
+    try {
+      const [probe] = await client.getEmbeddings([PROBE_TEXT], {
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+        featureKind: 'workspace_indexing',
+      });
+      if (probe?.embedding?.length !== EMBEDDING_DIMENSIONS) {
+        failure = `${client.modelId}: ${wrongDimensions(probe?.embedding?.length)}`;
+      }
+    } catch (error) {
+      failure = this.probeFailure(client, error);
+    }
+    if (this.probe?.client === client) await this.setPaused(failure);
+    return failure;
+  }
+
+  /**
+   * Why the model can't be used, for the embedding settings to show. A
+   * network error is summed up there; the server log keeps its details.
+   */
+  private probeFailure(client: EmbeddingClient, error: unknown): string {
+    if (error instanceof CopilotFailedToGenerateEmbedding) {
+      return `${client.modelId}: ${error.data.message}`;
+    }
+    if (error instanceof UserFriendlyError) return error.message;
+    this.logger.warn(`Embedding check for ${client.modelId} failed`, error);
+    return `${client.modelId} didn't answer the embedding check`;
+  }
+
+  /** Store why embedding is paused (or that it isn't) for every process. */
+  private async setPaused(reason: string | null) {
+    if (reason && reason !== this.pausedReason) {
+      this.logger.warn(`Embedding paused: ${reason}`);
+    } else if (!reason && this.pausedReason) {
+      this.logger.log('Embedding resumed: the model passed its check');
+    }
+    this.pausedReason = reason;
+    if (reason) {
+      await this.cache.set(EMBEDDING_PAUSE_KEY, reason);
+    } else {
+      await this.cache.delete(EMBEDDING_PAUSE_KEY);
+    }
+  }
+
+  /**
+   * The model's provider went away mid-run (the probe passed before): every
+   * doc would now fail the same way. Pause as a failed probe would.
+   */
+  private async pauseForMissingProvider(error: NoCopilotProviderAvailable) {
+    const client = this.embeddingClient;
+    if (!client || this.pausedReason) return;
+    this.probe = {
+      client,
+      at: Date.now(),
+      failure: Promise.resolve(error.message),
+    };
+    await this.setPaused(error.message);
+  }
+
+  /** While paused, tell a chat context its item failed, and why. */
+  private get pauseError() {
+    return this.pausedReason ?? 'Embedding is paused';
   }
 
   @CallMetric('ai', 'addFileEmbeddingQueue')
@@ -154,6 +268,8 @@ export class CopilotEmbeddingJob {
     }
 
     if (enableDocEmbedding) {
+      // Paused: don't queue every doc just for each to be skipped.
+      if (!(await this.readyClient())) return;
       const toBeEmbedDocIds =
         await this.models.copilotWorkspace.findDocsToEmbed(
           workspaceId,
@@ -285,7 +401,17 @@ export class CopilotEmbeddingJob {
     fileId,
     fileName,
   }: Jobs['copilot.embedding.files']) {
-    if (!this.supportEmbedding || !this.embeddingClient) return;
+    if (!(await this.readyClient())) {
+      if (this.pausedReason) {
+        this.event.emit('workspace.file.embed.failed', {
+          contextId,
+          workspaceId,
+          fileId,
+          error: this.pauseError,
+        });
+      }
+      return;
+    }
 
     try {
       const file = await this.readCopilotBlob(
@@ -348,7 +474,16 @@ export class CopilotEmbeddingJob {
     contextId,
     blobId,
   }: Jobs['copilot.embedding.blobs']) {
-    if (!this.supportEmbedding || !this.embeddingClient) return;
+    if (!(await this.readyClient())) {
+      if (this.pausedReason && contextId) {
+        this.event.emit('workspace.blob.embed.failed', {
+          contextId,
+          blobId,
+          error: this.pauseError,
+        });
+      }
+      return;
+    }
 
     try {
       const file = await this.readWorkspaceBlob(workspaceId, blobId, 'blob');
@@ -495,7 +630,12 @@ export class CopilotEmbeddingJob {
     workspaceId,
     docId,
   }: Jobs['copilot.embedding.docs']) {
-    if (!this.supportEmbedding || !this.embeddingClient) return;
+    if (!(await this.readyClient())) {
+      if (this.pausedReason && contextId) {
+        this.event.emit('workspace.doc.embed.failed', { contextId, docId });
+      }
+      return;
+    }
     if (workspaceId === docId || docId.includes('$')) return;
     const signal = this.getWorkspaceSignal(workspaceId);
     const model = this.embeddingClient.modelId;
@@ -598,7 +738,7 @@ export class CopilotEmbeddingJob {
         });
       }
       if (error instanceof NoCopilotProviderAvailable) {
-        this.pauseForMissingProvider(error);
+        await this.pauseForMissingProvider(error);
         return;
       }
       if (

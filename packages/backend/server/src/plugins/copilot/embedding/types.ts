@@ -4,7 +4,11 @@ import { z } from 'zod';
 
 import { CopilotContextFileNotSupported } from '../../../base';
 import type { PageDocContent } from '../../../core/utils/blocksuite';
-import { ChunkSimilarity, Embedding } from '../../../models';
+import {
+  ChunkSimilarity,
+  Embedding,
+  EMBEDDING_DIMENSIONS,
+} from '../../../models';
 import { parseDoc } from '../../../native';
 import type { ByokFeatureKind } from '../byok/types';
 
@@ -205,6 +209,17 @@ export function applyRelevanceCutoff<C extends ChunkSimilarity>(
   return chunks.filter(
     chunk => typeof chunk.distance === 'number' && chunk.distance <= limit
   );
+}
+
+/**
+ * Cache key holding why the embedding job is paused, while it is, for the
+ * embedding settings to show. Shared by every server process.
+ */
+export const EMBEDDING_PAUSE_KEY = 'copilot:embedding:pause';
+
+/** What to say when a model's vectors are the wrong size for the database. */
+export function wrongDimensions(got: number | undefined) {
+  return `Expected ${EMBEDDING_DIMENSIONS} dimensions, got ${got}; pick a model that outputs ${EMBEDDING_DIMENSIONS}`;
 }
 
 export type EmbeddingCallOptions = {
