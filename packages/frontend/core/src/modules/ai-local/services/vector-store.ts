@@ -10,6 +10,8 @@ export interface VectorChunk {
   embedding: number[];
   /** doc version this chunk was embedded from (for incremental updates) */
   version: number;
+  /** model that made `embedding`; missing on chunks saved before it was kept */
+  model?: string;
 }
 
 export interface VectorSearchResult {
@@ -27,14 +29,22 @@ interface VectorDB extends DBSchema {
   };
   docMeta: {
     key: string;
-    value: { docId: string; version: number; chunks: number };
+    value: { docId: string; version: number; chunks: number; model?: string };
   };
 }
 
-function dot(a: number[], b: number[]): number {
+/**
+ * Dot product of two unit vectors (their cosine). Vectors of different
+ * lengths come from different models and can't be compared at all.
+ */
+export function dot(a: number[], b: number[]): number {
+  if (a.length !== b.length) {
+    throw new Error(
+      `Can't compare vectors of different lengths (${a.length} and ${b.length})`
+    );
+  }
   let sum = 0;
-  const n = Math.min(a.length, b.length);
-  for (let i = 0; i < n; i++) sum += a[i] * b[i];
+  for (let i = 0; i < a.length; i++) sum += a[i] * b[i];
   return sum;
 }
 
@@ -64,16 +74,25 @@ export class VectorStore {
     return this.dbPromise;
   }
 
-  /** Version a doc was last embedded at, or undefined if never. */
-  async getDocVersion(docId: string): Promise<number | undefined> {
+  /**
+   * Whether the doc's chunks were embedded from this version by this model.
+   * Chunks from another model are stale even when the doc hasn't changed.
+   */
+  async isUpToDate(
+    docId: string,
+    version: number,
+    model: string
+  ): Promise<boolean> {
     const db = await this.db();
-    return (await db.get('docMeta', docId))?.version;
+    const meta = await db.get('docMeta', docId);
+    return meta?.version === version && meta.model === model;
   }
 
   /** Replace all chunks for a doc with a freshly embedded set. */
   async upsertDoc(
     docId: string,
     version: number,
+    model: string,
     chunks: { text: string; embedding: number[] }[]
   ): Promise<void> {
     const db = await this.db();
@@ -94,12 +113,14 @@ export class VectorStore {
         text: chunks[i].text,
         embedding: chunks[i].embedding,
         version,
+        model,
       });
     }
     await tx.objectStore('docMeta').put({
       docId,
       version,
       chunks: chunks.length,
+      model,
     });
     await tx.done;
   }
@@ -131,14 +152,20 @@ export class VectorStore {
     return db.getAllFromIndex('chunks', 'by-doc', docId);
   }
 
-  /** Top-k chunks by cosine similarity to the query vector. */
+  /**
+   * Top-k chunks by cosine similarity to the query vector. Chunks of another
+   * length (left by another model, waiting to be re-embedded) are left out.
+   */
   async search(
     queryEmbedding: number[],
     topK = 5
   ): Promise<VectorSearchResult[]> {
     const db = await this.db();
     const all = await db.getAll('chunks');
-    const scored = all.map(chunk => ({
+    const comparable = all.filter(
+      chunk => chunk.embedding.length === queryEmbedding.length
+    );
+    const scored = comparable.map(chunk => ({
       docId: chunk.docId,
       chunkIndex: chunk.chunkIndex,
       text: chunk.text,
