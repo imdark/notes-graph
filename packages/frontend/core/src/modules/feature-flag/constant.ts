@@ -728,7 +728,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: false,
   },
   enable_ask_from_notification: {
-    commit: '',
+    commit: '9d7b32bace755d8930a4d7d2fa6ef274198dcd54',
     category: 'notesgraph',
     displayName: 'Ask from a permission notification',
     description:
