@@ -1,6 +1,7 @@
 import test from 'ava';
 
 import {
+  parseCwd,
   parseHarness,
   parseResume,
   SCROLLBACK_LIMIT,
@@ -44,6 +45,33 @@ test('a session starts in a folder registered on its device, or in none', t => {
   });
   t.is(inFolder.cwd, '/r');
   t.is(inFolder.folderKey, 'repo');
+});
+
+test('a shell starts at a path on its device, other harnesses in folders only', t => {
+  t.is(parseCwd(undefined), null);
+  t.is(parseCwd('/Users/me/code'), '/Users/me/code');
+  t.throws(() => parseCwd('code'));
+  t.throws(() => parseCwd('/a\nrm -rf /'));
+  t.throws(() => parseCwd(7));
+
+  const s = new TerminalSessionService();
+  const at = (harness: string, cwd: string) =>
+    s.open({ workspaceId: 'w', deviceKey: 'box', userId: 'u', harness, cwd });
+  t.is(at('shell', '/Users/me/code').cwd, '/Users/me/code');
+  t.is(at('claude', '/Users/me/code').cwd, null);
+  // A registered folder comes first.
+  const folder = { key: 'repo', path: '/r' };
+  t.is(
+    s.open({
+      workspaceId: 'w',
+      deviceKey: 'box',
+      userId: 'u',
+      harness: 'shell',
+      folder,
+      cwd: '/x',
+    }).cwd,
+    '/r'
+  );
 });
 
 test('a session is titled by what its harness calls the window', t => {

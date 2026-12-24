@@ -170,6 +170,8 @@ export class TerminalGateway implements OnGatewayDisconnect {
       model?: string;
       /** A folder device on `deviceKey` to start the harness in. */
       folderKey?: string;
+      /** For a shell with no folder: where on the device to start it. */
+      cwd?: string;
       cols?: number;
       rows?: number;
     }
