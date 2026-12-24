@@ -554,6 +554,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_whatsapp_view: {
+    commit: '',
+    category: 'notesgraph',
+    displayName: 'WhatsApp view',
+    description:
+      "Virtual views can add WhatsApp: the chats from WhatsApp for Mac on one of your wf devices, read read-only and sealed for this browser on the way. A chat's messages are read when you open it and are not stored.",
+    configurable: true,
+    defaultState: true,
+  },
   enable_sidebar_search: {
     commit: '2f7113534161c31e27609ff36629c7a68dd775a5',
     category: 'notesgraph',

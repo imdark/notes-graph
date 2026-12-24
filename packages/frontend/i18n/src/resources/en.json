@@ -2683,5 +2683,14 @@
   "error.COMMENT_NOT_FOUND": "Comment not found.",
   "error.REPLY_NOT_FOUND": "Reply not found.",
   "error.COMMENT_ATTACHMENT_NOT_FOUND": "Comment attachment not found.",
-  "error.COMMENT_ATTACHMENT_QUOTA_EXCEEDED": "You have exceeded the comment attachment size quota."
+  "error.COMMENT_ATTACHMENT_QUOTA_EXCEEDED": "You have exceeded the comment attachment size quota.",
+  "com.notesgraph.virtualViews.add-whatsapp": "WhatsApp (from a Mac)",
+  "com.notesgraph.virtualViews.whatsapp.title": "Add WhatsApp",
+  "com.notesgraph.virtualViews.whatsapp.description": "Reads WhatsApp for Mac on the device you pick, read-only. The chat list syncs with this workspace; a chat's messages are read when you open it and aren't stored. The Mac needs WhatsApp linked to your phone, and Full Disk Access for the program running wf.",
+  "com.notesgraph.virtualViews.whatsapp.device": "Mac with WhatsApp",
+  "com.notesgraph.virtualViews.whatsapp.no-devices": "No device is connected. Run wf agent serve on the Mac that has WhatsApp.",
+  "com.notesgraph.virtualViews.whatsapp.add": "Add",
+  "com.notesgraph.virtualViews.whatsapp.loading": "Reading this chat from the Mac…",
+  "com.notesgraph.virtualViews.whatsapp.empty": "No messages in this chat on the Mac.",
+  "com.notesgraph.virtualViews.whatsapp.read-again": "Read again"
 }
