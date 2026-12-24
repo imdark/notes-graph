@@ -157,6 +157,24 @@ function isChatFileName(name: string) {
 }
 
 /**
+ * Whether files shared to the app are a WhatsApp chat export: a .zip (only
+ * chat exports are taken from the share menu), or a .txt that reads like a
+ * chat. Another text file is left to the plain text share.
+ */
+export async function isWhatsAppExportShare(files: File[]): Promise<boolean> {
+  for (const file of files) {
+    if (isZip(file)) return true;
+    if (
+      isText(file) &&
+      looksLikeWhatsAppChat(await file.slice(0, 4096).text())
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Sort picked or shared files into chat exports: each .zip is one, and each
  * .txt is one, with any loose media files beside it.
  */

@@ -1,7 +1,11 @@
 import { Zip } from '@blocksuite/notesgraph/widgets/linked-doc';
 import { describe, expect, test } from 'vitest';
 
-import { chatNameFromFileName, readWhatsAppExports } from '../whatsapp/import';
+import {
+  chatNameFromFileName,
+  isWhatsAppExportShare,
+  readWhatsAppExports,
+} from '../whatsapp/import';
 
 // Synthetic chats, not real ones.
 const IOS_CHAT = [
@@ -75,6 +79,20 @@ describe('readWhatsAppExports', () => {
 
     expect(exp).toMatchObject({ chatName: 'Sam', text: ANDROID_CHAT });
     expect(exp.media.get('PTT-20260102-WA0002.opus')?.type).toBe('audio/ogg');
+  });
+
+  test('tells a shared chat export from another shared text file', async () => {
+    const chat = new File([ANDROID_CHAT], 'WhatsApp Chat with Sam.txt', {
+      type: 'text/plain',
+    });
+    const notes = new File(['milk, eggs'], 'list.txt', { type: 'text/plain' });
+    const zip = new File([new Uint8Array([0x50, 0x4b])], 'export.zip', {
+      type: 'application/zip',
+    });
+
+    expect(await isWhatsAppExportShare([chat])).toBe(true);
+    expect(await isWhatsAppExportShare([zip])).toBe(true);
+    expect(await isWhatsAppExportShare([notes])).toBe(false);
   });
 
   test('refuses a zip with no chat in it', async () => {

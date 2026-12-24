@@ -9849,6 +9849,38 @@ export function useNotesGraphI18N(): {
       */
     ["com.notesgraph.import.whatsapp.tooltip"](): string;
     /**
+      * `Imported {{count}} message`
+      */
+    ["com.notesgraph.import.whatsapp.imported_one"](options: {
+        readonly count: (string | number | bigint) & (string | number | bigint);
+    }): string;
+    /**
+      * `Imported {{count}} messages`
+      */
+    ["com.notesgraph.import.whatsapp.imported_other"](options: {
+        readonly count: string | number | bigint;
+    }): string;
+    /**
+      * `Added {{count}} new message`
+      */
+    ["com.notesgraph.import.whatsapp.added_one"](options: {
+        readonly count: (string | number | bigint) & (string | number | bigint);
+    }): string;
+    /**
+      * `Added {{count}} new messages`
+      */
+    ["com.notesgraph.import.whatsapp.added_other"](options: {
+        readonly count: string | number | bigint;
+    }): string;
+    /**
+      * `No new messages since the last import`
+      */
+    ["com.notesgraph.import.whatsapp.up-to-date"](): string;
+    /**
+      * `Couldn't import the WhatsApp chat`
+      */
+    ["com.notesgraph.import.whatsapp.failed"](): string;
+    /**
       * `Inbox`
       */
     ["com.notesgraph.schedule.todo.inbox"](): string;
@@ -10937,6 +10969,22 @@ export function useNotesGraphI18N(): {
       * `You have exceeded the comment attachment size quota.`
       */
     ["error.COMMENT_ATTACHMENT_QUOTA_EXCEEDED"](): string;
+    /**
+      * - com.notesgraph.import.whatsapp.imported_one: `Imported {{count}} message`
+    
+      * - com.notesgraph.import.whatsapp.imported_other: `Imported {{count}} messages`
+      */
+    ["com.notesgraph.import.whatsapp.imported"](options: {
+        readonly count: string | number | bigint;
+    }): string;
+    /**
+      * - com.notesgraph.import.whatsapp.added_one: `Added {{count}} new message`
+    
+      * - com.notesgraph.import.whatsapp.added_other: `Added {{count}} new messages`
+      */
+    ["com.notesgraph.import.whatsapp.added"](options: {
+        readonly count: string | number | bigint;
+    }): string;
 } { const { t } = useTranslation(); return useMemo(() => createProxy((key) => t.bind(null, key)), [t]); }
 function createComponent(i18nKey: string) {
     return (props) => createElement(Trans, { i18nKey, shouldUnescape: true, ...props });
