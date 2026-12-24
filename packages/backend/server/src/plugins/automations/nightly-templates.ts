@@ -101,13 +101,27 @@ export const LEARN_FROM_RUNS_TEMPLATE = String.raw`// Counts over the last 14 da
 // or Agent memory. A run that read web content marks its findings
 // "review closely". A finding whose runs all worked in one repo ends with
 // #repo:<name>, which is how wf start and agent jobs pick where a task cut
-// from it runs.
+// from it runs. A finding seen in 2+ repos says so: it is a rule for every
+// repo, not for one of them.
+// Each finding also gets a confidence from how many runs it was seen in
+// (0.3 for one run, up to 0.9 for five or more) and the action to take next
+// time, fixed per kind, so a proposal says what to change and not only what
+// went wrong.
 const DAYS = 14;
 const MAX_FINDINGS = 10;
 const STUCK_MIN = 3;
 const RECURRING_MIN_RUNS = 3;
 const QUESTION_MIN_RUNS = 2;
 const REREAD_MIN = 3;
+// What to do the next time the signal shows up, and where that goes.
+const NEXT_TIME = {
+  stuck: 'after the second identical failure, stop retrying and change the approach (read the error, check the command and the path) - for the Agent rules note',
+  'recurring error': 'fix it where it starts, with a script, a skill step or an Agent rules line that avoids this error',
+  'repeated question': 'write the answer into Agent memory or the agent instructions, so runs stop asking it',
+  reread: 'read it once in full, or keep what you need from it, instead of reading it again - for the Agent rules note',
+};
+// More runs behind a finding, more likely it is a pattern and not one bad run.
+const confidence = runs => Math.round(Math.min(0.9, 0.3 + 0.15 * (runs - 1)) * 100) / 100;
 const NOTE_TITLE = 'Proposed harness changes';
 const FOLDER = ['ai', 'proposals'];
 const UNTRUSTED = /^(WebFetch|WebSearch|mcp__omniseek__|mcp__claude-in-chrome__|mcp__Claude_Browser__)/;
@@ -302,6 +316,8 @@ function detect(scans) {
   for (const f of findings) {
     const seen = new Set(f.runs.map(r => repoOfRun.get(r.id)).filter(Boolean));
     f.repo = seen.size === 1 ? [...seen][0] : null;
+    f.repos = [...seen].sort();
+    f.confidence = confidence(f.runs.length);
   }
   findings.sort((a, b) => b.runs.length - a.runs.length || b.count - a.count);
   return findings.slice(0, MAX_FINDINGS);
@@ -385,7 +401,7 @@ if (existing) {
   for (const m of String(markdown || '').matchAll(/^- \[x\] \u0060(F-[0-9a-f]{6})\u0060/gim)) kept.add(m[1]);
 }
 const lines = [
-  'Patterns counted over the agent runs and Claude Code conversations of the last ' + DAYS + ' days (' + seen + ' scanned on ' + new Date().toISOString().slice(0, 10) + '), no model. Nothing here is applied: each is a proposal for the "Agent rules" note, a skill or Agent memory. Tick one once you have acted on it; it stays ticked on later nights.',
+  'Patterns counted over the agent runs and Claude Code conversations of the last ' + DAYS + ' days (' + seen + ' scanned on ' + new Date().toISOString().slice(0, 10) + '), no model. Nothing here is applied: each is a proposal for the "Agent rules" note, a skill or Agent memory. Confidence grows with the runs a finding was seen in, from 0.3 for one run to 0.9 for five or more. Tick one once you have acted on it; it stays ticked on later nights.',
   '',
   '## Findings',
 ];
@@ -393,6 +409,9 @@ if (findings.length === 0) lines.push('', 'No repeated mistakes found.');
 for (const f of findings) {
   lines.push('', '- ' + (kept.has(f.id) ? '[x]' : '[ ]') + ' ' + BT + f.id + BT + ' **' + f.kind + '**: ' + md(f.summary) + (f.repo ? ' #repo:' + f.repo : ''), '  - seen in: ' + f.runs.map(r => md(r.title)).join(', '));
   for (const ex of f.examples) lines.push('  - e.g. ' + BT + ex + BT);
+  lines.push('  - confidence ' + f.confidence + ' (' + f.runs.length + (f.runs.length === 1 ? ' run' : ' runs') + ')');
+  lines.push('  - next time: ' + NEXT_TIME[f.kind]);
+  if (f.repos.length >= 2) lines.push('  - in ' + f.repos.length + ' repos (' + f.repos.map(md).join(', ') + '): a rule for every repo, not for one of them');
   if (f.untrusted) lines.push('  - review closely: a run behind this read web content');
 }
 const markdown = lines.join('\n');
