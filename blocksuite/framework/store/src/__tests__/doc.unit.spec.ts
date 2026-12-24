@@ -254,6 +254,48 @@ test('query', () => {
   expect(store3?.getBlock(list2)?.blockViewType).toBe('hidden');
 });
 
+test('query: a shown block reveals the hidden blocks above it', () => {
+  const collection = new TestWorkspace(createTestOptions());
+  collection.meta.initialize();
+  const doc = collection.createDoc('home');
+  doc.load();
+  const store = doc.getStore({ extensions });
+  const hidingNotes = doc.getStore({
+    extensions,
+    query: {
+      mode: 'loose',
+      match: [{ flavour: 'notesgraph:note', viewType: 'hidden' }],
+    },
+  });
+
+  const page = store.addBlock('notesgraph:page');
+  const note = store.addBlock('notesgraph:note', {}, page);
+  const paragraph = store.addBlock('notesgraph:paragraph', {}, note);
+
+  expect(hidingNotes.getBlock(paragraph)?.blockViewType).toBe('display');
+  expect(hidingNotes.getBlock(note)?.blockViewType).toBe('bypass');
+});
+
+test('query: a store that hides nothing does not walk up per added block', () => {
+  const collection = new TestWorkspace(createTestOptions());
+  collection.meta.initialize();
+  const doc = collection.createDoc('home');
+  doc.load();
+  const store = doc.getStore({ extensions });
+  const page = store.addBlock('notesgraph:page');
+  const note = store.addBlock('notesgraph:note', {}, page);
+  // Each walk scans the whole doc, so walking per block made adding n
+  // blocks cost O(n²): minutes for a 10,000-line import.
+  const getParent = vi.spyOn(store, 'getParent');
+
+  for (let i = 0; i < 20; i++) {
+    store.addBlock('notesgraph:paragraph', {}, note);
+  }
+
+  expect(getParent).not.toHaveBeenCalled();
+  expect(store.getModelById(note)?.children).toHaveLength(20);
+});
+
 test('local readonly', () => {
   const options = createTestOptions();
   const collection = new TestWorkspace(options);
