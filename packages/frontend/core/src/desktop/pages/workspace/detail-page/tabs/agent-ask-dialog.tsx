@@ -4,6 +4,7 @@ import {
   type RemoteJob,
 } from '@notesgraph/core/modules/agents';
 import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
+import { ViewService } from '@notesgraph/core/modules/workbench';
 import { WorkspaceService } from '@notesgraph/core/modules/workspace';
 import { useLiveData, useService } from '@notesgraph/infra';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -32,20 +33,20 @@ export function useAskLink(): AskLink | null {
   const enabled = useLiveData(
     useService(FeatureFlagService).flags.enable_ask_from_notification.$
   );
-  const [searchParams, setSearchParams] = useSearchParams();
+  const view = useService(ViewService).view;
+  const [searchParams] = useSearchParams();
   const jobId = searchParams.get('job');
   const questionId = searchParams.get('ask');
   const close = useCallback(() => {
-    setSearchParams(
-      current => {
-        const next = new URLSearchParams(current);
-        next.delete('job');
-        next.delete('ask');
-        return next;
-      },
-      { replace: true }
-    );
-  }, [setSearchParams]);
+    // Through the view: the page's own router only follows it, so
+    // setSearchParams would leave the link in the address for the next load.
+    const { pathname, search, hash } = view.history.location;
+    const next = new URLSearchParams(search);
+    next.delete('job');
+    next.delete('ask');
+    const rest = next.toString();
+    view.replace({ pathname, search: rest ? `?${rest}` : '', hash });
+  }, [view]);
   return useMemo(
     () =>
       enabled && jobId && questionId ? { jobId, questionId, close } : null,

@@ -4,6 +4,8 @@
 import type * as Component from '@notesgraph/component';
 import { RemoteAgentRunnerService } from '@notesgraph/core/modules/agents';
 import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
+import { ViewService } from '@notesgraph/core/modules/workbench';
+import { createNavigableHistory } from '@notesgraph/core/utils/navigable-history';
 import type * as Infra from '@notesgraph/infra';
 import { LiveData } from '@notesgraph/infra';
 import {
@@ -13,8 +15,9 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import type { ReactNode } from 'react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import type { To } from 'history';
+import { type ReactNode, useEffect, useState } from 'react';
+import { Router } from 'react-router-dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 const services = vi.hoisted(() => new Map<unknown, unknown>());
@@ -62,13 +65,19 @@ const job = {
 const get = vi.fn();
 const answer = vi.fn(async () => {});
 
-const Page = () => {
-  const ask = useAskLink();
+const Page = () => <AgentAskDialog ask={useAskLink()} />;
+
+// As in ViewRoot: a page's router follows its view's address, and what the
+// page does to that router alone goes nowhere.
+const history = createNavigableHistory();
+const ViewPage = () => {
+  const [location, setLocation] = useState(history.location);
+  useEffect(() => history.listen(next => setLocation(next.location)), []);
+  const navigator = { ...history, push: vi.fn(), replace: vi.fn() };
   return (
-    <>
-      <output data-testid="search">{useLocation().search}</output>
-      <AgentAskDialog ask={ask} />
-    </>
+    <Router location={location} navigator={navigator}>
+      <Page />
+    </Router>
   );
 };
 const open = (url: string, enabled = true) => {
@@ -77,17 +86,17 @@ const open = (url: string, enabled = true) => {
       enable_ask_from_notification: { $: new LiveData(enabled) },
     },
   });
-  render(
-    <MemoryRouter initialEntries={[url]}>
-      <Page />
-    </MemoryRouter>
-  );
+  history.push(url);
+  render(<ViewPage />);
 };
 
 beforeEach(() => {
   get.mockReset().mockResolvedValue(job);
   answer.mockClear();
   services.set(RemoteAgentRunnerService, { get, answer });
+  services.set(ViewService, {
+    view: { history, replace: (to: To) => history.replace(to) },
+  });
 });
 afterEach(() => {
   cleanup();
@@ -118,9 +127,8 @@ test('a question answered meanwhile says so; closing leaves the page', async () 
   expect(closed.textContent).toContain('already been answered');
   expect(screen.queryByTestId('fork')).toBeNull();
   fireEvent.click(screen.getByText('Close'));
-  await waitFor(() =>
-    expect(screen.getByTestId('search').textContent).toBe('?keep=1')
-  );
+  await waitFor(() => expect(history.location.search).toBe('?keep=1'));
+  expect(history.location.pathname).toBe('/agents');
   expect(screen.queryByTestId('agent-ask-closed')).toBeNull();
 });
 

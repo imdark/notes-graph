@@ -21,9 +21,10 @@ import { AgentSideChat, ChatReplyText } from './agent-side-chat';
  * until the reader sends an answer from the card.
  *
  * It is a fork of the run: asked on the device the run is on, as the agent it
- * runs as, starting from its task and transcript, with its permissions — not
- * on the server's model, which a server may not have. A turn takes a job slot there, so with every slot held
- * by runs waiting on the reader it waits too, and says so.
+ * runs as, starting from its task and transcript, with its permissions. Not on
+ * the server's model, which a server may not have. A turn takes a job slot
+ * there, so with every slot held by runs waiting on the reader it waits too,
+ * and says so.
  */
 export const AgentQuestionFork = ({
   jobId,
