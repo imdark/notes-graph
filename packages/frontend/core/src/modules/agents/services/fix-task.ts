@@ -6,7 +6,11 @@ import type { DocsService } from '../../doc';
 import type { Agent } from '../stores/agents';
 import type { AgentTemplate } from './agent-templates';
 import type { AgentsService } from './agents';
-import { CLAUDE_CODE_MODEL, CLOUD_DEVICE_KEY } from './remote-runner';
+import {
+  CLAUDE_CODE_MODEL,
+  CLOUD_DEVICE_KEY,
+  defaultSkillsFor,
+} from './remote-runner';
 import type { AgentRunSessionService } from './run-session';
 
 /**
@@ -40,6 +44,16 @@ export const FIX_AGENT_INSTRUCTIONS = [
   '   what you need from the user.',
 ].join('\n');
 
+/**
+ * The Claude Code defaults plus ECC's loop-design-check: many failures it is
+ * started on are a monitor or automation that errored, spun or kept
+ * retrying, which is a loop to check before it is changed.
+ */
+export const FIX_AGENT_SKILLS = [
+  ...defaultSkillsFor(CLAUDE_CODE_MODEL),
+  'loop-design-check',
+];
+
 export const FIX_AGENT_TEMPLATE: AgentTemplate = {
   id: 'fix-it',
   label: 'Fix a failed health check',
@@ -53,6 +67,7 @@ export const FIX_AGENT_TEMPLATE: AgentTemplate = {
     model: CLAUDE_CODE_MODEL,
     deviceKey: CLOUD_DEVICE_KEY,
     tools: [],
+    skills: FIX_AGENT_SKILLS,
     targets: ['block', 'doc'],
     output: 'panel',
     maxSteps: 40,
@@ -128,11 +143,16 @@ export class FixTaskService extends Service {
     );
   }
 
+  /**
+   * The Fix it agent, run with {@link FIX_AGENT_SKILLS} when it has no
+   * skills of its own: one made before the template had them still gets
+   * them, and skills a person chose on it win.
+   */
   private agent(): Agent {
-    return (
+    const agent =
       findFixAgent(this.agentsService.agents$.value) ??
-      this.agentsService.create('personal', FIX_AGENT_TEMPLATE.draft)
-    );
+      this.agentsService.create('personal', FIX_AGENT_TEMPLATE.draft);
+    return agent.skills ? agent : { ...agent, skills: FIX_AGENT_SKILLS };
   }
 
   /**

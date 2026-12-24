@@ -365,10 +365,23 @@ const PONYTAIL: AgentSkill[] = [
   url: `https://raw.githubusercontent.com/DietrichGebert/ponytail/${PONYTAIL_RELEASE}/skills/${name}/SKILL.md`,
 }));
 
+/**
+ * ECC's loop-design-check (MIT): give an agent loop a goal a machine can
+ * decide, a list of what it must not do, a retry cap and a human who flips
+ * "done", and review one against five ways loops run away. Pinned to the
+ * commit that was read. The Fix it agent gets it (fix-task.ts).
+ */
+const ECC_RELEASE = '88e768f5966094ce7ee163d205ce61c0a566ae31';
+const LOOP_DESIGN_CHECK: AgentSkill = {
+  name: 'loop-design-check',
+  url: `https://raw.githubusercontent.com/affaan-m/ecc/${ECC_RELEASE}/skills/loop-design-check/SKILL.md`,
+};
+
 /** Every skill an agent can be given, by name; what the agent editor offers. */
 export const SKILL_CATALOG: AgentSkill[] = [
   ...ANTISLOP,
   ...PONYTAIL,
+  LOOP_DESIGN_CHECK,
   OMNISEEK_INVESTIGATE,
   VIDEO_USE,
 ];

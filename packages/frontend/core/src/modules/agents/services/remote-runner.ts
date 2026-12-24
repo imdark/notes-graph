@@ -34,6 +34,10 @@ export const AGENT_SKILLS: { name: string; desc: string }[] = [
   { name: 'ponytail-review', desc: 'Plain-English review of a change' },
   { name: 'ponytail-audit', desc: 'Ranked quality audit of a whole repo' },
   { name: 'ponytail-debt', desc: 'Ledger of deferred shortcut: comments' },
+  {
+    name: 'loop-design-check',
+    desc: 'Goals and guards for an agent loop, so it cannot run away',
+  },
   { name: 'omniseek-investigate', desc: 'Deep multi-source research method' },
   {
     name: 'video-use',
