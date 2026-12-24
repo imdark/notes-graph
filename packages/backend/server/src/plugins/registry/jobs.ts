@@ -881,7 +881,19 @@ export class RegistryJobService {
     }
 
     await this.checkBudget(workspaceId);
-    const access = parseAccess(body.access);
+    const forked = await this.forkedJob(workspaceId, body.forkOf);
+    // What a person allowed their run goes to their own fork of it only; a
+    // read-only run's fork is read-only whoever asks.
+    const ownFork = forked?.createdBy === userId;
+    const access = parseAccess(
+      forked
+        ? ownFork || forked.access === 'read'
+          ? forked.access
+          : null
+        : body.access
+    );
+    const skills =
+      forked && Array.isArray(forked.skills) ? forked.skills : body.skills;
 
     // A device that hit its session limit can't run anything until it
     // resets, so a job asked for meanwhile waits with the others.
@@ -923,7 +935,7 @@ export class RegistryJobService {
       // Tasks are blocks of the job's note; without one there is nowhere to
       // find them.
       taskIds: docId ? parseTaskIds(body.taskIds) : [],
-      skills: Array.isArray(body.skills) ? body.skills.map(String) : null,
+      skills: Array.isArray(skills) ? skills.map(String) : null,
       createdBy: userId,
       runAfter,
       maxCostUsd: parseUsd(body.maxCostUsd),
@@ -934,13 +946,19 @@ export class RegistryJobService {
       planStepId: origin.plan?.stepId ?? null,
       parentJobId: origin.plan?.parentJobId ?? parent?.id ?? null,
       work: origin.plan?.work ?? null,
-      ...(origin.answers ? { payload: { answers: origin.answers } } : {}),
+      ...(origin.answers
+        ? { payload: { answers: origin.answers } }
+        : forked
+          ? { payload: { forkOf: forked.id } }
+          : {}),
     });
     // Full access is "Allow all" from the start. So is a follow-up of a run
     // that was given Allow all, when the same person asks for it: it builds
-    // on that run's work and would otherwise ask for every tool again.
+    // on that run's work and would otherwise ask for every tool again. A
+    // fork has what its run has.
     const inheritsAllowAll =
-      !!followed?.allowAllTools && followed.createdBy === userId;
+      (!!followed?.allowAllTools && followed.createdBy === userId) ||
+      (!!forked?.allowAllTools && ownFork);
     if (access === 'full' || inheritsAllowAll) {
       await this.models.registryJob.allowAllTools(job.id, userId);
       job.allowAllTools = true;
@@ -1313,6 +1331,20 @@ export class RegistryJobService {
       );
     }
     return earlier;
+  }
+
+  /**
+   * The run a side chat's turn is a fork of, in any state: its permissions
+   * are read from its row, so the asker can't claim others for it.
+   */
+  private async forkedJob(workspaceId: string, value: unknown) {
+    if (value === undefined || value === null || value === '') return null;
+    const id = String(value);
+    const job = await this.models.registryJob.get(workspaceId, id);
+    if (!job) {
+      throw new BadRequest(`No job '${id}' in this workspace to fork`);
+    }
+    return job;
   }
 
   /**
