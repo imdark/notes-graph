@@ -172,6 +172,24 @@ export const parseModel = (value: unknown): string | null => {
 export const parseName = (value: unknown): string | null =>
   typeof value === 'string' ? cleanTitle(value) : null;
 
+/**
+ * Where a shell is to start, as a path on its device: an absolute one, of
+ * one line. (A shell can go anywhere once it runs; this only saves typing
+ * `cd` into it. The device refuses a folder it does not have.)
+ */
+export const parseCwd = (value: unknown): string | null => {
+  if (value === undefined || value === null || value === '') return null;
+  if (
+    typeof value !== 'string' ||
+    !value.startsWith('/') ||
+    value.length > 4096 ||
+    /[\x00-\x1f]/.test(value)
+  ) {
+    throw new BadRequest('cwd must be an absolute path');
+  }
+  return value;
+};
+
 /** Opaque id a harness resumes by: kept to a shell-safe alphabet. */
 export const parseResume = (value: unknown): string | null => {
   if (value === undefined || value === null || value === '') return null;
@@ -208,6 +226,8 @@ export class TerminalSessionService {
     model?: unknown;
     /** A folder registered on the device; the gateway reads it from there. */
     folder?: { key: string; path: string } | null;
+    /** For a shell with no folder: a path on the device to start in. */
+    cwd?: unknown;
     cols?: unknown;
     rows?: unknown;
   }): TerminalSession {
@@ -232,7 +252,9 @@ export class TerminalSessionService {
       harness,
       resume,
       folderKey: input.folder?.key ?? null,
-      cwd: input.folder?.path ?? null,
+      cwd:
+        input.folder?.path ??
+        (harness === 'shell' ? parseCwd(input.cwd) : null),
       title: null,
       name: parseName(input.title),
       model,
