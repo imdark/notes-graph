@@ -403,7 +403,12 @@ export class DocModel extends BaseModel {
         },
       })
     );
-    this.event.emit('doc.updated', {
+    // Detached: this method is @Transactional, and with a plain emit the
+    // listeners reuse its transaction, so their queries land on it after it
+    // has committed ("Transaction already closed", PERSONAL-587). Neither
+    // listener needs the row this wrote: the indexer queues a job and the
+    // automations dispatcher reads automations.
+    this.event.emitDetached('doc.updated', {
       workspaceId,
       docId,
     });
