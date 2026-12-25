@@ -317,6 +317,20 @@ export class NotesGraphApi {
     return decision;
   }
 
+  /** Record one Skill() call of the run in the skill-usage ledger. */
+  async recordSkillUse(
+    workspaceId: string,
+    jobId: string,
+    use: { skill: string; found: boolean; argsLen: number; sessionId?: string }
+  ): Promise<{ id: string }> {
+    const { skillUse } = await this.request<{ skillUse: { id: string } }>(
+      'POST',
+      `${this.base(workspaceId)}/jobs/${jobId}/skill-uses`,
+      use
+    );
+    return skillUse;
+  }
+
   /**
    * Send a file the run produced (a preview, a render) back to NotesGraph.
    * The body is the bytes themselves; the server caps the size (100 MB).
