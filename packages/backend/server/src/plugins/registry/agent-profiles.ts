@@ -1211,6 +1211,35 @@ export const RISKY_COMMAND_EXAMPLES = [
 const ALWAYS_ASK_TOOL =
   /(delete|remove|destroy|purchase|checkout|payment|transfer|deploy)/i;
 
+// Interpreters, shells and package runners: given no script or package of
+// their own, they run whatever follows.
+const RUNS_WHAT_FOLLOWS =
+  /^(python[\d.]*|pypy[\d.]*|node|nodejs|deno|bun|bunx|npx|pnpx|perl|ruby|php|osascript|pwsh|(ba|z|da|k|a|mk)?sh|fish|su)$/;
+
+// Commands that run, fetch or send anything whatever comes first: find
+// (-exec), a remote shell or copy, a raw socket, a download to any file.
+const REACHES_ANYTHING = new Set([
+  'find',
+  'ssh',
+  'scp',
+  'sftp',
+  'rsync',
+  'nc',
+  'ncat',
+  'netcat',
+  'socat',
+  'telnet',
+  'wget',
+]);
+
+/** Whether a command, followed by anything at all, is a whole shell. */
+function wholeShell([name, ...args]: string[]): boolean {
+  return (
+    REACHES_ANYTHING.has(name) ||
+    (RUNS_WHAT_FOLLOWS.test(name) && args.every(arg => arg.startsWith('-')))
+  );
+}
+
 /**
  * Whether a Claude Code permission rule ("Bash(ffmpeg:*)", "mcp__x__y")
  * would let through what always asks: a whole shell, a command that
@@ -1226,10 +1255,14 @@ export function permissionAlwaysAsks(rule: string): boolean {
     const command = raw.replace(/:\*$/, '').replace(/\*+/g, ' ').trim();
     if (!command) return true;
     if (commandAlwaysAsks(command)) return true;
-    return (
-      prefix &&
+    if (!prefix) return false;
+    // What it starts with, wrappers taken off: nothing left ("sudo:*",
+    // "env:*", "timeout 60:*") is a whole shell too.
+    const starts = shellCommands(command) ?? [];
+    if (!starts.length || starts.some(wholeShell)) return true;
+    return [command, ...starts.map(words => words.join(' '))].some(start =>
       RISKY_COMMAND_EXAMPLES.some(
-        example => example === command || example.startsWith(`${command} `)
+        example => example === start || example.startsWith(`${start} `)
       )
     );
   }
