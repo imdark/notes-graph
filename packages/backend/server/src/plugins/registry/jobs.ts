@@ -1868,7 +1868,8 @@ export class RegistryJobService {
         : undefined;
     // After "Allow all" a permission is recorded as allowed by whoever
     // started the run, rather than waiting on them again, unless it deploys,
-    // spends or deletes. So is one of the run's own tools, or a web read.
+    // spends, deletes or sends to other people. So is one of the run's own
+    // tools, or a web read.
     const allowAll =
       kind === 'permission' &&
       !refused &&
@@ -2026,7 +2027,8 @@ export class RegistryJobService {
     const closed = [questionId];
     if (allowAll && question.kind === 'permission') {
       // The permissions still open beside this one are allowed with it, so
-      // their notifications go too; those that deploy, spend or delete stay.
+      // their notifications go too; those that deploy, spend, delete or send
+      // stay.
       const { allowed, kept } = await this.openPermissions(jobId, questionId);
       closed.push(...allowed);
       await this.models.registryJob.allowAllTools(jobId, userId, kept);
@@ -2147,7 +2149,7 @@ export class RegistryJobService {
       );
     }
     // Any permission already waiting is allowed with it, so its notification
-    // goes, unless it deploys, spends or deletes.
+    // goes, unless it deploys, spends, deletes or sends.
     const { allowed: open, kept } = await this.openPermissions(jobId);
     await this.models.registryJob.allowAllTools(jobId, userId, kept);
     this.logger.log(`job ${jobId}: allow all tools (up front)`);

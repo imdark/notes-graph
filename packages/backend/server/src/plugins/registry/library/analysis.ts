@@ -156,8 +156,8 @@ export function cleanAnalysis(raw: unknown): LibraryAnalysis {
 
 /**
  * Which of an analysis's permissions a person may approve up front: not
- * one that deploys, spends or deletes, or a whole shell, which keep asking
- * on every run whatever is approved.
+ * one that deploys, spends, deletes or sends, or a whole shell, which keep
+ * asking on every run whatever is approved.
  */
 export function approvable(rule: string): boolean {
   return !!cleanPermission(rule) && !permissionAlwaysAsks(rule);
