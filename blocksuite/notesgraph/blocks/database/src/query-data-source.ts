@@ -313,6 +313,22 @@ export class QueryListDataSource extends OrgTaskRowsDataSource {
     return true;
   }
 
+  /** The project this board is scoped to; '' until the projects load. */
+  get projectName(): string | null {
+    const id = this._model.props.queryProjectId$.value;
+    if (!id) return null;
+    return this.projects$.value.find(project => project.id === id)?.name ?? '';
+  }
+
+  /** True for a project board with no tasks, once every index has answered. */
+  get isEmptyProject(): boolean {
+    return (
+      !!this.projectName &&
+      !this.rowsLoading$.value &&
+      this.sourceRowModels$.value.length === 0
+    );
+  }
+
   /** The Status column's own options, without the lanes added below. */
   private storedStatusOptions(): StatusOption[] {
     const column = this._model.props.columns$.value.find(
@@ -946,7 +962,6 @@ export const addProjectBoardBlock = (
     relation(DEPENDS_ON_ID, 'Depends on'),
     relation(PARENT_ID, 'Parent'),
   ];
-  const onCards = new Set(['title', 'scheduled', 'deadline']);
   const views = [
     {
       id: 'board',
@@ -954,7 +969,8 @@ export const addProjectBoardBlock = (
       mode: 'kanban',
       columns: ['title', ...columns.map(column => column.id)].map(id => ({
         id,
-        hide: !onCards.has(id),
+        // A task's dates are already in its title, as chips.
+        hide: id !== 'title',
       })),
       filter: noFilter,
       groupBy: {
@@ -975,7 +991,9 @@ export const addProjectBoardBlock = (
       filter: noFilter,
       sort: {
         manuallySort: [],
-        sortBy: [{ ref: { type: 'ref', name: TIMELINE_START_ID }, desc: false }],
+        sortBy: [
+          { ref: { type: 'ref', name: TIMELINE_START_ID }, desc: false },
+        ],
       },
       date: { startColumnId: TIMELINE_START_ID, endColumnId: TIMELINE_END_ID },
       dependsOn: { columnId: DEPENDS_ON_ID },
@@ -990,7 +1008,7 @@ export const addProjectBoardBlock = (
     'notesgraph:database',
     {
       id: opts.id,
-      title: new Text(''),
+      title: new Text('Tasks'),
       queryTags: [],
       queryProps: [],
       queryProjectId: opts.projectId,

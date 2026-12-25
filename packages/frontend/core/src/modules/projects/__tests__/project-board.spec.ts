@@ -115,6 +115,7 @@ describe('a project board', () => {
     const model = store.getModelById('board') as DatabaseBlockModel;
     source = new QueryListDataSource(model, dataSource => {
       dataSource.serviceSet(BlockTaskIndexProvider, {
+        // eslint-disable-next-line rxjs/finnish -- the interface's own name
         queryTaskBlocks$: () =>
           of({
             hits: Object.values(ids).map(blockId => ({
@@ -125,6 +126,7 @@ describe('a project board', () => {
           }),
       });
       dataSource.serviceSet(ProjectsProvider, {
+        // eslint-disable-next-line rxjs/finnish -- the interface's own name
         projects$: () => of([{ id: 'p1', name: 'P1', docIds: ['doc'] }]),
       });
     });
@@ -151,13 +153,18 @@ describe('a project board', () => {
   });
 
   test('moving a card keeps a capitalised first word', () => {
-    source.cellValueChange(
-      ids.word,
-      'task-status',
-      'task-status-in-progress'
-    );
+    source.cellValueChange(ids.word, 'task-status', 'task-status-in-progress');
     expect(textOf('word')).toContain('API docs');
     expect(laneOf('word')).toBe('In Progress');
+  });
+
+  test('labels a bar without the status and dates around the title', () => {
+    expect(source.rowLabel(ids.blocked)).toBe('sign the lease');
+    expect(source.rowLabel(ids.word)).toBe('API docs');
+  });
+
+  test('names the project it shows', () => {
+    expect(source.projectName).toBe('P1');
   });
 
   test('looking at the board writes nothing', () => {

@@ -5,7 +5,10 @@ import { GlobalContextService } from '@notesgraph/core/modules/global-context';
 import { HomeDocService } from '@notesgraph/core/modules/home-doc';
 import { JournalService } from '@notesgraph/core/modules/journal';
 import { NavigationPanelService } from '@notesgraph/core/modules/navigation-panel';
-import { ProjectsService } from '@notesgraph/core/modules/projects';
+import {
+  projectBoardDocId,
+  ProjectsService,
+} from '@notesgraph/core/modules/projects';
 import { SpecialTagsService } from '@notesgraph/core/modules/special-tags';
 import { useI18n } from '@notesgraph/i18n';
 import {
@@ -313,6 +316,7 @@ export const NavigationPanelNotes = () => {
     const set = new Set<string>();
     for (const project of projects ?? []) {
       for (const docId of project.docIds) set.add(docId);
+      set.add(projectBoardDocId(project.id));
     }
     return set;
   }, [projects]);

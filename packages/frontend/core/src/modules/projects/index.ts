@@ -2,7 +2,10 @@ export type { Project } from './entities/projects';
 export { Projects } from './entities/projects';
 export { ProjectBoardService } from './services/project-board';
 export { ProjectsService } from './services/projects';
-export { projectBoardDocId } from './utils/project-board-seed';
+export {
+  isProjectBoardDoc,
+  projectBoardDocId,
+} from './utils/project-board-seed';
 
 import { type Framework } from '@notesgraph/infra';
 

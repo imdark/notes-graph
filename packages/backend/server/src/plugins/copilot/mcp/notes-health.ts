@@ -125,7 +125,11 @@ export function notesHealth(
       .filter(link => link.fromDocId !== link.toDocId)
       .map(link => link.toDocId)
   );
+  // Reached from its project in the sidebar, and its tasks are other notes'.
+  const isProjectBoard = (doc: HealthDoc) =>
+    doc.docId.startsWith('project-board-');
   const orphans = input.docs
+    .filter(doc => !isProjectBoard(doc))
     .filter(doc => !doc.journal && !linkedTo.has(doc.docId))
     .map(ref);
 
@@ -156,7 +160,7 @@ export function notesHealth(
     .map(docs => ({ title: docs[0].title, docs: docs.map(ref) }));
 
   const stubs = input.docs
-    .filter(doc => !doc.journal)
+    .filter(doc => !doc.journal && !isProjectBoard(doc))
     .map(doc => ({ ...ref(doc), chars: doc.summary.trim().length }))
     .filter(doc => doc.chars < stubChars);
 

@@ -1679,11 +1679,9 @@ export class GanttViewUI extends DataViewUIBase<GanttViewUILogic> {
           row => row.rowId,
           (row, rowIndex) => {
             const bar = barMap.get(row.rowId);
-            // Read jsonValue$ (reactive via deltas$) so the name updates live.
-            const jsonTitle = titleColumn
-              ? view.cellGetOrCreate(row.rowId, titleColumn).jsonValue$.value
+            const title = titleColumn
+              ? view.rowTitle(row.rowId, titleColumn)
               : '';
-            const title = typeof jsonTitle === 'string' ? jsonTitle.trim() : '';
             const schedulable = !bar && !readonly;
             const reordering = this.logic.reorder?.rowId === row.rowId;
             const insert =

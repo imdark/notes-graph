@@ -122,8 +122,7 @@ export class MobileKanbanGroup extends SignalWatcher(
             `;
           }
         )}
-        ${this.view.readonly$.value ||
-        !this.view.manager.dataSource.canAddRow
+        ${this.view.readonly$.value || !this.view.manager.dataSource.canAddRow
           ? nothing
           : html` <div class="mobile-add-card" @click="${this.clickAddCard}">
               <div

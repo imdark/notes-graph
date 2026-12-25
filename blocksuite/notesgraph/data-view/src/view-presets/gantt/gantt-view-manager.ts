@@ -269,6 +269,23 @@ export class GanttSingleView extends SingleViewBase<GanttStoredViewData> {
     );
   }
 
+  rowTitle(
+    rowId: string,
+    titleColumn = this.mainProperties$.value.titleColumn ?? 'title'
+  ): string {
+    // Prefer jsonValue$ (reactive via the Text's deltas$ signal) so the bar
+    // updates live when the title is edited; stringValue$ wouldn't re-fire.
+    const titleCell = this.cellGetOrCreate(rowId, titleColumn);
+    const jsonTitle = titleCell.jsonValue$.value;
+    const label = this.dataSource.rowLabel?.(rowId);
+    if (label !== undefined) return label;
+    return (
+      (typeof jsonTitle === 'string'
+        ? jsonTitle
+        : titleCell.stringValue$.value) ?? ''
+    ).trim();
+  }
+
   bars$ = computed<GanttBar[]>(() => {
     const startMapping = this.startDateMapping$.value;
     if (startMapping.status !== 'ready') {
@@ -297,15 +314,7 @@ export class GanttSingleView extends SingleViewBase<GanttStoredViewData> {
           hasExplicitEnd = true;
         }
       }
-      // Prefer jsonValue$ (reactive via the Text's deltas$ signal) so the bar
-      // updates live when the title is edited; stringValue$ wouldn't re-fire.
-      const titleCell = this.cellGetOrCreate(row.rowId, titleColumn);
-      const jsonTitle = titleCell.jsonValue$.value;
-      const title = (
-        (typeof jsonTitle === 'string'
-          ? jsonTitle
-          : titleCell.stringValue$.value) ?? ''
-      ).trim();
+      const title = this.rowTitle(row.rowId, titleColumn);
       const dependsOn =
         dependsMapping.status === 'ready'
           ? asStringArray(

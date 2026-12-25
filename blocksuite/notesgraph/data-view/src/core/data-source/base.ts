@@ -46,6 +46,12 @@ export interface DataSource {
    */
   rowChildIds?(rowId: string): string[];
 
+  /**
+   * A row's title as plain text, for a view that draws a label rather than
+   * the title cell. Absent where the title's own text will do.
+   */
+  rowLabel?(rowId: string): string;
+
   cellValueGet(rowId: string, propertyId: string): unknown;
   cellValueGet$(
     rowId: string,

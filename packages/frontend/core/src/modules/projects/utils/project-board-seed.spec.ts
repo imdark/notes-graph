@@ -1,3 +1,4 @@
+import type { RootBlockModel } from '@blocksuite/notesgraph/model';
 import type { Store } from '@blocksuite/notesgraph/store';
 import { WorkspaceImpl } from '@notesgraph/core/modules/workspace/impls/workspace';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -25,6 +26,9 @@ const boards = (store: Store) =>
       }
   );
 
+const titleOf = (store: Store) =>
+  (store.root as RootBlockModel).props.title.toString();
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -32,10 +36,7 @@ afterEach(() => {
 describe('projectBoardSeed', () => {
   test('is a note with one board of the project: a kanban and a Gantt', () => {
     const store = open(projectBoardSeed(project));
-    expect(store.root?.props).toBeDefined();
-    expect(
-      (store.root?.props as { title: { toString(): string } }).title.toString()
-    ).toBe('notes graph board');
+    expect(titleOf(store)).toBe('notes graph board');
     const [board, ...others] = boards(store);
     expect(others).toEqual([]);
     expect(board.queryProjectId).toBe('p-ng');
@@ -56,9 +57,7 @@ describe('projectBoardSeed', () => {
     applyUpdate(laptop.spaceDoc, encodeStateAsUpdate(phone.spaceDoc));
     expect(boards(laptop)).toHaveLength(1);
     expect(laptop.getBlocksByFlavour('notesgraph:page')).toHaveLength(1);
-    expect(
-      (laptop.root?.props as { title: { toString(): string } }).title.toString()
-    ).toBe('notes graph board');
+    expect(titleOf(laptop)).toBe('notes graph board');
   });
 
   test('made under two names, still holds one board', () => {

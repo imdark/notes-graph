@@ -717,7 +717,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: false,
   },
   enable_project_board: {
-    commit: '',
+    commit: '7c35feb38b03c7749846d1ff3bd7607b4d4b94cc',
     category: 'notesgraph',
     displayName: 'Board and Gantt chart for every project',
     description:

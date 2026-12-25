@@ -1,5 +1,8 @@
 import { addProjectBoardBlock } from '@blocksuite/notesgraph/blocks/database';
-import { NoteDisplayMode, type RootBlockModel } from '@blocksuite/notesgraph/model';
+import {
+  NoteDisplayMode,
+  type RootBlockModel,
+} from '@blocksuite/notesgraph/model';
 import { Text } from '@blocksuite/notesgraph/store';
 import { WorkspaceImpl } from '@notesgraph/core/modules/workspace/impls/workspace';
 import { Doc as YDoc, encodeStateAsUpdate } from 'yjs';
@@ -13,8 +16,14 @@ import type { Project } from '../stores/projects';
  */
 const SEED_CLIENT = 58601;
 
+const DOC_ID_PREFIX = 'project-board-';
+
 export const projectBoardDocId = (projectId: string) =>
-  `project-board-${projectId}`;
+  `${DOC_ID_PREFIX}${projectId}`;
+
+/** Whether a note is a project's board: it sits under its project. */
+export const isProjectBoardDoc = (docId: string) =>
+  docId.startsWith(DOC_ID_PREFIX);
 
 export const projectBoardTitle = (projectName: string) =>
   `${projectName} board`;

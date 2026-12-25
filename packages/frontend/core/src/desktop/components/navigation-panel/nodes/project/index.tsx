@@ -1,7 +1,7 @@
 import {
   ArrowUpBigTopIcon,
-  DeleteIcon,
   DatabaseKanbanViewIcon,
+  DeleteIcon,
   FolderIcon,
   MemberIcon,
   MoveToIcon,
@@ -20,7 +20,12 @@ import {
 import { WorkbenchService } from '@notesgraph/core/modules/workbench';
 import { WorkspaceService } from '@notesgraph/core/modules/workspace';
 import { useI18n } from '@notesgraph/i18n';
-import { LiveData, useLiveData, useService, useServices } from '@notesgraph/infra';
+import {
+  LiveData,
+  useLiveData,
+  useService,
+  useServices,
+} from '@notesgraph/infra';
 import { useCallback, useContext, useMemo, useState } from 'react';
 
 import { NotesTreeDocNodeContext } from '../../sections/notes/doc-node-context';
@@ -41,7 +46,8 @@ const ProjectBoardNode = ({ project }: { project: Project }) => {
     useMemo(
       () =>
         LiveData.computed(
-          get => get(workbenchService.workbench.location$).pathname === `/${docId}`
+          get =>
+            get(workbenchService.workbench.location$).pathname === `/${docId}`
         ),
       [docId, workbenchService]
     )
@@ -137,7 +143,9 @@ export const NavigationPanelProjectNode = ({
       projectsService
         .renameProject(projectId, newName)
         .then(() =>
-          from ? projectBoardService.rename(projectId, from, newName) : undefined
+          from
+            ? projectBoardService.rename(projectId, from, newName)
+            : undefined
         )
         .catch(console.error);
     },

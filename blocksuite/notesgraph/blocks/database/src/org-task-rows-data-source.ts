@@ -260,6 +260,35 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
     this.sourceTextVersion$.value++;
   }
 
+  /** The status typed at the start of `text`, unless it is just a word. */
+  private typedStatus(text: string) {
+    const prefix = parseOrgStatusPrefix(text);
+    return prefix && this.isStatusAnnotation(prefix.statusText) ? prefix : null;
+  }
+
+  /** A task's text with each link to a note, a single space, as its title. */
+  private textWithLinks(model: BlockModel): string {
+    const { meta } = model.store.workspace;
+    return (model.text?.toDelta() ?? [])
+      .map(({ insert, attributes }) => {
+        const { reference } = (attributes ?? {}) as {
+          reference?: { pageId?: string; title?: string };
+        };
+        if (!reference) return insert ?? '';
+        const title =
+          reference.title ||
+          (reference.pageId && meta.getDocMeta(reference.pageId)?.title);
+        return title || insert || '';
+      })
+      .join('');
+  }
+
+  rowLabel(rowId: string): string {
+    void this.sourceTextVersion$.value;
+    const model = this.getModelById(rowId);
+    return model ? this.taskDisplayText(model) : '';
+  }
+
   /** Org status text of an arbitrary task model (chip, raw, or checkbox). */
   private modelOrgStatusText(model: BlockModel): string | null {
     const text = model.text;
@@ -270,7 +299,7 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
       if (typeof first?.attributes?.orgStatus === 'string') {
         return first.attributes.orgStatus;
       }
-      const prefix = parseOrgStatusPrefix(text.toString());
+      const prefix = this.typedStatus(text.toString());
       if (prefix) return prefix.statusText;
     }
     if (model.flavour === MIRROR_ROW_FLAVOUR) {
@@ -282,8 +311,8 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
 
   /** A task line's display text: raw annotations and stamps stripped. */
   private taskDisplayText(model: BlockModel): string {
-    let text = model.text?.toString() ?? '';
-    const prefix = parseOrgStatusPrefix(text);
+    let text = this.textWithLinks(model);
+    const prefix = this.typedStatus(text);
     if (prefix) text = text.slice(prefix.length);
     text = text.replace(
       /(SCHEDULED|DEADLINE|CLOSED|STARTED|CREATED):\s*[[<][^\]>]*[\]>]/g,
@@ -328,7 +357,7 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
     if (typeof first?.attributes?.orgStatus === 'string' && first.insert) {
       text.format(0, first.insert.length, { orgStatus: statusText });
     } else {
-      const prefix = parseOrgStatusPrefix(text.toString());
+      const prefix = this.typedStatus(text.toString());
       if (prefix) {
         let length = prefix.length;
         if (text.toString()[length] === ' ') length++;
@@ -372,8 +401,8 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
         embedded: true,
       };
     }
-    const prefix = parseOrgStatusPrefix(text.toString());
-    if (!prefix || !this.isStatusAnnotation(prefix.statusText)) return null;
+    const prefix = this.typedStatus(text.toString());
+    if (!prefix) return null;
     return { ...prefix, embedded: false };
   }
 
