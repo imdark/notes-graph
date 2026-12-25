@@ -6,11 +6,14 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 
 import { Command, Option } from './command';
-import { createPluginDevHandler } from './plugin-dev-server';
+import {
+  PLUGIN_DEV_HOST,
+  pluginDevOrigins,
+  startPluginDevServer,
+} from './plugin-dev-server';
 
 const DEFAULT_REGISTRY =
   process.env.NOTESGRAPH_PLUGIN_REGISTRY ?? 'http://localhost:8099';
@@ -90,17 +93,21 @@ export class PluginDevCommand extends Command {
   static override paths = [['plugin', 'dev']];
   dir = Option.String({ required: false });
   port = Option.String('--port,-p', '5999');
+  origin = Option.Array('--origin', [], {
+    description:
+      'Another origin NotesGraph runs at (e.g. a self-hosted server) that may load the plugin',
+  });
 
   async execute() {
     const root = resolve(this.dir ?? process.cwd());
     maybeBuild(root, m => this.logger.info(m));
-    const server = createServer(createPluginDevHandler(root));
+    const origins = pluginDevOrigins(process.env, this.origin);
     const port = Number(this.port);
-    server.listen(port, () =>
-      this.logger.info(
-        `Dev server: http://localhost:${port} — load this URL in NotesGraph → Settings → Plugins`
-      )
+    await startPluginDevServer(root, port, origins, m => this.logger.info(m));
+    this.logger.info(
+      `Dev server: http://${PLUGIN_DEV_HOST}:${port} — load this URL in NotesGraph → Settings → Plugins`
     );
+    this.logger.info(`Allowed origins: ${[...origins].join(', ')}`);
     await new Promise<void>(() => {});
   }
 }

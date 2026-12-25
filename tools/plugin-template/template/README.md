@@ -6,11 +6,17 @@ An NotesGraph plugin. Scaffolded with `notesgraph plugin create`.
 
 ```sh
 yarn            # install deps (@notesgraph/plugin-sdk, esbuild, react)
-notesgraph plugin dev   # build + serve on http://localhost:5999 (CORS)
+notesgraph plugin dev   # build + serve on http://127.0.0.1:5999
 ```
 
 Then in NotesGraph: **Settings → Plugins → Development → Load a dev plugin** →
 `http://localhost:5999`.
+
+The dev server answers only this machine, and only the NotesGraph apps (web,
+desktop, and local web dev on :8080 or `DEV_PORT`) may load from it. It never
+serves dotfiles such as `.env`. If NotesGraph runs elsewhere, a self-hosted
+server for example, allow it with
+`notesgraph plugin dev --origin https://notes.example.org`.
 
 ## Publish
 
