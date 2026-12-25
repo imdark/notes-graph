@@ -391,7 +391,13 @@ export class NotesApiController {
   async createDoc(
     @CurrentUser() user: CurrentUserType,
     @Param('workspaceId') workspaceId: string,
-    @Body() body: { title?: string; markdown?: string; folder?: string[] }
+    @Body()
+    body: {
+      title?: string;
+      markdown?: string;
+      folder?: string[];
+      capture?: boolean;
+    }
   ) {
     await this.ac
       .user(user.id)
@@ -404,11 +410,20 @@ export class NotesApiController {
       body.markdown ?? '',
       user.id
     );
+    if (body.capture === true) {
+      // A captured idea, as the app's capture box makes: Gale's new texts, until they are saved.
+      await this.docWriter.setCaptured(
+        workspaceId,
+        docId,
+        new Date().toISOString(),
+        user.id
+      );
+    }
     this.logger.log(`created doc ${docId} in ${workspaceId} by ${user.id}`);
     const folderId = folder
       ? await this.fileInFolder(workspaceId, docId, folder, user.id)
       : undefined;
-    return { docId, folderId };
+    return { docId, folderId, captured: body.capture === true };
   }
 
   /**
@@ -598,12 +613,17 @@ export class NotesApiController {
     @CurrentUser() user: CurrentUserType,
     @Param('workspaceId') workspaceId: string,
     @Param('docId') docId: string,
-    @Body() body: { markdown?: string; title?: string }
+    @Body() body: { markdown?: string; title?: string; capture?: boolean }
   ) {
     await this.ac.user(user.id).doc(workspaceId, docId).assert('Doc.Update');
     const title = typeof body.title === 'string' ? body.title.trim() : '';
-    if (typeof body.markdown !== 'string' && !title) {
-      throw new BadRequestException('markdown or title is required');
+    const uncapture = body.capture === false;
+    if (typeof body.markdown !== 'string' && !title && !uncapture) {
+      throw new BadRequestException('markdown, title or capture is required');
+    }
+    if (uncapture) {
+      // A captured idea kept as a note of its own.
+      await this.docWriter.setCaptured(workspaceId, docId, null, user.id);
     }
     if (typeof body.markdown === 'string') {
       await this.docWriter.updateDoc(
