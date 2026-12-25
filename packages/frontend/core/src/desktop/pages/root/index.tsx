@@ -1,5 +1,6 @@
 import { NotificationCenter } from '@notesgraph/component';
 import { DefaultServerService } from '@notesgraph/core/modules/cloud';
+import { DemoModeFrame } from '@notesgraph/core/modules/demo-mode';
 import { FrameworkScope, useService } from '@notesgraph/infra';
 import { useEffect, useState } from 'react';
 import { Outlet } from 'react-router-dom';
@@ -26,6 +27,7 @@ export const RootWrapper = () => {
 
   return (
     <FrameworkScope scope={defaultServerService.server.scope}>
+      <DemoModeFrame />
       <GlobalDialogs />
       <NotificationCenter />
       <Outlet />

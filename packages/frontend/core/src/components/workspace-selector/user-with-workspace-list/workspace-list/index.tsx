@@ -15,6 +15,10 @@ import { useAsyncCallback } from '@notesgraph/core/components/hooks/notesgraph-a
 import { useNavigateHelper } from '@notesgraph/core/components/hooks/use-navigate-helper';
 import type { AuthAccountInfo, Server } from '@notesgraph/core/modules/cloud';
 import { AuthService, ServersService } from '@notesgraph/core/modules/cloud';
+import {
+  useDisplayAccount,
+  visibleWorkspaces,
+} from '@notesgraph/core/modules/demo-mode';
 import { GlobalDialogService } from '@notesgraph/core/modules/dialogs';
 import { GlobalContextService } from '@notesgraph/core/modules/global-context';
 import {
@@ -137,7 +141,7 @@ const CloudWorkSpaceList = ({
   const serverName = useLiveData(server.config$.selector(c => c.serverName));
   const authService = useService(AuthService);
   const serversService = useService(ServersService);
-  const account = useLiveData(authService.session.account$);
+  const account = useDisplayAccount();
   const accountStatus = useLiveData(authService.session.status$);
   const navigateHelper = useNavigateHelper();
 
@@ -235,7 +239,11 @@ export const NotesGraphWorkspaceList = ({
   showEnableCloudButton?: boolean;
 }) => {
   const workspacesService = useService(WorkspacesService);
-  const workspaces = useLiveData(workspacesService.list.workspaces$);
+  const currentWorkspaceId = useServiceOptional(WorkspaceService)?.workspace.id;
+  const workspaces = visibleWorkspaces(
+    useLiveData(workspacesService.list.workspaces$),
+    currentWorkspaceId
+  );
 
   const confirmEnableCloud = useEnableCloud();
 
