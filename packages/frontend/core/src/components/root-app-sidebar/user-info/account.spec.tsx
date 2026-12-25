@@ -35,9 +35,17 @@ vi.mock('@notesgraph/infra', async importOriginal => {
   };
 });
 
+import { syncDemoMode } from '@notesgraph/core/modules/demo-mode';
+
 import { Account } from './account';
 
 const openAt = (url: string) => window.history.replaceState(null, '', url);
+
+/** Load the app at `url`, as the root settles demo mode with the flag on. */
+const startAt = (url: string) => {
+  openAt(url);
+  syncDemoMode(window.location.search, true);
+};
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -50,14 +58,14 @@ afterEach(() => {
 
 describe('Account card', () => {
   test('shows the signed-in account', () => {
-    openAt('/');
+    startAt('/');
     render(<Account />);
     expect(screen.getByText('robin@example.com')).toBeTruthy();
     expect(screen.getByText('Robin Example')).toBeTruthy();
   });
 
   test('in demo mode, hides the email, name and avatar', () => {
-    openAt('/?demo=1');
+    startAt('/?demo=1');
     render(<Account />);
     const card = screen.getByTestId('user-info-card');
     expect(card.textContent).not.toContain('robin@example.com');
@@ -66,7 +74,7 @@ describe('Account card', () => {
   });
 
   test('demo mode lasts after in-app links drop the query', () => {
-    openAt('/?demo=1');
+    startAt('/?demo=1');
     render(<Account />);
     cleanup();
     openAt('/workspace/w1/all');

@@ -39,15 +39,33 @@ export function resolveDemoMode(
   return storage?.getItem(STORAGE_KEY) === '1';
 }
 
-export function isDemoMode(): boolean {
-  if (typeof window === 'undefined') return false;
-  let storage: SessionStore | null = null;
+function sessionStore(): SessionStore | null {
   try {
-    storage = window.sessionStorage;
+    return typeof window === 'undefined' ? null : window.sessionStorage;
   } catch {
-    // storage blocked: the query alone decides
+    return null; // storage blocked
   }
-  return resolveDemoMode(window.location.search, storage);
+}
+
+/**
+ * Settle demo mode as the app starts, from the URL, before anything that
+ * reads it renders. With the feature flag off it stays off.
+ */
+export function syncDemoMode(
+  search: string,
+  allowed: boolean,
+  storage = sessionStore()
+): boolean {
+  if (!allowed) {
+    storage?.removeItem(STORAGE_KEY);
+    return false;
+  }
+  return resolveDemoMode(search, storage);
+}
+
+/** Whether this tab is in demo mode, as syncDemoMode settled it. */
+export function isDemoMode(): boolean {
+  return sessionStore()?.getItem(STORAGE_KEY) === '1';
 }
 
 /**

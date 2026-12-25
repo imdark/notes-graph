@@ -4,6 +4,7 @@ import {
   DEMO_FRAME,
   maskAccountForDemo,
   resolveDemoMode,
+  syncDemoMode,
   visibleWorkspaces,
 } from '../demo-mode';
 
@@ -34,6 +35,21 @@ describe('resolveDemoMode', () => {
   test('off unless asked for, and without storage', () => {
     expect(resolveDemoMode('?mode=page', memoryStorage())).toBe(false);
     expect(resolveDemoMode('?demo=1', null)).toBe(true);
+  });
+});
+
+describe('syncDemoMode', () => {
+  test('with the feature flag off, ?demo=1 does nothing and a tab already in it leaves', () => {
+    const storage = memoryStorage();
+    resolveDemoMode('?demo=1', storage);
+    expect(syncDemoMode('?demo=1', false, storage)).toBe(false);
+    expect(storage.values.size).toBe(0);
+  });
+
+  test('with the flag on, the URL decides', () => {
+    const storage = memoryStorage();
+    expect(syncDemoMode('?demo=1', true, storage)).toBe(true);
+    expect(syncDemoMode('', true, storage)).toBe(true);
   });
 });
 

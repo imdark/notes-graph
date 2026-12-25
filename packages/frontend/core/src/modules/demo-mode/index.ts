@@ -4,7 +4,8 @@ export {
   isDemoMode,
   maskAccountForDemo,
   resolveDemoMode,
+  syncDemoMode,
   visibleWorkspaces,
 } from './demo-mode';
-export { useDisplayAccount } from './use-display-account';
+export { useDemoModeStart, useDisplayAccount } from './use-display-account';
 export { DemoModeFrame } from './views/frame';

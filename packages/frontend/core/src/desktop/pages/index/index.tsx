@@ -1,4 +1,5 @@
 import { DefaultServerService } from '@notesgraph/core/modules/cloud';
+import { isDemoMode } from '@notesgraph/core/modules/demo-mode';
 import { DesktopApiService } from '@notesgraph/core/modules/desktop-api';
 import { WorkspacesService } from '@notesgraph/core/modules/workspace';
 import {
@@ -67,6 +68,8 @@ export const Component = ({
 
   const { openPage, jumpToPage, jumpToSignIn } = useNavigateHelper();
   const [searchParams] = useSearchParams();
+  // isDemoMode is off when the feature flag is
+  const demoRequested = searchParams.get('demo') === '1' && isDemoMode();
 
   const createOnceRef = useRef(false);
 
@@ -112,7 +115,7 @@ export const Component = ({
     }
 
     // a local workspace, so it needs no sign-in
-    if (searchParams.get('demo') === '1') {
+    if (demoRequested) {
       openDemo();
       return;
     }
@@ -163,6 +166,7 @@ export const Component = ({
   }, [
     enableLocalWorkspace,
     createCloudWorkspace,
+    demoRequested,
     openDemo,
     list,
     openPage,
@@ -186,7 +190,7 @@ export const Component = ({
       list.length > 0 ||
       !enableLocalWorkspace ||
       // the demo workspace stands in for the first one
-      searchParams.get('demo') === '1'
+      demoRequested
     ) {
       return;
     }
@@ -219,7 +223,7 @@ export const Component = ({
     listIsLoading,
     list,
     enableLocalWorkspace,
-    searchParams,
+    demoRequested,
   ]);
 
   if (navigating || creating) {
