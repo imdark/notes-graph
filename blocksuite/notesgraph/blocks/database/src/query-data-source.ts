@@ -593,7 +593,12 @@ export class QueryListDataSource extends OrgTaskRowsDataSource {
     () => {
       // Status/deadline live in the items' text — re-filter on text edits.
       void this.sourceTextVersion$.value;
-      return this.hitModels$.value.filter(model => this.matchesCriteria(model));
+      const models = this.hitModels$.value.filter(model =>
+        this.matchesCriteria(model)
+      );
+      return this._model.props.queryProjectId$.value
+        ? inNoteOrder(models, docId => this.docCreated(docId))
+        : models;
     }
   );
 
@@ -686,6 +691,40 @@ export function pickHits(
       .map(({ hit }) => hit)
   );
   return hits.filter(hit => picked.has(hit));
+}
+
+/**
+ * Tasks of the newest notes first, and each note's in the order it has them.
+ * The index gives them by block id, which is random.
+ */
+function inNoteOrder(
+  models: BlockModel[],
+  docCreated: (docId: string) => number
+): BlockModel[] {
+  const place = (model: BlockModel) => {
+    const path: number[] = [];
+    for (let block = model; block.parent; block = block.parent) {
+      path.unshift(block.parent.children.indexOf(block));
+    }
+    return path;
+  };
+  const compare = (a: number[], b: number[]) => {
+    const fork = a.findIndex((index, depth) => index !== b[depth]);
+    if (fork < 0) return a.length - b.length;
+    return fork < b.length ? a[fork] - b[fork] : 1;
+  };
+  return models
+    .map(model => {
+      const docId = model.store.id;
+      return { model, docId, created: docCreated(docId), path: place(model) };
+    })
+    .sort(
+      (a, b) =>
+        b.created - a.created ||
+        a.docId.localeCompare(b.docId) ||
+        compare(a.path, b.path)
+    )
+    .map(({ model }) => model);
 }
 
 /**

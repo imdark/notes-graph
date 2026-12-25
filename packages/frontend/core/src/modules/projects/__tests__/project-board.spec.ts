@@ -13,7 +13,7 @@ import {
 import { type Store, Text } from '@blocksuite/notesgraph/store';
 import { TestWorkspace } from '@blocksuite/notesgraph/store/test';
 import { getStoreManager } from '@notesgraph/core/blocksuite/manager/store';
-import { of } from 'rxjs';
+import { BehaviorSubject, map, of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const extensions = getStoreManager().config.init().value.get('store');
@@ -78,6 +78,7 @@ describe('a project board', () => {
   let store: Store;
   let noteId: string;
   let source: QueryListDataSource;
+  let hits$: BehaviorSubject<string[]>;
   const ids: Record<string, string> = {};
 
   const add = (key: string, text: string, props: object = { type: 'todo' }) => {
@@ -111,19 +112,19 @@ describe('a project board', () => {
     add('word', 'API docs');
     add('bullet', 'API is a word', { type: 'bulleted' });
     addProjectBoardBlock(store, noteId, { id: 'board', projectId: 'p1' });
+    hits$ = new BehaviorSubject(Object.values(ids));
 
     const model = store.getModelById('board') as DatabaseBlockModel;
     source = new QueryListDataSource(model, dataSource => {
       dataSource.serviceSet(BlockTaskIndexProvider, {
         // eslint-disable-next-line rxjs/finnish -- the interface's own name
         queryTaskBlocks$: () =>
-          of({
-            hits: Object.values(ids).map(blockId => ({
-              docId: 'doc',
-              blockId,
-            })),
-            complete: true,
-          }),
+          hits$.pipe(
+            map(blockIds => ({
+              hits: blockIds.map(blockId => ({ docId: 'doc', blockId })),
+              complete: true,
+            }))
+          ),
       });
       dataSource.serviceSet(ProjectsProvider, {
         // eslint-disable-next-line rxjs/finnish -- the interface's own name
@@ -150,6 +151,20 @@ describe('a project board', () => {
     expect(laneOf('done')).toBe('Done');
     expect(laneOf('blocked')).toBe('Blocked');
     expect(laneOf('word')).toBe('Todo');
+  });
+
+  test('lists tasks as the note does, whatever order the index has', () => {
+    const inNote = [ids.todo, ids.done, ids.blocked, ids.word];
+    for (const hits of [inNote, [...inNote].reverse()]) {
+      hits$.next(hits);
+      expect(source.rows$.value).toEqual(inNote);
+    }
+    store.moveBlocks(
+      [store.getModelById(ids.word)!],
+      store.getModelById(noteId)!,
+      store.getModelById(ids.todo)
+    );
+    expect(source.rows$.value[0]).toBe(ids.word);
   });
 
   test('moving a card keeps a capitalised first word', () => {
