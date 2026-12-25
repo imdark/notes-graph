@@ -728,7 +728,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: false,
   },
   enable_demo_mode: {
-    commit: '',
+    commit: '48fb1c44355212ab9704df89b4c4e78f2fcc7aac',
     category: 'notesgraph',
     displayName: 'Demo mode for recording',
     description:
