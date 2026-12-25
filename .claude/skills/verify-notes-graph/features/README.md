@@ -15,6 +15,7 @@ one in the current workspace.
 | All docs            | [all-docs.md](all-docs.md)             | works                         |
 | Trash               | [trash.md](trash.md)                   | works                         |
 | Sidebar layout      | [sidebar-layout.md](sidebar-layout.md) | works                         |
+| Projects, boards    | [projects.md](projects.md)             | works                         |
 
 Other routes have no file yet (`graph`, `discover`, `capture`,
 `automations`, `monitoring`, `secrets`, `settings`, ...). The first

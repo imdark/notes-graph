@@ -163,9 +163,9 @@ test('each project has a board of its own tasks, by status', async ({
   await expect(cards(page, 'Done')).toContainText(['pick a supplier']);
 
   await openBoard(page, 'Garden');
-  await expect(
-    page.locator('notesgraph-data-view-kanban-card')
-  ).toContainText(['secure the hose']);
+  await expect(page.locator('notesgraph-data-view-kanban-card')).toContainText([
+    'secure the hose',
+  ]);
   await expect(page.locator('notesgraph-data-view-kanban-card')).toHaveCount(1);
 });
 
@@ -266,9 +266,9 @@ test('the board follows its project’s name, and goes when it is deleted', asyn
   await openBoard(page, 'Garden');
   await expect(cards(page, 'Todo')).toHaveCount(1);
   // Under its project, so not in Inbox as well.
-  await expect(page.getByTestId('navigation-panel-notes-inbox')).not.toContainText(
-    'Garden board'
-  );
+  await expect(
+    page.getByTestId('navigation-panel-notes-inbox')
+  ).not.toContainText('Garden board');
 
   const menu = async (project: string) => {
     const row = projectNode(page, project).getByText(project, { exact: true });
