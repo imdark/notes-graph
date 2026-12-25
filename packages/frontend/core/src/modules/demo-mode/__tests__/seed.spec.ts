@@ -1,0 +1,205 @@
+import type { BlockModel, Store } from '@blocksuite/notesgraph/store';
+import { TestWorkspace } from '@blocksuite/notesgraph/store/test';
+import { getStoreManager } from '@notesgraph/core/blocksuite/manager/store';
+import { describe, expect, test } from 'vitest';
+
+import { DEMO_IDS, type DemoSeedTarget, seedDemoContent } from '../seed';
+
+const extensions = getStoreManager().config.init().value.get('store');
+const TODAY = '2026-12-25';
+const NOW = Date.parse('2026-12-25T15:00:00Z');
+
+/** An in-memory stand-in for one of the workspace's DB tables. */
+const table = () => {
+  const rows = new Map<string, Record<string, unknown>>();
+  return {
+    rows,
+    get: (id: string) => rows.get(id),
+    create: (row: { id: string }) => {
+      rows.set(row.id, { ...row });
+      return row;
+    },
+  };
+};
+
+const setup = () => {
+  const docCollection = new TestWorkspace({ id: 'demo' });
+  docCollection.meta.initialize();
+  const docProperties = table();
+  const projects = table();
+  const agentRuns = table();
+  const logs = new Map<string, string>();
+  const target: DemoSeedTarget = {
+    docCollection,
+    extensions,
+    docProperties,
+    projects,
+    agentRuns,
+    saveRunLog: async (runId, text) => {
+      logs.set(runId, text);
+    },
+  };
+  return { target, docCollection, docProperties, projects, agentRuns, logs };
+};
+
+const seed = (target: DemoSeedTarget) =>
+  seedDemoContent(target, { today: TODAY, now: NOW });
+
+const storeOf = (docCollection: TestWorkspace, docId: string): Store => {
+  const store = docCollection.getDoc(docId)!.getStore({ extensions });
+  store.load();
+  return store;
+};
+
+const descendants = (model: BlockModel): BlockModel[] =>
+  model.children.flatMap(child => [child, ...descendants(child)]);
+
+const allBlocks = (store: Store) => descendants(store.root!);
+
+const todos = (store: Store) =>
+  allBlocks(store)
+    .filter(
+      block =>
+        block.flavour === 'notesgraph:list' &&
+        (block.props as { type?: string }).type === 'todo' &&
+        block.text?.toString()
+    )
+    .map(block => [
+      block.text!.toString(),
+      !!(block.props as { checked?: boolean }).checked,
+    ]);
+
+/** Every inline link in a doc: external URLs and links to other docs. */
+const links = (store: Store) =>
+  allBlocks(store).flatMap(block =>
+    (block.text?.toDelta() ?? []).flatMap(op => {
+      const attributes = op.attributes as
+        | { link?: string; reference?: { pageId: string } }
+        | undefined;
+      if (attributes?.link) return [attributes.link];
+      if (attributes?.reference) return [`doc:${attributes.reference.pageId}`];
+      return [];
+    })
+  );
+
+describe('seedDemoContent', () => {
+  test('makes a project note, a journal day, a research note and a finished run', async () => {
+    const { target, docCollection, docProperties, projects, agentRuns, logs } =
+      setup();
+    await seed(target);
+
+    expect(docCollection.meta.docMetas.map(meta => meta.title).sort()).toEqual([
+      '2026-12-25',
+      'Atlas launch',
+      'Onboarding patterns research (2026-12-25)',
+    ]);
+
+    // The journal day is a journal, with to-dos under the project's heading.
+    expect(docProperties.rows.get(DEMO_IDS.journalDoc)).toMatchObject({
+      journal: TODAY,
+    });
+    const journal = storeOf(docCollection, DEMO_IDS.journalDoc);
+    expect(todos(journal)).toEqual([
+      ['Review the onboarding copy', true],
+      ['Compare onboarding patterns in three hiking apps', false],
+      ['Draft the beta invite email', false],
+    ]);
+    expect(
+      journal
+        .getBlocksByFlavour('notesgraph:database')
+        .map(block => block.model.props as { queryProjectId?: string })
+        .some(props => props.queryProjectId === DEMO_IDS.project)
+    ).toBe(true);
+
+    // The project groups its note and the research note.
+    expect(projects.rows.get(DEMO_IDS.project)).toMatchObject({
+      name: 'Atlas launch',
+      docIds: [DEMO_IDS.projectDoc, DEMO_IDS.researchDoc],
+    });
+    const project = storeOf(docCollection, DEMO_IDS.projectDoc);
+    expect(todos(project).length).toBeGreaterThanOrEqual(3);
+    expect(docCollection.meta.getDocMeta(DEMO_IDS.projectDoc)?.tags).toEqual([
+      DEMO_IDS.workTag,
+    ]);
+
+    // The research note links out to its sources and back to the project.
+    const research = storeOf(docCollection, DEMO_IDS.researchDoc);
+    const researchLinks = links(research);
+    expect(
+      researchLinks.filter(link => link.startsWith('https://'))
+    ).toHaveLength(3);
+    expect(researchLinks).toContain(`doc:${DEMO_IDS.projectDoc}`);
+
+    // The run is done, ran on the journal's to-do, and logged two decisions.
+    const run = agentRuns.rows.get(DEMO_IDS.run);
+    const runTodo = allBlocks(journal).find(
+      block =>
+        block.text?.toString() ===
+        'Compare onboarding patterns in three hiking apps'
+    );
+    expect(run).toMatchObject({
+      status: 'done',
+      targetKind: 'block',
+      docId: DEMO_IDS.journalDoc,
+      blockId: runTodo?.id,
+    });
+    expect(run?.startedAt).toBeLessThan(NOW);
+    expect(logs.get(DEMO_IDS.run)?.match(/^Decision:/gm)).toHaveLength(2);
+  });
+
+  test('uses invented content only', async () => {
+    const { target, docCollection } = setup();
+    await seed(target);
+    const text = [
+      DEMO_IDS.projectDoc,
+      DEMO_IDS.journalDoc,
+      DEMO_IDS.researchDoc,
+    ]
+      .flatMap(id => allBlocks(storeOf(docCollection, id)))
+      .map(block => block.text?.toString() ?? '')
+      .join('\n');
+    expect(text).not.toMatch(/\S+@\S+\.\S+/); // no email addresses
+    expect(text).toContain('Atlas');
+  });
+
+  test('running it again adds nothing', async () => {
+    const { target, docCollection, docProperties, projects, agentRuns, logs } =
+      setup();
+    const snapshot = () => ({
+      docs: docCollection.meta.docMetas.map(meta => meta.id).sort(),
+      blocks: Object.fromEntries(
+        docCollection.meta.docMetas.map(meta => [
+          meta.id,
+          allBlocks(storeOf(docCollection, meta.id)).length,
+        ])
+      ),
+      tags: docCollection.meta.properties.tags?.options.map(tag => tag.id),
+      docProperties: [...docProperties.rows.keys()],
+      projects: [...projects.rows.values()],
+      runs: [...agentRuns.rows.values()],
+      logs: [...logs.entries()],
+    });
+
+    await seed(target);
+    const once = snapshot();
+    await seed(target);
+    expect(snapshot()).toEqual(once);
+  });
+
+  test('puts back a demo note that was removed and leaves the rest alone', async () => {
+    const { target, docCollection } = setup();
+    await seed(target);
+    const project = storeOf(docCollection, DEMO_IDS.projectDoc);
+    const blocksBefore = allBlocks(project).length;
+    docCollection.removeDoc(DEMO_IDS.researchDoc);
+
+    await seed(target);
+
+    expect(docCollection.meta.getDocMeta(DEMO_IDS.researchDoc)?.title).toBe(
+      'Onboarding patterns research (2026-12-25)'
+    );
+    expect(allBlocks(storeOf(docCollection, DEMO_IDS.projectDoc))).toHaveLength(
+      blocksBefore
+    );
+  });
+});
