@@ -186,6 +186,22 @@ describe('seedDemoContent', () => {
     expect(snapshot()).toEqual(once);
   });
 
+  test('writes a new doc that something loaded as soon as it was made', async () => {
+    // As the app does: a listener on new docs may load one before seeding
+    // writes it.
+    const { target, docCollection } = setup();
+    const createDoc = docCollection.createDoc.bind(docCollection);
+    docCollection.createDoc = (id?: string) => {
+      const doc = createDoc(id);
+      doc.getStore({ extensions }).load();
+      return doc;
+    };
+
+    await seed(target);
+
+    expect(todos(storeOf(docCollection, DEMO_IDS.journalDoc))).toHaveLength(3);
+  });
+
   test('puts back a demo note that was removed and leaves the rest alone', async () => {
     const { target, docCollection } = setup();
     await seed(target);

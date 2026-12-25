@@ -138,18 +138,19 @@ function writeDoc(
   const store = docCollection
     .createDoc(id)
     .getStore({ extensions: target.extensions });
-  store.load(() => {
-    const pageId = store.addBlock('notesgraph:page', {
-      title: new Text(meta.title),
-    });
-    store.addBlock('notesgraph:surface' as never, {}, pageId);
-    const noteId = store.addBlock(
-      'notesgraph:note',
-      { displayMode: NoteDisplayMode.DocAndEdgeless },
-      pageId
-    );
-    write(new NoteWriter(store, noteId), store);
+  // Written after load rather than in load's init, which is skipped when
+  // something that heard of the new doc has loaded it already.
+  store.load();
+  const pageId = store.addBlock('notesgraph:page', {
+    title: new Text(meta.title),
   });
+  store.addBlock('notesgraph:surface' as never, {}, pageId);
+  const noteId = store.addBlock(
+    'notesgraph:note',
+    { displayMode: NoteDisplayMode.DocAndEdgeless },
+    pageId
+  );
+  write(new NoteWriter(store, noteId), store);
   docCollection.meta.setDocMeta(id, {
     title: meta.title,
     createDate: meta.createDate,
