@@ -70,9 +70,9 @@ export interface RunnerSettings {
   omniseekUrl?: string;
   omniseekToken?: string;
   /**
-   * How Claude Code signs in, passed to it and nothing else: a Claude
-   * subscription token (`claude setup-token`, CLAUDE_CODE_OAUTH_TOKEN) or
-   * an Anthropic API key. One of them is set.
+   * How Claude Code signs in, passed to it and nothing else: an Anthropic
+   * API key or a Claude subscription token (`claude setup-token`,
+   * CLAUDE_CODE_OAUTH_TOKEN). One of them is set; the key wins over both.
    */
   claudeOauthToken?: string;
   anthropicApiKey?: string;
@@ -521,9 +521,9 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
         : {}),
       env: {
         ...shell.env,
-        ...(settings.claudeOauthToken
-          ? { CLAUDE_CODE_OAUTH_TOKEN: settings.claudeOauthToken }
-          : { ANTHROPIC_API_KEY: settings.anthropicApiKey }),
+        ...(settings.anthropicApiKey
+          ? { ANTHROPIC_API_KEY: settings.anthropicApiKey }
+          : { CLAUDE_CODE_OAUTH_TOKEN: settings.claudeOauthToken }),
         ...(headroom ? { ANTHROPIC_BASE_URL: headroom } : {}),
         MCP_TOOL_TIMEOUT: String(profile.toolTimeoutMs),
       },
@@ -562,7 +562,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     const drift = modelDrift(route, narrator.model, narrator.modelsUsed);
     if (drift) say(`! Model: ${drift}`);
     const billing = billingDrift(
-      !!settings.claudeOauthToken,
+      !settings.anthropicApiKey && !!settings.claudeOauthToken,
       narrator.apiKeySource
     );
     if (billing) say(`! Billing: ${billing}`);

@@ -1126,6 +1126,27 @@ describe('signing in to Claude', () => {
     expect(seen.options!.env!.CLAUDE_CODE_OAUTH_TOKEN).toBe('oauth-tok');
     expect(seen.options!.env!.ANTHROPIC_API_KEY).toBeUndefined();
   });
+
+  test('an API key wins over a subscription token', async () => {
+    const seen: { options?: Options } = {};
+    const lines: string[] = [];
+    await runJob(job(), {
+      api: api(),
+      workspaceId: 'ws-1',
+      settings: {
+        workRoot: root,
+        anthropicApiKey: 'sk-test',
+        claudeOauthToken: 'oauth-tok',
+      },
+      query: fakeQuery([success('done')], seen),
+      say: line => lines.push(line),
+      signal: new AbortController().signal,
+    });
+    expect(seen.options!.env!.ANTHROPIC_API_KEY).toBe('sk-test');
+    expect(seen.options!.env!.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+    // Billed to the key, as asked: not a billing surprise.
+    expect(lines.filter(l => l.includes('Billing'))).toEqual([]);
+  });
 });
 
 describe('Headroom', () => {
