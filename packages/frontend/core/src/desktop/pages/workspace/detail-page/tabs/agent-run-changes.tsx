@@ -9,14 +9,16 @@ import {
   changesAreEmpty,
   parsePatch,
   type PatchFile,
+  type RemoteDecision,
   type RunChanges,
 } from '@notesgraph/core/modules/agents';
 import { DocDisplayMetaService } from '@notesgraph/core/modules/doc-display-meta';
 import { AppThemeService } from '@notesgraph/core/modules/theme';
 import { WorkbenchService } from '@notesgraph/core/modules/workbench';
 import { useLiveData, useService } from '@notesgraph/infra';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
+import { AgentRunDecisions, decisionCount } from './agent-run-decisions';
 import * as styles from './agents.css';
 import * as diffStyles from './edit-diff.css';
 import { EditDiffView } from './edit-diff-view';
@@ -197,15 +199,16 @@ const GitChanges = ({ git }: { git: NonNullable<RunChanges['git']> }) => {
 };
 
 /**
- * What a finished run did: its answer, the notes it created (a research run's
- * result), the notes it edited or linked, and what it changed in the project
- * — commits and the diff when it worked in a git checkout, else each file
- * edit it made.
+ * What a finished run did: its answer, the decisions it logged, the notes it
+ * created (a research run's result), the notes it edited or linked, and what
+ * it changed in the project — commits and the diff when it worked in a git
+ * checkout, else each file edit it made.
  */
 export const AgentRunChanges = ({
   run,
   summary,
   changes,
+  decisions = [],
   loading,
   onClose,
 }: {
@@ -213,6 +216,8 @@ export const AgentRunChanges = ({
   summary: string | null;
   /** Null: nothing recorded. Undefined: this run doesn't record changes. */
   changes: RunChanges | null | undefined;
+  /** The run's decision log, oldest first; only a device run keeps one. */
+  decisions?: RemoteDecision[];
   loading: boolean;
   /** Closes the dialog, so an opened note isn't hidden behind it. */
   onClose: () => void;
@@ -237,6 +242,14 @@ export const AgentRunChanges = ({
     },
     [onClose, workbench]
   );
+  // A long answer can push the decisions out of view; the count jumps there.
+  const decisionsRef = useRef<HTMLDivElement>(null);
+  const showDecisions = useCallback(() => {
+    decisionsRef.current?.scrollIntoView({
+      block: 'start',
+      behavior: 'smooth',
+    });
+  }, []);
 
   const notes = changes?.notes;
   const created = notes?.created ?? [];
@@ -250,7 +263,19 @@ export const AgentRunChanges = ({
   return (
     <div className={styles.changesScroll} data-testid="agent-run-changes">
       <div className={styles.section} style={STRETCH}>
-        <span className={styles.sectionLabel}>Summary</span>
+        <div className={styles.panelFooter}>
+          <span className={styles.sectionLabel}>Summary</span>
+          {decisions.length > 0 ? (
+            <button
+              className={styles.linkButton}
+              onClick={showDecisions}
+              title="Show the decisions it logged, with why and the evidence"
+              data-testid="agent-changes-decision-count"
+            >
+              {decisionCount(decisions.length)}
+            </button>
+          ) : null}
+        </div>
         {run.status === 'error' && run.error ? (
           <p className={styles.error}>{run.error}</p>
         ) : null}
@@ -271,6 +296,8 @@ export const AgentRunChanges = ({
           )}
         </div>
       </div>
+
+      <AgentRunDecisions ref={decisionsRef} decisions={decisions} />
 
       {loading ? (
         <p className={styles.empty}>Loading what it changed…</p>

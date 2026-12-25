@@ -307,6 +307,68 @@ export const runDetailInput = style({
   color: cssVarV2('text/primary'),
 });
 
+/** A run's decision log: one bordered list, rows split like the run list's. */
+export const decisionList = style({
+  ...selectableText,
+  display: 'flex',
+  flexDirection: 'column',
+  width: '100%',
+  margin: 0,
+  padding: 0,
+  listStyle: 'none',
+  border: `1px solid ${cssVarV2('layer/insideBorder/border')}`,
+  borderRadius: 8,
+});
+
+export const decisionItem = style({
+  display: 'grid',
+  gridTemplateColumns: 'max-content minmax(0, 1fr)',
+  gap: '4px 10px',
+  padding: '8px 10px',
+  borderBottom: `1px solid ${cssVarV2('layer/insideBorder/border')}`,
+  selectors: { '&:last-child': { borderBottom: 'none' } },
+});
+
+/** The row's number, as the run counted it ("Decision 2 was wrong: ..."). */
+export const decisionNumber = style({
+  fontSize: cssVar('fontSm'),
+  lineHeight: 1.5,
+  color: cssVarV2('text/secondary'),
+  fontVariantNumeric: 'tabular-nums',
+});
+
+export const decisionText = style({
+  margin: 0,
+  fontSize: cssVar('fontSm'),
+  fontWeight: 500,
+  lineHeight: 1.5,
+  color: cssVarV2('text/primary'),
+  whiteSpace: 'pre-wrap',
+  overflowWrap: 'anywhere',
+});
+
+export const decisionFields = style({
+  gridColumn: 2,
+  display: 'grid',
+  gridTemplateColumns: 'max-content minmax(0, 1fr)',
+  gap: '2px 10px',
+  margin: 0,
+  fontSize: cssVar('fontXs'),
+  lineHeight: 1.5,
+});
+
+export const decisionLabel = style({
+  color: cssVarV2('text/secondary'),
+});
+
+export const decisionValue = style({
+  margin: 0,
+  color: cssVarV2('text/primary'),
+  whiteSpace: 'pre-wrap',
+  // Evidence is often a long URL or path, which must wrap on a phone.
+  overflowWrap: 'anywhere',
+});
+
 export const attachRow = style({
   display: 'flex',
   alignItems: 'center',

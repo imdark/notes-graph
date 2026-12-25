@@ -394,6 +394,11 @@ export interface RemoteJob {
   /** What the starter sent the run while it worked. Single-job reads only. */
   steers?: RemoteSteer[];
   /**
+   * The run's decision log, oldest first. Single-job reads only; absent
+   * from older servers.
+   */
+  decisions?: RemoteDecision[];
+  /**
    * Files the run uploaded (previews, renders). Single-job reads only;
    * absent from older servers.
    */
@@ -425,6 +430,20 @@ export interface RemoteSteer {
   createdAt: number;
   /** When the runner took it; null while it waits. */
   deliveredAt: number | null;
+}
+
+/**
+ * A row of a run's decision log (mcp__run__log_decision): what it picked,
+ * why, what that rests on and what came of it.
+ */
+export interface RemoteDecision {
+  id: string;
+  decision: string;
+  why: string;
+  evidence: string | null;
+  result: string | null;
+  /** Epoch seconds. */
+  at: number;
 }
 
 /** A workspace's agent spend this month, against its budget if it has one. */
