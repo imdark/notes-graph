@@ -2,10 +2,10 @@ import { DefaultServerService } from '@notesgraph/core/modules/cloud';
 import { isDemoMode } from '@notesgraph/core/modules/demo-mode';
 import { DesktopApiService } from '@notesgraph/core/modules/desktop-api';
 import { WorkspacesService } from '@notesgraph/core/modules/workspace';
+import { openDemoWorkspace } from '@notesgraph/core/utils/demo-workspace';
 import {
   buildShowcaseWorkspace,
   createFirstAppData,
-  openDemoWorkspace,
 } from '@notesgraph/core/utils/first-app-data';
 import { ServerFeature } from '@notesgraph/graphql';
 import { useLiveData, useService, useServiceOptional } from '@notesgraph/infra';
