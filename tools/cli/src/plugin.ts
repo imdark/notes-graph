@@ -4,24 +4,16 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
-import { extname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { Command, Option } from './command';
+import { createPluginDevHandler } from './plugin-dev-server';
 
 const DEFAULT_REGISTRY =
   process.env.NOTESGRAPH_PLUGIN_REGISTRY ?? 'http://localhost:8099';
-
-const MIME: Record<string, string> = {
-  '.js': 'text/javascript',
-  '.mjs': 'text/javascript',
-  '.json': 'application/json',
-  '.css': 'text/css',
-  '.svg': 'image/svg+xml',
-};
 
 interface PluginManifestLite {
   entry?: { client?: string; server?: string };
@@ -102,24 +94,7 @@ export class PluginDevCommand extends Command {
   async execute() {
     const root = resolve(this.dir ?? process.cwd());
     maybeBuild(root, m => this.logger.info(m));
-    const server = createServer((req, res) => {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      const path = decodeURIComponent((req.url ?? '/').split('?')[0]);
-      const file = join(root, path);
-      if (
-        !file.startsWith(root) ||
-        !existsSync(file) ||
-        statSync(file).isDirectory()
-      ) {
-        res.writeHead(404);
-        res.end('not found');
-        return;
-      }
-      res.writeHead(200, {
-        'content-type': MIME[extname(file)] ?? 'application/octet-stream',
-      });
-      res.end(readFileSync(file));
-    });
+    const server = createServer(createPluginDevHandler(root));
     const port = Number(this.port);
     server.listen(port, () =>
       this.logger.info(
