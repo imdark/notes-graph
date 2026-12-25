@@ -117,6 +117,31 @@ export function clipSourcePropertyUpdate(
   return Y.encodeStateAsUpdate(table, before);
 }
 
+/**
+ * The update to the doc-properties table that marks `docId` a captured idea
+ * (`capturedAt`, as the app's capture box sets it), or with `at` null, a
+ * note of its own again. Nothing when it already is so.
+ */
+export function capturedPropertyUpdate(
+  properties: Uint8Array | null,
+  docId: string,
+  at: string | null
+): Uint8Array | null {
+  const table = new Y.Doc();
+  if (properties?.byteLength) Y.applyUpdate(table, properties);
+  const row = table.getMap(docId);
+  if (at === null ? !row.has('capturedAt') : row.get('capturedAt') === at) {
+    return null;
+  }
+  const before = Y.encodeStateVector(table);
+  table.transact(() => {
+    if (row.get('id') !== docId) row.set('id', docId);
+    if (at === null) row.delete('capturedAt');
+    else row.set('capturedAt', at);
+  });
+  return Y.encodeStateAsUpdate(table, before);
+}
+
 /** The popup searches these by title; more would only slow it down. */
 export const MAX_CLIP_PARENTS = 2000;
 /** A daily note, which records a day and isn't a topic to file under. */
