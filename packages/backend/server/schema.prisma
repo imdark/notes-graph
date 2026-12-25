@@ -192,6 +192,7 @@ model Workspace {
   automations                Automation[]
   libraryItems               LibraryItem[]
   agentPlugins               AgentPlugin[]
+  agentSkillUses             AgentSkillUse[]
 
   @@index([lastCheckEmbeddings])
   @@index([createdAt])
@@ -1926,6 +1927,38 @@ model RegistryJob {
   @@index([workspaceId, moveTo])
   @@index([planRunId])
   @@map("registry_jobs")
+}
+
+/// One Skill() call an agent run made: the skill it named, whether its
+/// session had that skill, and who asked. Dimensions only: never the args or
+/// any prompt text, just the args' length. No foreign key to the job, so the
+/// ledger outlives the runs and tasks it counts (registry/skill-usage.ts).
+model AgentSkillUse {
+  id          String   @id @default(uuid()) @db.VarChar
+  workspaceId String   @map("workspace_id") @db.VarChar
+  /// The name the model passed to Skill(), e.g. `notesgraph-skills:antislop`.
+  skill       String   @db.VarChar
+  /// False when the session had no skill by that name: a gap.
+  found       Boolean
+  argsLen     Int      @default(0) @map("args_len")
+  agentId     String?  @map("agent_id") @db.VarChar
+  agentName   String?  @map("agent_name") @db.VarChar
+  /// The plan role the run played, for a plan step's job.
+  role        String?  @db.VarChar
+  /// What kind of run it was: the job's model (claude-code, research, ...).
+  category    String?  @db.VarChar
+  jobId       String?  @map("job_id") @db.VarChar
+  /// The note block (task) the run was started on.
+  taskId      String?  @map("task_id") @db.VarChar
+  /// Claude Code's session id.
+  sessionId   String?  @map("session_id") @db.VarChar
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, found, createdAt])
+  @@index([jobId])
+  @@map("agent_skill_uses")
 }
 
 /// One run of a plan: several agents working a task in the order, and under
