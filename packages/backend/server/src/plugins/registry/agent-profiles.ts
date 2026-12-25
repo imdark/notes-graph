@@ -12,6 +12,7 @@
 
 import type { AgentHeadroom } from '../headroom';
 import type { ModelRoute } from './model-router';
+import { shellCommands } from './shell-commands';
 
 export type AgentMcpServer = 'notesgraph' | 'run' | 'omniseek';
 
@@ -1049,9 +1050,42 @@ export function profileFor(
   };
 }
 
+// Database shells, whose SQL can delete.
+const SQL_CLIENTS = [
+  'psql',
+  'mysql',
+  'mariadb',
+  'sqlite3',
+  'sqlcmd',
+  'duckdb',
+  'clickhouse-client',
+];
+
+/**
+ * `trigger`, then `tail` before the command ends (before the line ends, with
+ * `ends` '\n'); with `unless`, no `tail` there. Tried from the first trigger
+ * of each command only, which finds the same commands: retrying from every
+ * later one took the server seconds on a long line of them.
+ */
+function firstThen(
+  trigger: RegExp,
+  tail: RegExp,
+  { ends = '\\n;&|', unless = false } = {}
+): RegExp {
+  const rest = `[^${ends}]*`;
+  const then = unless ? `(?!${rest}${tail.source})` : rest + tail.source;
+  // (?=(...))\1 takes the text up to the first trigger and never gives it back.
+  return new RegExp(
+    `(?<=^|[${ends}])(?=(${rest}?${trigger.source}))\\1${then}`
+  );
+}
+
 // Shell commands that deploy, spend money or delete. Pushing a branch is not
 // among them: the person chose (2026-10-14) to let that through once they
 // press "Allow all" (and `wf done`, which pushes, doesn't ask at all).
+// Each is tried on the command as written and on each command in it as
+// shell-commands.ts reads it, so `"rm" -rf` and `git -C . reset --hard`
+// match too.
 const ALWAYS_ASK_COMMANDS: RegExp[] = [
   /\bdeploy/i,
   /\bwf\s+(release|ship)\b/,
@@ -1061,16 +1095,83 @@ const ALWAYS_ASK_COMMANDS: RegExp[] = [
   /\bkubectl\s+(apply|delete|rollout)\b/,
   /\bterraform\s+(apply|destroy)\b/,
   /\bfly\s+deploy\b/,
-  /\brm\s+(-\w*[rf]\w*\s+)+/,
-  /\bgit\s+push\b[^\n]*(--force\b|-f\b|--delete\b|\s:)/,
-  /\bgit\s+(reset\s+--hard|clean\s+-\w*f|branch\s+-D)\b/,
+  // -r alone or -f alone, anywhere among the options, short or long.
+  /\brm\s+(-\S*\s+)*(-\w*[rRf]|--(recursive|force)\b)/,
+  firstThen(/\bgit\s+push\b/, /(--force\b|-f\b|--delete\b|\s:)/, {
+    ends: '\\n',
+  }),
+  // -d, a forced +ref, or a push that deletes what the remote has extra.
+  firstThen(/\bgit\s+push\b/, /(\s-[a-zA-Z]*d\b|\s\+\S|\s--(mirror|prune)\b)/),
+  firstThen(/\bgit\s+reset\b/, /\s--hard\b/),
+  firstThen(/\bgit\s+clean\b/, /\s(-\w*f|--force\b)/),
+  firstThen(/\bgit\s+branch\b/, /\s-[a-zA-Z]*D/),
+  // Discards uncommitted work: `checkout -- path`, `checkout .`, -f.
+  firstThen(/\bgit\s+checkout\b/, /\s(--|\.|-f|--force)(\s|$)/),
+  // restore writes over the work tree unless it only unstages (--staged).
+  firstThen(/\bgit\s+restore\b/, /\s(--staged|-[a-zA-Z]*S)/, { unless: true }),
+  firstThen(/\bgit\s+restore\b/, /\s(--worktree|-[a-zA-Z]*W)/),
+  /\bgit\s+stash\s+(clear|drop)\b/,
+  firstThen(/\bfind\b/, /\s-delete\b/),
+  firstThen(/\bdd\b/, /\sof=/),
+  /\b(mkfs(\.\w+)?|shred|wipefs)\b/,
   /\b(drop\s+(table|database)|truncate\s+table)\b/i,
-  /\bcurl\b[^\n]*(-X\s*(DELETE|POST|PUT|PATCH)\b|--data\b|-d\s)/,
+  // SQL that deletes, sent to a database shell (-c, a pipe, a heredoc).
+  new RegExp(
+    String.raw`^(?=[\s\S]*\b(${SQL_CLIENTS.join('|')})\b)[\s\S]*\b(delete\s+from|truncate|drop\s+(schema|view|index|column|owner|role|user))\b`,
+    'i'
+  ),
+  firstThen(/\bcurl\b/, /(-X\s*(DELETE|POST|PUT|PATCH)\b|--data\b|-d\s)/, {
+    ends: '\\n',
+  }),
+  // A download run as it arrives.
+  firstThen(
+    /\b(curl|wget)\b/,
+    /\|\s*(sudo\s+)?((ba|z|da|k)?sh|python[\d.]*|node|perl|ruby)\b/,
+    { ends: '\\n;&' }
+  ),
+  firstThen(/\b(ba|z|da|k)?sh\b/, /(<\(|\$\()\s*(curl|wget)\b/),
 ];
+
+// Code that deletes files, in an interpreter's inline code (`python3 -c`,
+// `node -e`, a heredoc on its stdin).
+const DELETING_CODE =
+  /\b(rmtree|remove_tree|removedirs|unlink(Sync)?|rmdir(Sync)?|rmSync|rm_r|rm_rf|rimraf)\b|\b(os|fs|fsp|promises|FileUtils)\.(remove|rm)\b|\bFile\.delete\b|['"]rm['"]\s*,/;
+
+const CODE_INTERPRETER =
+  /^(python[\d.]*|pypy[\d.]*|node|nodejs|deno|bun|perl|ruby|php)$/;
+
+/**
+ * Whether an interpreter runs code that is in the command: -c, -e and the
+ * like, `-`, or no script at all (its stdin, a heredoc or a pipe).
+ */
+function runsInlineCode([name, ...args]: string[]): boolean {
+  if (!CODE_INTERPRETER.test(name)) return false;
+  return (
+    args.every(arg => arg.startsWith('-')) ||
+    args.some(
+      arg =>
+        arg === 'eval' || /^(-|-[a-zA-Z]*[ceEpr]|--eval|--print)$/.test(arg)
+    )
+  );
+}
+
+/** Whether a shell command deploys, spends or deletes, however it's written. */
+function commandAlwaysAsks(command: string): boolean {
+  const commands = shellCommands(command);
+  // Nested deeper than shell-commands.ts opens: what runs can't be seen.
+  if (!commands) return true;
+  const texts = [command, ...commands.map(words => words.join(' '))];
+  return (
+    texts.some(text =>
+      ALWAYS_ASK_COMMANDS.some(pattern => pattern.test(text))
+    ) ||
+    (DELETING_CODE.test(command) && commands.some(runsInlineCode))
+  );
+}
 
 // One command for each of ALWAYS_ASK_COMMANDS: a prefix rule that any of
 // them starts with ("Bash(git:*)" and git push --force) would let it through.
-const RISKY_COMMAND_EXAMPLES = [
+export const RISKY_COMMAND_EXAMPLES = [
   'wf release',
   'wf ship',
   'gh pr merge 1',
@@ -1088,11 +1189,22 @@ const RISKY_COMMAND_EXAMPLES = [
   'fly deploy',
   'rm -rf x',
   'git push --force',
+  'git push origin +main',
   'git reset --hard',
   'git clean -fd',
   'git branch -D x',
+  'git checkout -- .',
+  'git restore .',
+  'git stash clear',
+  'find . -delete',
+  'dd of=/dev/sda',
+  'mkfs /dev/sda',
+  'shred x',
+  'wipefs -a /dev/sda',
+  ...SQL_CLIENTS.map(client => `${client} "DELETE FROM x"`),
   'curl -X DELETE x',
   'curl --data x x',
+  'python3 -c "import shutil; shutil.rmtree(\'x\')"',
 ];
 
 // Tools whose every call deletes or spends, whatever their input.
@@ -1113,9 +1225,7 @@ export function permissionAlwaysAsks(rule: string): boolean {
     const prefix = /(:\*|\*)$/.test(raw);
     const command = raw.replace(/:\*$/, '').replace(/\*+/g, ' ').trim();
     if (!command) return true;
-    if (ALWAYS_ASK_COMMANDS.some(pattern => pattern.test(command))) {
-      return true;
-    }
+    if (commandAlwaysAsks(command)) return true;
     return (
       prefix &&
       RISKY_COMMAND_EXAMPLES.some(
@@ -1158,8 +1268,7 @@ export function alwaysAsks(
   if (!tool) return false;
   if (tool === 'Bash') {
     const command = bashCommand(detail);
-    if (command === null) return true;
-    return ALWAYS_ASK_COMMANDS.some(pattern => pattern.test(command));
+    return command === null || commandAlwaysAsks(command);
   }
   return (
     tool.startsWith('mcp__') &&
