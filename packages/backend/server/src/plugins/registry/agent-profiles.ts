@@ -1062,10 +1062,9 @@ const SQL_CLIENTS = [
 ];
 
 /**
- * `trigger`, then `tail` before the command ends (before the line ends, with
- * `ends` '\n'); with `unless`, no `tail` there. Tried from the first trigger
- * of each command only, which finds the same commands: retrying from every
- * later one took the server seconds on a long line of them.
+ * `trigger`, then `tail` (with `unless`, no `tail`) before the command ends,
+ * or the line with `ends` '\n'. Matched from each command's first trigger
+ * only: retrying every later one took seconds on a long line of them.
  */
 function firstThen(
   trigger: RegExp,
@@ -1083,9 +1082,8 @@ function firstThen(
 // Shell commands that deploy, spend money or delete. Pushing a branch is not
 // among them: the person chose (2026-10-14) to let that through once they
 // press "Allow all" (and `wf done`, which pushes, doesn't ask at all).
-// Each is tried on the command as written and on each command in it as
-// shell-commands.ts reads it, so `"rm" -rf` and `git -C . reset --hard`
-// match too.
+// Each runs on the text as written and on each command shell-commands.ts
+// reads in it, so `"rm" -rf` and `git -C . reset --hard` match too.
 const ALWAYS_ASK_COMMANDS: RegExp[] = [
   /\bdeploy/i,
   /\bwf\s+(release|ship)\b/,
@@ -1271,8 +1269,8 @@ export function permissionAlwaysAsks(rule: string): boolean {
 }
 
 // A permission's detail is the tool input, which the page renders as a diff:
-// clipped JSON no longer parses, so leave room for a whole file. The server
-// cuts it here (jobs.ts), and so do the runners.
+// clipped JSON no longer parses, so leave room for a whole file. jobs.ts and
+// the runners cut it at this length.
 export const MAX_DETAIL = 200_000;
 
 /** A Bash permission's command; null when the detail may not hold all of it. */

@@ -1,16 +1,11 @@
 /**
- * The commands a shell line runs, each as its words, for the "always ask"
- * check (agent-profiles.ts alwaysAsks). Quotes and escapes come off, so
- * `"rm"`, `r''m` and `$'\x72m'` read as rm; the text of `sh -c`, `eval`,
- * `$(...)` and backticks is opened, as are `find -exec` commands; wrappers
- * (sudo, env, xargs, timeout, nice, ...) and git's global options (-C, -c,
- * --git-dir) are looked through.
+ * The commands a shell line runs, as words, for alwaysAsks (agent-profiles.ts):
+ * quotes off, `sh -c`, `eval`, `$(...)` and `find -exec` opened, wrappers
+ * (sudo, env, xargs, timeout, ...) and git's global options looked through.
  *
- * It reads leniently, unlike web-read.ts shellWords, which lets a curl
- * through only when it follows every word: the check also runs on the text
- * as it came, so a word read wrong here can only make a command ask.
- * Variables, globs, aliases and scripts written to a file first are not
- * followed.
+ * Lenient, unlike web-read.ts shellWords: the check also runs on the text as
+ * written, so a word misread here can only add an ask. Variables, globs and
+ * aliases are not followed.
  */
 
 /** How deep `sh -c`, `eval` and `$(...)` are opened; deeper always asks. */
