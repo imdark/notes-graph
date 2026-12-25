@@ -8,6 +8,7 @@ import {
   removeLinkedDocReferences,
 } from '../blocksuite-headless';
 import {
+  capturedPropertyUpdate,
   clipParents,
   clipSourcePropertyUpdate,
   clipUrlKey,
@@ -216,4 +217,22 @@ test('unlinking takes out only the line that is just the reference', t => {
     'child'
   );
   t.is(noteChildren([before, removed, none]).length, count - 1);
+});
+
+test('a doc is marked a captured idea, and a note of its own again', t => {
+  const table = new Y.Doc();
+  const apply = (update: Uint8Array | null) => {
+    t.truthy(update);
+    Y.applyUpdate(table, update!);
+  };
+  apply(capturedPropertyUpdate(null, 'd1', '2026-12-24T10:00:00.000Z'));
+  t.is(table.getMap('d1').get('capturedAt'), '2026-12-24T10:00:00.000Z');
+  t.is(table.getMap('d1').get('id'), 'd1');
+  const bin = () => Y.encodeStateAsUpdate(table);
+  // Already so: nothing to send.
+  t.is(capturedPropertyUpdate(bin(), 'd1', '2026-12-24T10:00:00.000Z'), null);
+  apply(capturedPropertyUpdate(bin(), 'd1', null));
+  t.false(table.getMap('d1').has('capturedAt'));
+  t.is(capturedPropertyUpdate(bin(), 'd1', null), null);
+  t.is(capturedPropertyUpdate(bin(), 'd2', null), null);
 });

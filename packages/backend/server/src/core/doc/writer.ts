@@ -36,6 +36,7 @@ import {
   findCalendarEventNote,
 } from './calendar-event-note';
 import {
+  capturedPropertyUpdate,
   clipParents,
   type ClipSource,
   clipSourcePropertyUpdate,
@@ -902,6 +903,36 @@ export class DocWriter {
       docId,
       source
     );
+    const timestamp = await this.storage.pushDocUpdates(
+      workspaceId,
+      tableDocId,
+      [update],
+      editorId
+    );
+    this.emitDocUpdatesPushed({
+      spaceId: workspaceId,
+      docId: tableDocId,
+      updates: [update],
+      timestamp,
+      editor: editorId,
+    });
+  }
+
+  /** Marks a doc a captured idea from `at` (an ISO time), or with null, a note of its own again. */
+  async setCaptured(
+    workspaceId: string,
+    docId: string,
+    at: string | null,
+    editorId?: string
+  ) {
+    const tableDocId = docPropertiesDocId(workspaceId);
+    const table = await this.storage.getDoc(workspaceId, tableDocId);
+    const update = capturedPropertyUpdate(
+      table?.bin ? new Uint8Array(table.bin) : null,
+      docId,
+      at
+    );
+    if (!update) return;
     const timestamp = await this.storage.pushDocUpdates(
       workspaceId,
       tableDocId,
