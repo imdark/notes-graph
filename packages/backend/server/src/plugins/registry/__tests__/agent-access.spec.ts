@@ -90,6 +90,34 @@ test('deploying, spending and deleting always ask', t => {
   t.true(alwaysAsks('Allow mcp__github__delete_file?', '{}'));
 });
 
+// The server's cap on a permission's detail (jobs.ts cuts it there).
+const CAP = 200_000;
+
+test('a Bash command cut at the cap, or one that cannot be read, asks', t => {
+  // The runner and the server cut the JSON at the cap: what is left no longer
+  // parses, and the risky end is gone.
+  const cut = bash(`echo ${'a'.repeat(CAP)}; rm -rf ~`).slice(0, CAP);
+  t.is(cut.length, CAP);
+  t.true(alwaysAsks('Allow Bash?', cut));
+  // Exactly at the cap it may have been cut, even if it parses.
+  const atCap = bash(`echo ${'a'.repeat(CAP - bash('echo ').length)}`);
+  t.is(atCap.length, CAP);
+  t.true(alwaysAsks('Allow Bash?', atCap));
+  // One short of it is whole, and a long harmless command is let through.
+  t.false(alwaysAsks('Allow Bash?', bash(`echo ${'a'.repeat(CAP - 20)}`)));
+  for (const detail of [
+    null,
+    '',
+    'ls',
+    '{"command": "ls',
+    '{}',
+    '["ls"]',
+    JSON.stringify({ command: 1 }),
+  ]) {
+    t.true(alwaysAsks('Allow Bash?', detail), String(detail));
+  }
+});
+
 test('pushing a branch and everyday work are covered by "Allow all"', t => {
   for (const command of [
     'git push -u origin feat/x',

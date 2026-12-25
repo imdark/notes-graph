@@ -1127,9 +1127,28 @@ export function permissionAlwaysAsks(rule: string): boolean {
   return !!tool && ALWAYS_ASK_TOOL.test(tool.split('__').pop() ?? '');
 }
 
+// A permission's detail is the tool input, which the page renders as a diff:
+// clipped JSON no longer parses, so leave room for a whole file. The server
+// cuts it here (jobs.ts), and so do the runners.
+export const MAX_DETAIL = 200_000;
+
+/** A Bash permission's command; null when the detail may not hold all of it. */
+function bashCommand(detail: string | null | undefined): string | null {
+  if (!detail || detail.length >= MAX_DETAIL) return null;
+  try {
+    const command = (JSON.parse(detail) as { command?: unknown } | null)
+      ?.command;
+    return typeof command === 'string' ? command : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Whether a permission (its "Allow <tool>?" text and the tool input as JSON)
  * deploys, spends or deletes, so "Allow all" and the full level don't cover it.
+ * A Bash command that may have been cut, or that can't be read, asks: the
+ * part that deletes may be the part we can't see.
  */
 export function alwaysAsks(
   text: string,
@@ -1138,14 +1157,8 @@ export function alwaysAsks(
   const tool = /^Allow (\S+)\?$/.exec(text.trim())?.[1] ?? '';
   if (!tool) return false;
   if (tool === 'Bash') {
-    let command = detail ?? '';
-    try {
-      command = String(
-        (JSON.parse(command) as { command?: unknown }).command ?? ''
-      );
-    } catch {
-      // Not JSON: look at it as it came.
-    }
+    const command = bashCommand(detail);
+    if (command === null) return true;
     return ALWAYS_ASK_COMMANDS.some(pattern => pattern.test(command));
   }
   return (
