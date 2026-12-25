@@ -180,7 +180,10 @@ test('the error stays on one line whatever the key, and nothing is said of liste
   );
   t.notRegex(error ?? '', /\n/);
   t.true((error ?? '').length < 200);
-  t.regex(error ?? '', /^unknown arguments 'bad key', 'y{60}…' \(valid: text\)$/);
+  t.regex(
+    error ?? '',
+    /^unknown arguments 'bad key', 'y{60}…' \(valid: text\)$/
+  );
 });
 
 test('a call with only valid arguments runs as before', async t => {
