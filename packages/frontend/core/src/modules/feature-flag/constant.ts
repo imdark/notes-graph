@@ -764,7 +764,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_video_maker: {
-    commit: '',
+    commit: '5824d0bc583641d2212304d6fdb3934d831b12dd',
     category: 'notesgraph',
     displayName: 'Video maker agent',
     description:
