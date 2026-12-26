@@ -274,6 +274,7 @@ export {
   type ReleaseToken,
   RemoteAgentRunnerService,
   type RemoteArtifact,
+  type RemoteDecision,
   type RemoteJob,
   type RemoteJobUpdate,
   type RemoteQuestion,
