@@ -912,6 +912,24 @@ export const flatChatDialog = style({
   paddingBottom: `calc(${fallbackVar(globalVars.appKeyboardHeight, '0px')} + env(safe-area-inset-bottom, 0px))`,
 });
 
+/**
+ * A question with its side chat open, reached from a notification. On a phone
+ * the dialog is the viewport and scrolls above the keyboard, as flatChatDialog
+ * does, so both the chat and the answer buttons can be reached while typing.
+ */
+export const askDialog = style({
+  overflowY: 'auto',
+  overscrollBehavior: 'contain',
+  paddingBottom: `calc(${fallbackVar(globalVars.appKeyboardHeight, '0px')} + env(safe-area-inset-bottom, 0px) + 20px)`,
+});
+// Opened from a phone's notification: Allow and Deny sit side by side, so
+// each is a full finger's size there.
+globalStyle(`${askDialog} button`, {
+  '@media': {
+    '(pointer: coarse)': { minWidth: 44, minHeight: 44 },
+  },
+});
+
 export const flatChatBody = style({
   flex: 1,
   minHeight: 0,

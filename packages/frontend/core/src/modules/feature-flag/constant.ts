@@ -727,6 +727,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: isAndroid,
     defaultState: false,
   },
+  enable_ask_from_notification: {
+    commit: '9d7b32bace755d8930a4d7d2fa6ef274198dcd54',
+    category: 'notesgraph',
+    displayName: 'Ask from a permission notification',
+    description:
+      'The Ask button on a permission notification opens a chat with a fork of the run: it knows the run’s task and what it has done so far, has the run’s permissions, and leaves the run waiting. Allow or deny below the chat. Turned off, Ask opens the run’s log instead.',
+    configurable: true,
+    defaultState: true,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

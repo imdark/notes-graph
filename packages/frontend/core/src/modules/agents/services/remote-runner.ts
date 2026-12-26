@@ -316,6 +316,9 @@ export interface RemoteJob {
   agentId: string;
   agentName: string;
   model: string | null;
+  /** The agent's instructions, and the item it was started on, as text. */
+  instructions?: string;
+  context?: string;
   /**
    * 'held' while the workspace's prestart automations check it; 'moved'
    * once it goes on as another job (`movedTo`) on another device.
@@ -640,6 +643,11 @@ export interface EnqueueRemoteJob {
   deviceKey: string;
   /** The ended job on this device whose session this one carries on. */
   continues?: string;
+  /**
+   * The run this job is a side conversation about. The server gives it that
+   * run's permissions (level, Allow all, skills) in place of any sent here.
+   */
+  forkOf?: string;
   agentId: string;
   agentName: string;
   instructions: string;

@@ -27,7 +27,7 @@ object NotificationTarget {
      * The app, on `docId` (at `blockId`) in `workspaceId`; the Agents page
      * without a doc; the journal page for `journal` (YYYY-MM-DD) when given;
      * the run `jobId`'s log on the Agents page when given, which wins over
-     * the doc.
+     * the doc, or with `askQuestionId` a chat about that question of its.
      */
     fun intent(
         context: Context,
@@ -36,6 +36,7 @@ object NotificationTarget {
         blockId: String? = null,
         journal: String? = null,
         jobId: String? = null,
+        askQuestionId: String? = null,
     ): Intent {
         val target = JSONObject()
         if (!workspaceId.isNullOrEmpty()) target.put("workspaceId", workspaceId)
@@ -43,10 +44,18 @@ object NotificationTarget {
         if (!blockId.isNullOrEmpty()) target.put("blockId", blockId)
         if (!journal.isNullOrEmpty()) target.put("journal", journal)
         if (!jobId.isNullOrEmpty()) target.put("jobId", jobId)
+        if (!askQuestionId.isNullOrEmpty()) target.put("askQuestionId", askQuestionId)
         return Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(EXTRA_OPEN, target.toString())
     }
+
+    /** The app, on a chat with a fork of the run about what it is asking. */
+    fun ask(context: Context, question: AgentQuestion): Intent =
+        intent(
+            context, question.workspaceId, docId = null,
+            jobId = question.jobId, askQuestionId = question.questionId,
+        )
 
     /**
      * The target an intent carries, once: it is marked taken so a config
