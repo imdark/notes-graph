@@ -244,3 +244,36 @@ test('a note edited while the extraction ran keeps the edit; the other notes are
   );
   t.is(docs.get('me')!.markdown, '- Lives in Porto\n- Moving to Lisbon');
 });
+
+test('a lesson note is consolidated as a new lesson is written to it', async t => {
+  const { remember, writes } = setup({
+    log: 'the user said: next time pack snacks',
+    lessons: [
+      {
+        docId: 'trip',
+        title: 'Trip planning',
+        markdown: [
+          'Applies to: trip',
+          '- Book seats together (as of 2026-11-01)',
+          '- Book seats together (as of 2026-12-01)',
+        ].join('\n'),
+      },
+    ],
+    answers: {
+      [EXTRACT]: {
+        create: [],
+        delete: [],
+        lessons: [
+          { domain: 'Trip planning', lesson: 'Pack snacks', appliesTo: 'trip' },
+        ],
+      },
+    },
+  });
+  await remember();
+  t.is(writes.length, 1);
+  t.is(
+    writes[0].markdown,
+    'Applies to: trip\n- Book seats together (as of 2026-12-01)\n' +
+      `- Pack snacks (as of ${new Date().toISOString().slice(0, 10)})\n`
+  );
+});

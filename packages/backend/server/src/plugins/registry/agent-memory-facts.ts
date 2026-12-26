@@ -321,11 +321,33 @@ export function consolidateFacts(
   markdown: string,
   subject: string
 ): { markdown: string; merged: number } {
+  return consolidate(markdown, subject, () => true);
+}
+
+/** A lesson note consolidated the same way; its "Applies to:" line is never merged. */
+export function consolidateLessons(
+  markdown: string,
+  domain: string
+): { markdown: string; merged: number } {
+  return consolidate(
+    markdown,
+    domain,
+    text => !APPLIES_TO.test(text.replace(/[*_]/g, ''))
+  );
+}
+
+function consolidate(
+  markdown: string,
+  subject: string,
+  mergeable: (text: string) => boolean
+): { markdown: string; merged: number } {
   const lines = markdown.split('\n');
   const facts = lines
     .map((line, index) => {
       const text = factFromLine(line);
-      return text ? { index, text, date: AS_OF.exec(text)?.[1] ?? '' } : null;
+      return text && mergeable(text)
+        ? { index, text, date: AS_OF.exec(text)?.[1] ?? '' }
+        : null;
     })
     .filter(
       (fact): fact is { index: number; text: string; date: string } => !!fact
@@ -524,7 +546,9 @@ function stems(text: string): Set<string> {
  * The lesson notes for a run that is about `query`: those with a trigger
  * phrase all of whose words are in the task, most matching phrases first.
  * Each note comes with all its lessons, since the point is that none is
- * forgotten, up to `maxChars` of text in all.
+ * forgotten, up to `maxChars` of text in all. A note too long for that
+ * loses its oldest lessons: new ones are appended at the bottom, so lessons
+ * are taken from the bottom up and handed over in the note's order.
  */
 export function recallLessons(
   notes: LessonNote[],
@@ -549,10 +573,12 @@ export function recallLessons(
   for (const { note } of matched) {
     const lessons: MemoryFact[] = [];
     let size = note.domain.length + 2;
-    for (const lesson of note.lessons) {
+    for (const lesson of [...note.lessons].reverse()) {
       const line = lesson.text.length + 3;
+      // A lesson too long to fit even alone doesn't keep the older ones out.
+      if (note.domain.length + 2 + line > maxChars) continue;
       if (chars + size + line > maxChars) break;
-      lessons.push(lesson);
+      lessons.unshift(lesson);
       size += line;
     }
     if (!lessons.length) break;

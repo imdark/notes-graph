@@ -19,6 +19,7 @@ import { SearchQueryOccur, SearchQueryType } from '../indexer/types';
 import {
   applyMemoryOps,
   consolidateFacts,
+  consolidateLessons,
   datedFact,
   erodes,
   extractionContent,
@@ -348,7 +349,10 @@ export class AgentMemoryService {
         if (!can) continue;
         const next = applyMemoryOps(note.markdown, note.subject, add, today);
         if (!next.created) continue;
-        if (!(await this.writeNote(workspaceId, userId, note, next.markdown)))
+        // Repeats merged as the note is written, as for facts, so a note
+        // doesn't grow past what recall can hand a run.
+        const merged = consolidateLessons(next.markdown, note.subject);
+        if (!(await this.writeNote(workspaceId, userId, note, merged.markdown)))
           continue;
         created += next.created;
         continue;
