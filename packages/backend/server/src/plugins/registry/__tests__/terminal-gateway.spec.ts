@@ -310,3 +310,19 @@ test('a session is renamed, and those listing sessions are told', async t => {
   t.is(told?.body.sessions[0].name, 'Fixing the tests');
   await refused(t, gateway.rename(user, { ...ref, sessionId: 'nope' }));
 });
+
+test('only its device says where a session works now; viewers are told', async t => {
+  const { gateway, sessions, sent, device, ref } = setup();
+  const place = { ...ref, cwd: '/code/app-wt', conversation: 'conv-1' };
+  const other = {
+    ...device,
+    data: { terminalDevice: { workspaceId: 'w', deviceKey: 'other-box' } },
+  };
+  await refused(t, gateway.devicePlace(user, other as any, place));
+  t.is(sent.length, 0);
+
+  await gateway.devicePlace(user, device as any, place);
+  t.is(sessions.get('w', ref.sessionId)?.cwd, '/code/app-wt');
+  t.is(sessions.get('w', ref.sessionId)?.conversation, 'conv-1');
+  t.true(sent.some(s => s.event === 'terminal:status'));
+});

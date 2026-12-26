@@ -15,8 +15,12 @@ export interface AiSession {
   /** The machine it runs on, as `wf` knows it (a registry key when registered). */
   deviceKey: string;
   harness: string;
-  /** The folder it was started in. */
+  /** The folder it works in: where it started, then where its agent went (a worktree say). */
   cwd: string | null;
+  /** The harness conversation it is in, once `wf` has said: what to resume should it be started again. */
+  conversation: string | null;
+  /** The folder that conversation began in, which is where it can be resumed. */
+  conversationCwd: string | null;
   /** The wf task it is on, when it has one: its key and its title. */
   task: string | null;
   taskTitle: string | null;
@@ -134,6 +138,9 @@ export class AiSessionService {
       // What it is doesn't change under it; the first report stands.
       harness: known?.harness ?? harness,
       cwd: text(body.cwd, 1024),
+      conversation: text(body.conversation, 128) ?? known?.conversation ?? null,
+      conversationCwd:
+        text(body.conversationCwd, 1024) ?? known?.conversationCwd ?? null,
       task: text(body.task, 64),
       taskTitle: text(body.taskTitle, 200),
       // A report with no title (the window wasn't renamed in what `wf` read)
