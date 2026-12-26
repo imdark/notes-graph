@@ -3,7 +3,11 @@ import { Service } from '@notesgraph/infra';
 import { DEFAULT_LOCAL_MODEL, type LocalLLMService } from '../../ai-local';
 import type { WorkspaceService } from '../../workspace';
 import type { AgentRunLogsStore } from '../stores/agent-run-logs';
-import { type AgentRunsStore, isLinkedRun } from '../stores/agent-runs';
+import {
+  type AgentRun,
+  type AgentRunsStore,
+  isLinkedRun,
+} from '../stores/agent-runs';
 import {
   type Agent,
   type AgentHarness,
@@ -153,13 +157,21 @@ const modelLabel = (
         ? `${researchOnDevice ? (onDeviceModel(agent) ?? DEFAULT_LOCAL_MODEL) : 'server default'} + OmniSeek`
         : agent.model || 'device default';
 
-const CHAT_ON_DEVICE_INSTRUCTIONS = [
+export const CHAT_ON_DEVICE_INSTRUCTIONS = [
   'You are answering questions about an earlier agent run. The conversation',
   'below opens with that run: what it was given, its transcript and how it',
   'ended. Reply to the last user message only.',
   '',
-  'Only answer. Do not edit notes or files, run commands that change',
-  'anything, or redo the work — the user will start a new run for that.',
+  'When the user asks you to create a task, create it. Use the wf tools',
+  "(mcp__wf-tools__create_task) when you have them: that is the user's task",
+  'list. Without them, add it as an unticked to-do in the note the run was',
+  'started from, with the NotesGraph tools (mcp__notesgraph__*), the details',
+  'as lines under it. When they ask for a note (a write-up, a plan), create a',
+  'new one with the NotesGraph tools. Write what was asked from the run and',
+  'this chat, not a generic template, and reply with its key or title.',
+  '',
+  'Otherwise only answer. Do not edit existing notes or files, run commands',
+  'that change anything, or redo the work: Continue the run does that.',
 ].join('\n');
 
 /**
@@ -206,6 +218,12 @@ export const CHAT_AGENT_PREFIX = 'chat:';
 
 /** A turn of the chat is an answer, not a run: keep it short on the device. */
 const CHAT_ON_DEVICE_STEPS = 8;
+
+/**
+ * A turn of the chat about an ended run may find the run's note and add a
+ * task or a note to it, a few tool calls more than an answer.
+ */
+const RUN_CHAT_ON_DEVICE_STEPS = 20;
 
 const clip = (text: string, limit: number) =>
   text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
@@ -504,7 +522,42 @@ export class AgentExecutorService extends Service implements AgentExecutor {
       model: agent.model,
       maxCostUsd: agent.maxCostUsd,
       instructions: CHAT_ON_DEVICE_INSTRUCTIONS,
+      maxSteps: RUN_CHAT_ON_DEVICE_STEPS,
     });
+  }
+
+  /**
+   * A chat about a run that has ended, on the runtime the run actually ran
+   * on. A run that became a device or cloud job is asked on that device as
+   * the model it ran as, whatever its agent's harness says: a Research run
+   * the server handed to the cloud runner ran as Claude Code there, and the
+   * browser's model would answer for it without its tools. Other runs are
+   * asked of their agent ({@link chatFor}); a device run needs no agent.
+   */
+  async chatAboutRun(
+    run: Pick<
+      AgentRun,
+      'agentId' | 'agentName' | 'remoteJobId' | 'deviceKey' | 'model'
+    >,
+    agent: Agent | null
+  ): Promise<ChatModel> {
+    if (run.remoteJobId && run.deviceKey) {
+      return this.chatOnDevice({
+        deviceKey: run.deviceKey,
+        agentId: agent?.id ?? run.agentId,
+        agentName: agent?.name ?? run.agentName,
+        model: run.model ?? agent?.model,
+        maxCostUsd: agent?.maxCostUsd,
+        instructions: CHAT_ON_DEVICE_INSTRUCTIONS,
+        maxSteps: RUN_CHAT_ON_DEVICE_STEPS,
+      });
+    }
+    if (!agent) {
+      throw new Error(
+        `The agent that ran this (${run.agentName}) no longer exists, so there is no one to ask.`
+      );
+    }
+    return this.chatFor(agent);
   }
 
   /**

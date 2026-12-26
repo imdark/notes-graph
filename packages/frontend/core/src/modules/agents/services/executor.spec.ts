@@ -607,7 +607,11 @@ describe('AgentExecutorService.chatFor', () => {
       model: 'claude-code',
       tools: [],
     });
-    expect(enqueued[0].instructions).toMatch(/Only answer/);
+    // It answers, and creates only new tasks and notes when asked.
+    expect(enqueued[0].instructions).toMatch(/Otherwise only answer/);
+    expect(enqueued[0].instructions).toContain('mcp__wf-tools__create_task');
+    expect(enqueued[0].instructions).toMatch(/Do not edit existing notes/);
+    expect(enqueued[0].maxSteps).toBe(20);
     expect(enqueued[0].context).toContain('What did it change?');
   });
 
@@ -835,6 +839,117 @@ describe('AgentExecutorService.chatFor', () => {
         maxSteps: 4,
       } as any)
     ).rejects.toThrow(/no device selected/);
+  });
+});
+
+describe('AgentExecutorService.chatAboutRun', () => {
+  const researchAgent = {
+    id: 'r1',
+    name: 'Research',
+    harness: 'research',
+    tools: [],
+    instructions: 'research it',
+    maxSteps: 40,
+  } as any;
+  const asked = () => {
+    const enqueued: any[] = [];
+    const local: unknown[] = [];
+    const { executor } = setup(
+      [],
+      {},
+      {
+        // A server with no model of its own: the browser's model would be
+        // the one asked if the run's own runtime were ignored.
+        cloudRunner: { available: false },
+        localLLM: {
+          chatStream: async function* (messages: unknown) {
+            local.push(messages);
+            yield 'Workflow Map and Code Protocol';
+          },
+        },
+        remoteRunner: {
+          enqueue: async (_ws: string, input: any) => {
+            enqueued.push(input);
+            return job({ id: 'c1', status: 'queued' });
+          },
+          watch: async function* () {
+            yield {
+              job: job({
+                id: 'c1',
+                status: 'done',
+                result: 'Created PERSONAL-9.',
+              }),
+              logDelta: '',
+            };
+          },
+        },
+      }
+    );
+    return { executor, enqueued, local };
+  };
+  const reply = async (chat: any) => {
+    let text = '';
+    for await (const delta of chat(
+      [{ role: 'user', content: 'create a task for that' }],
+      new AbortController().signal
+    )) {
+      text += delta;
+    }
+    return text;
+  };
+
+  test('a Research run that ran on the cloud runner is asked there, as it ran', async () => {
+    const { executor, enqueued, local } = asked();
+    const chat = await executor.chatAboutRun(
+      {
+        agentId: 'r1',
+        agentName: 'Research',
+        remoteJobId: 'j1',
+        deviceKey: 'cloud',
+        model: 'research',
+      },
+      researchAgent
+    );
+    expect(await reply(chat)).toBe('Created PERSONAL-9.');
+    expect(local).toHaveLength(0);
+    expect(enqueued[0]).toMatchObject({
+      deviceKey: 'cloud',
+      agentId: 'chat:r1',
+      model: 'research',
+      maxSteps: 20,
+    });
+    expect(enqueued[0].instructions).toContain('create a task, create it');
+  });
+
+  test('a device run whose agent is gone can still be asked', async () => {
+    const { executor, enqueued } = asked();
+    const chat = await executor.chatAboutRun(
+      {
+        agentId: 'gone',
+        agentName: 'Old agent',
+        remoteJobId: 'j2',
+        deviceKey: 'laptop',
+        model: 'claude-code',
+      },
+      null
+    );
+    await reply(chat);
+    expect(enqueued[0]).toMatchObject({
+      deviceKey: 'laptop',
+      agentId: 'chat:gone',
+      agentName: 'Old agent',
+    });
+  });
+
+  test('an in-tab run is asked of its agent, and needs one', async () => {
+    const { executor, enqueued, local } = asked();
+    const inTab = { agentId: 'r1', agentName: 'Research' };
+    await reply(await executor.chatAboutRun(inTab, researchAgent));
+    expect(local).toHaveLength(1);
+    expect(enqueued).toHaveLength(0);
+    await expect(executor.chatAboutRun(inTab, null)).rejects.toThrow(
+      /no longer exists/
+    );
   });
 });
 
