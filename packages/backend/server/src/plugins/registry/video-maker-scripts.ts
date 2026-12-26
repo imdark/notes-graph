@@ -210,7 +210,7 @@ if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1])))
  */
 export const recordTerminalScript = (readCommands: string[]) =>
   String.raw`import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const READ = ` +
@@ -306,14 +306,19 @@ function main() {
   try {
     execFileSync('vhs', ['--version'], { stdio: 'ignore' });
   } catch {
-    fail('VHS is not installed on this machine. Ask the person to run: brew install vhs');
+    fail('VHS is not installed on this machine and the run could not install it (see the tools step). Use a recording the person makes instead (link_footage).');
   }
   const file = path.resolve(out);
   mkdirSync(path.dirname(file), { recursive: true });
   const tapeFile = file.replace(/\.mp4$/, '.tape');
-  writeFileSync(tapeFile, tape(commands, file));
+  const raw = file.replace(/\.mp4$/, '.vhs.mp4');
+  writeFileSync(tapeFile, tape(commands, raw));
   execFileSync('vhs', [tapeFile], { stdio: 'inherit' });
-  console.log('wrote ' + file + ' (' + commands.length + ' commands)');
+  // VHS 2 writes 25 fps whatever the tape says; the other footage is 30.
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', raw, '-r', '30', '-c:v', 'libx264',
+    '-pix_fmt', 'yuv420p', '-crf', '18', '-an', file], { stdio: 'inherit' });
+  rmSync(raw, { force: true });
+  console.log('wrote ' + file + ' (' + commands.length + ' commands, 1920x1080, 30 fps)');
 }
 
 if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1]))) {
