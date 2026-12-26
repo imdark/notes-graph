@@ -755,7 +755,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_agent_model_settings: {
-    commit: '',
+    commit: 'a17e50920c4763aa9fe108362fbf6b4a9b6fe650',
     category: 'notesgraph',
     displayName: 'Model and effort settings for agent runs',
     description:
