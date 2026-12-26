@@ -6,6 +6,7 @@ import {
 } from '@blocksuite/icons/rc';
 import { Tooltip, useConfirmModal } from '@notesgraph/component';
 import { Menu } from '@notesgraph/component/ui/menu';
+import { isDemoMode } from '@notesgraph/core/modules/demo-mode';
 import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { PeekViewService } from '@notesgraph/core/modules/peek-view';
 import { isProjectBoardDoc } from '@notesgraph/core/modules/projects';
@@ -32,7 +33,8 @@ const dismissed = new Set<string>();
 export const SuggestedParentBanner = ({ docId }: { docId: string }) => {
   const featureFlagService = useService(FeatureFlagService);
   const flag = useLiveData(featureFlagService.flags.enable_suggest_parent.$);
-  const enabled = flag && !isProjectBoardDoc(docId);
+  // Off in demo mode: a recording opens notes whose parents are already set.
+  const enabled = flag && !isProjectBoardDoc(docId) && !isDemoMode();
 
   const parents = useCurrentParents(docId);
   const suggestions = useSuggestedParents(docId, 3);
