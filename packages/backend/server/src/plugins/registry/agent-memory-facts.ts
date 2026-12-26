@@ -567,8 +567,9 @@ export function applyLessonFeedback(
   for (const { lesson, outcome } of feedback) {
     const index = lessonLine(candidates, factKey(lesson, domain));
     if (index === null || counted.has(index)) continue;
+    const text = factFromLine(lines[index]);
+    if (!text) continue;
     counted.add(index);
-    const text = factFromLine(lines[index])!;
     const counts = new Map<LessonOutcome, number>();
     const found = FEEDBACK.exec(text)?.[0] ?? '';
     for (const [kind, label] of COUNT_LABELS) {
