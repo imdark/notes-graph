@@ -3229,14 +3229,14 @@ export class WorkspaceMcpProvider {
 
       // A file the agent uploaded (setBlob, or createBlobUpload +
       // completeBlobUpload) shown in a note as the app shows a dropped-in file:
-      // video and audio as a player, other files as a file card. The tool
-      // takes the blob's key, not its bytes: the MCP endpoint's JSON body is
-      // capped at 2 MB (server.ts), far below a video.
+      // video and audio as a player, a glTF model in a 3D viewer, other files
+      // as a file card. The tool takes the blob's key, not its bytes: the MCP
+      // endpoint's JSON body is capped at 2 MB (server.ts), far below a video.
       const attachFile = defineTool({
         name: 'attach_file',
         title: 'Attach File',
         description:
-          "Put a file that is already in the workspace's blob storage into a note, as the app does when a file is dropped in: a video or audio file plays in the note, any other file shows as a file card. Upload the bytes first with the GraphQL mutation setBlob(workspaceId, blob: Upload!) (its answer is the key), then call this with that key. Size and type are read from the stored file. With docId it is appended to the end of that document; without, a new document is created (title required) and its ID returned. For an image, ![alt](blob://<key>) in create_document/update_document is the better fit.",
+          "Put a file that is already in the workspace's blob storage into a note, as the app does when a file is dropped in: a video or audio file plays in the note, a .glb/.gltf 3D model shows in a viewer you can turn and zoom (give name with the extension, e.g. Box.glb), any other file shows as a file card. Upload the bytes first with the GraphQL mutation setBlob(workspaceId, blob: Upload!) (its answer is the key), then call this with that key. Size and type are read from the stored file. With docId it is appended to the end of that document; without, a new document is created (title required) and its ID returned. For an image, ![alt](blob://<key>) in create_document/update_document is the better fit.",
         parser: z.object({
           key: z.string().min(1),
           docId: z.string().optional(),
@@ -3275,7 +3275,7 @@ export class WorkspaceMcpProvider {
             embed: {
               type: 'boolean',
               description:
-                'Show it as a player/viewer rather than a file card (default: on for video and audio, off otherwise).',
+                'Show it as a player/viewer rather than a file card (default: on for video, audio and .glb/.gltf 3D models, off otherwise).',
             },
             agent: agentInputSchema,
           },
@@ -3297,7 +3297,12 @@ export class WorkspaceMcpProvider {
           const type = blob.mime || 'application/octet-stream';
           const label = caption?.replace(/[\r\n]+/g, ' ').trim() || null;
           const shown = name?.replace(/[\r\n]+/g, ' ').trim() || key;
-          const playable = /^(video|audio)\//.test(type);
+          // The stored type of a .glb is usually application/octet-stream,
+          // so a glTF model is known by its name too, as the editor does.
+          const viewable =
+            /^(video|audio)\//.test(type) ||
+            type.startsWith('model/gltf') ||
+            /\.(glb|gltf)$/i.test(shown);
 
           try {
             const target = await appendTarget(
@@ -3316,7 +3321,7 @@ export class WorkspaceMcpProvider {
                 name: shown,
                 size: blob.size,
                 type,
-                embed: embed ?? playable,
+                embed: embed ?? viewable,
                 caption: label,
               },
               userId

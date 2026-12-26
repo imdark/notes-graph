@@ -117,6 +117,41 @@ test('attach_file shows other files as a card unless embed is asked for', async 
   );
 });
 
+test('attach_file shows a glTF model in the 3D viewer unless embed is turned off', async t => {
+  // Stored bytes of a .glb are typed by sniffing, which doesn't know glTF.
+  const glb: Blob = { ...video, mime: 'application/octet-stream', size: 1664 };
+  const typed: Blob = { ...glb, mime: 'model/gltf-binary' };
+  const stl: Blob = { ...glb, mime: 'model/stl' };
+  const { call, writes } = await attachTool(
+    { d1: 'x' },
+    { glb, typed, stl, 'scene.gltf': { ...glb, mime: 'application/json' } }
+  );
+  for (const args of [
+    { key: 'glb', name: 'Box.glb' },
+    { key: 'scene.gltf' },
+    { key: 'typed' },
+    { key: 'glb', name: 'BOX.GLB', embed: false },
+    { key: 'glb' },
+    { key: 'stl', name: 'part.stl' },
+  ]) {
+    t.falsy((await call({ ...args, docId: 'd1' })).isError);
+  }
+  const attached = writes
+    .filter(w => w.op === 'attach')
+    .map(w => w.body as { embed: boolean; name: string });
+  t.deepEqual(
+    attached.map(a => [a.name, a.embed]),
+    [
+      ['Box.glb', true],
+      ['scene.gltf', true],
+      ['typed', true],
+      ['BOX.GLB', false],
+      ['glb', false],
+      ['part.stl', false],
+    ]
+  );
+});
+
 test('attach_file makes a new doc when no docId is given', async t => {
   const { call, writes } = await attachTool({}, { 'run.mp4': video });
   t.true((await call({ key: 'run.mp4' })).isError);
