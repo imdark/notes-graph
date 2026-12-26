@@ -12,6 +12,7 @@
 
 import type { AgentHeadroom } from '../headroom';
 import type { ModelRoute } from './model-router';
+import { LOCAL_NAME, PRIVATE_RANGES } from './web-read';
 
 export type AgentMcpServer = 'notesgraph' | 'run' | 'omniseek';
 
@@ -609,25 +610,109 @@ const WORKFLOW_AUTOMATION: Automation = {
   ],
 };
 
+const MAX_REDIRECTS = 5;
+
+/**
+ * fetch_source's download, run on the runner by `python3 -I` (isolated: a
+ * socket.py saved in the sources folder is never imported). The tool is
+ * allowed without asking, so each hop is checked before curl starts: http(s)
+ * only, no bare or local-network name, and no address the name resolves to
+ * in `blocked`. curl then connects to the address checked and nowhere else
+ * (--connect-to with no host matches whatever host curl reads in the URL),
+ * and a redirect comes back here to be checked rather than followed by curl.
+ * The script is one single-quoted shell word, so it has no single quotes.
+ */
+const fetchSourceScript = (blocked: readonly string[]) => `
+import ipaddress, os, re, socket, subprocess, sys
+from urllib.parse import urlsplit
+
+BLOCKED = [ipaddress.ip_network(n) for n in "${blocked.join(' ')}".split()]
+LOCAL_NAME = re.compile(r"${LOCAL_NAME.source}")
+out = sys.argv[1]
+part = out + ".part"
+
+def refuse(url, why):
+    if os.path.exists(part):
+        os.remove(part)
+    sys.exit("fetch_source refused %s: %s. It downloads only from public http(s) addresses." % (url, why))
+
+def address(url):
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").rstrip(".")
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        refuse(url, "not a URL")
+    if parts.scheme not in ("http", "https"):
+        refuse(url, "not http or https")
+    if not host:
+        refuse(url, "no host")
+    try:
+        found = [ipaddress.ip_address(host)]
+    except ValueError:
+        if "." not in host or LOCAL_NAME.search(host):
+            refuse(url, "a name on the local network")
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, flags=socket.AI_ADDRCONFIG)
+            found = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos]
+        except (OSError, UnicodeError, ValueError):
+            refuse(url, "the host does not resolve")
+    if not found or any(ip in net for ip in found for net in BLOCKED):
+        refuse(url, "a private address")
+    ip = found[0]
+    return ("[%s]" % ip if ip.version == 6 else str(ip)), port
+
+url = os.environ.get("ARG_URL", "")
+for hop in range(${MAX_REDIRECTS} + 1):
+    ip, port = address(url)
+    curl = subprocess.run(
+        ["curl", "-q", "-fsS", "--proto", "=http,https", "--proto-redir", "=http,https",
+         "--max-time", "120", "--max-filesize", "52428800",
+         "--connect-to", "::%s:%d" % (ip, port), "-o", part,
+         "-w", "%{http_code} %{redirect_url}", url],
+        stdout=subprocess.PIPE, text=True)
+    if curl.returncode:
+        if os.path.exists(part):
+            os.remove(part)
+        sys.exit(curl.returncode)
+    status, _, location = curl.stdout.partition(" ")
+    if not (status.startswith("3") and location):
+        if not os.path.exists(part):
+            open(part, "wb").close()
+        os.replace(part, out)
+        sys.exit(0)
+    url = location
+refuse(url, "more than ${MAX_REDIRECTS} redirects")
+`;
+
+/**
+ * fetch_source, refusing what `blocked` holds; PRIVATE_RANGES (web-read.ts)
+ * unless a test says otherwise.
+ */
+export function fetchSourceTool(
+  blocked: readonly string[] = PRIVATE_RANGES
+): AutomationTool {
+  return {
+    name: 'fetch_source',
+    description:
+      "Download a public http(s) URL (a PDF, a dataset, a page) into this run's sources " +
+      'folder and return where it was saved, so you can Read it. Follows up to ' +
+      `${MAX_REDIRECTS} redirects; addresses on the runner's own network are refused.`,
+    run:
+      'cd {job_dir}/sources && name="$(basename "${ARG_URL%%\\?*}")" && ' +
+      `python3 -I -c '${fetchSourceScript(blocked)}' "\${name:-source}" && ` +
+      'echo "saved {job_dir}/sources/${name:-source} ($(wc -c < "${name:-source}") bytes)"',
+    params: {
+      url: { description: 'The http(s) URL to download.', required: true },
+    },
+    timeout: 180,
+  };
+}
+
 /** Research keeps what it reads in the job directory, like OmniSeek's own downloads. */
 const RESEARCH_AUTOMATION: Automation = {
   setup: [{ name: 'sources', run: 'mkdir -p {job_dir}/sources' }],
-  tools: [
-    {
-      name: 'fetch_source',
-      description:
-        "Download a URL (a PDF, a dataset, a page) into this run's sources folder and " +
-        'return where it was saved, so you can Read it.',
-      run:
-        'cd {job_dir}/sources && name="$(basename "${ARG_URL%%\\?*}")" && ' +
-        'curl -fsSL --max-time 120 --max-filesize 52428800 -o "${name:-source}" "$ARG_URL" && ' +
-        'echo "saved {job_dir}/sources/${name:-source} ($(wc -c < "${name:-source}") bytes)"',
-      params: {
-        url: { description: 'The http(s) URL to download.', required: true },
-      },
-      timeout: 180,
-    },
-  ],
+  tools: [fetchSourceTool()],
   teardown: [],
 };
 
