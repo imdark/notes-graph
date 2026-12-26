@@ -1,6 +1,11 @@
 import test from 'ava';
 
-import { findSecret, guardSecrets, secretRefusal } from '../secret-guard';
+import {
+  findSecret,
+  guardSecrets,
+  maskSecrets,
+  secretRefusal,
+} from '../secret-guard';
 
 // Fixtures are assembled at runtime so this file never holds a literal
 // token-shaped string that a repo scanner would flag.
@@ -133,4 +138,28 @@ test('a secret already in the note does not block rewriting it', t => {
   t.is(findSecret(`${existing}- a new line from the agent\n`, existing), null);
   const other = ['AKIA', 'QRSTUVWXYZ234567'].join('');
   t.is(findSecret(`${existing}${other}\n`, existing), 'an AWS access key');
+});
+
+test('maskSecrets blanks every secret and names its kind', t => {
+  for (const [, text, label] of positives) {
+    const masked = maskSecrets(text);
+    t.deepEqual(masked.labels, [label]);
+    t.is(findSecret(masked.text), null, `still a secret in "${masked.text}"`);
+  }
+  const { text } = maskSecrets(`use ${GHP} or ${GHP} for the bot`);
+  t.is(
+    text,
+    'use [redacted GitHub token] or [redacted GitHub token] for the bot'
+  );
+});
+
+test('maskSecrets leaves text with no secret, and a secret already there, alone', t => {
+  for (const [, text] of negatives) {
+    t.deepEqual(maskSecrets(text), { text, labels: [] });
+  }
+  const existing = `aws key ${AWS}\n`;
+  t.deepEqual(maskSecrets(`${existing}and ${GHP}\n`, existing), {
+    text: `${existing}and [redacted GitHub token]\n`,
+    labels: ['a GitHub token'],
+  });
 });

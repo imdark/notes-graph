@@ -4,6 +4,7 @@ import type { RegistryJob } from '@prisma/client';
 
 import { Config, OnEvent } from '../../base';
 import { DocReader, DocWriter } from '../../core/doc';
+import { docRevision } from '../../core/doc/revision';
 import { PermissionAccess } from '../../core/permission';
 import { Models } from '../../models';
 import {
@@ -16,23 +17,30 @@ import { IndexerService } from '../indexer';
 import { SearchTable } from '../indexer/tables';
 import { SearchQueryOccur, SearchQueryType } from '../indexer/types';
 import {
+  applyLessonFeedback,
   applyMemoryOps,
   consolidateFacts,
+  consolidateLessons,
   datedFact,
   erodes,
   extractionContent,
   groupByDomain,
   groupBySubject,
+  type LessonFeedback,
   type LessonOp,
   LESSONS_ROOT_TITLE,
   lessonsSection,
   linkedDocIds,
   MEMORY_ROOT_TITLE,
+  type MemoryOp,
   type MemoryOps,
   newLessonNote,
   parseExtraction,
   parseFacts,
   parseLessons,
+  PRIVACY_RULES,
+  privacyCleared,
+  privacyContent,
   recallFacts,
   recallLessons,
   recallSection,
@@ -48,6 +56,7 @@ import {
 } from './goals';
 
 const EXTRACT_PROMPT = 'Extract user memory';
+const PRIVACY_PROMPT = 'Check user memory privacy';
 /** #goal to-dos read from the index per run, open or not. */
 const GOAL_SEARCH_LIMIT = 100;
 
@@ -90,14 +99,53 @@ const LESSON_SCHEMA = {
   },
 };
 
+/** What the run said of each lesson it was given. */
+const FEEDBACK_SCHEMA = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      domain: { type: 'string' },
+      lesson: { type: 'string' },
+      outcome: { type: 'string', enum: ['applied', 'not_fit', 'corrected'] },
+    },
+    required: ['domain', 'lesson', 'outcome'],
+    additionalProperties: false,
+  },
+};
+
 const EXTRACTION_SCHEMA = {
   type: 'object',
   properties: {
     create: CREATE_SCHEMA,
     delete: OP_SCHEMA,
     lessons: LESSON_SCHEMA,
+    feedback: FEEDBACK_SCHEMA,
   },
-  required: ['create', 'delete', 'lessons'],
+  required: ['create', 'delete', 'lessons', 'feedback'],
+  additionalProperties: false,
+};
+
+/** One yes/no per privacy rule for each numbered fact. */
+const PRIVACY_SCHEMA = {
+  type: 'object',
+  properties: {
+    verdicts: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          index: { type: 'integer' },
+          ...Object.fromEntries(
+            PRIVACY_RULES.map(([key]) => [key, { type: 'boolean' }])
+          ),
+        },
+        required: ['index', ...PRIVACY_RULES.map(([key]) => key)],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['verdicts'],
   additionalProperties: false,
 };
 
@@ -116,9 +164,17 @@ const LESSONS_ROOT_BODY =
   'name the words that mark such tasks, e.g. "Applies to: trip, travel, ' +
   'vacation". Edit or delete anything here.';
 
+interface MemoryNote {
+  docId: string;
+  subject: string;
+  markdown: string;
+  /** The revision `markdown` was read at, for the write's baseRevision. */
+  revision?: string;
+}
+
 interface Memory {
   rootId: string | null;
-  notes: { docId: string; subject: string; markdown: string }[];
+  notes: MemoryNote[];
 }
 
 /**
@@ -154,7 +210,11 @@ export class AgentMemoryService {
    * don't each create "Agent memory" or the same subject note.
    */
   private readonly queues = new Map<string, Promise<void>>();
-  private contract?: RequiredStructuredOutputContract;
+  /** Structured-output contracts by schema, built on first use. */
+  private readonly contracts = new Map<
+    Record<string, unknown>,
+    RequiredStructuredOutputContract
+  >();
 
   constructor(
     private readonly config: Config,
@@ -248,8 +308,19 @@ export class AgentMemoryService {
 
     const runtime = this.promptRuntime();
     if (!runtime) return;
-    const memory = await this.load(workspaceId, userId, MEMORY_ROOT_TITLE);
-    const lessons = await this.load(workspaceId, userId, LESSONS_ROOT_TITLE);
+    const forWrite = { forWrite: true };
+    const memory = await this.load(
+      workspaceId,
+      userId,
+      MEMORY_ROOT_TITLE,
+      forWrite
+    );
+    const lessons = await this.load(
+      workspaceId,
+      userId,
+      LESSONS_ROOT_TITLE,
+      forWrite
+    );
     // A memory note this person can't read is not one to write to either.
     if (!memory && !lessons) return;
 
@@ -277,6 +348,15 @@ export class AgentMemoryService {
       }
     );
     const ops = parseExtraction(output.value);
+    ops.create = memory
+      ? await this.withoutPrivate(
+          runtime,
+          ops.create,
+          workspaceId,
+          userId,
+          jobId
+        )
+      : [];
     if (memory && (ops.create.length || ops.delete.length)) {
       const { created, deleted } = await this.apply(
         workspaceId,
@@ -291,34 +371,96 @@ export class AgentMemoryService {
         );
       }
     }
-    if (lessons && ops.lessons.length) {
-      const learned = await this.applyLessons(
+    if (lessons && (ops.lessons.length || ops.feedback.length)) {
+      const { created, counted, retired } = await this.applyLessons(
         workspaceId,
         userId,
         lessons,
         ops.lessons,
+        ops.feedback,
         today
       );
-      if (learned) {
-        this.logger.log(`job ${jobId}: agent lessons +${learned}`);
+      if (created || counted) {
+        this.logger.log(
+          `job ${jobId}: agent lessons +${created}, feedback on ${counted}, ${retired} retired`
+        );
       }
     }
   }
 
-  /** New lessons appended to their domain's note, or a new note for one. */
+  /**
+   * `facts` less those a privacy rule says yes to (health, IDs, pay, quoted
+   * private messages, guessed job titles), all in one cheap call. It fails
+   * closed: when the check can't be run or doesn't judge every fact, no new
+   * fact is kept this run.
+   */
+  private async withoutPrivate(
+    runtime: PromptRuntime,
+    facts: MemoryOp[],
+    workspaceId: string,
+    userId: string,
+    jobId: string
+  ): Promise<MemoryOp[]> {
+    if (!facts.length) return facts;
+    let cleared: boolean[] | null = null;
+    try {
+      const output = await runtime.runStructured(
+        PRIVACY_PROMPT,
+        { content: privacyContent(facts) },
+        {
+          responseContract: this.contractFor(PRIVACY_SCHEMA),
+          providerOptions: { user: userId, workspace: workspaceId },
+        }
+      );
+      cleared = privacyCleared(output.value, facts.length);
+    } catch (err) {
+      this.logger.warn(
+        `job ${jobId}: privacy check failed: ${(err as Error).message}`
+      );
+    }
+    if (!cleared) {
+      this.logger.warn(
+        `job ${jobId}: no privacy verdict for every fact; kept none of ${facts.length}`
+      );
+      return [];
+    }
+    const kept = facts.filter((_, i) => cleared[i]);
+    if (kept.length < facts.length) {
+      this.logger.log(
+        `job ${jobId}: privacy rules dropped ${facts.length - kept.length} fact(s)`
+      );
+    }
+    return kept;
+  }
+
+  /**
+   * New lessons appended to their domain's note, or a new note for one, and
+   * the run's feedback counted on the lessons it was given, one write per
+   * note.
+   */
   private async applyLessons(
     workspaceId: string,
     userId: string,
     memory: Memory,
     ops: LessonOp[],
+    feedback: LessonFeedback[],
     today: string
   ) {
     let created = 0;
-    for (const [key, group] of groupByDomain(ops)) {
+    let counted = 0;
+    let retired = 0;
+    const groups = groupByDomain(ops);
+    const feedbackFor = new Map<string, LessonFeedback[]>();
+    for (const item of feedback) {
+      const key = item.domain.toLowerCase();
+      feedbackFor.set(key, [...(feedbackFor.get(key) ?? []), item]);
+    }
+    for (const key of new Set([...groups.keys(), ...feedbackFor.keys()])) {
+      const group = groups.get(key);
       const note = memory.notes.find(
         n => n.subject.trim().toLowerCase() === key
       );
-      const add = { create: group.lessons, delete: [] };
+      const add = { create: group?.lessons ?? [], delete: [] };
       if (note) {
         const can = await this.ac
           .user(userId)
@@ -327,17 +469,24 @@ export class AgentMemoryService {
           .can('Doc.Update');
         if (!can) continue;
         const next = applyMemoryOps(note.markdown, note.subject, add, today);
-        if (!next.created) continue;
-        await this.writer.updateDoc(
-          workspaceId,
-          note.docId,
+        const scored = applyLessonFeedback(
           next.markdown,
-          userId
+          note.subject,
+          feedbackFor.get(key) ?? []
         );
-        note.markdown = next.markdown;
+        if (!next.created && !scored.counted) continue;
+        // Repeats merged as the note is written, as for facts, so a note
+        // doesn't grow past what recall can hand a run.
+        const merged = consolidateLessons(scored.markdown, note.subject);
+        if (!(await this.writeNote(workspaceId, userId, note, merged.markdown)))
+          continue;
         created += next.created;
+        counted += scored.counted;
+        retired += scored.retired;
         continue;
       }
+      // Feedback on a lesson with no note: nothing to count it on.
+      if (!group) continue;
 
       const next = applyMemoryOps(
         newLessonNote(group.appliesTo),
@@ -354,7 +503,7 @@ export class AgentMemoryService {
           LESSONS_ROOT_TITLE,
           LESSONS_ROOT_BODY
         ));
-      if (!rootId) return created;
+      if (!rootId) break;
       memory.rootId = rootId;
       const { docId } = await this.writer.createDoc(
         workspaceId,
@@ -370,7 +519,7 @@ export class AgentMemoryService {
       });
       created += next.created;
     }
-    return created;
+    return { created, counted, retired };
   }
 
   private async apply(
@@ -416,13 +565,8 @@ export class AgentMemoryService {
         // with the same fact under different dates.
         const merged = consolidateFacts(applied.markdown, note.subject);
         if (!applied.created && !applied.deleted && !merged.merged) continue;
-        await this.writer.updateDoc(
-          workspaceId,
-          note.docId,
-          merged.markdown,
-          userId
-        );
-        note.markdown = merged.markdown;
+        if (!(await this.writeNote(workspaceId, userId, note, merged.markdown)))
+          continue;
         created += applied.created;
         deleted += applied.deleted + merged.merged;
         continue;
@@ -463,6 +607,36 @@ export class AgentMemoryService {
     return { created, deleted };
   }
 
+  /**
+   * `markdown` written over `note`, refused when the note changed since it
+   * was read (someone edited it while the extraction ran): the edit is
+   * kept, this note's changes are dropped for this run, and the rest go on.
+   */
+  private async writeNote(
+    workspaceId: string,
+    userId: string,
+    note: MemoryNote,
+    markdown: string
+  ): Promise<boolean> {
+    try {
+      const { revision } = await this.writer.updateDoc(
+        workspaceId,
+        note.docId,
+        markdown,
+        userId,
+        { baseRevision: note.revision }
+      );
+      note.markdown = markdown;
+      note.revision = revision;
+      return true;
+    } catch (err) {
+      this.logger.warn(
+        `agent memory: left "${note.subject}" as it is: ${(err as Error).message}`
+      );
+      return false;
+    }
+  }
+
   private async createRoot(
     workspaceId: string,
     userId: string,
@@ -487,12 +661,14 @@ export class AgentMemoryService {
   /**
    * The note titled `title` ("Agent memory" or "Agent lessons") and the
    * subject notes linked from it. Null when there is one but `userId` may not
-   * read it; no root when there is none yet.
+   * read it; no root when there is none yet. `forWrite` reads each note's
+   * revision too, to write it back with.
    */
   private async load(
     workspaceId: string,
     userId: string,
-    title: string
+    title: string,
+    { forWrite = false }: { forWrite?: boolean } = {}
   ): Promise<Memory | null> {
     const found = await this.models.doc.findIdsByExactTitle(workspaceId, title);
     const key = `${workspaceId}\n${title}`;
@@ -519,10 +695,18 @@ export class AgentMemoryService {
       : [];
     const notes: Memory['notes'] = [];
     for (const { docId } of readable) {
+      // The revision first: a change between the two reads makes it older
+      // than the markdown, so the write is refused rather than let over it.
+      let revision: string | undefined;
+      if (forWrite) {
+        const bin = (await this.reader.getDoc(workspaceId, docId))?.bin;
+        if (!bin?.length) continue;
+        revision = docRevision(bin);
+      }
       const doc = await this.reader.getDocMarkdown(workspaceId, docId, false);
       const subject = doc?.title.trim();
       if (doc && subject)
-        notes.push({ docId, subject, markdown: doc.markdown });
+        notes.push({ docId, subject, markdown: doc.markdown, revision });
     }
     return { rootId, notes };
   }
@@ -607,14 +791,23 @@ export class AgentMemoryService {
   }
 
   private responseContract(): RequiredStructuredOutputContract {
-    if (!this.contract) {
+    return this.contractFor(EXTRACTION_SCHEMA);
+  }
+
+  /** The structured-output contract for `schema`, built once. */
+  private contractFor(
+    schema: Record<string, unknown>
+  ): RequiredStructuredOutputContract {
+    let contract = this.contracts.get(schema);
+    if (!contract) {
       const { responseSchemaJson, schemaHash } =
-        buildStructuredResponseFromSchemaJson(EXTRACTION_SCHEMA);
+        buildStructuredResponseFromSchemaJson(schema);
       if (!responseSchemaJson || !schemaHash) {
-        throw new Error('Agent memory extraction contract is required');
+        throw new Error('Agent memory response contract is required');
       }
-      this.contract = { responseSchemaJson, schemaHash };
+      contract = { responseSchemaJson, schemaHash };
+      this.contracts.set(schema, contract);
     }
-    return this.contract;
+    return contract;
   }
 }
