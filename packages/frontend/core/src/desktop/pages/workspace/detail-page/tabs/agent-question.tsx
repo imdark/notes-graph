@@ -26,9 +26,12 @@ import { ToolInputView } from './tool-input-view';
 export const AgentQuestionCard = ({
   jobId,
   question,
+  asking = false,
 }: {
   jobId: string;
   question: RemoteQuestion;
+  /** Start with the side chat open. */
+  asking?: boolean;
 }) => {
   const remoteRunner = useService(RemoteAgentRunnerService);
   const workspaceService = useService(WorkspaceService);
@@ -36,7 +39,7 @@ export const AgentQuestionCard = ({
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [error, setError] = useState<string | null>(null);
   // A side chat to ask about the question before answering it.
-  const [forkOpen, setForkOpen] = useState(false);
+  const [forkOpen, setForkOpen] = useState(asking);
 
   const send = useCallback(
     (answer: { answer?: string; allowed?: boolean; allowAll?: boolean }) => {

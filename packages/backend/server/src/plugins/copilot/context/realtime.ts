@@ -1,7 +1,7 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { z } from 'zod';
 
-import { OnEvent } from '../../../base';
+import { Cache, OnEvent } from '../../../base';
 import { PermissionAccess } from '../../../core/permission';
 import {
   RealtimePublisher,
@@ -10,6 +10,7 @@ import {
   registerRealtimeLiveQuery,
 } from '../../../core/realtime';
 import { Models } from '../../../models';
+import { EMBEDDING_PAUSE_KEY } from '../embedding/types';
 import { CopilotContextService } from './service';
 
 export function workspaceEmbeddingRoom(workspaceId: string) {
@@ -23,7 +24,8 @@ export class CopilotEmbeddingRealtimeProvider implements OnModuleInit {
     private readonly models: Models,
     private readonly context: CopilotContextService,
     private readonly registry: RealtimeRegistry,
-    private readonly publisher: RealtimePublisher
+    private readonly publisher: RealtimePublisher,
+    private readonly cache: Cache
   ) {}
 
   onModuleInit() {
@@ -35,12 +37,19 @@ export class CopilotEmbeddingRealtimeProvider implements OnModuleInit {
         input,
         handle: async (user, payload) => {
           await this.assertCopilot(user.id, payload.workspaceId);
-          if (!this.context.canEmbedding) {
+          const model = this.context.embeddingClient?.modelId;
+          if (!this.context.canEmbedding || !model) {
             return { total: 0, embedded: 0 };
           }
-          return await this.models.copilotWorkspace.getEmbeddingStatus(
-            payload.workspaceId
-          );
+          const [status, pausedReason] = await Promise.all([
+            this.models.copilotWorkspace.getEmbeddingStatus(
+              payload.workspaceId,
+              model
+            ),
+            // Set by CopilotEmbeddingJob while it's paused.
+            this.cache.get<string | undefined>(EMBEDDING_PAUSE_KEY),
+          ]);
+          return pausedReason ? { ...status, pausedReason } : status;
         },
       },
       topic: {

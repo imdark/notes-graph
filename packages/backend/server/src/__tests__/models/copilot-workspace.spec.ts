@@ -41,6 +41,8 @@ let user: User;
 let workspace: Workspace;
 
 let docId = 'doc1';
+/** The model the tests' embeddings come from. */
+const model = 'test-embedding-model';
 
 test.beforeEach(async t => {
   await t.context.module.initTestingDB();
@@ -128,7 +130,8 @@ test('should insert and search embedding', async t => {
           content: 'content',
           embedding: Array.from({ length: 1024 }, () => 1),
         },
-      ]
+      ],
+      model
     );
 
     {
@@ -165,7 +168,8 @@ test('should insert and search embedding', async t => {
           content: 'blob content',
           embedding: Array.from({ length: 1024 }, () => 1),
         },
-      ]
+      ],
+      model
     );
 
     {
@@ -202,7 +206,8 @@ test('should insert and search embedding', async t => {
     });
 
     const toBeEmbedDocIds = await t.context.copilotWorkspace.findDocsToEmbed(
-      workspace.id
+      workspace.id,
+      model
     );
     t.snapshot(toBeEmbedDocIds.length, 'should find docs to embed');
 
@@ -215,11 +220,12 @@ test('should insert and search embedding', async t => {
           content: 'content',
           embedding: Array.from({ length: 1024 }, () => 1),
         },
-      ]
+      ],
+      { model }
     );
 
     const afterInsertEmbedding =
-      await t.context.copilotWorkspace.findDocsToEmbed(workspace.id);
+      await t.context.copilotWorkspace.findDocsToEmbed(workspace.id, model);
     t.snapshot(afterInsertEmbedding.length, 'should not find docs to embed');
   }
 
@@ -234,14 +240,16 @@ test('should insert and search embedding', async t => {
     });
 
     const toBeEmbedDocIds = await t.context.copilotWorkspace.findDocsToEmbed(
-      workspace.id
+      workspace.id,
+      model
     );
     t.snapshot(toBeEmbedDocIds.length, 'should find docs to embed');
 
     await t.context.copilotWorkspace.updateIgnoredDocs(workspace.id, [docId]);
 
     const afterAddIgnoreDocs = await t.context.copilotWorkspace.findDocsToEmbed(
-      workspace.id
+      workspace.id,
+      model
     );
     t.snapshot(afterAddIgnoreDocs.length, 'should not find docs to embed');
   }
@@ -256,7 +264,8 @@ test('should insert and search embedding', async t => {
       editorId: user.id,
     });
     const results = await t.context.copilotWorkspace.findDocsToEmbed(
-      workspace.id
+      workspace.id,
+      model
     );
     t.false(results.includes(docId), 'docs containing `$` should be excluded');
   }
@@ -271,7 +280,8 @@ test('should insert and search embedding', async t => {
       editorId: user.id,
     });
     const results = await t.context.copilotWorkspace.findDocsToEmbed(
-      workspace.id
+      workspace.id,
+      model
     );
     t.false(results.includes(docId), 'empty documents should be excluded');
   }
@@ -291,7 +301,8 @@ test('should check need to be embedded', async t => {
   {
     let needsEmbedding = await t.context.copilotWorkspace.checkDocNeedEmbedded(
       workspace.id,
-      docId
+      docId,
+      model
     );
     t.snapshot(
       needsEmbedding,
@@ -309,12 +320,14 @@ test('should check need to be embedded', async t => {
           content: 'content',
           embedding: Array.from({ length: 1024 }, () => 1),
         },
-      ]
+      ],
+      { model }
     );
 
     let needsEmbedding = await t.context.copilotWorkspace.checkDocNeedEmbedded(
       workspace.id,
-      docId
+      docId,
+      model
     );
     t.snapshot(
       needsEmbedding,
@@ -340,7 +353,8 @@ test('should check need to be embedded', async t => {
 
     let needsEmbedding = await t.context.copilotWorkspace.checkDocNeedEmbedded(
       workspace.id,
-      docId
+      docId,
+      model
     );
     t.snapshot(
       needsEmbedding,
@@ -372,7 +386,8 @@ test('should check need to be embedded', async t => {
           content: 'content2',
           embedding: Array.from({ length: 1024 }, () => 1),
         },
-      ]
+      ],
+      { model }
     );
 
     await t.context.db.aiWorkspaceEmbedding.updateMany({
@@ -382,7 +397,8 @@ test('should check need to be embedded', async t => {
 
     let needsEmbedding = await t.context.copilotWorkspace.checkDocNeedEmbedded(
       workspace.id,
-      docId2
+      docId2,
+      model
     );
     t.snapshot(
       needsEmbedding,
@@ -400,7 +416,8 @@ test('should check need to be embedded', async t => {
 
     needsEmbedding = await t.context.copilotWorkspace.checkDocNeedEmbedded(
       workspace.id,
-      docId2
+      docId2,
+      model
     );
     t.snapshot(
       needsEmbedding,
@@ -446,7 +463,8 @@ test('should filter outdated doc id style in embedding status', async t => {
 
   {
     const status = await t.context.copilotWorkspace.getEmbeddingStatus(
-      workspace.id
+      workspace.id,
+      model
     );
     t.snapshot(status, 'should include modern doc format');
   }
@@ -461,11 +479,13 @@ test('should filter outdated doc id style in embedding status', async t => {
           content: 'content',
           embedding: Array.from({ length: 1024 }, () => 1),
         },
-      ]
+      ],
+      { model }
     );
 
     const status = await t.context.copilotWorkspace.getEmbeddingStatus(
-      workspace.id
+      workspace.id,
+      model
     );
     t.snapshot(status, 'should count docs after filtering outdated');
   }
@@ -487,31 +507,41 @@ test('a doc embedded partway still needs embedding until finished', async t => {
   });
 
   // Done before: chunks 0-2. Now the run gets through chunk 0, then stops.
-  await t.context.copilotContext.insertWorkspaceEmbedding(workspace.id, docId, [
-    chunk(1, 'old one'),
-    chunk(2, 'old two'),
-  ]);
+  await t.context.copilotContext.insertWorkspaceEmbedding(
+    workspace.id,
+    docId,
+    [chunk(1, 'old one'), chunk(2, 'old two')],
+    { model }
+  );
   await t.context.copilotContext.insertWorkspaceEmbedding(
     workspace.id,
     docId,
     [chunk(0, 'zero')],
-    { pending: true }
+    { model, pending: true }
   );
 
   t.true(
-    await t.context.copilotWorkspace.checkDocNeedEmbedded(workspace.id, docId),
+    await t.context.copilotWorkspace.checkDocNeedEmbedded(
+      workspace.id,
+      docId,
+      model
+    ),
     'a pending chunk keeps the doc needing embedding'
   );
   t.true(
-    (await t.context.copilotWorkspace.findDocsToEmbed(workspace.id)).includes(
-      docId
-    ),
+    (
+      await t.context.copilotWorkspace.findDocsToEmbed(workspace.id, model)
+    ).includes(docId),
     'the startup scan picks it up again'
   );
   t.deepEqual(
     [
       ...(
-        await t.context.copilotContext.getWorkspaceChunks(workspace.id, docId)
+        await t.context.copilotContext.getWorkspaceChunks(
+          workspace.id,
+          docId,
+          model
+        )
       ).entries(),
     ].sort(([a], [b]) => a - b),
     [
@@ -526,7 +556,7 @@ test('a doc embedded partway still needs embedding until finished', async t => {
     workspace.id,
     docId,
     [chunk(1, 'one')],
-    { pending: true }
+    { model, pending: true }
   );
   await t.context.copilotContext.finishWorkspaceEmbedding(
     workspace.id,
@@ -535,16 +565,240 @@ test('a doc embedded partway still needs embedding until finished', async t => {
   );
 
   t.false(
-    await t.context.copilotWorkspace.checkDocNeedEmbedded(workspace.id, docId)
+    await t.context.copilotWorkspace.checkDocNeedEmbedded(
+      workspace.id,
+      docId,
+      model
+    )
   );
   t.false(
-    (await t.context.copilotWorkspace.findDocsToEmbed(workspace.id)).includes(
-      docId
-    )
+    (
+      await t.context.copilotWorkspace.findDocsToEmbed(workspace.id, model)
+    ).includes(docId)
   );
   t.is(
     await t.context.copilotContext.getWorkspaceContent(workspace.id, docId),
     'zero\none',
     'the chunk the doc no longer has is gone'
+  );
+});
+
+const vector = () => Array.from({ length: 1024 }, () => 1);
+
+test('a doc another model embedded needs embedding again', async t => {
+  const { copilotContext, copilotWorkspace } = t.context;
+  const docId = randomUUID();
+  await t.context.doc.upsert({
+    spaceId: workspace.id,
+    docId,
+    blob: Uint8Array.from([1, 2, 3]),
+    timestamp: Date.now(),
+    editorId: user.id,
+  });
+  const chunk = (index: number, content: string) => ({
+    index,
+    content,
+    embedding: vector(),
+  });
+  // Embedded just now, and the doc hasn't changed since: only the model has.
+  await copilotContext.insertWorkspaceEmbedding(
+    workspace.id,
+    docId,
+    [chunk(0, 'zero'), chunk(1, 'one')],
+    { model: 'old-model' }
+  );
+
+  t.false(
+    await copilotWorkspace.checkDocNeedEmbedded(
+      workspace.id,
+      docId,
+      'old-model'
+    ),
+    'up to date for the model that made it'
+  );
+  t.true(
+    await copilotWorkspace.checkDocNeedEmbedded(workspace.id, docId, model),
+    'stale for another model'
+  );
+  t.true(
+    (await copilotWorkspace.findDocsToEmbed(workspace.id, model)).includes(
+      docId
+    )
+  );
+  t.false(
+    (
+      await copilotWorkspace.findDocsToEmbed(workspace.id, 'old-model')
+    ).includes(docId)
+  );
+  t.is(
+    await copilotContext.getWorkspaceContent(workspace.id, docId, { model }),
+    '',
+    "the old model's content doesn't count as embedded"
+  );
+  t.is(
+    (await copilotContext.getWorkspaceChunks(workspace.id, docId, model)).size,
+    0,
+    'no chunk is skipped as already done'
+  );
+  t.is(
+    (await copilotWorkspace.getEmbeddingStatus(workspace.id, model)).embedded,
+    0
+  );
+  t.is(
+    (await copilotWorkspace.getEmbeddingStatus(workspace.id, 'old-model'))
+      .embedded,
+    1
+  );
+
+  // Half redone: still stale.
+  await copilotContext.insertWorkspaceEmbedding(
+    workspace.id,
+    docId,
+    [chunk(0, 'zero')],
+    { model, pending: true }
+  );
+  t.true(
+    await copilotWorkspace.checkDocNeedEmbedded(workspace.id, docId, model)
+  );
+
+  await copilotContext.insertWorkspaceEmbedding(
+    workspace.id,
+    docId,
+    [chunk(1, 'one')],
+    { model, pending: true }
+  );
+  await copilotContext.finishWorkspaceEmbedding(workspace.id, docId, [0, 1]);
+
+  t.false(
+    await copilotWorkspace.checkDocNeedEmbedded(workspace.id, docId, model)
+  );
+  t.false(
+    (await copilotWorkspace.findDocsToEmbed(workspace.id, model)).includes(
+      docId
+    )
+  );
+  t.is(
+    (await copilotWorkspace.getEmbeddingStatus(workspace.id, model)).embedded,
+    1
+  );
+});
+
+test('rows from before the model was recorded are stale', async t => {
+  const { copilotContext, copilotWorkspace } = t.context;
+  const docId = randomUUID();
+  await t.context.doc.upsert({
+    spaceId: workspace.id,
+    docId,
+    blob: Uint8Array.from([1, 2, 3]),
+    timestamp: Date.now(),
+    editorId: user.id,
+  });
+  await copilotContext.insertWorkspaceEmbedding(
+    workspace.id,
+    docId,
+    [{ index: 0, content: 'zero', embedding: vector() }],
+    { model }
+  );
+  await t.context.db.aiWorkspaceEmbedding.updateMany({
+    where: { workspaceId: workspace.id, docId },
+    data: { model: null },
+  });
+
+  t.true(
+    await copilotWorkspace.checkDocNeedEmbedded(workspace.id, docId, model)
+  );
+  t.true(
+    (await copilotWorkspace.findDocsToEmbed(workspace.id, model)).includes(
+      docId
+    )
+  );
+  t.is(
+    (await copilotWorkspace.getEmbeddingStatus(workspace.id, model)).embedded,
+    0
+  );
+});
+
+test('every embedding insert records its model', async t => {
+  const { copilotContext, copilotWorkspace, db } = t.context;
+  const docId = randomUUID();
+  await t.context.doc.upsert({
+    spaceId: workspace.id,
+    docId,
+    blob: Uint8Array.from([1, 2, 3]),
+    timestamp: Date.now(),
+    editorId: user.id,
+  });
+  const embeddings = [{ index: 0, content: 'content', embedding: vector() }];
+
+  await copilotContext.insertWorkspaceEmbedding(
+    workspace.id,
+    docId,
+    embeddings,
+    { model }
+  );
+  // A conflicting row takes the new model too.
+  await copilotContext.insertWorkspaceEmbedding(
+    workspace.id,
+    docId,
+    embeddings,
+    { model: 'next-model' }
+  );
+  const emptyDocId = randomUUID();
+  await t.context.doc.upsert({
+    spaceId: workspace.id,
+    docId: emptyDocId,
+    blob: Uint8Array.from([1, 2, 3]),
+    timestamp: Date.now(),
+    editorId: user.id,
+  });
+  await copilotContext.fulfillEmptyEmbedding(workspace.id, emptyDocId, model);
+  const { fileId } = await copilotWorkspace.addFile(workspace.id, {
+    fileName: 'file1',
+    blobId: 'blob1',
+    mimeType: 'text/plain',
+    size: 1,
+  });
+  await copilotWorkspace.insertFileEmbeddings(
+    workspace.id,
+    fileId,
+    embeddings,
+    model
+  );
+  await db.blob.create({
+    data: {
+      workspaceId: workspace.id,
+      key: 'blob1',
+      mime: 'text/plain',
+      size: 1,
+    },
+  });
+  await copilotWorkspace.insertBlobEmbeddings(
+    workspace.id,
+    'blob1',
+    embeddings,
+    model
+  );
+
+  const docRows = await db.aiWorkspaceEmbedding.findMany({
+    where: { workspaceId: workspace.id },
+    select: { docId: true, model: true },
+  });
+  t.deepEqual(Object.fromEntries(docRows.map(row => [row.docId, row.model])), {
+    [docId]: 'next-model',
+    [emptyDocId]: model,
+  });
+  t.deepEqual(
+    await db.aiWorkspaceFileEmbedding.findMany({
+      where: { workspaceId: workspace.id },
+      select: { model: true },
+    }),
+    [{ model }]
+  );
+  t.deepEqual(
+    await db.aiWorkspaceBlobEmbedding.findMany({
+      where: { workspaceId: workspace.id },
+      select: { model: true },
+    }),
+    [{ model }]
   );
 });

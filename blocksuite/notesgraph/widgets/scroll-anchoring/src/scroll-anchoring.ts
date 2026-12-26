@@ -149,19 +149,35 @@ export class NotesGraphScrollAnchoringWidget extends WidgetComponent {
     this.anchorBounds$.value = bounds;
   }
 
+  #stopWaiting: (() => void) | null = null;
+
   #moveToAnchorInPage(id: string) {
     const blockComponent = this.std.view.getBlock(id);
     if (!blockComponent) {
       if (!this.#listened) return;
 
-      // listen for document updates
-      const subscription = this.std.store.slots.blockUpdated.subscribe(v => {
-        if (v.type === 'add' && v.id === id) {
-          subscription.unsubscribe();
-          this.#moveToAnchorInPage(id);
-        }
+      // Try again once the block is there: added to the doc (it often
+      // arrives by sync after the page opens, as a block an agent just
+      // wrote does), then rendered. A block the doc already holds fires no
+      // `blockUpdated`, only the view's update when its component mounts.
+      const retry = () => {
+        this.#stopWaiting?.();
+        const anchor = this.anchor$.peek();
+        // A newer anchor, or a click that cleared it, has taken over.
+        if (anchor?.id === id && this.#listened) this.#moveToAnchorInPage(id);
+      };
+      const added = this.std.store.slots.blockUpdated.subscribe(v => {
+        if (v.type === 'add' && v.id === id) retry();
       });
-      this.disposables.add(subscription);
+      const rendered = this.std.view.viewUpdated.subscribe(v => {
+        if (v.type === 'block' && v.method === 'add' && v.id === id) retry();
+      });
+      this.#stopWaiting = () => {
+        added.unsubscribe();
+        rendered.unsubscribe();
+        this.#stopWaiting = null;
+      };
+      this.disposables.add(this.#stopWaiting);
       return;
     }
 
@@ -231,8 +247,11 @@ export class NotesGraphScrollAnchoringWidget extends WidgetComponent {
         // Consumes highlight selection
         this.std.selection.clear(['highlight']);
 
-        this.anchor$.value = { mode, id, highlight };
+        // Before the anchor: setting it moves to the block at once, and a
+        // block not rendered yet is only waited for while this is set.
+        this.#stopWaiting?.();
         this.#listened = true;
+        this.anchor$.value = { mode, id, highlight };
       })
     );
   }

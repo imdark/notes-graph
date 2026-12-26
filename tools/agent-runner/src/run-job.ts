@@ -58,6 +58,7 @@ import {
 } from './plan-work';
 import { permissionPrompt, runServer, steerHooks } from './run-tools';
 import { SessionInput } from './session-input';
+import { SkillLedger } from './skill-ledger';
 import { skillsPlugin } from './skills';
 import { mergeHooks, VerifyGate } from './verify-gate';
 import { jobDir } from './workdir';
@@ -191,7 +192,8 @@ async function converse(
   deps: RunDeps,
   prompt: string,
   options: Options,
-  narrator: Narrator
+  narrator: Narrator,
+  ledger: SkillLedger
 ): Promise<void> {
   // Open until the run is over, background work included: see SessionInput.
   const input = new SessionInput(prompt);
@@ -204,6 +206,7 @@ async function converse(
     })) {
       narrator.feed(message);
       input.feed(message);
+      ledger.feed(message);
     }
   } catch (err) {
     const afterErrorResult =
@@ -399,6 +402,9 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
   };
 
   const ctx = { api, workspaceId, jobId: job.id, signal: deps.signal };
+  const ledger = new SkillLedger(use =>
+    api.recordSkillUse(workspaceId, job.id, use)
+  );
   try {
     await runSteps('setup', automation.setup, values, shell, say);
     const handed = await handedOver(workdir.path);
@@ -535,7 +541,8 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       deps,
       moved?.prompt ?? handed.prompt ?? jobPrompt(job),
       options,
-      narrator
+      narrator,
+      ledger
     );
     // Stopped by the limit, a run has found things: rather than lose them,
     // it goes on in the same session for an answer from what it has.
@@ -554,7 +561,8 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
         deps,
         wrapUpPrompt(maxTurns),
         { ...options, resume: narrator.sessionId, maxTurns: WRAP_UP_TURNS },
-        narrator
+        narrator,
+        ledger
       );
       cutShort = narrator.result !== null;
     }
@@ -594,6 +602,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       changes
     );
   } finally {
+    await ledger.flush();
     await runSteps(
       'teardown',
       automation.teardown,

@@ -881,7 +881,19 @@ export class RegistryJobService {
     }
 
     await this.checkBudget(workspaceId);
-    const access = parseAccess(body.access);
+    const forked = await this.forkedJob(workspaceId, body.forkOf);
+    // What a person allowed their run goes to their own fork of it only; a
+    // read-only run's fork is read-only whoever asks.
+    const ownFork = forked?.createdBy === userId;
+    const access = parseAccess(
+      forked
+        ? ownFork || forked.access === 'read'
+          ? forked.access
+          : null
+        : body.access
+    );
+    const skills =
+      forked && Array.isArray(forked.skills) ? forked.skills : body.skills;
 
     // A device that hit its session limit can't run anything until it
     // resets, so a job asked for meanwhile waits with the others.
@@ -923,7 +935,7 @@ export class RegistryJobService {
       // Tasks are blocks of the job's note; without one there is nowhere to
       // find them.
       taskIds: docId ? parseTaskIds(body.taskIds) : [],
-      skills: Array.isArray(body.skills) ? body.skills.map(String) : null,
+      skills: Array.isArray(skills) ? skills.map(String) : null,
       createdBy: userId,
       runAfter,
       maxCostUsd: parseUsd(body.maxCostUsd),
@@ -934,13 +946,19 @@ export class RegistryJobService {
       planStepId: origin.plan?.stepId ?? null,
       parentJobId: origin.plan?.parentJobId ?? parent?.id ?? null,
       work: origin.plan?.work ?? null,
-      ...(origin.answers ? { payload: { answers: origin.answers } } : {}),
+      ...(origin.answers
+        ? { payload: { answers: origin.answers } }
+        : forked
+          ? { payload: { forkOf: forked.id } }
+          : {}),
     });
     // Full access is "Allow all" from the start. So is a follow-up of a run
     // that was given Allow all, when the same person asks for it: it builds
-    // on that run's work and would otherwise ask for every tool again.
+    // on that run's work and would otherwise ask for every tool again. A
+    // fork has what its run has.
     const inheritsAllowAll =
-      !!followed?.allowAllTools && followed.createdBy === userId;
+      (!!followed?.allowAllTools && followed.createdBy === userId) ||
+      (!!forked?.allowAllTools && ownFork);
     if (access === 'full' || inheritsAllowAll) {
       await this.models.registryJob.allowAllTools(job.id, userId);
       job.allowAllTools = true;
@@ -1313,6 +1331,20 @@ export class RegistryJobService {
       );
     }
     return earlier;
+  }
+
+  /**
+   * The run a side chat's turn is a fork of, in any state: its permissions
+   * are read from its row, so the asker can't claim others for it.
+   */
+  private async forkedJob(workspaceId: string, value: unknown) {
+    if (value === undefined || value === null || value === '') return null;
+    const id = String(value);
+    const job = await this.models.registryJob.get(workspaceId, id);
+    if (!job) {
+      throw new BadRequest(`No job '${id}' in this workspace to fork`);
+    }
+    return job;
   }
 
   /**
@@ -1868,7 +1900,8 @@ export class RegistryJobService {
         : undefined;
     // After "Allow all" a permission is recorded as allowed by whoever
     // started the run, rather than waiting on them again, unless it deploys,
-    // spends or deletes. So is one of the run's own tools, or a web read.
+    // spends, deletes or sends to other people. So is one of the run's own
+    // tools, or a web read.
     const allowAll =
       kind === 'permission' &&
       !refused &&
@@ -2026,7 +2059,8 @@ export class RegistryJobService {
     const closed = [questionId];
     if (allowAll && question.kind === 'permission') {
       // The permissions still open beside this one are allowed with it, so
-      // their notifications go too; those that deploy, spend or delete stay.
+      // their notifications go too; those that deploy, spend, delete or send
+      // stay.
       const { allowed, kept } = await this.openPermissions(jobId, questionId);
       closed.push(...allowed);
       await this.models.registryJob.allowAllTools(jobId, userId, kept);
@@ -2147,7 +2181,7 @@ export class RegistryJobService {
       );
     }
     // Any permission already waiting is allowed with it, so its notification
-    // goes, unless it deploys, spends or deletes.
+    // goes, unless it deploys, spends, deletes or sends.
     const { allowed: open, kept } = await this.openPermissions(jobId);
     await this.models.registryJob.allowAllTools(jobId, userId, kept);
     this.logger.log(`job ${jobId}: allow all tools (up front)`);

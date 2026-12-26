@@ -12,6 +12,7 @@
 
 import type { AgentHeadroom } from '../headroom';
 import type { ModelRoute } from './model-router';
+import { LOCAL_NAME, PRIVATE_RANGES } from './web-read';
 
 export type AgentMcpServer = 'notesgraph' | 'run' | 'omniseek';
 
@@ -609,25 +610,109 @@ const WORKFLOW_AUTOMATION: Automation = {
   ],
 };
 
+const MAX_REDIRECTS = 5;
+
+/**
+ * fetch_source's download, run on the runner by `python3 -I` (isolated: a
+ * socket.py saved in the sources folder is never imported). The tool is
+ * allowed without asking, so each hop is checked before curl starts: http(s)
+ * only, no bare or local-network name, and no address the name resolves to
+ * in `blocked`. curl then connects to the address checked and nowhere else
+ * (--connect-to with no host matches whatever host curl reads in the URL),
+ * and a redirect comes back here to be checked rather than followed by curl.
+ * The script is one single-quoted shell word, so it has no single quotes.
+ */
+const fetchSourceScript = (blocked: readonly string[]) => `
+import ipaddress, os, re, socket, subprocess, sys
+from urllib.parse import urlsplit
+
+BLOCKED = [ipaddress.ip_network(n) for n in "${blocked.join(' ')}".split()]
+LOCAL_NAME = re.compile(r"${LOCAL_NAME.source}")
+out = sys.argv[1]
+part = out + ".part"
+
+def refuse(url, why):
+    if os.path.exists(part):
+        os.remove(part)
+    sys.exit("fetch_source refused %s: %s. It downloads only from public http(s) addresses." % (url, why))
+
+def address(url):
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").rstrip(".")
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        refuse(url, "not a URL")
+    if parts.scheme not in ("http", "https"):
+        refuse(url, "not http or https")
+    if not host:
+        refuse(url, "no host")
+    try:
+        found = [ipaddress.ip_address(host)]
+    except ValueError:
+        if "." not in host or LOCAL_NAME.search(host):
+            refuse(url, "a name on the local network")
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, flags=socket.AI_ADDRCONFIG)
+            found = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos]
+        except (OSError, UnicodeError, ValueError):
+            refuse(url, "the host does not resolve")
+    if not found or any(ip in net for ip in found for net in BLOCKED):
+        refuse(url, "a private address")
+    ip = found[0]
+    return ("[%s]" % ip if ip.version == 6 else str(ip)), port
+
+url = os.environ.get("ARG_URL", "")
+for hop in range(${MAX_REDIRECTS} + 1):
+    ip, port = address(url)
+    curl = subprocess.run(
+        ["curl", "-q", "-fsS", "--proto", "=http,https", "--proto-redir", "=http,https",
+         "--max-time", "120", "--max-filesize", "52428800",
+         "--connect-to", "::%s:%d" % (ip, port), "-o", part,
+         "-w", "%{http_code} %{redirect_url}", url],
+        stdout=subprocess.PIPE, text=True)
+    if curl.returncode:
+        if os.path.exists(part):
+            os.remove(part)
+        sys.exit(curl.returncode)
+    status, _, location = curl.stdout.partition(" ")
+    if not (status.startswith("3") and location):
+        if not os.path.exists(part):
+            open(part, "wb").close()
+        os.replace(part, out)
+        sys.exit(0)
+    url = location
+refuse(url, "more than ${MAX_REDIRECTS} redirects")
+`;
+
+/**
+ * fetch_source, refusing what `blocked` holds; PRIVATE_RANGES (web-read.ts)
+ * unless a test says otherwise.
+ */
+export function fetchSourceTool(
+  blocked: readonly string[] = PRIVATE_RANGES
+): AutomationTool {
+  return {
+    name: 'fetch_source',
+    description:
+      "Download a public http(s) URL (a PDF, a dataset, a page) into this run's sources " +
+      'folder and return where it was saved, so you can Read it. Follows up to ' +
+      `${MAX_REDIRECTS} redirects; addresses on the runner's own network are refused.`,
+    run:
+      'cd {job_dir}/sources && name="$(basename "${ARG_URL%%\\?*}")" && ' +
+      `python3 -I -c '${fetchSourceScript(blocked)}' "\${name:-source}" && ` +
+      'echo "saved {job_dir}/sources/${name:-source} ($(wc -c < "${name:-source}") bytes)"',
+    params: {
+      url: { description: 'The http(s) URL to download.', required: true },
+    },
+    timeout: 180,
+  };
+}
+
 /** Research keeps what it reads in the job directory, like OmniSeek's own downloads. */
 const RESEARCH_AUTOMATION: Automation = {
   setup: [{ name: 'sources', run: 'mkdir -p {job_dir}/sources' }],
-  tools: [
-    {
-      name: 'fetch_source',
-      description:
-        "Download a URL (a PDF, a dataset, a page) into this run's sources folder and " +
-        'return where it was saved, so you can Read it.',
-      run:
-        'cd {job_dir}/sources && name="$(basename "${ARG_URL%%\\?*}")" && ' +
-        'curl -fsSL --max-time 120 --max-filesize 52428800 -o "${name:-source}" "$ARG_URL" && ' +
-        'echo "saved {job_dir}/sources/${name:-source} ($(wc -c < "${name:-source}") bytes)"',
-      params: {
-        url: { description: 'The http(s) URL to download.', required: true },
-      },
-      timeout: 180,
-    },
-  ],
+  tools: [fetchSourceTool()],
   teardown: [],
 };
 
@@ -968,8 +1053,8 @@ export const WEB_READING_MODELS: ReadonlySet<string> = new Set(['research']);
  *   manage  also edits files; shell asks
  *   full    everything, as if "Allow all" were pressed when it started
  *
- * Whatever the level, a tool call that deploys, spends or deletes still asks
- * (alwaysAsks).
+ * Whatever the level, a tool call that deploys, spends, deletes or sends to
+ * other people still asks (alwaysAsks).
  */
 export const ACCESS_LEVELS = ['read', 'write', 'manage', 'full'] as const;
 export type AccessLevel = (typeof ACCESS_LEVELS)[number];
@@ -1049,13 +1134,16 @@ export function profileFor(
   };
 }
 
-// Shell commands that deploy, spend money or delete. Pushing a branch is not
-// among them: the person chose (2026-10-14) to let that through once they
-// press "Allow all" (and `wf done`, which pushes, doesn't ask at all).
+// Shell commands that deploy, spend money, delete or post where other people
+// read it. Pushing a branch is not among them: the person chose (2026-10-14)
+// to let that through once they press "Allow all" (and `wf done`, which
+// pushes and opens the PR, doesn't ask at all).
 const ALWAYS_ASK_COMMANDS: RegExp[] = [
   /\bdeploy/i,
   /\bwf\s+(release|ship)\b/,
+  /\bwf\s+slack\s+(message|notify)\b/,
   /\bgh\s+(pr\s+merge|release\s+create|repo\s+delete)\b/,
+  /\bgh\s+(pr\s+comment|issue\s+(create|comment))\b/,
   /\b(npm|yarn|pnpm)\s+publish\b/,
   /\bdocker\s+push\b/,
   /\bkubectl\s+(apply|delete|rollout)\b/,
@@ -1073,9 +1161,14 @@ const ALWAYS_ASK_COMMANDS: RegExp[] = [
 const RISKY_COMMAND_EXAMPLES = [
   'wf release',
   'wf ship',
+  'wf slack message x',
+  'wf slack notify',
   'gh pr merge 1',
   'gh release create v1',
   'gh repo delete x',
+  'gh pr comment 1',
+  'gh issue create',
+  'gh issue comment 1',
   'npm publish',
   'yarn publish',
   'pnpm publish',
@@ -1099,11 +1192,42 @@ const RISKY_COMMAND_EXAMPLES = [
 const ALWAYS_ASK_TOOL =
   /(delete|remove|destroy|purchase|checkout|payment|transfer|deploy)/i;
 
+// Tools that send to other people, by a whole word of their name
+// (send_email, post_message, sendMessage); list_messages only reads.
+const SENDING_WORDS = new Set([
+  'send',
+  'post',
+  'publish',
+  'share',
+  'reply',
+  'message',
+  'email',
+  'sms',
+  'tweet',
+]);
+
+// The run's own servers write to the user's own notes, so their
+// reply_to_comment and note writes are covered by "Allow all".
+const OWN_SERVERS = new Set(['notesgraph', 'run']);
+
+/** Whether an MCP tool ("mcp__gmail__send_email") always asks. */
+function toolAlwaysAsks(tool: string): boolean {
+  const parts = tool.split('__');
+  const name = parts.pop() ?? '';
+  if (ALWAYS_ASK_TOOL.test(name)) return true;
+  if (OWN_SERVERS.has(parts[1] ?? '')) return false;
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .some(word => SENDING_WORDS.has(word));
+}
+
 /**
  * Whether a Claude Code permission rule ("Bash(ffmpeg:*)", "mcp__x__y")
  * would let through what always asks: a whole shell, a command that
- * deploys, spends or deletes, or such a tool. A rule like that is never
- * granted up front (library/analysis.ts approvable).
+ * deploys, spends, deletes or posts, or such a tool. A rule like that is
+ * never granted up front (library/analysis.ts approvable).
  */
 export function permissionAlwaysAsks(rule: string): boolean {
   const bash = /^Bash(?:\((.*)\))?$/.exec(rule.trim());
@@ -1124,12 +1248,13 @@ export function permissionAlwaysAsks(rule: string): boolean {
     );
   }
   const tool = /^(mcp__[^(]+)/.exec(rule.trim())?.[1];
-  return !!tool && ALWAYS_ASK_TOOL.test(tool.split('__').pop() ?? '');
+  return !!tool && toolAlwaysAsks(tool);
 }
 
 /**
  * Whether a permission (its "Allow <tool>?" text and the tool input as JSON)
- * deploys, spends or deletes, so "Allow all" and the full level don't cover it.
+ * deploys, spends, deletes or sends to other people, so "Allow all" and the
+ * full level don't cover it.
  */
 export function alwaysAsks(
   text: string,
@@ -1148,8 +1273,5 @@ export function alwaysAsks(
     }
     return ALWAYS_ASK_COMMANDS.some(pattern => pattern.test(command));
   }
-  return (
-    tool.startsWith('mcp__') &&
-    ALWAYS_ASK_TOOL.test(tool.split('__').pop() ?? '')
-  );
+  return tool.startsWith('mcp__') && toolAlwaysAsks(tool);
 }

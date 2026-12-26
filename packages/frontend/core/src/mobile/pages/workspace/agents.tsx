@@ -1,4 +1,8 @@
 import { Button, notify, useThemeColorV2 } from '@notesgraph/component';
+import {
+  AgentAskDialog,
+  useAskLink,
+} from '@notesgraph/core/desktop/pages/workspace/detail-page/tabs/agent-ask-dialog';
 import { AgentQuestionCard } from '@notesgraph/core/desktop/pages/workspace/detail-page/tabs/agent-question';
 import { AgentReviewCard } from '@notesgraph/core/desktop/pages/workspace/detail-page/tabs/agent-review-card';
 import {
@@ -79,8 +83,11 @@ const AgentRuns = () => {
   // A tapped "run finished" notification lands here with `?job=<jobId>`:
   // open that run's log, whose summary says how it went. Once per job, so
   // closing the log doesn't reopen it; the runs may sync in after the page.
+  // With `&ask=<questionId>` (its Ask button) that question's chat opens
+  // instead.
   const [searchParams] = useSearchParams();
-  const jobParam = searchParams.get('job');
+  const askLink = useAskLink();
+  const jobParam = askLink ? null : searchParams.get('job');
   const openedJob = useRef<string | null>(null);
   useEffect(() => {
     if (!jobParam || openedJob.current === jobParam) return;
@@ -291,6 +298,7 @@ const AgentRuns = () => {
         initialTab={logTab}
         onClose={closeLog}
       />
+      <AgentAskDialog ask={askLink} />
     </div>
   );
 };

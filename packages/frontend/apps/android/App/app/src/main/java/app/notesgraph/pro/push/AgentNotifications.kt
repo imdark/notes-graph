@@ -20,7 +20,8 @@ import app.notesgraph.pro.R
  * The notification for an agent run that is waiting on the phone's owner.
  *
  * Small things are answered right from the shade: Allow / Deny for a tool,
- * a choice or a typed reply for a question. Tapping it opens
+ * a choice or a typed reply for a question. Ask, on a tool, opens the app on
+ * a chat with a fork of the run, which goes on waiting. Tapping it opens
  * [AgentQuestionActivity], which shows the whole tool input first - a
  * command should be read before it is allowed, and a push carries only the
  * start of it.
@@ -96,7 +97,9 @@ object AgentNotifications {
         if (question.isPermission) {
             builder.addAction(button(context, question, "Allow", AgentAnswerReceiver.ALLOW))
             builder.addAction(button(context, question, "Deny", AgentAnswerReceiver.DENY))
-            builder.addAction(replyAction(context, question, "Deny with note", emptyList()))
+            // Android shows three actions, so a deny with a note is written on
+            // the question's own screen, or below the chat this opens.
+            builder.addAction(askAction(context, question))
         } else {
             // Android shows three actions; the reply keeps one, and offers
             // every choice as a chip besides.
@@ -105,7 +108,7 @@ object AgentNotifications {
                     button(context, question, option, AgentAnswerReceiver.OPTION, option)
                 )
             }
-            builder.addAction(replyAction(context, question, "Reply", question.options))
+            builder.addAction(replyAction(context, question))
         }
         post(context, question.questionId, builder)
     }
@@ -162,6 +165,21 @@ object AgentNotifications {
         )
     }
 
+    /**
+     * "Ask": the question stays in the shade, to be answered from there or
+     * from the chat. Behind the lock like the answers, since the chat shows
+     * what the run is doing.
+     */
+    private fun askAction(context: Context, question: AgentQuestion): NotificationCompat.Action {
+        val pending = PendingIntent.getActivity(
+            context, requestCode(question, "ask"), NotificationTarget.ask(context, question),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Action.Builder(0, "Ask", pending)
+            .setAuthenticationRequired(true)
+            .build()
+    }
+
     private fun answerIntent(
         context: Context,
         question: AgentQuestion,
@@ -178,14 +196,10 @@ object AgentNotifications {
         )
     }
 
-    private fun replyAction(
-        context: Context,
-        question: AgentQuestion,
-        label: String,
-        choices: List<String>,
-    ): NotificationCompat.Action {
+    private fun replyAction(context: Context, question: AgentQuestion): NotificationCompat.Action {
+        val choices = question.options
         val input = RemoteInput.Builder(AgentAnswerReceiver.KEY_REPLY)
-            .setLabel(if (question.isPermission) "Tell it what to do instead" else "Your answer")
+            .setLabel("Your answer")
             .apply { if (choices.isNotEmpty()) setChoices(choices.toTypedArray()) }
             .build()
         val intent = Intent(context, AgentAnswerReceiver::class.java)
@@ -196,7 +210,7 @@ object AgentNotifications {
             context, requestCode(question, AgentAnswerReceiver.REPLY), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
         )
-        return NotificationCompat.Action.Builder(0, label, pending)
+        return NotificationCompat.Action.Builder(0, "Reply", pending)
             .addRemoteInput(input)
             .setAllowGeneratedReplies(false)
             .setAuthenticationRequired(true)
