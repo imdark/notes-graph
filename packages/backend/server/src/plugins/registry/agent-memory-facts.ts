@@ -602,16 +602,18 @@ export function applyLessonFeedback(
     while (out.length && !out[out.length - 1].trim()) out.pop();
     return out;
   };
-  const active = trim(lines.slice(0, end).filter((_, i) => !retiring.has(i)));
+  let active = trim(lines.slice(0, end).filter((_, i) => !retiring.has(i)));
   const moved = [...retiring].sort((a, b) => a - b).map(i => lines[i]);
   let section = trim(lines.slice(end));
-  if (!section.length) section = ['## Retired', '', RETIRED_INTRO];
-  // Retired lessons go above a trailing "Edited via MCP" stamp.
+  // A trailing "Edited via MCP" stamp stays last, below the retired lessons.
+  const tail = section.length ? section : active;
   const stamp =
-    section.length > 1 && STAMP.test(section[section.length - 1].trim())
-      ? trim(section.splice(section.length - 1))
+    tail.length && STAMP.test(tail[tail.length - 1].trim())
+      ? tail.splice(tail.length - 1)
       : [];
+  active = trim(active);
   section = trim(section);
+  if (!section.length) section = ['## Retired', '', RETIRED_INTRO];
   const last = section[section.length - 1].trim();
   return {
     markdown: `${[

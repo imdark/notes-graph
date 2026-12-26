@@ -213,6 +213,18 @@ test('a lesson applied once is not retired by not-fits', t => {
   t.true(markdown.includes('(applied 1, did not fit 4)'));
 });
 
+test('the Retired section goes above a trailing Edited via MCP stamp', t => {
+  const stamp = '> Edited via MCP by claude — 2026-12-20 07:15';
+  const markdown = applyLessonFeedback(
+    `- Pack games (did not fit 2)\n- Book seats\n\n${stamp}\n`,
+    'Trip planning',
+    [notFit('Pack games')]
+  ).markdown;
+  t.true(markdown.trimEnd().endsWith(stamp));
+  t.true(markdown.indexOf('## Retired') < markdown.indexOf(stamp));
+  t.true(markdown.indexOf('- Pack games') > markdown.indexOf('## Retired'));
+});
+
 test('a retired lesson moved back by hand is not retired again', t => {
   const restored = [
     'Applies to: trip, travel',
