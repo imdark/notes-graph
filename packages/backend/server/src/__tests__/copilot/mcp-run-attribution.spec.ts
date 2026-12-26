@@ -54,10 +54,11 @@ async function serverFor(run?: string) {
   const reader = {
     getDocMarkdown: async () => ({ title: 'T', markdown: 'Intro.' }),
   };
+  const effect = { added: [], removed: [], changed: ['b1'] };
   const writer = {
     updateDoc: async (_ws: string, docId: string, markdown: string) => {
       writes.push({ docId, body: markdown });
-      return { success: true, revision: 'r1' };
+      return { success: true, revision: 'r1', effect };
     },
     updateBlock: async (
       _ws: string,
@@ -69,6 +70,7 @@ async function serverFor(run?: string) {
       links?: { label: string; url: string }[]
     ) => {
       blockWrites.push({ blockId, agent, links });
+      return { success: true, effect };
     },
   };
   const models = {
