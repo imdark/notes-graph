@@ -1,11 +1,10 @@
 import { Avatar } from '@notesgraph/component';
-import { AuthService } from '@notesgraph/core/modules/cloud';
-import { useLiveData, useService } from '@notesgraph/infra';
+import { useDisplayAccount } from '@notesgraph/core/modules/demo-mode';
 
 import * as styles from './index.css';
 
 export const Account = () => {
-  const account = useLiveData(useService(AuthService).session.account$);
+  const account = useDisplayAccount();
   if (!account) {
     // TODO(@JimmFly): loading ui
     return null;

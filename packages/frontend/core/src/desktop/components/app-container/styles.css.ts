@@ -22,6 +22,10 @@ export const appStyle = style({
       // TODO(@Peng): figure out how to use vanilla-extract webpack plugin to inject img url
       backgroundImage: `var(--noise-background)`,
     },
+    // demo mode's fixed frame, not the window (see modules/demo-mode)
+    'html[data-demo-mode="true"] &': {
+      height: '100%',
+    },
   },
 });
 globalStyle(`html[data-theme="light"] ${appStyle}`, {

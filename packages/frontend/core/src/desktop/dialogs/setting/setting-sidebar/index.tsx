@@ -4,6 +4,7 @@ import { Avatar } from '@notesgraph/component/ui/avatar';
 import { useCatchEventCallback } from '@notesgraph/core/components/hooks/use-catch-event-hook';
 import { UserPlanButton } from '@notesgraph/core/components/notesgraph/auth/user-plan-button';
 import { AuthService } from '@notesgraph/core/modules/cloud';
+import { useDisplayAccount } from '@notesgraph/core/modules/demo-mode';
 import { GlobalDialogService } from '@notesgraph/core/modules/dialogs';
 import type { SettingTab } from '@notesgraph/core/modules/dialogs/constant';
 import { type WorkspaceMetadata } from '@notesgraph/core/modules/workspace';
@@ -38,7 +39,7 @@ export const UserInfo = ({
   onTabChange,
   active,
 }: UserInfoProps) => {
-  const account = useLiveData(useService(AuthService).session.account$);
+  const account = useDisplayAccount();
 
   const onClick = useCatchEventCallback(() => {
     onTabChange('plans', null);

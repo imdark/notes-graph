@@ -11,6 +11,10 @@ import { useSignOut } from '@notesgraph/core/components/hooks/notesgraph/use-sig
 import { useAsyncCallback } from '@notesgraph/core/components/hooks/notesgraph-async-hooks';
 import { useCatchEventCallback } from '@notesgraph/core/components/hooks/use-catch-event-hook';
 import { Upload } from '@notesgraph/core/components/pure/file-upload';
+import {
+  isDemoMode,
+  useDisplayAccount,
+} from '@notesgraph/core/modules/demo-mode';
 import { GlobalDialogService } from '@notesgraph/core/modules/dialogs';
 import { SubscriptionPlan } from '@notesgraph/graphql';
 import { useI18n } from '@notesgraph/i18n';
@@ -36,7 +40,7 @@ export const UserAvatar = () => {
     GlobalDialogService,
   });
   const session = authService.session;
-  const account = useLiveData(session.account$);
+  const account = useDisplayAccount();
   const companionUrl = useLiveData(
     useMemo(
       () => serverService.server.config$.map(config => config?.companionUrl),
@@ -125,7 +129,9 @@ export const UserAvatar = () => {
 export const AvatarAndName = () => {
   const t = useI18n();
   const session = useService(AuthService).session;
-  const account = useLiveData(session.account$);
+  // masked in demo mode for the field as well, so Save shows only once the
+  // name is edited
+  const account = useDisplayAccount();
   const [input, setInput] = useState<string>(account?.label ?? '');
 
   const allowUpdate = !!input && input !== account?.label;
@@ -272,7 +278,7 @@ export const AccountSetting = ({
       <SettingWrapper>
         <SettingRow
           name={t['com.notesgraph.settings.email']()}
-          desc={account.email}
+          desc={isDemoMode() ? undefined : account.email}
         >
           <Button onClick={onChangeEmail}>
             {account.info?.emailVerified

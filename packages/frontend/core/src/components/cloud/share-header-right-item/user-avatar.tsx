@@ -2,6 +2,7 @@ import { SignOutIcon } from '@blocksuite/icons/rc';
 import { Avatar } from '@notesgraph/component/ui/avatar';
 import { Menu, MenuItem, MenuSeparator } from '@notesgraph/component/ui/menu';
 import { useAsyncCallback } from '@notesgraph/core/components/hooks/notesgraph-async-hooks';
+import { useDisplayAccount } from '@notesgraph/core/modules/demo-mode';
 import { useI18n } from '@notesgraph/i18n';
 import { useLiveData, useService } from '@notesgraph/infra';
 import { useEffect, useMemo } from 'react';
@@ -11,8 +12,7 @@ import { useNavigateHelper } from '../../hooks/use-navigate-helper';
 import * as styles from './styles.css';
 
 const UserInfo = () => {
-  const authService = useService(AuthService);
-  const user = useLiveData(authService.session.account$);
+  const user = useDisplayAccount();
   const subscription = useService(SubscriptionService).subscription;
   useEffect(() => {
     subscription.revalidate();
@@ -49,7 +49,7 @@ const UserInfo = () => {
 
 export const PublishPageUserAvatar = () => {
   const authService = useService(AuthService);
-  const user = useLiveData(authService.session.account$);
+  const user = useDisplayAccount();
   const t = useI18n();
 
   const navigateHelper = useNavigateHelper();

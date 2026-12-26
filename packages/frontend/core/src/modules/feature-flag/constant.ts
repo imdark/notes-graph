@@ -745,6 +745,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_demo_mode: {
+    commit: '48fb1c44355212ab9704df89b4c4e78f2fcc7aac',
+    category: 'notesgraph',
+    displayName: 'Demo mode for recording',
+    description:
+      'Open the app with ?demo=1 to record it: it opens a local Demo workspace of made-up notes, lays the app out for 1920×1080 at a 125% browser zoom, and keeps the account email, avatar and other workspace names off screen. ?demo=0 turns it off.',
+    configurable: true,
+    defaultState: true,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

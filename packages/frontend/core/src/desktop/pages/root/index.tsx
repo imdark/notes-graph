@@ -1,5 +1,9 @@
 import { NotificationCenter } from '@notesgraph/component';
 import { DefaultServerService } from '@notesgraph/core/modules/cloud';
+import {
+  DemoModeFrame,
+  useDemoModeStart,
+} from '@notesgraph/core/modules/demo-mode';
 import { FrameworkScope, useService } from '@notesgraph/infra';
 import { useEffect, useState } from 'react';
 import { Outlet } from 'react-router-dom';
@@ -9,6 +13,7 @@ import { CustomThemeModifier } from './custom-theme';
 import { FindInPagePopup } from './find-in-page/find-in-page-popup';
 
 export const RootWrapper = () => {
+  useDemoModeStart();
   const defaultServerService = useService(DefaultServerService);
   const [isServerReady, setIsServerReady] = useState(false);
 
@@ -26,6 +31,7 @@ export const RootWrapper = () => {
 
   return (
     <FrameworkScope scope={defaultServerService.server.scope}>
+      <DemoModeFrame />
       <GlobalDialogs />
       <NotificationCenter />
       <Outlet />
