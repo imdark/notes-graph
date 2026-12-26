@@ -37,6 +37,7 @@ import {
   savedPlacement,
   type SkillNote,
   VIDEO_EDITOR_MODEL,
+  VIDEO_MAKER_MODEL,
   WORKFLOW_MODEL,
 } from '@notesgraph/core/modules/agents';
 import {
@@ -122,6 +123,14 @@ const REMOTE_HARNESSES = [
     category: 'Claude Code + ffmpeg: transcribe, cut, preview on your phone',
   },
 ];
+
+/** Behind enable_video_maker; added to REMOTE_HARNESSES when it is on. */
+const VIDEO_MAKER_HARNESS = {
+  id: VIDEO_MAKER_MODEL,
+  name: 'Video maker (HyperFrames)',
+  category:
+    'Claude Code + HyperFrames: records, animates, preview on your phone',
+};
 
 /** Where an agent runs ("Runs on"), saved as the agent's `harness`. */
 const ENVIRONMENTS: {
@@ -292,6 +301,14 @@ export const AgentEditor = ({
   );
   const showSkills =
     claudeHarness || (!!skillsEverywhere && remoteRunner.hasServer);
+  const videoMakerOn = useLiveData(
+    useService(FeatureFlagService).flags.enable_video_maker.$
+  );
+  // A saved video-maker agent keeps its option with the flag off.
+  const remoteHarnesses =
+    videoMakerOn || model === VIDEO_MAKER_MODEL
+      ? [...REMOTE_HARNESSES, VIDEO_MAKER_HARNESS]
+      : REMOTE_HARNESSES;
   // A Claude model has a default set; the others start with none.
   const defaultSkills = claudeHarness ? defaultSkillsFor(model) : [];
   const [devices, setDevices] = useState<
@@ -360,9 +377,9 @@ export const AgentEditor = ({
   // Cloud offers Claude Code on the server's runner next to its copilot models.
   const availableHarnesses =
     harness === 'remote'
-      ? REMOTE_HARNESSES
+      ? remoteHarnesses
       : harness === 'cloud'
-        ? [...REMOTE_HARNESSES, ...backendModels]
+        ? [...remoteHarnesses, ...backendModels]
         : harness === 'research'
           ? backendModels
           : LOCAL_MODELS;
@@ -731,9 +748,11 @@ export const AgentEditor = ({
                         ? 'Claude Code with OmniSeek on the server: searches across ' +
                           'languages, reads papers and PDFs, follows citations, and ' +
                           'answers with sources.'
-                        : onCloud && model === VIDEO_EDITOR_MODEL
-                          ? '⚠ The server’s runner has no ffmpeg or GPU. Pick a Mac ' +
-                            'under Remote device for video edits.'
+                        : onCloud &&
+                            (model === VIDEO_EDITOR_MODEL ||
+                              model === VIDEO_MAKER_MODEL)
+                          ? '⚠ The server’s runner has no ffmpeg or Chrome for video. ' +
+                            'Pick a Mac under Remote device.'
                           : harness === 'remote'
                             ? model === CLAUDE_CODE_MODEL
                               ? 'Runs the claude CLI on the device with your notes as tools. ' +
@@ -752,7 +771,13 @@ export const AgentEditor = ({
                                       'transcribes the footage, proposes a cut, and sends each ' +
                                       'preview to you here to approve or revise. Needs ffmpeg ' +
                                       'and Python on that device; the run sets up the rest.'
-                                    : "Default runs the device's configured AI provider."
+                                    : model === VIDEO_MAKER_MODEL
+                                      ? 'Claude Code with HyperFrames on the device: it records ' +
+                                        'the web app in demo mode and wf in a terminal, builds ' +
+                                        'the video from the note’s script, and sends each preview ' +
+                                        'to you here to approve or revise. Needs Node 22.19+ and ' +
+                                        'ffmpeg on that device (VHS for terminal clips).'
+                                      : "Default runs the device's configured AI provider."
                             : harness === 'research'
                               ? 'The server’s model researches with OmniSeek: searches across ' +
                                 'languages, reads pages and papers, follows citations, and ' +
