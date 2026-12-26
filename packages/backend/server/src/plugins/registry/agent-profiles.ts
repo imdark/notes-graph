@@ -1053,8 +1053,8 @@ export const WEB_READING_MODELS: ReadonlySet<string> = new Set(['research']);
  *   manage  also edits files; shell asks
  *   full    everything, as if "Allow all" were pressed when it started
  *
- * Whatever the level, a tool call that deploys, spends or deletes still asks
- * (alwaysAsks).
+ * Whatever the level, a tool call that deploys, spends, deletes or sends to
+ * other people still asks (alwaysAsks).
  */
 export const ACCESS_LEVELS = ['read', 'write', 'manage', 'full'] as const;
 export type AccessLevel = (typeof ACCESS_LEVELS)[number];
@@ -1134,13 +1134,16 @@ export function profileFor(
   };
 }
 
-// Shell commands that deploy, spend money or delete. Pushing a branch is not
-// among them: the person chose (2026-10-14) to let that through once they
-// press "Allow all" (and `wf done`, which pushes, doesn't ask at all).
+// Shell commands that deploy, spend money, delete or post where other people
+// read it. Pushing a branch is not among them: the person chose (2026-10-14)
+// to let that through once they press "Allow all" (and `wf done`, which
+// pushes and opens the PR, doesn't ask at all).
 const ALWAYS_ASK_COMMANDS: RegExp[] = [
   /\bdeploy/i,
   /\bwf\s+(release|ship)\b/,
+  /\bwf\s+slack\s+(message|notify)\b/,
   /\bgh\s+(pr\s+merge|release\s+create|repo\s+delete)\b/,
+  /\bgh\s+(pr\s+comment|issue\s+(create|comment))\b/,
   /\b(npm|yarn|pnpm)\s+publish\b/,
   /\bdocker\s+push\b/,
   /\bkubectl\s+(apply|delete|rollout)\b/,
@@ -1158,9 +1161,14 @@ const ALWAYS_ASK_COMMANDS: RegExp[] = [
 const RISKY_COMMAND_EXAMPLES = [
   'wf release',
   'wf ship',
+  'wf slack message x',
+  'wf slack notify',
   'gh pr merge 1',
   'gh release create v1',
   'gh repo delete x',
+  'gh pr comment 1',
+  'gh issue create',
+  'gh issue comment 1',
   'npm publish',
   'yarn publish',
   'pnpm publish',
@@ -1184,11 +1192,42 @@ const RISKY_COMMAND_EXAMPLES = [
 const ALWAYS_ASK_TOOL =
   /(delete|remove|destroy|purchase|checkout|payment|transfer|deploy)/i;
 
+// Tools that send to other people, by a whole word of their name
+// (send_email, post_message, sendMessage); list_messages only reads.
+const SENDING_WORDS = new Set([
+  'send',
+  'post',
+  'publish',
+  'share',
+  'reply',
+  'message',
+  'email',
+  'sms',
+  'tweet',
+]);
+
+// The run's own servers write to the user's own notes, so their
+// reply_to_comment and note writes are covered by "Allow all".
+const OWN_SERVERS = new Set(['notesgraph', 'run']);
+
+/** Whether an MCP tool ("mcp__gmail__send_email") always asks. */
+function toolAlwaysAsks(tool: string): boolean {
+  const parts = tool.split('__');
+  const name = parts.pop() ?? '';
+  if (ALWAYS_ASK_TOOL.test(name)) return true;
+  if (OWN_SERVERS.has(parts[1] ?? '')) return false;
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .some(word => SENDING_WORDS.has(word));
+}
+
 /**
  * Whether a Claude Code permission rule ("Bash(ffmpeg:*)", "mcp__x__y")
  * would let through what always asks: a whole shell, a command that
- * deploys, spends or deletes, or such a tool. A rule like that is never
- * granted up front (library/analysis.ts approvable).
+ * deploys, spends, deletes or posts, or such a tool. A rule like that is
+ * never granted up front (library/analysis.ts approvable).
  */
 export function permissionAlwaysAsks(rule: string): boolean {
   const bash = /^Bash(?:\((.*)\))?$/.exec(rule.trim());
@@ -1209,12 +1248,13 @@ export function permissionAlwaysAsks(rule: string): boolean {
     );
   }
   const tool = /^(mcp__[^(]+)/.exec(rule.trim())?.[1];
-  return !!tool && ALWAYS_ASK_TOOL.test(tool.split('__').pop() ?? '');
+  return !!tool && toolAlwaysAsks(tool);
 }
 
 /**
  * Whether a permission (its "Allow <tool>?" text and the tool input as JSON)
- * deploys, spends or deletes, so "Allow all" and the full level don't cover it.
+ * deploys, spends, deletes or sends to other people, so "Allow all" and the
+ * full level don't cover it.
  */
 export function alwaysAsks(
   text: string,
@@ -1233,8 +1273,5 @@ export function alwaysAsks(
     }
     return ALWAYS_ASK_COMMANDS.some(pattern => pattern.test(command));
   }
-  return (
-    tool.startsWith('mcp__') &&
-    ALWAYS_ASK_TOOL.test(tool.split('__').pop() ?? '')
-  );
+  return tool.startsWith('mcp__') && toolAlwaysAsks(tool);
 }

@@ -891,7 +891,7 @@ export const AgentEditor = ({
                 </select>
                 <span className={styles.hint}>
                   What a run may do without asking you. Deploying, spending
-                  money and deleting always ask, at any level.
+                  money, deleting and sending messages always ask, at any level.
                 </span>
               </div>
             ) : null}

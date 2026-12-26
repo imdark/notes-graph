@@ -90,7 +90,8 @@ export interface Agent {
  * What a device or cloud run may do without asking first. `read` refuses
  * anything but reading; `write` (the default) also writes notes; `manage`
  * also edits files; `full` is as if "Allow all" were pressed at the start.
- * Deploying, spending and deleting always ask, whatever the level.
+ * Deploying, spending, deleting and sending to other people always ask,
+ * whatever the level.
  */
 export type AgentAccess = 'read' | 'write' | 'manage' | 'full';
 

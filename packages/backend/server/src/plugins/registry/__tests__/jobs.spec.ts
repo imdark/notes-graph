@@ -1908,6 +1908,24 @@ test('"Allow all" does not cover deploying, spending or deleting', async t => {
   t.is(asked[1].allowedBy, userId);
 });
 
+test('"Allow all" does not cover sending an email, but covers replying in a note', async t => {
+  const { service, asked } = questionService(
+    storedJob({ createdBy: userId, allowAllTools: true })
+  );
+  await service.ask(workspaceId, 'job-1', {
+    kind: 'permission',
+    text: 'Allow mcp__gmail__send_email?',
+    detail: JSON.stringify({ to: 'someone@example.com' }),
+  });
+  await service.ask(workspaceId, 'job-1', {
+    kind: 'permission',
+    text: 'Allow mcp__notesgraph__reply_to_comment?',
+    detail: JSON.stringify({ text: 'done' }),
+  });
+  t.false('allowedBy' in asked[0]);
+  t.is(asked[1].allowedBy, userId);
+});
+
 test('pressing "Allow all" leaves an open deploy waiting', async t => {
   const deploy = openQuestion({
     id: 'q2',
