@@ -1,0 +1,14 @@
+wf
+	how to run
+	how we work
+	whats common vs whats rare
+	its the glue
+gale
+	slow to build
+	fast to run
+	slender
+	where we work
+notes-graph
+	fast to build
+	slow to run
+	where we grow
