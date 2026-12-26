@@ -51,8 +51,9 @@ function charsOf(text: Y.Text) {
   for (const op of text.toDelta() as DeltaOp[]) {
     const attributes = op.attributes ?? {};
     if (typeof op.insert === 'string') {
-      for (let i = 0; i < op.insert.length; i++) {
-        chars.push({ char: op.insert[i], attributes, embed: false });
+      // By UTF-16 unit, as Y.Text indexes, not by code point.
+      for (const char of op.insert.split('')) {
+        chars.push({ char, attributes, embed: false });
       }
     } else {
       chars.push({ char: EMBED, attributes, embed: true });

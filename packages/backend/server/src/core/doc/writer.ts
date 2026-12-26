@@ -43,7 +43,6 @@ import {
   findClipNote,
   findNoteByTitle,
 } from './clip-notes';
-import { fileDocInFolders, foldersDocId } from './folders';
 import {
   type BlockEffect,
   blockEffect,
@@ -51,6 +50,7 @@ import {
   effectOf,
   isNoChange,
 } from './effect';
+import { fileDocInFolders, foldersDocId } from './folders';
 import { revisionOf } from './revision';
 import { type EditStamp, replaceTextInBlock } from './text-edit';
 

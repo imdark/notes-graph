@@ -119,3 +119,20 @@ test('replace_text stamps the note like update_block', async t => {
   const again = (await mcp.stored()).markdown;
   t.is(again.match(/Edited via MCP by test-agent/g)?.length, 1);
 });
+
+test('replace_text finds text after an emoji', async t => {
+  const mcp = await mcpOverMemory('Smile 😀 and **hello** there.\n');
+  const blockId = mcp.blockIdOf('Smile 😀 and hello there.');
+  const result = await mcp.call('replace_text', {
+    docId: DOC,
+    blockId,
+    find: 'hello',
+    replace: 'goodbye',
+  });
+  t.falsy(result.isError, JSON.stringify(result.content));
+  t.is(mcp.answer(result).text, 'Smile 😀 and goodbye there.');
+  t.deepEqual(
+    mcp.deltaOf(blockId).find(op => op.insert === 'goodbye')?.attributes,
+    { bold: true }
+  );
+});
