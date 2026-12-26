@@ -1,14 +1,15 @@
 import { CloseIcon, MicrophoneIcon } from '@blocksuite/icons/rc';
 import { Button, IconButton, Modal, toast } from '@notesgraph/component';
+import { DictationRemovedNotice } from '@notesgraph/core/components/capture/removed-notice';
 import { useDictationVocabulary } from '@notesgraph/core/components/capture/use-dictation-vocabulary';
+import { useSpokenText } from '@notesgraph/core/components/capture/use-spoken-text';
 import { EditorService } from '@notesgraph/core/modules/editor';
 import {
-  appendDictation,
-  cleanDictation,
   insertTasks,
   type SpeechToTextError,
   type SpeechToTextSession,
   splitDictatedTasks,
+  spokenCommandsOn,
   VoiceTasksService,
 } from '@notesgraph/core/modules/voice-tasks';
 import { useI18n } from '@notesgraph/i18n';
@@ -19,8 +20,9 @@ import * as styles from './sheet.css';
 
 /**
  * Dictate a batch of tasks: saying "next task" starts a new one (pausing
- * doesn't), the transcript stays editable for fixing what the recognizer
- * misheard, and "Add" writes them all as to-do items where the caret was.
+ * doesn't), "scratch that" removes what was just said, the transcript stays
+ * editable for fixing what the recognizer misheard, and "Add" writes them all
+ * as to-do items where the caret was.
  *
  * Mounted once per open doc; opened through VoiceTasksService from the
  * keyboard toolbar's mic or the page menu.
@@ -32,8 +34,6 @@ export const VoiceTasksSheet = () => {
   const request = useLiveData(voiceTasks.request$);
   const open = !!request && request.docId === editor.doc.id;
 
-  const [text, setText] = useState('');
-  const [partial, setPartial] = useState('');
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<SpeechToTextError | null>(null);
   const sessionRef = useRef<SpeechToTextSession | null>(null);
@@ -41,6 +41,15 @@ export const VoiceTasksSheet = () => {
   // utterance arrives after stop) can't touch the sheet once it's moved on.
   const generationRef = useRef(0);
   const vocabularyRef = useDictationVocabulary();
+  const spoken = useSpokenText(vocabularyRef, voiceTasks.lang);
+  const {
+    startSession,
+    hearPartial,
+    hearSegment,
+    endPartial,
+    settle,
+    clear: clearText,
+  } = spoken;
 
   const stop = useCallback(() => {
     const session = sessionRef.current;
@@ -54,25 +63,21 @@ export const VoiceTasksSheet = () => {
     const current = () => generation === generationRef.current;
     setError(null);
     setListening(true);
+    startSession();
     voiceTasks
       .listen(
         {
           onPartial: partial => {
-            if (current()) {
-              setPartial(cleanDictation(partial, vocabularyRef.current));
-            }
+            if (current()) hearPartial(partial);
           },
           onSegment: segment => {
-            if (!current()) return;
-            setPartial('');
-            const words = cleanDictation(segment, vocabularyRef.current);
-            setText(prev => appendDictation(prev, words));
+            if (current()) hearSegment(segment);
           },
           onEnd: endError => {
             if (!current()) return;
             sessionRef.current = null;
             setListening(false);
-            setPartial('');
+            endPartial();
             if (endError) setError(endError);
           },
         },
@@ -88,7 +93,14 @@ export const VoiceTasksSheet = () => {
         setListening(false);
         setError('failed');
       });
-  }, [voiceTasks, vocabularyRef]);
+  }, [
+    endPartial,
+    hearPartial,
+    hearSegment,
+    startSession,
+    voiceTasks,
+    vocabularyRef,
+  ]);
 
   // Opening the sheet is the request to listen; closing it ends listening.
   useEffect(() => {
@@ -96,20 +108,19 @@ export const VoiceTasksSheet = () => {
     // A counter, not a DOM ref: cleanup must bump the live value, so it holds
     // the ref object rather than a snapshot of `.current`.
     const generation = generationRef;
-    setText('');
-    setPartial('');
+    clearText();
     start();
     return () => {
       generation.current++;
       stop();
     };
-  }, [open, start, stop]);
+  }, [clearText, open, start, stop]);
 
   // What's still being said counts too: tapping Add mid-sentence shouldn't
   // drop the sentence.
   const tasks = useMemo(
-    () => splitDictatedTasks(appendDictation(text, partial)),
-    [text, partial]
+    () => splitDictatedTasks(spoken.content),
+    [spoken.content]
   );
 
   const close = useCallback(() => {
@@ -118,9 +129,11 @@ export const VoiceTasksSheet = () => {
 
   const handleAdd = useCallback(() => {
     stop();
+    // A command said last ("…scratch that") counts even though the
+    // recognizer hasn't finished the words.
     const ids = insertTasks(
       editor.doc.blockSuiteDoc,
-      tasks,
+      splitDictatedTasks(settle()),
       request?.anchorBlockId ?? null
     );
     voiceTasks.close();
@@ -129,7 +142,7 @@ export const VoiceTasksSheet = () => {
         t.t('com.notesgraph.mobile.voice-tasks.added', { count: ids.length })
       );
     }
-  }, [editor, request, stop, t, tasks, voiceTasks]);
+  }, [editor, request, settle, stop, t, voiceTasks]);
 
   const errorMessage =
     error === 'permission-denied'
@@ -160,18 +173,30 @@ export const VoiceTasksSheet = () => {
         {errorMessage ? (
           <div className={styles.error}>{errorMessage}</div>
         ) : (
-          <div className={styles.hint}>
+          <div className={styles.hint} data-testid="voice-tasks-hint">
             {t['com.notesgraph.mobile.voice-tasks.hint']()}
+            {spokenCommandsOn(voiceTasks.lang)
+              ? ` ${t['com.notesgraph.mobile.voice-tasks.commands-hint']()}`
+              : null}
           </div>
         )}
         <textarea
           className={styles.textarea}
-          value={text}
-          onChange={e => setText(e.target.value)}
+          value={spoken.text}
+          onChange={e => spoken.type(e.target.value)}
           placeholder={t['com.notesgraph.mobile.voice-tasks.placeholder']()}
           data-testid="voice-tasks-transcript"
         />
-        <div className={styles.partial}>{partial}</div>
+        <div className={styles.partial}>{spoken.heard}</div>
+        {spoken.removed !== null ? (
+          <DictationRemovedNotice
+            message={t['com.notesgraph.mobile.voice-tasks.removed']({
+              words: spoken.removed,
+            })}
+            restoreLabel={t['com.notesgraph.mobile.voice-tasks.restore']()}
+            onRestore={spoken.restore}
+          />
+        ) : null}
         <div className={styles.actions}>
           <button
             type="button"

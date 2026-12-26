@@ -374,6 +374,43 @@ export class AIChatInput extends SignalWatcher(
         animation: none;
       }
     }
+    .chat-panel-dictation-removed {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      line-height: 20px;
+      color: ${unsafeCSSVarV2('text/secondary')};
+    }
+    /* A long run-on can be removed whole: two lines of it are enough to tell. */
+    .chat-panel-dictation-removed-words {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .chat-panel-dictation-removed button {
+      flex-shrink: 0;
+      min-height: 28px;
+      padding: 0 10px;
+      border: 0.5px solid ${unsafeCSSVarV2('layer/insideBorder/border')};
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      color: ${unsafeCSSVarV2('text/primary')};
+      background: ${unsafeCSSVarV2('layer/background/secondary')};
+      cursor: pointer;
+    }
+    .chat-panel-dictation-removed button:hover {
+      background: ${unsafeCSSVarV2('layer/background/hoverOverlay')};
+    }
+    .chat-panel-dictation-removed button:focus-visible {
+      outline: 2px solid var(--notesgraph-v2-icon-activated);
+      outline-offset: 1px;
+    }
     /* A finger needs more than the 28px a mouse pointer gets by. */
     @media (pointer: coarse) {
       .chat-panel-mic,
@@ -391,6 +428,10 @@ export class AIChatInput extends SignalWatcher(
       }
       .chat-panel-input-actions {
         gap: 10px;
+      }
+      .chat-panel-dictation-removed button {
+        min-width: 44px;
+        min-height: 44px;
       }
     }
   `;
@@ -511,6 +552,10 @@ export class AIChatInput extends SignalWatcher(
   @state()
   accessor listening = false;
 
+  /** What "scratch that" last removed from the box, until restored or sent. */
+  @state()
+  accessor dictationRemoved: string | null = null;
+
   private readonly _dictation = new ChatDictation(
     {
       read: () => this.textarea?.value ?? '',
@@ -525,8 +570,17 @@ export class AIChatInput extends SignalWatcher(
       if (error) {
         this.notificationService?.toast(dictationErrorMessage[error]);
       }
+    },
+    words => {
+      this.dictationRemoved = words;
     }
   );
+
+  private readonly _restoreDictation = (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    this._dictation.restore();
+  };
 
   private readonly _toggleDictation = (e: MouseEvent) => {
     e.preventDefault();
@@ -662,7 +716,9 @@ export class AIChatInput extends SignalWatcher(
     const { images } = this.chatContextValue;
     const status = this.runtimeSnapshot?.status ?? this.chatContextValue.status;
     const hasImages = images.length > 0;
-    const maxHeight = hasImages ? 272 + 2 : 200 + 2;
+    // Room for the "Removed …" row, so it never squeezes the message.
+    const noticeHeight = this.dictationRemoved !== null ? 48 : 0;
+    const maxHeight = (hasImages ? 272 + 2 : 200 + 2) + noticeHeight;
 
     return html`<div
       class="chat-panel-input"
@@ -707,6 +763,24 @@ export class AIChatInput extends SignalWatcher(
             >
               ${CloseIcon()}
             </div>
+          </div>`
+        : nothing}
+      ${this.dictationRemoved !== null
+        ? html`<div
+            class="chat-panel-dictation-removed"
+            role="status"
+            data-testid="chat-dictation-removed"
+          >
+            <span class="chat-panel-dictation-removed-words"
+              >Removed “${this.dictationRemoved}”</span
+            >
+            <button
+              type="button"
+              @click=${this._restoreDictation}
+              data-testid="chat-dictation-restore"
+            >
+              Restore
+            </button>
           </div>`
         : nothing}
       <textarea
@@ -934,6 +1008,9 @@ export class AIChatInput extends SignalWatcher(
 
     const value = this.textarea.value.trim();
     if (value.length === 0) return;
+    // Words "scratch that" removed from this message can't be restored into
+    // the next one.
+    this._dictation.clearRemoved();
 
     this.textarea.value = '';
     this.isInputEmpty = true;

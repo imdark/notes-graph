@@ -15,5 +15,5 @@ export function chatSpeechToText(
   if (!voice?.supported) {
     return undefined;
   }
-  return { listen: handlers => voice.listen(handlers) };
+  return { lang: voice.lang, listen: handlers => voice.listen(handlers) };
 }

@@ -5,8 +5,17 @@
  */
 
 /** Hesitation sounds. Real words ("like", "so") are left alone: too often meant. */
-const HESITATION =
-  /(^|[\s,.;:!?])(?:u+h*m+|u+h+|e+r+m*|a+h+|h+m+|m+h*m+)(?=$|[\s,.;:!?])[,.]?/gi;
+const HESITATION_SOUND = 'u+h*m+|u+h+|e+r+m*|a+h+|h+m+|m+h*m+';
+const HESITATION = new RegExp(
+  `(^|[\\s,.;:!?])(?:${HESITATION_SOUND})(?=$|[\\s,.;:!?])[,.]?`,
+  'gi'
+);
+const HESITATION_WORD = new RegExp(`^(?:${HESITATION_SOUND})$`, 'i');
+
+/** Whether a single word is a hesitation sound ("uh", "um", "hmm"). */
+export function isHesitation(word: string): boolean {
+  return HESITATION_WORD.test(word);
+}
 
 /** "you know" / "I mean" set off by commas, as a recognizer that punctuates writes them. */
 const PARENTHETICAL_FILLER = /(^|,)\s*(?:you know|i mean)\s*(?=,|$)/gi;
