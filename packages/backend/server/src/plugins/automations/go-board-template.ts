@@ -207,82 +207,98 @@ def _families(mask):
     return fams
 
 
-def _lines(segs, shape):
-    """Group a family's segments into whole lines, by where they cross a
-    line through the middle of the picture, across the family."""
-    h, w = shape
-    centre = np.array([w / 2, h / 2])
-    d = segs[:, 2:] - segs[:, :2]
-    d = d / np.linalg.norm(d, axis=1, keepdims=True)
-    d[d[:, 0] < 0] *= -1
-    u = np.median(d, axis=0)
-    n = np.array([-u[1], u[0]])
-    items = []
-    for x1, y1, x2, y2 in segs:
-        l = _line(x1, y1, x2, y2)
-        den = l[:2] @ n
-        if abs(den) < 1e-6:
+def _vanishing_ransac(segs, tries=600, max_angle=1.5):
+    """The point a family's segments point at: the crossing of two of its
+    segments that the most segment length agrees with (within max_angle).
+    A family's segments include stone rims and wood grain, which pull a
+    least-squares fit off the grid."""
+    rng = np.random.default_rng(0)
+    lines = np.array([_line(*sg) for sg in segs])
+    length = np.hypot(segs[:, 2] - segs[:, 0], segs[:, 3] - segs[:, 1])
+    mids = np.c_[(segs[:, 0] + segs[:, 2]) / 2, (segs[:, 1] + segs[:, 3]) / 2, np.ones(len(segs))]
+    dirs = (segs[:, 2:] - segs[:, :2]) / np.maximum(length[:, None], 1e-9)
+    p = length / length.sum()
+    sin_max = np.sin(np.radians(max_angle))
+    best, best_score = None, -1.0
+    for _ in range(tries):
+        i, j = rng.choice(len(segs), 2, replace=False, p=p)
+        vp = np.cross(lines[i], lines[j])
+        if not np.any(vp):
             continue
-        t = -(l[:2] @ centre + l[2]) / den
-        items.append((t, (x1, y1, x2, y2), np.hypot(x2 - x1, y2 - y1)))
-    items.sort(key=lambda it: it[0])
-    groups, cur = [], [items[0]]
-    for it in items[1:]:
-        if it[0] - cur[-1][0] < 6:
-            cur.append(it)
-        else:
-            groups.append(cur)
-            cur = [it]
-    groups.append(cur)
-    lines = []
-    for g in groups:
-        pts = []
-        for _, (x1, y1, x2, y2), L in g:
-            for t in np.linspace(0, 1, max(2, int(L // 10))):
-                pts.append((x1 + t * (x2 - x1), y1 + t * (y2 - y1)))
-        vx, vy, x0, y0 = cv2.fitLine(
-            np.float32(pts), cv2.DIST_HUBER, 0, 0.01, 0.01
-        ).ravel()
-        lines.append((_line(x0, y0, x0 + vx, y0 + vy), sum(it[2] for it in g)))
-    support = np.array([s for _, s in lines])
-    top = np.sort(support)[::-1][: max(3, len(support) // 2)]
-    cut = 0.25 * np.median(top)
-    return [l for l, s in lines if s >= cut], [s for l, s in lines if s >= cut]
+        vp = vp / np.linalg.norm(vp)
+        to = np.cross(np.broadcast_to(vp, mids.shape), mids)
+        norm = np.hypot(to[:, 0], to[:, 1])
+        ok = norm > 1e-12
+        err = np.ones(len(segs))
+        err[ok] = np.abs((dirs[ok] * (to[ok, :2] / norm[ok, None])).sum(1))
+        score = length[err < sin_max].sum()
+        if score > best_score:
+            best, best_score = vp, score
+    return best
 
 
-def _vanishing(lines, support):
-    A = np.array([l * np.sqrt(s) for l, s in zip(lines, support)])
-    return np.linalg.svd(A)[2][-1]
-
-
-def _numbered(lines, affine):
-    """Each line's number along its family, once the perspective is gone
-    (the lines are then parallel and evenly spaced)."""
-    inv = np.linalg.inv(affine).T
-    rect = [inv @ l for l in lines]
-    rect = [l / np.hypot(l[0], l[1]) for l in rect]
-    n0 = rect[0][:2]
-    pos = np.array([-(1 if l[:2] @ n0 > 0 else -1) * l[2] for l in rect])
-    order = np.argsort(pos)
-    p = pos[order]
-    gaps = np.diff(p)
-    gaps = gaps[gaps > 1e-6]
-    if not len(gaps):
+def _gridded(segs, vp, affine, max_angle=2.0):
+    """A family's grid lines, numbered: with the perspective taken out (by
+    'affine') a family's lines are parallel and evenly spaced, so each
+    segment gets the number of the grid line nearest it at the step the
+    segments agree on best, and each number's segments are fitted as one
+    line in the picture. A segment between two numbers (a stone's rim, the
+    board's front face, the table) is left out, and so is one that does not
+    point at 'vp'."""
+    length = np.hypot(segs[:, 2] - segs[:, 0], segs[:, 3] - segs[:, 1])
+    mids = np.c_[(segs[:, 0] + segs[:, 2]) / 2, (segs[:, 1] + segs[:, 3]) / 2, np.ones(len(segs))]
+    dirs = (segs[:, 2:] - segs[:, :2]) / np.maximum(length[:, None], 1e-9)
+    to = np.cross(np.broadcast_to(vp, mids.shape), mids)
+    norm = np.maximum(np.hypot(to[:, 0], to[:, 1]), 1e-12)
+    aligned = np.abs((dirs * (to[:, :2] / norm[:, None])).sum(1)) < np.sin(np.radians(max_angle))
+    segs, length, mids = segs[aligned], length[aligned], mids[aligned]
+    if len(segs) < 4:
         raise PhotoError("too few grid lines")
-    base = np.median(np.sort(gaps)[: max(1, len(gaps) // 2)])
-    best = None
-    for step in np.linspace(base * 0.8, base * 1.25, 91):
-        k = (p - p[0]) / step
-        err = np.abs(k - np.round(k)).mean()
-        if best is None or err < best[0]:
-            best = (err, step)
-    if best[0] > 0.15:
-        raise PhotoError("the grid lines are not evenly spaced")
-    k = np.round((p - p[0]) / best[1]).astype(int)
-    out = np.empty(len(lines), int)
-    out[order] = k
-    # Lines that land on the same number: keep the first.
-    return out
+    rect = (affine @ mids.T).T
+    rect = rect[:, :2] / rect[:, 2:]
+    v = affine @ vp
+    direction = v[:2] / np.hypot(v[0], v[1])
+    pos = rect @ np.array([-direction[1], direction[0]])
+    extent = np.percentile(pos, 98) - np.percentile(pos, 2)
+    if extent <= 0:
+        raise PhotoError("too few grid lines")
+    # How well the segments line up at each step: every divisor of the true
+    # step lines them up as well, so take the largest step that does nearly
+    # as well as the best.
+    steps = np.geomspace(extent / 30, extent / 3, 400)
+    scores = np.array([
+        abs((length * np.exp(2j * np.pi * pos / st)).sum()) / length.sum() for st in steps
+    ])
+    good = np.flatnonzero(scores >= 0.8 * scores.max())
+    step = steps[good[-1]]
+    # the peak near that step, refined
+    near = (steps >= step * 0.9) & (steps <= step * 1.1)
+    step = steps[near][np.argmax(scores[near])]
+    phase = np.angle((length * np.exp(2j * np.pi * pos / step)).sum()) / (2 * np.pi)
+    k = pos / step - phase
+    ok = np.abs(k - np.round(k)) < 0.25
+    k = np.round(k).astype(int)
+    groups = {}
+    for i in np.flatnonzero(ok):
+        groups.setdefault(int(k[i]), []).append(i)
+    lines, numbers, support = [], [], []
+    for n, idx in sorted(groups.items()):
+        pts = []
+        for x1, y1, x2, y2 in segs[idx]:
+            for t in np.linspace(0, 1, max(2, int(np.hypot(x2 - x1, y2 - y1) // 10))):
+                pts.append((x1 + t * (x2 - x1), y1 + t * (y2 - y1)))
+        vx, vy, x0, y0 = cv2.fitLine(np.float32(pts), cv2.DIST_HUBER, 0, 0.01, 0.01).ravel()
+        lines.append(_line(x0, y0, x0 + vx, y0 + vy))
+        numbers.append(n)
+        support.append(length[idx].sum())
+    support = np.array(support)
+    top = np.sort(support)[::-1][: max(3, len(support) // 2)]
+    keep = support >= 0.25 * np.median(top)
+    lines = [l for l, kp in zip(lines, keep) if kp]
+    numbers = np.array(numbers)[keep]
+    if len(lines) < 4:
+        raise PhotoError("too few grid lines")
+    return lines, numbers - numbers.min()
 
 
 def _edge(G, side, cols, rows, lines_mask, wood, shape):
@@ -402,16 +418,13 @@ def read_photo(image):
     shape = img.shape[:2]
     lines_mask, wood, outline = _masks(img)
     fam_a, fam_b = _families(lines_mask)
-    la, sa = _lines(fam_a, shape)
-    lb, sb = _lines(fam_b, shape)
-    if min(len(la), len(lb)) < 4:
-        raise PhotoError("too few grid lines")
-    horizon = np.cross(_vanishing(la, sa), _vanishing(lb, sb))
+    va, vb = _vanishing_ransac(fam_a), _vanishing_ransac(fam_b)
+    horizon = np.cross(va, vb)
     if abs(horizon[2]) < 1e-12:
         raise PhotoError("could not work out the camera angle")
     affine = np.array([[1, 0, 0], [0, 1, 0], horizon / horizon[2]], float)
-    ka = _numbered(la, affine)
-    kb = _numbered(lb, affine)
+    la, ka = _gridded(fam_a, va, affine)
+    lb, kb = _gridded(fam_b, vb, affine)
     # Family a is the columns if its lines run more up-down in the picture.
     def updown(lines):
         return np.median([abs(l[0]) for l in lines])  # normal mostly horizontal
@@ -523,7 +536,8 @@ def read_photo(image):
             l, ch, vis = feats[j, i]
             if vis < 0.7:
                 outside += 1
-            elif l < 0.5 * wood_l and ch < 0.6 * wood_c:
+            # a black stone's sheen lifts it to about half the wood's lightness
+            elif l < 0.65 * wood_l and ch < 0.6 * wood_c:
                 board[j][i] = 1
             elif ch < 0.45 * wood_c and l > 0.75 * wood_l:
                 board[j][i] = -1
