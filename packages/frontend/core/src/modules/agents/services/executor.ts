@@ -3,7 +3,11 @@ import { Service } from '@notesgraph/infra';
 import { DEFAULT_LOCAL_MODEL, type LocalLLMService } from '../../ai-local';
 import type { WorkspaceService } from '../../workspace';
 import type { AgentRunLogsStore } from '../stores/agent-run-logs';
-import { type AgentRunsStore, isLinkedRun } from '../stores/agent-runs';
+import {
+  type AgentRun,
+  type AgentRunsStore,
+  isLinkedRun,
+} from '../stores/agent-runs';
 import {
   type Agent,
   type AgentHarness,
@@ -25,12 +29,14 @@ import {
 } from './file-tools';
 import { stampLines } from './log-lines';
 import {
+  CLAUDE_CODE_MODEL,
   CLOUD_DEVICE_KEY,
   openQuestions,
   type RemoteAgentRunnerService,
   type RemoteJob,
   type RemoteQuestion,
   RESEARCH_MODEL,
+  WORKFLOW_MODEL,
 } from './remote-runner';
 import {
   RESEARCH_TOOL_RULES,
@@ -153,13 +159,21 @@ const modelLabel = (
         ? `${researchOnDevice ? (onDeviceModel(agent) ?? DEFAULT_LOCAL_MODEL) : 'server default'} + OmniSeek`
         : agent.model || 'device default';
 
-const CHAT_ON_DEVICE_INSTRUCTIONS = [
+export const CHAT_ON_DEVICE_INSTRUCTIONS = [
   'You are answering questions about an earlier agent run. The conversation',
   'below opens with that run: what it was given, its transcript and how it',
   'ended. Reply to the last user message only.',
   '',
-  'Only answer. Do not edit notes or files, run commands that change',
-  'anything, or redo the work — the user will start a new run for that.',
+  'When the user asks you to create a task, create it. Use the wf tools',
+  "(mcp__wf-tools__create_task) when you have them: that is the user's task",
+  'list. Without them, add it as an unticked to-do in the note the run was',
+  'started from, with the NotesGraph tools (mcp__notesgraph__*), the details',
+  'as lines under it. When they ask for a note (a write-up, a plan), create a',
+  'new one with the NotesGraph tools. Write what was asked from the run and',
+  'this chat, not a generic template, and reply with its key or title.',
+  '',
+  'Otherwise only answer. Do not edit existing notes or files, run commands',
+  'that change anything, or redo the work: Continue the run does that.',
 ].join('\n');
 
 /**
@@ -171,7 +185,9 @@ const FORK_ON_DEVICE_INSTRUCTIONS = [
   'The conversation below opens with what the fork is for and the run so far.',
   'Follow its system message and reply to the last user message only.',
   '',
-  'Only answer. Do not edit notes or files, run commands that change',
+  'You have the permissions the run has. Use them only to look things up when',
+  'that makes a better answer: read a file or a note, or run a command that',
+  'changes nothing. Do not edit notes or files, run commands that change',
   'anything, or carry on the run — it is waiting and the user replies to it.',
 ].join('\n');
 
@@ -206,6 +222,12 @@ export const CHAT_AGENT_PREFIX = 'chat:';
 
 /** A turn of the chat is an answer, not a run: keep it short on the device. */
 const CHAT_ON_DEVICE_STEPS = 8;
+
+/**
+ * A turn of the chat about an ended run may find the run's note and add a
+ * task or a note to it, a few tool calls more than an answer.
+ */
+const RUN_CHAT_ON_DEVICE_STEPS = 20;
 
 const clip = (text: string, limit: number) =>
   text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
@@ -504,7 +526,42 @@ export class AgentExecutorService extends Service implements AgentExecutor {
       model: agent.model,
       maxCostUsd: agent.maxCostUsd,
       instructions: CHAT_ON_DEVICE_INSTRUCTIONS,
+      maxSteps: RUN_CHAT_ON_DEVICE_STEPS,
     });
+  }
+
+  /**
+   * A chat about a run that has ended, on the runtime the run actually ran
+   * on. A run that became a device or cloud job is asked on that device as
+   * the model it ran as, whatever its agent's harness says: a Research run
+   * the server handed to the cloud runner ran as Claude Code there, and the
+   * browser's model would answer for it without its tools. Other runs are
+   * asked of their agent ({@link chatFor}); a device run needs no agent.
+   */
+  async chatAboutRun(
+    run: Pick<
+      AgentRun,
+      'agentId' | 'agentName' | 'remoteJobId' | 'deviceKey' | 'model'
+    >,
+    agent: Agent | null
+  ): Promise<ChatModel> {
+    if (run.remoteJobId && run.deviceKey) {
+      return this.chatOnDevice({
+        deviceKey: run.deviceKey,
+        agentId: agent?.id ?? run.agentId,
+        agentName: agent?.name ?? run.agentName,
+        model: run.model ?? agent?.model,
+        maxCostUsd: agent?.maxCostUsd,
+        instructions: CHAT_ON_DEVICE_INSTRUCTIONS,
+        maxSteps: RUN_CHAT_ON_DEVICE_STEPS,
+      });
+    }
+    if (!agent) {
+      throw new Error(
+        `The agent that ran this (${run.agentName}) no longer exists, so there is no one to ask.`
+      );
+    }
+    return this.chatFor(agent);
   }
 
   /**
@@ -528,7 +585,8 @@ export class AgentExecutorService extends Service implements AgentExecutor {
    * A fork of a device or cloud run that is waiting on the reader: a chat on
    * the device the run is on, as the agent it runs as, so it needs no model
    * on the server. Each turn is a short job given the conversation so far
-   * (the fork's opening carries the run's transcript).
+   * (the fork's opening carries the run's task and transcript), and has the
+   * run's permissions, which the server reads from the run itself.
    */
   async forkOf(
     job: RemoteJob,
@@ -536,6 +594,7 @@ export class AgentExecutorService extends Service implements AgentExecutor {
     onWaiting?: (note: string | null) => void
   ): Promise<ChatModel> {
     return this.chatOnDevice({
+      forkOf: job.id,
       deviceKey: job.deviceKey,
       agentId: job.agentId,
       agentName: job.agentName,
@@ -551,6 +610,8 @@ export class AgentExecutorService extends Service implements AgentExecutor {
    * told to only answer; its result is the reply.
    */
   private chatOnDevice(asker: {
+    /** The run it is a fork of, whose permissions it has. */
+    forkOf?: string;
     deviceKey: string;
     agentId: string;
     agentName: string;
@@ -577,7 +638,10 @@ export class AgentExecutorService extends Service implements AgentExecutor {
           .map(message => `## ${message.role}\n\n${message.content}`)
           .join('\n\n'),
         title: `Question for ${asker.agentName}`,
-        model: asker.model,
+        ...(asker.forkOf ? { forkOf: asker.forkOf } : {}),
+        // A workflow job opens a ticket and a worktree for its task before it
+        // starts; a question is not a task, so plain Claude Code answers it.
+        model: asker.model === WORKFLOW_MODEL ? CLAUDE_CODE_MODEL : asker.model,
         tools: [],
         maxSteps: asker.maxSteps ?? CHAT_ON_DEVICE_STEPS,
         maxCostUsd: asker.maxCostUsd,

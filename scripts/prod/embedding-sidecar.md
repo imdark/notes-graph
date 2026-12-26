@@ -71,22 +71,38 @@ are embedded in the background.
 Check: `docker logs notesgraph_server | grep -iE 'embedding'` shows no
 "Embedding paused", and the `ai_workspace_embeddings` row count grows.
 
+Before its first job the server embeds a short probe text. If the sidecar
+doesn't answer, or answers with vectors that aren't 1024 long, the job
+pauses instead of failing every doc: the log says `Embedding paused: <why>`,
+and the workspace's embedding settings show the same reason. It checks
+again a minute later, the next time there's work, so a sidecar still
+loading the model at boot only delays embedding.
+
 ## Changing the model
 
-Vectors from different models can't be compared, so after switching, clear
-what the old model wrote and let the job redo it (back the table up first):
+Every embedding row records the model that made it (the `model` column).
+Vectors from different models can't be compared, so when
+`NOTESGRAPH_EMBEDDING_MODEL` changes, a doc whose rows came from another
+model counts as not embedded: the next time the app connects to a
+workspace, those docs are queued again (`core/sync/gateway.ts`) and
+embedded with the new model, even if their text hasn't changed. Nothing
+needs clearing by hand. A doc is embedded one chunk at a time and each
+chunk is saved as it's done, so a doc cut short resumes where it stopped.
+The embedding settings count a doc as embedded only once every chunk is
+from the current model.
+
+Rows written before the column existed have no model (`NULL`) and count
+as stale too, so after that deploy every doc is embedded once more, as
+workspaces connect. If you know which model wrote them (here, mxbai), you
+can skip that redo by stamping them before the server starts:
 
 ```sh
-docker exec notesgraph_postgres pg_dump -U notesgraph -d notesgraph \
-  -t ai_workspace_embeddings -Fc > ai_workspace_embeddings-<model>.dump
-docker exec notesgraph_postgres psql -U notesgraph -d notesgraph \
-  -c 'TRUNCATE ai_workspace_embeddings'
+docker exec notesgraph_postgres psql -U notesgraph -d notesgraph -c \
+  "UPDATE ai_workspace_embeddings SET model = 'mixedbread-ai/mxbai-embed-large-v1' WHERE model IS NULL"
 ```
 
-Then recreate the server. The next time the app connects to a workspace, every
-doc without embeddings is queued again (`core/sync/gateway.ts`). A doc is
-embedded one chunk at a time and each chunk is saved as it's done, so a doc
-cut short resumes where it stopped.
+Only do this if the rows really came from that model; stamping another
+model's vectors makes search compare vectors that don't match.
 
 ## Disk
 

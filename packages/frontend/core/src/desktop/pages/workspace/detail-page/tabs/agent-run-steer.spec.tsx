@@ -4,6 +4,7 @@
 import {
   AgentExecutorService,
   type AgentRun,
+  AgentRunLogsStore,
   AgentRunSessionService,
   RemoteAgentRunnerService,
   RunContinueService,
@@ -140,5 +141,48 @@ describe('useRunLog', () => {
     const { result, settleFromJob } = follow(row);
     await waitFor(() => expect(result.current.jobStatus).toBe('done'));
     expect(settleFromJob).not.toHaveBeenCalled();
+  });
+
+  test("carries the job's decision log, kept through a read without it", async () => {
+    const logged = [
+      {
+        id: 'd1',
+        decision: 'Use the 2024 price list',
+        why: 'The 2025 one is not out yet.',
+        evidence: 'https://example.com/prices',
+        result: null,
+        at: 1,
+      },
+    ];
+    let reads = 0;
+    services.set(AgentExecutorService, { settleFromJob: vi.fn() });
+    services.set(AgentRunSessionService, { sessions$: new LiveData([]) });
+    services.set(RemoteAgentRunnerService, {
+      watch: async function* () {
+        yield {
+          job: { id: 'job-1', status: 'running', decisions: logged },
+          logDelta: 'a',
+        };
+        reads += 1;
+        // An older server's read leaves the field out.
+        yield { job: { id: 'job-1', status: 'done' }, logDelta: 'b' };
+        reads += 1;
+      },
+      movedFromLog: async () => '',
+    });
+    const { result } = renderHook(() => useRunLog(run({ status: 'done' })));
+    await waitFor(() => expect(reads).toBe(2));
+    await waitFor(() => expect(result.current.jobStatus).toBe('done'));
+    expect(result.current.decisions).toEqual(logged);
+  });
+
+  test('a run in this browser has no decision log', async () => {
+    services.set(AgentRunSessionService, { sessions$: new LiveData([]) });
+    services.set(AgentRunLogsStore, { get: async () => 'local log' });
+    const { result } = renderHook(() =>
+      useRunLog(run({ remoteJobId: undefined, status: 'done' }))
+    );
+    await waitFor(() => expect(result.current.log).toBe('local log'));
+    expect(result.current.decisions).toEqual([]);
   });
 });

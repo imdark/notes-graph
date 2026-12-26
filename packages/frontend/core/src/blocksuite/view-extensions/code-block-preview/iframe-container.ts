@@ -1,17 +1,7 @@
 export function linkIframe(iframe: HTMLIFrameElement, html: string) {
-  // force reload iframe
-  iframe.src = '';
-  iframe.src = 'https://notesgraph.run/static/container.html';
-  iframe.sandbox.add(
-    'allow-pointer-lock',
-    'allow-popups',
-    'allow-forms',
-    'allow-popups-to-escape-sandbox',
-    'allow-downloads',
-    'allow-scripts',
-    'allow-same-origin'
-  );
-  iframe.onload = () => {
-    iframe.contentWindow?.postMessage(html, 'https://notesgraph.run');
-  };
+  // Scripts only, no allow-same-origin: the block HTML runs in an opaque
+  // origin and can't reach the app's storage, cookies or parent window.
+  // The sandbox must be set before srcdoc, which starts the navigation.
+  iframe.setAttribute('sandbox', 'allow-scripts');
+  iframe.srcdoc = html;
 }

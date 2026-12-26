@@ -307,6 +307,68 @@ export const runDetailInput = style({
   color: cssVarV2('text/primary'),
 });
 
+/** A run's decision log: one bordered list, rows split like the run list's. */
+export const decisionList = style({
+  ...selectableText,
+  display: 'flex',
+  flexDirection: 'column',
+  width: '100%',
+  margin: 0,
+  padding: 0,
+  listStyle: 'none',
+  border: `1px solid ${cssVarV2('layer/insideBorder/border')}`,
+  borderRadius: 8,
+});
+
+export const decisionItem = style({
+  display: 'grid',
+  gridTemplateColumns: 'max-content minmax(0, 1fr)',
+  gap: '4px 10px',
+  padding: '8px 10px',
+  borderBottom: `1px solid ${cssVarV2('layer/insideBorder/border')}`,
+  selectors: { '&:last-child': { borderBottom: 'none' } },
+});
+
+/** The row's number, as the run counted it ("Decision 2 was wrong: ..."). */
+export const decisionNumber = style({
+  fontSize: cssVar('fontSm'),
+  lineHeight: 1.5,
+  color: cssVarV2('text/secondary'),
+  fontVariantNumeric: 'tabular-nums',
+});
+
+export const decisionText = style({
+  margin: 0,
+  fontSize: cssVar('fontSm'),
+  fontWeight: 500,
+  lineHeight: 1.5,
+  color: cssVarV2('text/primary'),
+  whiteSpace: 'pre-wrap',
+  overflowWrap: 'anywhere',
+});
+
+export const decisionFields = style({
+  gridColumn: 2,
+  display: 'grid',
+  gridTemplateColumns: 'max-content minmax(0, 1fr)',
+  gap: '2px 10px',
+  margin: 0,
+  fontSize: cssVar('fontXs'),
+  lineHeight: 1.5,
+});
+
+export const decisionLabel = style({
+  color: cssVarV2('text/secondary'),
+});
+
+export const decisionValue = style({
+  margin: 0,
+  color: cssVarV2('text/primary'),
+  whiteSpace: 'pre-wrap',
+  // Evidence is often a long URL or path, which must wrap on a phone.
+  overflowWrap: 'anywhere',
+});
+
 export const attachRow = style({
   display: 'flex',
   alignItems: 'center',
@@ -910,6 +972,24 @@ export const flatChatDialog = style({
   overflow: 'hidden',
   padding: '12px 12px 0',
   paddingBottom: `calc(${fallbackVar(globalVars.appKeyboardHeight, '0px')} + env(safe-area-inset-bottom, 0px))`,
+});
+
+/**
+ * A question with its side chat open, reached from a notification. On a phone
+ * the dialog is the viewport and scrolls above the keyboard, as flatChatDialog
+ * does, so both the chat and the answer buttons can be reached while typing.
+ */
+export const askDialog = style({
+  overflowY: 'auto',
+  overscrollBehavior: 'contain',
+  paddingBottom: `calc(${fallbackVar(globalVars.appKeyboardHeight, '0px')} + env(safe-area-inset-bottom, 0px) + 20px)`,
+});
+// Opened from a phone's notification: Allow and Deny sit side by side, so
+// each is a full finger's size there.
+globalStyle(`${askDialog} button`, {
+  '@media': {
+    '(pointer: coarse)': { minWidth: 44, minHeight: 44 },
+  },
 });
 
 export const flatChatBody = style({

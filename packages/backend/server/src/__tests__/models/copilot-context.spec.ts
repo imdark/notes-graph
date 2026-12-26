@@ -45,6 +45,8 @@ let user: User;
 let workspace: Workspace;
 let sessionId: string;
 let docId = 'doc1';
+/** The model the tests' embeddings come from. */
+const model = 'test-embedding-model';
 
 test.beforeEach(async t => {
   await t.context.module.initTestingDB();
@@ -109,13 +111,26 @@ test('should insert embedding by doc id', async t => {
   const { id: contextId } = await t.context.copilotContext.create(sessionId);
 
   {
-    await t.context.copilotContext.insertFileEmbedding(contextId, 'file-id', [
-      {
-        index: 0,
-        content: 'content',
-        embedding: Array.from({ length: 1024 }, () => 1),
-      },
-    ]);
+    await t.context.copilotContext.insertFileEmbedding(
+      contextId,
+      'file-id',
+      [
+        {
+          index: 0,
+          content: 'content',
+          embedding: Array.from({ length: 1024 }, () => 1),
+        },
+      ],
+      model
+    );
+    t.deepEqual(
+      await t.context.db.aiContextEmbedding.findMany({
+        where: { contextId },
+        select: { model: true },
+      }),
+      [{ model }],
+      'the row records the model that made it'
+    );
 
     {
       const ret = await t.context.copilotContext.matchFileEmbedding(
@@ -163,7 +178,8 @@ test('should insert embedding by doc id', async t => {
           content: 'content',
           embedding: Array.from({ length: 1024 }, () => 1),
         },
-      ]
+      ],
+      { model }
     );
 
     {
@@ -222,7 +238,8 @@ test('should insert embedding by doc id', async t => {
     {
       await t.context.copilotContext.deleteWorkspaceEmbedding(
         workspace.id,
-        docId
+        docId,
+        model
       );
       const ret = await t.context.copilotContext.matchWorkspaceEmbedding(
         Array.from({ length: 1024 }, () => 0.9),
@@ -277,7 +294,8 @@ test('should merge doc status correctly', async t => {
           content: 'content',
           embedding: Array.from({ length: 1024 }, () => 1),
         },
-      ]
+      ],
+      { model }
     );
   };
 
@@ -395,7 +413,8 @@ test('should handle concurrent mergeDocStatus calls', async t => {
         content: 'content',
         embedding: Array.from({ length: 1024 }, () => 1),
       },
-    ]
+    ],
+    { model }
   );
 
   const concurrentDocs = [

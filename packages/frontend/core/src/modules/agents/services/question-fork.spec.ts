@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest';
 
-import { forkMessages, forkTranscript, splitSuggestion } from './question-fork';
+import {
+  FORK_TASK_CHARS,
+  forkMessages,
+  forkTranscript,
+  splitSuggestion,
+} from './question-fork';
 import type { RemoteQuestion } from './remote-runner';
 
 const question = (over: Partial<RemoteQuestion> = {}): RemoteQuestion => ({
@@ -53,6 +58,22 @@ describe('forkMessages', () => {
     expect(system.content).not.toContain('Suggested answer:');
     expect(user.content).toContain('Tool input:\nrm -rf dist');
     expect(user.content).toContain('no transcript');
+    expect(user.content).not.toContain('<task>');
+  });
+
+  test('gives what the run was asked to do, cut when it is long', () => {
+    const [, user] = forkMessages(question(), 'did some work', {
+      title: 'Fix the toolbar',
+      instructions: 'Work the task to the end.',
+      context: `Toolbar overlaps. ${'x'.repeat(FORK_TASK_CHARS)}`,
+    });
+    expect(user.content).toContain('The run: Fix the toolbar');
+    expect(user.content).toContain(
+      '<instructions>\nWork the task to the end.\n</instructions>'
+    );
+    expect(user.content).toContain('<task>\nToolbar overlaps. xxx');
+    expect(user.content).toContain('x…\n</task>');
+    expect(user.content.length).toBeLessThan(FORK_TASK_CHARS + 500);
   });
 });
 

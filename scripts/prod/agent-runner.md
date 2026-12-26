@@ -89,11 +89,11 @@ Make it mode 600.
 RUNNER_NG_URL=http://notesgraph:3010
 RUNNER_NG_TOKEN=<NotesGraph access token of the user agents run as>
 RUNNER_WORKSPACES=<workspace id>[,<workspace id>…]
-# Claude: your subscription (run `claude setup-token` on your Mac; runs share
-# its session limits) …
-CLAUDE_CODE_OAUTH_TOKEN=<token from claude setup-token>
-# … or, instead, an API key billed per use:
-# ANTHROPIC_API_KEY=<key from console.anthropic.com>
+# Claude: an API key, billed per use. Task runs use it whenever it is set …
+ANTHROPIC_API_KEY=<key from console.anthropic.com>
+# … and only without one, your subscription (run `claude setup-token` on your
+# Mac; runs share its session limits):
+# CLAUDE_CODE_OAUTH_TOKEN=<token from claude setup-token>
 RUNNER_REPO=https://github.com/imdark/notes-graph
 # Fine-grained token, that repo only. Read and write on Contents, Pull
 # requests and Actions. Deploys start deploy-prod.yml, which needs Actions.
@@ -150,7 +150,7 @@ Mac: "New session" in the app (or the editor) can open Claude Code on
   server loop with the runner's NotesGraph token, for each of
   `RUNNER_WORKSPACES`, as the runner's device.
 - **Claude:** the same binary the Agent SDK brings, as `claude`, signed in by
-  the same `CLAUDE_CODE_OAUTH_TOKEN` (or API key) and given the workspace's
+  the same API key (or `CLAUDE_CODE_OAUTH_TOKEN`) and given the workspace's
   NotesGraph MCP tools. Codex and Gemini are not installed here.
 - **Where a session starts:** `/work/terminal/<repo>`, a clone of
   `RUNNER_REPO` made on first start. It is never pulled or reset by the

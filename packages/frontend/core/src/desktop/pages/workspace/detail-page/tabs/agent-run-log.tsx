@@ -12,6 +12,7 @@ import {
   openQuestions,
   RemoteAgentRunnerService,
   type RemoteArtifact,
+  type RemoteDecision,
   type RemoteJob,
   type RemoteQuestion,
   type RemoteSteer,
@@ -55,6 +56,8 @@ interface RunLogState {
   questions: RemoteQuestion[];
   /** What the reader sent a remote run while it worked. */
   steers: RemoteSteer[];
+  /** A remote run's decision log, oldest first. */
+  decisions: RemoteDecision[];
   /** A remote run whose every tool is allowed without asking. */
   allowAllTools: boolean;
   /** Why there is no log to show, when there isn't. */
@@ -84,6 +87,7 @@ const EMPTY: RunLogState = {
   tmuxSession: null,
   questions: [],
   steers: [],
+  decisions: [],
   allowAllTools: false,
   note: null,
   loading: true,
@@ -156,6 +160,7 @@ export const useRunLog = (run: AgentRun | undefined): RunLogState => {
             tmuxSession: job.tmuxSession,
             questions: openQuestions(job),
             steers: job.steers ?? [],
+            decisions: job.decisions ?? prev.decisions,
             allowAllTools: !!job.allowAllTools,
             note: null,
             loading: false,
@@ -193,6 +198,7 @@ export const useRunLog = (run: AgentRun | undefined): RunLogState => {
             tmuxSession: null,
             questions: [],
             steers: [],
+            decisions: [],
             allowAllTools: false,
             note:
               text !== undefined
@@ -237,6 +243,7 @@ export const useRunLog = (run: AgentRun | undefined): RunLogState => {
       tmuxSession: null,
       questions: [],
       steers: [],
+      decisions: [],
       allowAllTools: false,
       note: null,
       loading: false,
@@ -447,6 +454,7 @@ export const AgentRunLogDialog = ({
     tmuxSession,
     questions,
     steers,
+    decisions,
     allowAllTools,
     note,
     loading,
@@ -676,6 +684,7 @@ export const AgentRunLogDialog = ({
             run={run}
             summary={summary}
             changes={changes}
+            decisions={decisions}
             loading={!!run.remoteJobId && loading}
             onClose={onClose}
           />
