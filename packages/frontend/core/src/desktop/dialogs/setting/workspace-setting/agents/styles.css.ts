@@ -345,3 +345,10 @@ export const select = style({
   borderRadius: 8,
   padding: '6px 10px',
 });
+
+/** The model and effort menus in a Model and effort row. */
+export const routePicker = style({
+  minWidth: 92,
+  justifyContent: 'space-between',
+  flexShrink: 0,
+});

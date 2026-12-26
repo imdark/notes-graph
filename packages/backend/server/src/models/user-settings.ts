@@ -71,6 +71,18 @@ export const UserSettingsSchema = z.object({
     .max(500)
     .optional(),
   pushPolicy: PushPolicySchema.optional(),
+  /**
+   * The model and effort agent runs start on, by kind of run, as set on the
+   * Agents page. A kind left out uses the router's default. Checked against
+   * the router's lists when saved (registry/controller.ts), and a saved
+   * choice the router no longer knows is ignored there, not here.
+   */
+  agentRoutes: z
+    .record(
+      z.string().max(40),
+      z.object({ model: z.string().max(40), effort: z.string().max(40) })
+    )
+    .optional(),
 });
 
 export type UserSettingsInput = z.input<typeof UserSettingsSchema>;
