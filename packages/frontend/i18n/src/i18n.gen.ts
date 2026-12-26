@@ -10301,6 +10301,10 @@ export function useNotesGraphI18N(): {
       */
     ["com.notesgraph.virtualViews.whatsapp.read-again"](): string;
     /**
+      * `Board and Gantt chart`
+      */
+    ["com.notesgraph.projects.board"](): string;
+    /**
       * `An internal error occurred.`
       */
     ["error.INTERNAL_SERVER_ERROR"](): string;

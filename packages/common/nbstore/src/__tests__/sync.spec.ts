@@ -1000,9 +1000,7 @@ class StoringIndexerStorage extends TrackingIndexerStorage {
 class ReadableTestDocStorage extends TestDocStorage {
   override async getDoc(docId: string): Promise<DocRecord | null> {
     const clock = await this.getDocTimestamp(docId);
-    return clock
-      ? { docId, bin: encodeStateAsUpdate(new YDoc()), ...clock }
-      : null;
+    return clock ? { ...clock, bin: encodeStateAsUpdate(new YDoc()) } : null;
   }
 }
 

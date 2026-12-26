@@ -58,7 +58,7 @@ Shot: run3-p03.jpg
 
 Pair: before run3-p03-before.jpg, after run3-p03.jpg. The command took 0.2 s; the after shot began 2.1 s after it began.
 
-Console: {"hook":"ok","errors":[{"at":"15:33:01","kind":"console.error","msg":"NotAllowedError: Failed to execute 'writeText' on 'Clipboard': Document is not focused. |     at copyTextToClipboard (http://localhost:8090/js/index.js:590043:39)"}]}
+Console: {"hook":"ok","errors":[{"at":"15:33:01","kind":"console.error","msg":"NotAllowedError: Failed to execute 'writeText' on 'Clipboard': Document is not focused. | at copyTextToClipboard (http://localhost:8090/js/index.js:590043:39)"}]}
 
 Observed (fail): before: the Share menu open on its Share tab, no toast; after: the same menu, Copy Link did nothing visible, no toast. The console has writeText NotAllowedError: Document is not focused, so window focus may be the cause
 
@@ -114,7 +114,7 @@ Shot: run3-r03.jpg
 
 Pair: before run3-r03-before.jpg, after run3-r03.jpg. The command took 0.1 s; the after shot began 2.1 s after it began.
 
-Console: {"hook":"ok","errors":[{"at":"15:33:26","kind":"console.error","msg":"NotAllowedError: Failed to execute 'writeText' on 'Clipboard': Document is not focused. |     at copyTextToClipboard (http://localhost:8090/js/index.js:590043:39)"}]}
+Console: {"hook":"ok","errors":[{"at":"15:33:26","kind":"console.error","msg":"NotAllowedError: Failed to execute 'writeText' on 'Clipboard': Document is not focused. | at copyTextToClipboard (http://localhost:8090/js/index.js:590043:39)"}]}
 
 Observed (fail): before: the Share menu open, no toast; after: the same menu, no toast appeared; same NotAllowedError as P03
 

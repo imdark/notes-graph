@@ -5,17 +5,17 @@ each cited line before you build an attack on it; the code moves.
 
 ## Seam map
 
-| Seam                         | Actors and state                                                                                                                                                                                                                  | Where                                                                                                                                       |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tabs, local workspace        | One SharedWorker per browser holds the doc store; with `localStorage.disableSharedWorker === 'true'` each tab gets its own Worker. Doc updates also go over a BroadcastChannel per IndexedDB database. No polling.               | `packages/frontend/apps/web/src/app.tsx:30-41`; `packages/common/nbstore/src/impls/idb/db.ts:36`, `impls/idb/doc.ts:74,189`                    |
-| Cloud sync                   | socket.io gateway: `space:join`, `space:load-doc`, `space:push-doc-update` (then broadcast to the others), `space:load-doc-timestamps`. Client pushes from `impls/cloud/doc.ts:132`.                                             | `packages/backend/server/src/core/sync/gateway.ts:583-754`                                                                                  |
-| Offline and reconnect        | socket.io's own reconnection is off; the connection retries after 3 s; the sync loop retries every 5 s until a permission error. No queue: unsent edits stay in IndexedDB and are pushed when the local clock beats the pushed one. | `nbstore/src/impls/cloud/socket.ts:210`, `connection/connection.ts:37`, `sync/doc/peer.ts:291-310,608-653`                                  |
-| What the person sees         | `data-testid="network-status"` with `data-online` (navigator.onLine, then a `/info` probe every 15 s); "Syncing..." and offline in the workspace card (no testid).                                                                | `frontend/core/src/components/root-app-sidebar/network-status/index.tsx:88-91`, `components/workspace-selector/workspace-card/index.tsx:54-141` |
-| Journals                     | `ensureJournalByDate` checks the day's journals, then adopts a page titled with the day or creates one: check, then write, no lock across tabs or devices. The /journals page subscribes and opens the day's journal when it shows up (#578). | `frontend/core/src/modules/journal/services/journal.ts:159-165`; `desktop/pages/workspace/journals/use-open-day-journal.ts`                 |
-| MCP writes                   | `POST /api/workspaces/:id/mcp`, stateless JSON-RPC, bearer token. `create_document` makes a new `nanoid()` doc every call; `append_to_section` has no request key either. Only `ensure_journal` dedupes, by title.              | `backend/server/src/plugins/copilot/mcp/controller.ts:48-123`, `mcp/provider.ts:2088-2156,2678-2751`, `core/doc/writer.ts:138`              |
-| Agent runner                 | Claude Code through `@anthropic-ai/claude-agent-sdk` `query()`. Its env is built by the runner; `ANTHROPIC_BASE_URL` is set only for the Headroom proxy. Turn limit then 10 wrap-up turns; `maxBudgetUsd`; no retry around the model in the runner. | `tools/agent-runner/src/run-job.ts:292-313,482-559`; result handling `narrate.ts:223-266`                                                    |
-| Jobs and leases              | Ends: `done`, `error`, `cancelled`, `moved`. Claimed with a conditional update; lease 300 s, heartbeat 60 s; a job whose lease ran out is claimable again and starts over. `JobWatchCron` flags lost jobs every 5 min.            | `backend/server/src/models/registry-job.ts:16,231-234,340-379`; `tools/agent-runner/src/serve.ts:17-18`; `plugins/registry/job-watch.ts`    |
-| Automations                  | Runs `queued, running, succeeded, failed, timed_out, cancelled`; cron books `nextRunAt` before starting; a failed or timed-out run is retried while `attempt <= maxRetries`; the code runs in the agent runner under the same lease. | `backend/server/src/plugins/automations/service.ts:224-318,361-370,464-522`; `tools/agent-runner/src/code-runner.ts`                        |
+| Seam                  | Actors and state                                                                                                                                                                                                                                    | Where                                                                                                                                           |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tabs, local workspace | One SharedWorker per browser holds the doc store; with `localStorage.disableSharedWorker === 'true'` each tab gets its own Worker. Doc updates also go over a BroadcastChannel per IndexedDB database. No polling.                                  | `packages/frontend/apps/web/src/app.tsx:30-41`; `packages/common/nbstore/src/impls/idb/db.ts:36`, `impls/idb/doc.ts:74,189`                     |
+| Cloud sync            | socket.io gateway: `space:join`, `space:load-doc`, `space:push-doc-update` (then broadcast to the others), `space:load-doc-timestamps`. Client pushes from `impls/cloud/doc.ts:132`.                                                                | `packages/backend/server/src/core/sync/gateway.ts:583-754`                                                                                      |
+| Offline and reconnect | socket.io's own reconnection is off; the connection retries after 3 s; the sync loop retries every 5 s until a permission error. No queue: unsent edits stay in IndexedDB and are pushed when the local clock beats the pushed one.                 | `nbstore/src/impls/cloud/socket.ts:210`, `connection/connection.ts:37`, `sync/doc/peer.ts:291-310,608-653`                                      |
+| What the person sees  | `data-testid="network-status"` with `data-online` (navigator.onLine, then a `/info` probe every 15 s); "Syncing..." and offline in the workspace card (no testid).                                                                                  | `frontend/core/src/components/root-app-sidebar/network-status/index.tsx:88-91`, `components/workspace-selector/workspace-card/index.tsx:54-141` |
+| Journals              | `ensureJournalByDate` checks the day's journals, then adopts a page titled with the day or creates one: check, then write, no lock across tabs or devices. The /journals page subscribes and opens the day's journal when it shows up (#578).       | `frontend/core/src/modules/journal/services/journal.ts:159-165`; `desktop/pages/workspace/journals/use-open-day-journal.ts`                     |
+| MCP writes            | `POST /api/workspaces/:id/mcp`, stateless JSON-RPC, bearer token. `create_document` makes a new `nanoid()` doc every call; `append_to_section` has no request key either. Only `ensure_journal` dedupes, by title.                                  | `backend/server/src/plugins/copilot/mcp/controller.ts:48-123`, `mcp/provider.ts:2088-2156,2678-2751`, `core/doc/writer.ts:138`                  |
+| Agent runner          | Claude Code through `@anthropic-ai/claude-agent-sdk` `query()`. Its env is built by the runner; `ANTHROPIC_BASE_URL` is set only for the Headroom proxy. Turn limit then 10 wrap-up turns; `maxBudgetUsd`; no retry around the model in the runner. | `tools/agent-runner/src/run-job.ts:292-313,482-559`; result handling `narrate.ts:223-266`                                                       |
+| Jobs and leases       | Ends: `done`, `error`, `cancelled`, `moved`. Claimed with a conditional update; lease 300 s, heartbeat 60 s; a job whose lease ran out is claimable again and starts over. `JobWatchCron` flags lost jobs every 5 min.                              | `backend/server/src/models/registry-job.ts:16,231-234,340-379`; `tools/agent-runner/src/serve.ts:17-18`; `plugins/registry/job-watch.ts`        |
+| Automations           | Runs `queued, running, succeeded, failed, timed_out, cancelled`; cron books `nextRunAt` before starting; a failed or timed-out run is retried while `attempt <= maxRetries`; the code runs in the agent runner under the same lease.                | `backend/server/src/plugins/automations/service.ts:224-318,361-370,464-522`; `tools/agent-runner/src/code-runner.ts`                            |
 
 Already covered elsewhere, so skip or name these: two browser contexts
 syncing collections and SVG (`tests/notesgraph-cloud/e2e/collaboration.spec.ts`),
@@ -32,7 +32,11 @@ path first: a read that matches nothing proves nothing.
 The marker lines of the open note, waiting up to 10 s for at least `N`:
 
 ```js
-(async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('MARKER')); for (let i = 0; i < 20 && read().length < N; i++) await new Promise(r => setTimeout(r, 500)); return read(); })()
+(async () => {
+  const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('MARKER'));
+  for (let i = 0; i < 20 && read().length < N; i++) await new Promise(r => setTimeout(r, 500));
+  return read();
+})();
 ```
 
 Put the caret at the end of the last marker line, or of the first paragraph
@@ -43,7 +47,16 @@ element around it is one the editor doesn't map, and the keys go nowhere. Not
 which nests under its heading (checked 2026-12-21).
 
 ```js
-(async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('MARKER')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')].at(-1).childNodes].filter(c => c.nodeType === 3).at(-1); getSelection().collapse(n, n.length); await new Promise(r => setTimeout(r, 300)); return el.innerText; })()
+(async () => {
+  const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')];
+  const el = ps.filter(e => e.innerText.includes('MARKER')).at(-1) ?? ps[0];
+  el.scrollIntoView({ block: 'center' });
+  el.focus();
+  const n = [...[...el.querySelectorAll('[data-v-text]')].at(-1).childNodes].filter(c => c.nodeType === 3).at(-1);
+  getSelection().collapse(n, n.length);
+  await new Promise(r => setTimeout(r, 300));
+  return el.innerText;
+})();
 ```
 
 Focus sometimes drops between two calls (journal.md): read the line back
@@ -52,7 +65,10 @@ before you count it as typed.
 Whether the tab is cut off (run in each tab after `net offline`):
 
 ```js
-fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message)
+fetch('/info', { cache: 'no-store' }).then(
+  r => 'reached ' + r.status,
+  e => 'cut off: ' + e.message
+);
 ```
 
 All docs draws its rows only in the tab in front: `tab front <n>` before
@@ -175,7 +191,7 @@ Run the proxy in the background. Write the call to a file and post it
 through the proxy, twice (the second is the client's retry):
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_document","arguments":{"title":"MARKER lost reply","content":"MARKER body","agent":"break-notes-graph"}}}
+{ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "create_document", "arguments": { "title": "MARKER lost reply", "content": "MARKER body", "agent": "break-notes-graph" } } }
 ```
 
 ```bash
@@ -212,16 +228,16 @@ http://127.0.0.1:8787"; if it says no proxy, the model calls went nowhere
 
 Script one ending per attempt (`--script`, restart the stub between runs):
 
-| Ending                  | Script                     | What must happen                                                                                   |
-| ----------------------- | -------------------------- | -------------------------------------------------------------------------------------------------- |
-| finished                | `finish`                   | `done`, the stub's text as the result                                                              |
-| refused                 | `refusal`                  | `error`, no result. Claude Code reports it as `is_error: true` with `subtype: "success"`           |
-| cut off                 | `max_tokens`, `cut`        | not `done` with half an answer as the result                                                       |
-| empty                   | `empty`                    | not `done` with an empty result                                                                    |
-| errored                 | `error500`, `overloaded`   | `error` in bounded time; count the stub's calls (Claude Code retries with backoff)                 |
-| hanging                 | `hang`                     | the run ends, or stays `running` with a live lease and says why; never `done`                      |
-| loop                    | `tool:Read`                | stops at the turn limit, wraps up in 10 turns, says it was cut short                               |
-| bad tool arguments      | `tool:mcp__notesgraph__read_document` with `--tool-input '{}'` | the tool refuses clearly and the run goes on                                  |
+| Ending             | Script                                                         | What must happen                                                                         |
+| ------------------ | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| finished           | `finish`                                                       | `done`, the stub's text as the result                                                    |
+| refused            | `refusal`                                                      | `error`, no result. Claude Code reports it as `is_error: true` with `subtype: "success"` |
+| cut off            | `max_tokens`, `cut`                                            | not `done` with half an answer as the result                                             |
+| empty              | `empty`                                                        | not `done` with an empty result                                                          |
+| errored            | `error500`, `overloaded`                                       | `error` in bounded time; count the stub's calls (Claude Code retries with backoff)       |
+| hanging            | `hang`                                                         | the run ends, or stays `running` with a live lease and says why; never `done`            |
+| loop               | `tool:Read`                                                    | stops at the turn limit, wraps up in 10 turns, says it was cut short                     |
+| bad tool arguments | `tool:mcp__notesgraph__read_document` with `--tool-input '{}'` | the tool refuses clearly and the run goes on                                             |
 
 Seen with Claude Code 2.1.292 against the stub (2026-12-22, outside the
 runner): a `tool:Read,finish` script made two calls, the second carrying the
