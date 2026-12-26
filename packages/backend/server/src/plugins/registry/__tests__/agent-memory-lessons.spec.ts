@@ -1,9 +1,13 @@
 import test from 'ava';
 
 import {
+  applyLessonFeedback,
   applyMemoryOps,
   consolidateLessons,
+  extractionContent,
+  factKey,
   lessonsSection,
+  parseExtraction,
   parseLessons,
   recallLessons,
 } from '../agent-memory-facts';
@@ -93,4 +97,183 @@ test('a lesson note is consolidated: a repeat goes, the Applies to line stays', 
     'Applies to: trip, travel, flights, hotels\n' +
     '- Check what applies to trip, travel, flights and hotels before booking\n';
   t.is(consolidateLessons(odd, 'Trip planning').markdown, odd);
+});
+
+const tripNote = [
+  'Applies to: trip, travel',
+  '- Book seats together (as of 2026-11-01)',
+  '- Pack games for the kids (as of 2026-11-02)',
+  '',
+].join('\n');
+
+const notFit = (lesson: string) => ({ lesson, outcome: 'not_fit' as const });
+
+test('lesson feedback is cleaned and capped', t => {
+  const { feedback } = parseExtraction({
+    feedback: [
+      {
+        domain: ' Trip planning ',
+        lesson: 'Book seats\n together',
+        outcome: 'applied',
+      },
+      { domain: 'Trip planning', lesson: 'Pack games', outcome: 'loved it' },
+      { domain: '', lesson: 'x', outcome: 'applied' },
+      ...Array.from({ length: 30 }, (_, i) => ({
+        domain: 'X',
+        lesson: `l${i}`,
+        outcome: 'not_fit',
+      })),
+    ],
+  });
+  t.deepEqual(feedback[0], {
+    domain: 'Trip planning',
+    lesson: 'Book seats together',
+    outcome: 'applied',
+  });
+  t.false(feedback.some(f => f.lesson === 'Pack games'));
+  t.is(feedback.length, 20);
+});
+
+test('feedback counts are kept on the lesson line and leave its key alone', t => {
+  const once = applyLessonFeedback(tripNote, 'Trip planning', [
+    { lesson: 'Book seats together', outcome: 'applied' },
+    notFit('Pack games for the kids (as of 2026-11-02)'),
+    // A run reporting one lesson twice counts once.
+    notFit('Pack games for the kids'),
+  ]);
+  t.is(once.counted, 2);
+  t.is(once.retired, 0);
+  t.true(
+    once.markdown.includes(
+      '- Book seats together (as of 2026-11-01) (applied 1)'
+    )
+  );
+  t.true(
+    once.markdown.includes(
+      '- Pack games for the kids (as of 2026-11-02) (did not fit 1)'
+    )
+  );
+  const twice = applyLessonFeedback(once.markdown, 'Trip planning', [
+    { lesson: 'Book seats together', outcome: 'corrected' },
+  ]);
+  t.true(
+    twice.markdown.includes(
+      '- Book seats together (as of 2026-11-01) (applied 1, corrected 1)'
+    )
+  );
+  const [first] = parseLessons('Trip planning', twice.markdown).lessons;
+  t.is(first.date, '2026-11-01');
+  t.is(factKey(first.text, 'Trip planning'), 'book seats together');
+  // A lesson nobody reported on, or one not in the note, changes nothing.
+  t.deepEqual(
+    applyLessonFeedback(tripNote, 'Trip planning', [notFit('Rent a car')]),
+    { markdown: tripNote, counted: 0, retired: 0 }
+  );
+});
+
+test('three not-fits and no apply retire a lesson: kept, not recalled', t => {
+  let markdown = tripNote;
+  for (let run = 0; run < 3; run++) {
+    markdown = applyLessonFeedback(markdown, 'Trip planning', [
+      notFit('Pack games for the kids'),
+    ]).markdown;
+  }
+  t.is(
+    markdown,
+    [
+      'Applies to: trip, travel',
+      '- Book seats together (as of 2026-11-01)',
+      '',
+      '## Retired',
+      '',
+      'Lessons that did not fit three times and were never applied. They are not recalled; move one back above to use it again.',
+      '',
+      '- Pack games for the kids (as of 2026-11-02) (did not fit 3)',
+      '',
+    ].join('\n')
+  );
+  const note = parseLessons('Trip planning', markdown);
+  t.deepEqual(
+    note.lessons.map(l => l.text),
+    ['Book seats together (as of 2026-11-01)']
+  );
+  t.false(lessonsSection(recallLessons([note], 'trip')).includes('Pack games'));
+});
+
+test('a lesson applied once is not retired by not-fits', t => {
+  let markdown = applyLessonFeedback(tripNote, 'Trip planning', [
+    { lesson: 'Pack games for the kids', outcome: 'applied' },
+  ]).markdown;
+  for (let run = 0; run < 4; run++) {
+    markdown = applyLessonFeedback(markdown, 'Trip planning', [
+      notFit('Pack games for the kids'),
+    ]).markdown;
+  }
+  t.false(markdown.includes('## Retired'));
+  t.true(markdown.includes('(applied 1, did not fit 4)'));
+});
+
+test('a retired lesson moved back by hand is not retired again', t => {
+  const restored = [
+    'Applies to: trip, travel',
+    '- Pack games for the kids (as of 2026-11-02) (did not fit 3)',
+    '',
+    '## Retired',
+    '',
+  ].join('\n');
+  const next = applyLessonFeedback(restored, 'Trip planning', [
+    notFit('Pack games for the kids'),
+  ]);
+  t.is(next.retired, 0);
+  t.is(
+    parseLessons('Trip planning', next.markdown).lessons[0].text,
+    'Pack games for the kids (as of 2026-11-02) (did not fit 4)'
+  );
+});
+
+test('a second retired lesson joins the Retired section, and new lessons go above it', t => {
+  let markdown = tripNote;
+  for (const lesson of ['Pack games for the kids', 'Book seats together']) {
+    for (let run = 0; run < 3; run++) {
+      markdown = applyLessonFeedback(markdown, 'Trip planning', [
+        notFit(lesson),
+      ]).markdown;
+    }
+  }
+  t.is(markdown.match(/## Retired/g)?.length, 1);
+  const added = applyMemoryOps(
+    markdown,
+    'Trip planning',
+    { create: ['Bring a stroller'], delete: [] },
+    '2026-12-26'
+  ).markdown;
+  const [active, retired] = added.split('## Retired');
+  t.true(active.includes('- Bring a stroller (as of 2026-12-26)'));
+  t.true(retired.includes('Pack games') && retired.includes('Book seats'));
+  t.deepEqual(
+    parseLessons('Trip planning', added).lessons.map(l => l.text),
+    ['Bring a stroller (as of 2026-12-26)']
+  );
+});
+
+test('recall and the extraction see a lesson without its counts', t => {
+  const note = parseLessons(
+    'Trip planning',
+    'Applies to: trip\n- Book seats together (as of 2026-11-01) (applied 2)\n'
+  );
+  const section = lessonsSection(recallLessons([note], 'trip'));
+  t.true(section.includes('- Book seats together (as of 2026-11-01)\n'));
+  t.false(section.includes('applied 2'));
+  const content = extractionContent({
+    today: '2026-12-26',
+    instructions: 'Plan the trip',
+    title: null,
+    questions: [],
+    result: null,
+    log: '',
+    facts: [],
+    lessons: [note],
+  });
+  t.true(content.includes('- Book seats together (as of 2026-11-01)'));
+  t.false(content.includes('applied 2'));
 });

@@ -145,7 +145,21 @@ function setup({
     { get: () => runtime } as any
   );
   const remember = () => (service as any).remember('ws', 'job1');
-  return { remember, prompts, writes, docs };
+  /** The system prompt a run about `task` would be given. */
+  const recall = async (task: string) =>
+    (
+      await service.withRecall(
+        {
+          id: 'job2',
+          workspaceId: 'ws',
+          createdBy: 'u1',
+          title: task,
+          instructions: task,
+        } as any,
+        { systemPrompt: 'BASE' } as any
+      )
+    )?.systemPrompt ?? '';
+  return { remember, recall, prompts, writes, docs };
 }
 
 const EXTRACT = 'Extract user memory';
@@ -276,4 +290,48 @@ test('a lesson note is consolidated as a new lesson is written to it', async t =
     'Applies to: trip\n- Book seats together (as of 2026-12-01)\n' +
       `- Pack snacks (as of ${new Date().toISOString().slice(0, 10)})\n`
   );
+});
+
+test('three runs reporting a lesson did not fit retire it, and recall drops it', async t => {
+  const { remember, recall, docs } = setup({
+    log: 'Lessons: "Pack games for the kids" did not fit (a work trip).',
+    lessons: [
+      {
+        docId: 'trip',
+        title: 'Trip planning',
+        markdown: [
+          'Applies to: trip',
+          '- Book seats together (as of 2026-11-01)',
+          '- Pack games for the kids (as of 2026-11-02)',
+        ].join('\n'),
+      },
+    ],
+    answers: {
+      [EXTRACT]: {
+        create: [],
+        delete: [],
+        lessons: [],
+        feedback: [
+          {
+            domain: 'Trip planning',
+            lesson: 'Pack games for the kids',
+            outcome: 'not_fit',
+          },
+          {
+            domain: 'Trip planning',
+            lesson: 'Book seats together',
+            outcome: 'applied',
+          },
+        ],
+      },
+    },
+  });
+  t.true((await recall('Plan the trip')).includes('Pack games for the kids'));
+  for (let run = 0; run < 3; run++) await remember();
+  const [active, retired] = docs.get('trip')!.markdown.split('## Retired');
+  t.true(active.includes('Book seats together (as of 2026-11-01) (applied 3)'));
+  t.true(retired.includes('Pack games for the kids'));
+  const prompt = await recall('Plan the trip');
+  t.true(prompt.includes('Book seats together'));
+  t.false(prompt.includes('Pack games'));
 });

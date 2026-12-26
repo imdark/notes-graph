@@ -18,7 +18,12 @@ It never edits Agent rules, skills or Agent memory itself.
 - `wf learn --scan-only` shows the findings without calling a model.
 
 Not built yet: the accept/reject panel on the Agents page, helpful/harmful
-counters, and bench replay validation (steps 2 and 3 of the plan).
+counters on proposals, and bench replay validation (steps 2 and 3 of the
+plan). Agent lessons do have counters: the end-of-run extraction
+(`plugins/registry/agent-memory.ts`) records whether a run applied a lesson,
+found it did not fit, or the user corrected it, as "(applied 1, did not fit
+2)" on the lesson's line. A lesson that reaches 3 not-fits with no apply
+moves under its note's "Retired" heading, where it is kept but not recalled.
 
 ## Nightly, as an automation (CLOUD-92)
 

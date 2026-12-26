@@ -78,6 +78,7 @@ test('extraction output is cleaned and capped', t => {
     create: [],
     delete: [],
     lessons: [],
+    feedback: [],
   });
 });
 

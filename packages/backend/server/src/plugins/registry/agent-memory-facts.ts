@@ -66,11 +66,50 @@ export interface LessonOp {
   appliesTo: string;
 }
 
+/**
+ * What a run said of a lesson it was given: it acted on it, it did not fit
+ * the task, or the user corrected it.
+ */
+export type LessonOutcome = 'applied' | 'not_fit' | 'corrected';
+
+export interface LessonFeedback {
+  domain: string;
+  lesson: string;
+  outcome: LessonOutcome;
+}
+
 const APPLIES_TO = /^applies\s+(?:to|when)\s*:\s*(.*)$/i;
 const MAX_LESSON_OPS = 10;
+const MAX_FEEDBACK = 20;
+
+/**
+ * A lesson note's "## Retired" heading. Lessons below it are kept but not
+ * recalled: those that did not fit three times and were never applied.
+ */
+const RETIRED = /^#{1,6}\s+retired\s*$/i;
+const RETIRED_INTRO =
+  'Lessons that did not fit three times and were never applied. They are ' +
+  'not recalled; move one back above to use it again.';
+const RETIRE_AT = 3;
 
 const AS_OF =
   /\s*\(as of (\d{4}-\d{2}-\d{2})(?:,\s*(?:said|inferred))?\)\s*\.?\s*$/i;
+/**
+ * A lesson's feedback counts, after its date: "(applied 2, did not fit 1)".
+ * Written in the line, like the date, so the person can read and reset them.
+ */
+const FEEDBACK =
+  /\s*\((?:applied|did not fit|corrected) \d+(?:,\s*(?:applied|did not fit|corrected) \d+)*\)\s*\.?\s*$/i;
+const COUNT_LABELS: [LessonOutcome, string][] = [
+  ['applied', 'applied'],
+  ['not_fit', 'did not fit'],
+  ['corrected', 'corrected'],
+];
+
+/** A lesson line's text without its feedback counts. */
+function withoutCounts(text: string): string {
+  return text.replace(FEEDBACK, '');
+}
 const LIST_MARKER = /^(?:[-*+]|\d+[.)])\s+(?:\[[ xX-]\]\s+)?/;
 const STAMP = /^>\s*Edited via MCP by /;
 const ONLY_LINK = /^\[[^\]]*\]\([^)]*\)$/;
@@ -121,8 +160,7 @@ export function parseFacts(subject: string, markdown: string): MemoryFact[] {
  * user's son" into the note titled Cosmo; the extraction says "the user's son".
  */
 export function factKey(text: string, subject = ''): string {
-  let key = text
-    .replace(LIST_MARKER, '')
+  let key = withoutCounts(text.replace(LIST_MARKER, ''))
     .replace(AS_OF, '')
     .replace(/[*_`]/g, '')
     .replace(/\s+/g, ' ')
@@ -151,7 +189,7 @@ export function linkedDocIds(markdown: string, selfId?: string): string[] {
  */
 export function parseExtraction(
   value: unknown
-): MemoryOps & { lessons: LessonOp[] } {
+): MemoryOps & { lessons: LessonOp[]; feedback: LessonFeedback[] } {
   const ops = (list: unknown): MemoryOp[] =>
     (Array.isArray(list) ? list : [])
       .map(item => ({
@@ -184,14 +222,36 @@ export function parseExtraction(
         !findSecret(`${op.domain}\n${op.lesson}\n${op.appliesTo}`)
     )
     .slice(0, MAX_LESSON_OPS);
-  return { create: ops(record.create), delete: ops(record.delete), lessons };
+  const feedback = (Array.isArray(record.feedback) ? record.feedback : [])
+    .map(item => ({
+      domain: oneLine(item?.domain, MAX_SUBJECT),
+      lesson: oneLine(item?.lesson, MAX_FACT),
+      outcome: item?.outcome as LessonOutcome,
+    }))
+    .filter(
+      item =>
+        item.domain &&
+        item.lesson &&
+        COUNT_LABELS.some(([outcome]) => outcome === item.outcome)
+    )
+    .slice(0, MAX_FEEDBACK);
+  return {
+    create: ops(record.create),
+    delete: ops(record.delete),
+    lessons,
+    feedback,
+  };
 }
 
-/** A lesson note's "Applies to:" phrases, its title first, and its lessons. */
+/**
+ * A lesson note's "Applies to:" phrases, its title first, and its lessons:
+ * those above its "Retired" heading, if it has one.
+ */
 export function parseLessons(domain: string, markdown: string): LessonNote {
   const triggers = [domain];
   const lessons: MemoryFact[] = [];
   for (const line of markdown.split('\n')) {
+    if (RETIRED.test(line.trim())) break;
     const text = factFromLine(line);
     if (!text) continue;
     const applies = APPLIES_TO.exec(text.replace(/[*_]/g, ''));
@@ -207,7 +267,7 @@ export function parseLessons(domain: string, markdown: string): LessonNote {
     lessons.push({
       subject: domain,
       text,
-      date: AS_OF.exec(text)?.[1] ?? null,
+      date: AS_OF.exec(withoutCounts(text))?.[1] ?? null,
     });
   }
   return { domain, triggers, lessons };
@@ -324,16 +384,32 @@ export function consolidateFacts(
   return consolidate(markdown, subject, () => true);
 }
 
-/** A lesson note consolidated the same way; its "Applies to:" line is never merged. */
+/**
+ * A lesson note consolidated the same way, above its "Retired" heading; its
+ * "Applies to:" line is never merged.
+ */
 export function consolidateLessons(
   markdown: string,
   domain: string
 ): { markdown: string; merged: number } {
-  return consolidate(
-    markdown,
+  const lines = markdown.split('\n');
+  const end = retiredAt(lines);
+  const active = consolidate(
+    lines.slice(0, end).join('\n'),
     domain,
     text => !APPLIES_TO.test(text.replace(/[*_]/g, ''))
   );
+  if (!active.merged) return { markdown, merged: 0 };
+  return {
+    markdown: [active.markdown, ...lines.slice(end)].join('\n'),
+    merged: active.merged,
+  };
+}
+
+/** The index of a lesson note's "Retired" heading, or the line count. */
+function retiredAt(lines: string[]): number {
+  const at = lines.findIndex(line => RETIRED.test(line.trim()));
+  return at < 0 ? lines.length : at;
 }
 
 function consolidate(
@@ -346,7 +422,7 @@ function consolidate(
     .map((line, index) => {
       const text = factFromLine(line);
       return text && mergeable(text)
-        ? { index, text, date: AS_OF.exec(text)?.[1] ?? '' }
+        ? { index, text, date: AS_OF.exec(withoutCounts(text))?.[1] ?? '' }
         : null;
     })
     .filter(
@@ -386,7 +462,9 @@ function consolidate(
  * A subject note's markdown with `remove` taken out and `add` appended, each
  * dated `today`. A fact already there is not added twice, so an update is a
  * delete of the old wording and a create of the new. New lines go below the
- * facts and above a trailing "Edited via MCP" stamp.
+ * facts and above a trailing "Edited via MCP" stamp, or a lesson note's
+ * "Retired" section. A lesson that is retired counts as there already: it
+ * stays retired until the person moves it back.
  */
 export function applyMemoryOps(
   markdown: string,
@@ -427,12 +505,18 @@ export function applyMemoryOps(
 
   while (kept.length && !kept[kept.length - 1].trim()) kept.pop();
   let at = kept.length;
-  if (at && STAMP.test(kept[at - 1].trim())) {
-    at--;
-    while (at && !kept[at - 1].trim()) at--;
+  let tail: string[];
+  const retired = retiredAt(kept);
+  if (retired < kept.length) {
+    // A lesson note's Retired section stays below its lessons, as it is.
+    at = retired;
+    tail = kept.slice(retired);
+  } else {
+    if (at && STAMP.test(kept[at - 1].trim())) at--;
+    tail = kept.slice(at).filter(line => line.trim());
   }
+  while (at && !kept[at - 1].trim()) at--;
   const head = kept.slice(0, at);
-  const tail = kept.slice(at).filter(line => line.trim());
   const last = head[head.length - 1]?.trim() ?? '';
   // Join the list the facts are already in; otherwise start one.
   const gap = head.length && !LIST_MARKER.test(last) ? [''] : [];
@@ -443,6 +527,104 @@ export function applyMemoryOps(
     ...(tail.length ? ['', ...tail] : []),
   ];
   return { markdown: `${lines.join('\n')}\n`, created: added.length, deleted };
+}
+
+/** The lesson line whose key `key` is, or starts (20 characters or more). */
+function lessonLine(
+  candidates: { index: number; key: string }[],
+  key: string
+): number | null {
+  const exact = candidates.find(c => c.key === key);
+  if (exact) return exact.index;
+  if (key.length < 20) return null;
+  const started = candidates.filter(c => c.key.startsWith(key));
+  return started.length === 1 ? started[0].index : null;
+}
+
+/**
+ * A lesson note with one run's feedback counted on its lesson lines, e.g.
+ * "(applied 1, did not fit 2)" after the date. A lesson that reaches three
+ * not-fits with no apply moves under the note's "Retired" heading (made if
+ * missing), where it is kept but no longer recalled. Only reaching three
+ * retires it, so a lesson the person moves back isn't retired again by the
+ * next not-fit. A lesson reported twice in one run counts once.
+ */
+export function applyLessonFeedback(
+  markdown: string,
+  domain: string,
+  feedback: { lesson: string; outcome: LessonOutcome }[]
+): { markdown: string; counted: number; retired: number } {
+  const lines = markdown.split('\n');
+  const end = retiredAt(lines);
+  const candidates = lines.slice(0, end).flatMap((line, index) => {
+    const text = factFromLine(line);
+    return text && !APPLIES_TO.test(text.replace(/[*_]/g, ''))
+      ? [{ index, key: factKey(text, domain) }]
+      : [];
+  });
+  const counted = new Set<number>();
+  const retiring = new Set<number>();
+  for (const { lesson, outcome } of feedback) {
+    const index = lessonLine(candidates, factKey(lesson, domain));
+    if (index === null || counted.has(index)) continue;
+    counted.add(index);
+    const text = factFromLine(lines[index])!;
+    const counts = new Map<LessonOutcome, number>();
+    const found = FEEDBACK.exec(text)?.[0] ?? '';
+    for (const [kind, label] of COUNT_LABELS) {
+      const n = new RegExp(`${label} (\\d+)`, 'i').exec(found)?.[1];
+      if (n) counts.set(kind, Number(n));
+    }
+    counts.set(outcome, (counts.get(outcome) ?? 0) + 1);
+    const summary = COUNT_LABELS.filter(([kind]) => counts.get(kind))
+      .map(([kind, label]) => `${label} ${counts.get(kind)}`)
+      .join(', ');
+    const at = lines[index].lastIndexOf(text);
+    lines[index] =
+      lines[index].slice(0, at) +
+      `${withoutCounts(text)} (${summary})` +
+      lines[index].slice(at + text.length);
+    if (
+      outcome === 'not_fit' &&
+      counts.get('not_fit') === RETIRE_AT &&
+      !counts.get('applied')
+    ) {
+      retiring.add(index);
+    }
+  }
+  if (!counted.size) return { markdown, counted: 0, retired: 0 };
+  if (!retiring.size) {
+    return { markdown: lines.join('\n'), counted: counted.size, retired: 0 };
+  }
+
+  const trim = (part: string[]) => {
+    const out = [...part];
+    while (out.length && !out[out.length - 1].trim()) out.pop();
+    return out;
+  };
+  const active = trim(lines.slice(0, end).filter((_, i) => !retiring.has(i)));
+  const moved = [...retiring].sort((a, b) => a - b).map(i => lines[i]);
+  let section = trim(lines.slice(end));
+  if (!section.length) section = ['## Retired', '', RETIRED_INTRO];
+  // Retired lessons go above a trailing "Edited via MCP" stamp.
+  const stamp =
+    section.length > 1 && STAMP.test(section[section.length - 1].trim())
+      ? trim(section.splice(section.length - 1))
+      : [];
+  section = trim(section);
+  const last = section[section.length - 1].trim();
+  return {
+    markdown: `${[
+      ...active,
+      '',
+      ...section,
+      ...(LIST_MARKER.test(last) ? [] : ['']),
+      ...moved,
+      ...(stamp.length ? ['', ...stamp] : []),
+    ].join('\n')}\n`,
+    counted: counted.size,
+    retired: retiring.size,
+  };
 }
 
 const STOPWORDS = new Set(
@@ -574,7 +756,7 @@ export function recallLessons(
     const lessons: MemoryFact[] = [];
     let size = note.domain.length + 2;
     for (const lesson of [...note.lessons].reverse()) {
-      const line = lesson.text.length + 3;
+      const line = withoutCounts(lesson.text).length + 3;
       // A lesson too long to fit even alone doesn't keep the older ones out.
       if (note.domain.length + 2 + line > maxChars) continue;
       if (chars + size + line > maxChars) break;
@@ -594,7 +776,7 @@ export function lessonsSection(notes: LessonNote[]): string {
   const body = notes
     .map(
       note =>
-        `${note.domain}:\n${note.lessons.map(l => `- ${l.text}`).join('\n')}`
+        `${note.domain}:\n${note.lessons.map(l => `- ${withoutCounts(l.text)}`).join('\n')}`
     )
     .join('\n');
   return (
@@ -650,7 +832,7 @@ export function extractionContent(input: ExtractionInput): string {
           .map(
             note =>
               `${note.domain} (applies to: ${note.triggers.join(', ')}):\n` +
-              note.lessons.map(l => `- ${l.text}`).join('\n')
+              note.lessons.map(l => `- ${withoutCounts(l.text)}`).join('\n')
           )
           .join('\n'),
         MAX_KNOWN

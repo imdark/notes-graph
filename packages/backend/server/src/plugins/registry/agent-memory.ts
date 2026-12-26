@@ -17,6 +17,7 @@ import { IndexerService } from '../indexer';
 import { SearchTable } from '../indexer/tables';
 import { SearchQueryOccur, SearchQueryType } from '../indexer/types';
 import {
+  applyLessonFeedback,
   applyMemoryOps,
   consolidateFacts,
   consolidateLessons,
@@ -25,6 +26,7 @@ import {
   extractionContent,
   groupByDomain,
   groupBySubject,
+  type LessonFeedback,
   type LessonOp,
   LESSONS_ROOT_TITLE,
   lessonsSection,
@@ -92,14 +94,30 @@ const LESSON_SCHEMA = {
   },
 };
 
+/** What the run said of each lesson it was given. */
+const FEEDBACK_SCHEMA = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      domain: { type: 'string' },
+      lesson: { type: 'string' },
+      outcome: { type: 'string', enum: ['applied', 'not_fit', 'corrected'] },
+    },
+    required: ['domain', 'lesson', 'outcome'],
+    additionalProperties: false,
+  },
+};
+
 const EXTRACTION_SCHEMA = {
   type: 'object',
   properties: {
     create: CREATE_SCHEMA,
     delete: OP_SCHEMA,
     lessons: LESSON_SCHEMA,
+    feedback: FEEDBACK_SCHEMA,
   },
-  required: ['create', 'delete', 'lessons'],
+  required: ['create', 'delete', 'lessons', 'feedback'],
   additionalProperties: false,
 };
 
@@ -312,34 +330,51 @@ export class AgentMemoryService {
         );
       }
     }
-    if (lessons && ops.lessons.length) {
-      const learned = await this.applyLessons(
+    if (lessons && (ops.lessons.length || ops.feedback.length)) {
+      const { created, counted, retired } = await this.applyLessons(
         workspaceId,
         userId,
         lessons,
         ops.lessons,
+        ops.feedback,
         today
       );
-      if (learned) {
-        this.logger.log(`job ${jobId}: agent lessons +${learned}`);
+      if (created || counted) {
+        this.logger.log(
+          `job ${jobId}: agent lessons +${created}, feedback on ${counted}, ${retired} retired`
+        );
       }
     }
   }
 
-  /** New lessons appended to their domain's note, or a new note for one. */
+  /**
+   * New lessons appended to their domain's note, or a new note for one, and
+   * the run's feedback counted on the lessons it was given, one write per
+   * note.
+   */
   private async applyLessons(
     workspaceId: string,
     userId: string,
     memory: Memory,
     ops: LessonOp[],
+    feedback: LessonFeedback[],
     today: string
   ) {
     let created = 0;
-    for (const [key, group] of groupByDomain(ops)) {
+    let counted = 0;
+    let retired = 0;
+    const groups = groupByDomain(ops);
+    const feedbackFor = new Map<string, LessonFeedback[]>();
+    for (const item of feedback) {
+      const key = item.domain.toLowerCase();
+      feedbackFor.set(key, [...(feedbackFor.get(key) ?? []), item]);
+    }
+    for (const key of new Set([...groups.keys(), ...feedbackFor.keys()])) {
+      const group = groups.get(key);
       const note = memory.notes.find(
         n => n.subject.trim().toLowerCase() === key
       );
-      const add = { create: group.lessons, delete: [] };
+      const add = { create: group?.lessons ?? [], delete: [] };
       if (note) {
         const can = await this.ac
           .user(userId)
@@ -348,15 +383,24 @@ export class AgentMemoryService {
           .can('Doc.Update');
         if (!can) continue;
         const next = applyMemoryOps(note.markdown, note.subject, add, today);
-        if (!next.created) continue;
+        const scored = applyLessonFeedback(
+          next.markdown,
+          note.subject,
+          feedbackFor.get(key) ?? []
+        );
+        if (!next.created && !scored.counted) continue;
         // Repeats merged as the note is written, as for facts, so a note
         // doesn't grow past what recall can hand a run.
-        const merged = consolidateLessons(next.markdown, note.subject);
+        const merged = consolidateLessons(scored.markdown, note.subject);
         if (!(await this.writeNote(workspaceId, userId, note, merged.markdown)))
           continue;
         created += next.created;
+        counted += scored.counted;
+        retired += scored.retired;
         continue;
       }
+      // Feedback on a lesson with no note: nothing to count it on.
+      if (!group) continue;
 
       const next = applyMemoryOps(
         newLessonNote(group.appliesTo),
@@ -373,7 +417,7 @@ export class AgentMemoryService {
           LESSONS_ROOT_TITLE,
           LESSONS_ROOT_BODY
         ));
-      if (!rootId) return created;
+      if (!rootId) break;
       memory.rootId = rootId;
       const { docId } = await this.writer.createDoc(
         workspaceId,
@@ -389,7 +433,7 @@ export class AgentMemoryService {
       });
       created += next.created;
     }
-    return created;
+    return { created, counted, retired };
   }
 
   private async apply(
