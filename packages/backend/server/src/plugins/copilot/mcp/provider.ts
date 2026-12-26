@@ -7,6 +7,11 @@ import { URLHelper } from '../../../base';
 import { publishCommentChanged } from '../../../core/comment/realtime';
 import { readDeployInfo } from '../../../core/config';
 import { DocReader, DocWriter } from '../../../core/doc';
+import {
+  type BlockEffect,
+  describeEffect,
+  isNoChange,
+} from '../../../core/doc/effect';
 import { docRevision } from '../../../core/doc/revision';
 import { PermissionAccess } from '../../../core/permission';
 import { RealtimePublisher } from '../../../core/realtime';
@@ -182,6 +187,19 @@ type ToolExecutorInput<T extends z.ZodTypeAny> = {
 function toolText(text: string): WorkspaceMcpToolResult {
   return {
     content: [{ type: 'text', text }],
+  };
+}
+
+/**
+ * An edit's effect for its answer: `changes` ("1 added, 2 changed" or "no
+ * change") and the ids of the blocks in each list that has any.
+ */
+function effectAnswer(effect: BlockEffect) {
+  return {
+    changes: describeEffect(effect),
+    ...Object.fromEntries(
+      Object.entries(effect).filter(([, ids]) => ids.length > 0)
+    ),
   };
 }
 
@@ -2361,7 +2379,7 @@ export class WorkspaceMcpProvider {
           'This does NOT update the document title. This tool not support insert or update database block and image yet. ' +
           'A database block reads as a `### <title>` heading followed by a table: write that heading and table back unchanged where they were. The database is kept; changes to its rows are ignored. ' +
           'To file a task in a journal use file_task, not this. To change one line of a long note, prefer update_block on that line over rewriting the whole note. ' +
-          'Always pass baseRevision, the revision read_document (or read_section) gave you. The content replaces the note as it is now, so a block a person added after your read is deleted unless the update knows your read was stale: with baseRevision it is refused with "Note changed since you read it", and you read the note again and redo your edit. The answer carries the revision of the note as written, to pass to your next update.' +
+          'Always pass baseRevision, the revision read_document (or read_section) gave you. The content replaces the note as it is now, so a block a person added after your read is deleted unless the update knows your read was stale: with baseRevision it is refused with "Note changed since you read it", and you read the note again and redo your edit. The answer carries the revision of the note as written, to pass to your next update, and the ids of the blocks added, removed and changed (or "no change"): check them against the edit you meant.' +
           firstPersonGuidance,
         parser: z.object({
           docId: z.string(),
@@ -2426,7 +2444,7 @@ export class WorkspaceMcpProvider {
           }
 
           try {
-            const { revision } = await this.writer.updateDoc(
+            const { revision, effect } = await this.writer.updateDoc(
               workspaceId,
               docId,
               stampAttribution(content, agent),
@@ -2437,7 +2455,10 @@ export class WorkspaceMcpProvider {
               JSON.stringify({
                 success: true,
                 docId,
-                message: 'Document updated successfully',
+                message: isNoChange(effect)
+                  ? 'No change: the note already holds this content, so nothing was written.'
+                  : 'Document updated successfully',
+                ...effectAnswer(effect),
                 revision,
                 ...(baseRevision === undefined && {
                   warning:
@@ -2665,7 +2686,7 @@ export class WorkspaceMcpProvider {
         name: 'update_block',
         title: 'Update Block',
         description:
-          'Replace the text of one specific block (paragraph, heading, list item — found via search_blocks / list_blocks / read_document) without rewriting the whole document. The new text is plain (that block\'s inline formatting is dropped; the rest of the doc is untouched); the edit is a surgical CRDT delta, safe alongside concurrent editors, and the document gets the standard "Edited via MCP" attribution stamp. For task status changes or progress notes prefer update_task, which handles org annotations and planning stamps.' +
+          'Replace the text of one specific block (paragraph, heading, list item — found via search_blocks / list_blocks / read_document) without rewriting the whole document. The new text is plain (that block\'s inline formatting is dropped; the rest of the doc is untouched); the edit is a surgical CRDT delta, safe alongside concurrent editors, and the document gets the standard "Edited via MCP" attribution stamp. The answer says which blocks changed, or "no change". For task status changes or progress notes prefer update_task, which handles org annotations and planning stamps.' +
           firstPersonGuidance,
         parser: z.object({
           docId: z.string(),
@@ -2710,7 +2731,7 @@ export class WorkspaceMcpProvider {
           if (aborted) return aborted;
 
           try {
-            await this.writer.updateBlock(
+            const { effect } = await this.writer.updateBlock(
               workspaceId,
               docId,
               blockId,
@@ -2719,7 +2740,14 @@ export class WorkspaceMcpProvider {
               userId,
               stampLinks
             );
-            return toolText(JSON.stringify({ success: true, docId, blockId }));
+            return toolText(
+              JSON.stringify({
+                success: true,
+                docId,
+                blockId,
+                ...effectAnswer(effect),
+              })
+            );
           } catch (error) {
             return toolError(
               `Failed to update block: ${error instanceof Error ? error.message : 'Unknown error'}`
