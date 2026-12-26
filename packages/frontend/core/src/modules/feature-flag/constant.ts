@@ -763,6 +763,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_video_maker: {
+    commit: '',
+    category: 'notesgraph',
+    displayName: 'Video maker agent',
+    description:
+      "Adds the Video maker to the agent templates and to the harnesses a remote agent can run: it makes a short video from a note's brief with HyperFrames on your Mac, records the web app in demo mode and wf in a terminal, and sends each preview to your phone to approve.",
+    configurable: true,
+    defaultState: false,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

@@ -271,6 +271,9 @@ const WorkspaceSettingAgentsMain = ({
   );
   const hasServer = useService(RemoteAgentRunnerService).hasServer;
   const canImport = libraryOn && hasServer;
+  const videoMakerOn = useLiveData(
+    useService(FeatureFlagService).flags.enable_video_maker.$
+  );
   const modelSettingsOn =
     useLiveData(
       useService(FeatureFlagService).flags.enable_agent_model_settings.$
@@ -332,7 +335,9 @@ const WorkspaceSettingAgentsMain = ({
               <MenuItem onClick={() => setCreatingScope('workspace')}>
                 Shared with the workspace
               </MenuItem>
-              {AGENT_TEMPLATES.map(t => (
+              {AGENT_TEMPLATES.filter(
+                t => t.id !== 'video-maker' || videoMakerOn
+              ).map(t => (
                 <MenuItem
                   key={t.id}
                   onClick={() => {

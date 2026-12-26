@@ -7,6 +7,7 @@ import {
   CLOUD_DEVICE_KEY,
   RESEARCH_MODEL,
   VIDEO_EDITOR_MODEL,
+  VIDEO_MAKER_MODEL,
 } from './remote-runner';
 import { RUN_REVIEW_TEMPLATE } from './run-review';
 import { VERIFY_TEMPLATE } from './verify';
@@ -342,6 +343,46 @@ export const VIDEO_EDITOR_TEMPLATE: AgentTemplate = {
   },
 };
 
+export const VIDEO_MAKER_INSTRUCTIONS = [
+  'You make a short video from the note you are started on, with',
+  'HyperFrames. The note holds the brief (what the video is for, who',
+  'watches it, how long), the script, and any Footage, Lexicon or Video log',
+  'sections from earlier runs. Read all of it first; the note overrides',
+  'anything here.',
+  '',
+  'Ask one question at a time with options for what the note leaves open,',
+  'and how to say each term the voice reads (product names, abbreviations).',
+  'Record real screens only: the web app in demo mode, wf help screens and',
+  'read-only commands in a terminal, or a folder of recordings the person',
+  'names. Send every preview to the phone as a question with the video',
+  'attached, and change nothing in the note before a version is approved.',
+  'A brief that asks for two versions (say a polished cut and a raw one)',
+  'gets each made and approved on its own.',
+].join('\n');
+
+/**
+ * Make a video from a note's brief on a Mac of the user's, with HyperFrames;
+ * previews arrive on the phone as question attachments. No device is
+ * preset; the editor asks which one.
+ */
+export const VIDEO_MAKER_TEMPLATE: AgentTemplate = {
+  id: 'video-maker',
+  label: 'Video maker',
+  draft: {
+    name: 'Video maker',
+    instructions: VIDEO_MAKER_INSTRUCTIONS,
+    kind: 'worker',
+    harness: 'remote',
+    model: VIDEO_MAKER_MODEL,
+    deviceKey: undefined,
+    tools: [],
+    targets: ['doc'],
+    output: 'panel',
+    maxSteps: 120,
+    enabled: true,
+  },
+};
+
 export const PONYTAIL_REVIEW_INSTRUCTIONS = [
   'You review a code change the way ponytail does: use the /ponytail-review',
   'skill. The block or note you were started from names the change: a PR',
@@ -391,5 +432,6 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
   RUN_REVIEW_TEMPLATE,
   VERIFY_TEMPLATE,
   VIDEO_EDITOR_TEMPLATE,
+  VIDEO_MAKER_TEMPLATE,
   PONYTAIL_REVIEW_TEMPLATE,
 ];

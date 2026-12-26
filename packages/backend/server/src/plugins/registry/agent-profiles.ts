@@ -13,6 +13,11 @@
 import type { AgentHeadroom } from '../headroom';
 import type { ModelRoute } from './model-router';
 import { shellCommands } from './shell-commands';
+import {
+  HYPERFRAMES_SKILLS,
+  VIDEO_MAKER_SYSTEM_PROMPT,
+  videoMakerAutomation,
+} from './video-maker';
 import { LOCAL_NAME, PRIVATE_RANGES } from './web-read';
 
 export type AgentMcpServer = 'notesgraph' | 'run' | 'omniseek';
@@ -177,8 +182,8 @@ Finish with your answer to the task itself.
 const wfCommands = (commands: string[]) =>
   commands.map(command => `Bash(wf ${command}:*)`);
 
-// wf commands that only look things up: projects, tasks, notes, sessions.
-const WF_READ_COMMANDS = wfCommands([
+/** wf commands that only look things up (projects, tasks, notes, sessions); record_terminal (video-maker.ts) may type these. */
+export const WF_READ_SUBCOMMANDS = [
   'project list',
   'project current',
   'task list',
@@ -202,7 +207,8 @@ const WF_READ_COMMANDS = wfCommands([
   'rag-info',
   'list-categories',
   'ai-mcp-status',
-]);
+];
+const WF_READ_COMMANDS = wfCommands(WF_READ_SUBCOMMANDS);
 
 // wf commands that write notes or tasks, as mcp__notesgraph does, and `wf
 // done`, which ships a run's branch as a PR: the person chose (2026-11-26) to
@@ -386,6 +392,7 @@ export const SKILL_CATALOG: AgentSkill[] = [
   LOOP_DESIGN_CHECK,
   OMNISEEK_INVESTIGATE,
   VIDEO_USE,
+  ...HYPERFRAMES_SKILLS,
 ];
 
 /** A question waits for a person, who may be at dinner. */
@@ -1033,6 +1040,17 @@ const PROFILES: Record<string, AgentProfile> = {
     toolTimeoutMs: TOOL_TIMEOUT_MS,
     automation: VIDEO_AUTOMATION,
     skills: [VIDEO_USE],
+  },
+  // Makes a video from a note's brief with HyperFrames, recording its own
+  // footage; previews come back as question attachments (video-maker.ts).
+  'video-maker': {
+    systemPrompt: `${CLAUDE_CODE_SYSTEM_PROMPT}\n${VIDEO_MAKER_SYSTEM_PROMPT}`,
+    allowedTools: CLAUDE_CODE_ALLOWED_TOOLS,
+    mcpServers: ['notesgraph', 'run'],
+    workdir: 'job',
+    toolTimeoutMs: TOOL_TIMEOUT_MS,
+    automation: videoMakerAutomation(WF_READ_SUBCOMMANDS),
+    skills: HYPERFRAMES_SKILLS,
   },
 };
 

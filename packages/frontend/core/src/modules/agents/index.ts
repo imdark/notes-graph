@@ -287,6 +287,7 @@ export {
   type SkillNote,
   type SpentRun,
   VIDEO_EDITOR_MODEL,
+  VIDEO_MAKER_MODEL,
   waitingSteers,
   WORKFLOW_MODEL,
 } from './services/remote-runner';

@@ -131,7 +131,14 @@ export const defaultSkillsFor = (model: string | undefined): string[] =>
     ? ['omniseek-investigate']
     : model === VIDEO_EDITOR_MODEL
       ? ['video-use']
-      : AGENT_SKILLS.map(s => s.name).filter(n => n.startsWith('antislop'));
+      : model === VIDEO_MAKER_MODEL
+        ? [
+            'hyperframes',
+            'hyperframes-cli',
+            'media-use',
+            'hyperframes-registry',
+          ]
+        : AGENT_SKILLS.map(s => s.name).filter(n => n.startsWith('antislop'));
 
 /**
  * The model a remote agent names to run as Claude Code on the device, with
@@ -164,6 +171,15 @@ export const RESEARCH_MODEL = 'research';
 export const VIDEO_EDITOR_MODEL = 'video-editor';
 
 /**
+ * Claude Code with HyperFrames (github.com/heygen-com/hyperframes) on a Mac
+ * with Node 22.19+ and ffmpeg: it makes a video from a note's brief and
+ * script, records the web app (demo mode) and wf in a terminal, and sends
+ * each preview to the phone like the video editor. The server's
+ * `video-maker` profile supplies the tools.
+ */
+export const VIDEO_MAKER_MODEL = 'video-maker';
+
+/**
  * The device key of the server's own runner (tools/agent-runner): Claude
  * Code, Workflow and Research agents run there with no Mac on.
  */
@@ -182,7 +198,8 @@ export const isDeviceClaudeModel = (model: string | undefined) =>
   model === CLAUDE_CODE_MODEL ||
   model === WORKFLOW_MODEL ||
   model === RESEARCH_MODEL ||
-  model === VIDEO_EDITOR_MODEL;
+  model === VIDEO_EDITOR_MODEL ||
+  model === VIDEO_MAKER_MODEL;
 
 /**
  * Where an agent set up in the editor is saved. Claude Code (or Workflow,
@@ -233,7 +250,9 @@ export const deviceHarnessName = (model: string | undefined) =>
         ? 'Claude Code'
         : model === VIDEO_EDITOR_MODEL
           ? 'Video editor'
-          : null;
+          : model === VIDEO_MAKER_MODEL
+            ? 'Video maker'
+            : null;
 
 /** Something a running job asked the person who started it. */
 export interface RemoteQuestion {
