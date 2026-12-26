@@ -20,10 +20,9 @@ test.describe('Code Block Autocomplete Operations', () => {
 });
 
 test.describe('Code Block Preview', () => {
-  // The preview iframe loads https://notesgraph.run/static/container.html (the
-  // renamed affine.run); nothing is hosted there, so it never renders.
-  test.fixme('enable html preview', async ({ page }) => {
+  test('enable html preview', async ({ page }) => {
     const code = page.locator('notesgraph-code');
+    const iframe = page.locator('iframe[title="HTML Preview"]');
 
     await openHomePage(page);
     await createNewPage(page);
@@ -37,12 +36,15 @@ test.describe('Code Block Preview', () => {
       },
     });
     await page.getByText('Preview').click();
-    await expect(
-      page
-        .locator('iframe[title="HTML Preview"]')
-        .contentFrame()
-        .getByText('aaa')
-    ).toBeVisible();
+    await expect(iframe.contentFrame().getByText('aaa')).toBeVisible();
+
+    // The block HTML renders in place, never on a remote host, and in an
+    // opaque origin cut off from the app's storage and cookies.
+    await expect(iframe).not.toHaveAttribute('src');
+    await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts');
+    const frame = await (await iframe.elementHandle())?.contentFrame();
+    expect(frame?.url()).toBe('about:srcdoc');
+    expect(await frame?.evaluate(() => window.origin)).toBe('null');
   });
 
   test('enable mermaid preview', async ({ page }) => {
