@@ -36,6 +36,7 @@ import {
   type RemoteJob,
   type RemoteQuestion,
   RESEARCH_MODEL,
+  taskHeldBy,
   WORKFLOW_MODEL,
 } from './remote-runner';
 import {
@@ -85,7 +86,17 @@ export type AgentEvent =
    */
   | { type: 'status'; text: string }
   | { type: 'done'; output: string }
-  | { type: 'error'; message: string };
+  | {
+      type: 'error';
+      message: string;
+      /** The run that holds this run's task, when that is why it was refused. */
+      heldBy?: string;
+    };
+
+export interface AgentRunOptions {
+  /** Start a device run even though another run holds its task. */
+  force?: boolean;
+}
 
 export interface AgentExecutor {
   run(
@@ -1046,7 +1057,8 @@ export class AgentExecutorService extends Service implements AgentExecutor {
     requested: Agent,
     target: AgentTarget,
     signal: AbortSignal,
-    brief?: AgentContext
+    brief?: AgentContext,
+    options: AgentRunOptions = {}
   ): AsyncIterable<AgentEvent> {
     const agent = await this.placeRun(requested);
     const key = `${agent.id}:${agentTargetKey(target)}`;
@@ -1124,7 +1136,8 @@ export class AgentExecutorService extends Service implements AgentExecutor {
           agent,
           target,
           context,
-          controller.signal
+          controller.signal,
+          options
         )) {
           record(event);
           if (event.type === 'step') steps = event.index + 1;
@@ -1269,7 +1282,8 @@ export class AgentExecutorService extends Service implements AgentExecutor {
         steps: 1,
         error: message,
       });
-      yield { type: 'error', message };
+      const heldBy = taskHeldBy(err);
+      yield { type: 'error', message, ...(heldBy ? { heldBy } : {}) };
     } finally {
       if (log) {
         this.runLogs.put(runId, log).catch(() => {
@@ -1296,7 +1310,8 @@ export class AgentExecutorService extends Service implements AgentExecutor {
     agent: Agent,
     target: AgentTarget,
     context: AgentContext,
-    signal: AbortSignal
+    signal: AbortSignal,
+    { force }: AgentRunOptions = {}
   ): AsyncIterable<AgentEvent> {
     const workspaceId = this.workspaceId;
     if (!workspaceId) {
@@ -1331,6 +1346,7 @@ export class AgentExecutorService extends Service implements AgentExecutor {
       taskIds: context.taskIds,
       // A follow-up in an ended run's own session (see resumeBrief).
       ...(context.continues ? { continues: context.continues } : {}),
+      ...(force ? { force } : {}),
     });
     this.runsStore.attachRemote(runId, job.id, agent.deviceKey);
     // The folder the device works in, from its registry entry. Only for the

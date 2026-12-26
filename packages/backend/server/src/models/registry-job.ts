@@ -602,8 +602,33 @@ export class RegistryJobModel extends BaseModel {
   }
 
   /**
-   * Of `taskIds` in a doc, those another job still queued or running is on,
-   * so a job that ends doesn't hand back tasks a newer run has claimed.
+   * The jobs other than `exceptJobIds` that hold any of `taskIds` in a doc,
+   * oldest first: held, queued or running. A held job counts, since it was
+   * given its tasks when it was asked for.
+   */
+  async taskHolders(
+    workspaceId: string,
+    docId: string,
+    taskIds: string[],
+    exceptJobIds: string[] = []
+  ): Promise<Pick<RegistryJob, 'id' | 'title' | 'status' | 'taskIds'>[]> {
+    if (!taskIds.length) return [];
+    return this.db.registryJob.findMany({
+      where: {
+        workspaceId,
+        docId,
+        ...(exceptJobIds.length ? { id: { notIn: exceptJobIds } } : {}),
+        status: { in: ['held', 'queued', 'running'] },
+        taskIds: { hasSome: taskIds },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, title: true, status: true, taskIds: true },
+    });
+  }
+
+  /**
+   * Of `taskIds` in a doc, those another job still holds (taskHolders), so a
+   * job that ends doesn't hand back tasks a newer run has claimed.
    */
   async tasksClaimedElsewhere(
     workspaceId: string,
@@ -611,17 +636,9 @@ export class RegistryJobModel extends BaseModel {
     exceptJobId: string,
     taskIds: string[]
   ): Promise<string[]> {
-    if (!taskIds.length) return [];
-    const others = await this.db.registryJob.findMany({
-      where: {
-        workspaceId,
-        docId,
-        id: { not: exceptJobId },
-        status: { in: ['queued', 'running'] },
-        taskIds: { hasSome: taskIds },
-      },
-      select: { taskIds: true },
-    });
+    const others = await this.taskHolders(workspaceId, docId, taskIds, [
+      exceptJobId,
+    ]);
     const claimed = new Set(others.flatMap(job => job.taskIds));
     return taskIds.filter(id => claimed.has(id));
   }

@@ -88,6 +88,7 @@ function makeService() {
       heldUntil: async () => null,
       getBudget: async () => null,
       spentSince: async () => 0,
+      taskHolders: async () => [],
       create: async (input: any) => {
         const job = {
           id: 'job-new',

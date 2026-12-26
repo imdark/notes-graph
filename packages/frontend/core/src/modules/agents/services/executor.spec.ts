@@ -551,6 +551,84 @@ describe('AgentExecutorService device runs', () => {
       error: 'This workspace has used its monthly agent budget.',
     });
   });
+
+  test('a start refused for a task another run holds names that run; force starts it anyway', async () => {
+    const enqueued: any[] = [];
+    const { executor } = setup(
+      [],
+      {},
+      {
+        context: {
+          build: async () => ({
+            text: 'x',
+            label: 'a block',
+            title: 'x',
+            taskIds: ['b1'],
+          }),
+        },
+        remoteRunner: {
+          enqueue: async (_ws: string, input: any) => {
+            enqueued.push(input);
+            if (!input.force) {
+              throw Object.assign(
+                new Error('Another run is already on this task: job-1.'),
+                { status: 409, data: { jobId: 'job-1', taskIds: ['b1'] } }
+              );
+            }
+            return job({ id: 'j9', status: 'queued' });
+          },
+          agentTargets: async () => [],
+          watch: async function* () {
+            yield {
+              job: job({ id: 'j9', status: 'done', result: 'ok' }),
+              logDelta: '',
+            };
+          },
+        },
+      }
+    );
+    (executor as any).runsStore.attachRemote = () => {};
+    const device = {
+      id: 'a1',
+      name: 'W',
+      harness: 'remote',
+      deviceKey: 'laptop',
+      model: 'claude-code',
+      tools: [],
+      instructions: 'go',
+      maxSteps: 4,
+    } as any;
+    const target = { kind: 'block', docId: 'doc', blockId: 'b1' } as const;
+
+    const refused: any[] = [];
+    for await (const event of executor.run(
+      device,
+      target,
+      new AbortController().signal
+    )) {
+      if (event.type === 'error') refused.push(event);
+    }
+    expect(refused).toEqual([
+      {
+        type: 'error',
+        message: 'Another run is already on this task: job-1.',
+        heldBy: 'job-1',
+      },
+    ]);
+
+    const ended: string[] = [];
+    for await (const event of executor.run(
+      device,
+      target,
+      new AbortController().signal,
+      undefined,
+      { force: true }
+    )) {
+      ended.push(event.type);
+    }
+    expect(enqueued.map(input => input.force)).toEqual([undefined, true]);
+    expect(ended).toContain('done');
+  });
 });
 
 describe('AgentExecutorService.chatFor', () => {

@@ -649,6 +649,8 @@ function parseOptions(value: unknown): string[] {
 const MAX_CONTEXT = 200_000;
 const MAX_TITLE = 200;
 const MAX_TASKS = 200;
+/** Most runs above a run that are looked through for the holder of its task. */
+const MAX_LINEAGE = 20;
 
 /** The task block ids a job is on: strings, de-duplicated and capped. */
 function parseTaskIds(value: unknown): string[] {
@@ -911,6 +913,19 @@ export class RegistryJobService {
     const parent = origin.parentJobId
       ? await this.models.registryJob.get(workspaceId, origin.parentJobId)
       : null;
+    // Tasks are blocks of the job's note; without one there is nowhere to
+    // find them.
+    const taskIds = docId ? parseTaskIds(body.taskIds) : [];
+    // `force`: the person saw which run holds the task and starts this one
+    // beside it anyway.
+    if (body.force !== true) {
+      await this.assertTasksFree(
+        workspaceId,
+        docId,
+        taskIds,
+        origin.plan?.parentJobId ?? parent?.id ?? null
+      );
+    }
     // A gate (an automation's prestart hook) may need to see the job before
     // any runner can take it.
     const held =
@@ -930,9 +945,7 @@ export class RegistryJobService {
       docId,
       blockId: body.blockId ? String(body.blockId) : null,
       title: parseTitle(body.title),
-      // Tasks are blocks of the job's note; without one there is nowhere to
-      // find them.
-      taskIds: docId ? parseTaskIds(body.taskIds) : [],
+      taskIds,
       skills: Array.isArray(skills) ? skills.map(String) : null,
       createdBy: userId,
       runAfter,
@@ -1329,6 +1342,55 @@ export class RegistryJobService {
       );
     }
     return earlier;
+  }
+
+  /**
+   * One run per task: refuse a job on tasks another run still holds, with a
+   * 409 naming the oldest such run (`data.jobId`) and the tasks it holds. The
+   * run that asks for this one (`parentJobId`) and the runs above it don't
+   * count: they are handing on their own task.
+   */
+  private async assertTasksFree(
+    workspaceId: string,
+    docId: string | null,
+    taskIds: string[],
+    parentJobId: string | null
+  ) {
+    if (!docId || !taskIds.length) return;
+    const holders = await this.models.registryJob.taskHolders(
+      workspaceId,
+      docId,
+      taskIds
+    );
+    if (!holders.length) return;
+    const own = await this.lineage(workspaceId, parentJobId);
+    const holder = holders.find(job => !own.includes(job.id));
+    if (!holder) return;
+    const name = holder.title ? ` ("${holder.title}")` : '';
+    const error = new BadRequest(
+      `Another run is already on this task: ${holder.id}${name}, ${holder.status}. Follow that run, or stop it before starting another.`
+    );
+    error.status = 409;
+    error.data = {
+      jobId: holder.id,
+      taskIds: taskIds.filter(id => holder.taskIds.includes(id)),
+    };
+    throw error;
+  }
+
+  /** A run and the runs that started it, nearest first. */
+  private async lineage(
+    workspaceId: string,
+    jobId: string | null
+  ): Promise<string[]> {
+    const ids: string[] = [];
+    let id = jobId;
+    while (id && !ids.includes(id) && ids.length < MAX_LINEAGE) {
+      ids.push(id);
+      const job = await this.models.registryJob.get(workspaceId, id);
+      id = job?.parentJobId ?? null;
+    }
+    return ids;
   }
 
   /**

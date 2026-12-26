@@ -20,6 +20,7 @@ import {
   type RemoteJob,
   RESEARCH_MODEL,
   savedPlacement,
+  taskHeldBy,
   VIDEO_EDITOR_MODEL,
   waitingSteers,
 } from './remote-runner';
@@ -124,13 +125,16 @@ const job = (overrides: Partial<RemoteJob>): RemoteJob => ({
  * A runner whose server answers `GET …/jobs/:id` from a script of replies,
  * one per poll, and records every request it saw.
  */
-function createRunner(replies: ((logFrom: number) => RemoteJob)[]) {
+function createRunner(
+  replies: ((logFrom: number) => RemoteJob)[],
+  post: (url: string) => Response = () => new Response('{}', { status: 200 })
+) {
   const requests: { url: string; method: string }[] = [];
   const fetchService = {
     fetch: async (url: string, init?: RequestInit) => {
       requests.push({ url, method: init?.method ?? 'GET' });
       if (init?.method === 'POST') {
-        return new Response('{}', { status: 200 });
+        return post(url);
       }
       const logFrom = Number(
         new URL(url, 'http://x').searchParams.get('logFrom')
@@ -505,5 +509,48 @@ describe('RemoteAgentRunnerService steering', () => {
       waiting.push(waitingSteers(update).map(s => s.text));
     }
     expect(waiting).toEqual([[], ['Skip tests'], [], []]);
+  });
+});
+
+describe('RemoteAgentRunnerService.enqueue on a task another run holds', () => {
+  // What FetchService throws for the server's 409 (jobs.ts assertTasksFree).
+  const refused = (data: unknown) => () => {
+    throw new UserFriendlyError({
+      status: 409,
+      code: 'Conflict',
+      type: 'BAD_REQUEST',
+      name: 'BAD_REQUEST',
+      message: 'Another run is already on this task: job-1, running.',
+      data,
+    } as any);
+  };
+  const start = {
+    deviceKey: 'cloud',
+    agentId: 'a1',
+    agentName: 'Worker',
+    instructions: 'go',
+    context: '',
+    docId: 'doc',
+    blockId: 't1',
+    taskIds: ['t1'],
+  };
+
+  test('the refusal says which run holds the task', async () => {
+    const { runner } = createRunner(
+      [],
+      refused({ jobId: 'job-1', taskIds: ['t1'] })
+    );
+    const err = await runner.enqueue('ws-1', start).catch(e => e);
+    expect(err.message).toMatch(/job-1/);
+    expect(taskHeldBy(err)).toBe('job-1');
+  });
+
+  test('other refusals, a 409 among them, name no run', async () => {
+    const { runner } = createRunner([], refused(null));
+    expect(taskHeldBy(await runner.enqueue('ws-1', start).catch(e => e))).toBe(
+      null
+    );
+    expect(taskHeldBy(new Error('No device'))).toBe(null);
+    expect(taskHeldBy(undefined)).toBe(null);
   });
 });

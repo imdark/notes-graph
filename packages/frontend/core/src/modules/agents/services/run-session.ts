@@ -6,6 +6,7 @@ import type { AgentContext } from './context';
 import {
   AgentAlreadyRunningError,
   type AgentExecutorService,
+  type AgentRunOptions,
 } from './executor';
 import { type AgentBlockRef, lastBlockTouched } from './focus-block';
 import type { RemoteQuestion } from './remote-runner';
@@ -77,6 +78,11 @@ export interface AgentRunSession {
   /** What the run is waiting for the reader to answer. */
   questions: RemoteQuestion[];
   error: string | null;
+  /**
+   * The run that holds this run's task, when the server refused this one for
+   * it; {@link AgentRunSessionService.startAnyway} starts it beside that run.
+   */
+  heldBy?: string | null;
   running: boolean;
   /** On the tab's own model, so other on-device runs queue behind it. */
   onDevice: boolean;
@@ -288,12 +294,28 @@ export class AgentRunSessionService extends Service {
     }));
   }
 
+  /**
+   * Start a run the server refused because another run holds its task (its
+   * `heldBy`) anyway, beside that run, in place of the refused run's card.
+   */
+  async startAnyway(sessionId: string, agent: Agent): Promise<void> {
+    const session = this.sessions$.value.find(s => s.id === sessionId);
+    if (!session?.heldBy || session.running) return;
+    const brief = this.refusedBriefs.get(sessionId);
+    this.dismiss(sessionId);
+    await this.schedule(agent, session.target, 1, brief, { force: true });
+  }
+
+  /** The brief of each run refused for a held task, for startAnyway. */
+  private readonly refusedBriefs = new Map<string, AgentContext | undefined>();
+
   /** {@link start}, for the `pass`th run over the target's task list. */
   private async schedule(
     agent: Agent,
     target: AgentTarget,
     pass: number,
-    brief?: AgentContext
+    brief?: AgentContext,
+    options?: AgentRunOptions
   ): Promise<void> {
     // Only Research can be handed on; every other run is claimed at once.
     if (this.executor.harnessFor(agent) === 'research') await this.place(agent);
@@ -319,7 +341,8 @@ export class AgentRunSessionService extends Service {
       target,
       brief?.label ?? targetLabel(target),
       pass,
-      brief
+      brief,
+      options
     );
   }
 
@@ -407,7 +430,8 @@ export class AgentRunSessionService extends Service {
     target: AgentTarget,
     label: string,
     pass: number,
-    brief?: AgentContext
+    brief?: AgentContext,
+    options?: AgentRunOptions
   ): Promise<void> {
     const id = `s${++this.nextId}`;
     const controller = new AbortController();
@@ -443,6 +467,7 @@ export class AgentRunSessionService extends Service {
         remoteJobId: null,
         questions: [],
         error: null,
+        heldBy: null,
         running: true,
         onDevice,
         briefText: brief?.text,
@@ -472,7 +497,8 @@ export class AgentRunSessionService extends Service {
         agent,
         target,
         controller.signal,
-        brief
+        brief,
+        options
       )) {
         if (event.type === 'started') {
           patch(prev => ({ ...prev, runId: event.runId }));
@@ -506,7 +532,12 @@ export class AgentRunSessionService extends Service {
           showingStatus = !!event.text;
           patch(prev => ({ ...prev, output: event.text }));
         } else if (event.type === 'error') {
-          patch(prev => ({ ...prev, error: event.message }));
+          if (event.heldBy) this.refusedBriefs.set(id, brief);
+          patch(prev => ({
+            ...prev,
+            error: event.message,
+            heldBy: event.heldBy ?? null,
+          }));
         } else if (event.type === 'done') {
           answered = true;
           // A device or cloud run streams only its status ("Queued on
@@ -538,7 +569,8 @@ export class AgentRunSessionService extends Service {
           before,
           pass,
           started,
-          brief
+          brief,
+          options
         ).catch(console.error);
       } else {
         this.controllers.delete(id);
@@ -631,7 +663,8 @@ export class AgentRunSessionService extends Service {
     before: Promise<string[]>,
     pass: number,
     started?: Promise<string[]>,
-    brief?: AgentContext
+    brief?: AgentContext,
+    options?: AgentRunOptions
   ): Promise<void> {
     let again = false;
     try {
@@ -654,7 +687,7 @@ export class AgentRunSessionService extends Service {
     if (again) {
       if (claims)
         await this.taskClaim.handBack(target, started).catch(() => {});
-      await this.schedule(agent, target, pass + 1, brief);
+      await this.schedule(agent, target, pass + 1, brief, options);
     } else {
       if (claims) this.unclaim(target, started);
       if (controller.signal.aborted) this.keep(sessionId);
@@ -688,6 +721,7 @@ export class AgentRunSessionService extends Service {
   dismiss(id: string): void {
     this.cancel(id);
     this.keep(id);
+    this.refusedBriefs.delete(id);
     this.sessions$.setValue(
       this.sessions$.value.filter(session => session.id !== id)
     );

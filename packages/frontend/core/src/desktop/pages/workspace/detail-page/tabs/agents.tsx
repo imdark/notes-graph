@@ -122,6 +122,32 @@ export const SessionCard = ({
       )
       .finally(() => setRestarting(false));
   }, [agentsService, session, sessionService]);
+
+  // Refused because another run holds the task: the person has read which
+  // run (the error names it) and starts this one beside it.
+  const [forcing, setForcing] = useState(false);
+  const startAnyway = useCallback(() => {
+    const agent = agentsService.agents$.value.find(
+      ({ id }) => id === session.agentId
+    );
+    if (!agent) {
+      notify.error({
+        title: "Can't start it",
+        message: `${session.agentName} has been deleted.`,
+      });
+      return;
+    }
+    setForcing(true);
+    sessionService
+      .startAnyway(session.id, agent)
+      .catch(err =>
+        notify.error({
+          title: "Couldn't start it",
+          message: err instanceof Error ? err.message : String(err),
+        })
+      )
+      .finally(() => setForcing(false));
+  }, [agentsService, session, sessionService]);
   // A worker's result is the note it changed; what it says at the end is a
   // report on that, so there's no answer to copy.
   const answers = session.agentKind === 'answer';
@@ -256,6 +282,18 @@ export const SessionCard = ({
           </Button>
         ) : (
           <>
+            {session.heldBy ? (
+              <Button
+                variant="primary"
+                onClick={startAnyway}
+                loading={forcing}
+                disabled={forcing}
+                tooltip="Another run is on this task. Start this one beside it."
+                data-testid="start-agent-anyway"
+              >
+                Start anyway
+              </Button>
+            ) : null}
             {answers && session.output ? (
               <Button
                 variant="primary"

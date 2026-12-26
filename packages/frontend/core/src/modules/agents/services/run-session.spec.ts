@@ -740,6 +740,52 @@ describe('AgentRunSessionService', () => {
     expect(runs).toHaveLength(2);
   });
 
+  test('a run refused because another run holds its task can be started anyway', async () => {
+    const forced: (boolean | undefined)[] = [];
+    const executor = {
+      harnessFor: () => 'cloud',
+      runsOnServerRunner: async () => false,
+      async *run(
+        _a: Agent,
+        _target: AgentTarget,
+        _signal: AbortSignal,
+        _brief?: unknown,
+        options?: { force?: boolean }
+      ): AsyncIterable<AgentEvent> {
+        forced.push(options?.force);
+        yield { type: 'started', runId: `run-${forced.length}` };
+        if (!options?.force) {
+          yield {
+            type: 'error',
+            message: 'Another run is already on this task: job-1, running.',
+            heldBy: 'job-1',
+          };
+          return;
+        }
+        yield { type: 'done', output: 'ok' };
+      },
+    };
+    const framework = new Framework();
+    framework.service(AgentExecutorService, executor as any);
+    framework.service(AgentTaskClaimService, fakeClaim().claim as any);
+    framework.service(AgentRunSessionService, [
+      AgentExecutorService,
+      AgentTaskClaimService,
+    ]);
+    const sessions = framework.provider().get(AgentRunSessionService);
+
+    await sessions.start(cloud, block('t1'));
+    const [refused] = sessions.sessions$.value;
+    expect(refused).toMatchObject({ heldBy: 'job-1', running: false });
+    expect(refused.error).toMatch(/job-1/);
+
+    await sessions.startAnyway(refused.id, cloud);
+    expect(forced).toEqual([undefined, true]);
+    const [started] = sessions.sessions$.value;
+    expect(sessions.sessions$.value).toHaveLength(1);
+    expect(started).toMatchObject({ error: null, heldBy: null, output: 'ok' });
+  });
+
   test('dismissing a run before its next pass stops the loop', async () => {
     const { runs, open, sessions } = fakeExecutor();
     open.ids = ['t1', 't2'];

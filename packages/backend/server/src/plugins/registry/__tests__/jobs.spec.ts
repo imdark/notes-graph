@@ -47,6 +47,7 @@ function makeService(
       heldUntil: async () => options.heldUntil ?? null,
       getBudget: async () => options.budget ?? null,
       spentSince: async () => options.spent ?? 0,
+      taskHolders: async () => [],
       allowAllTools: async (jobId: string) => {
         allowedAll.push(jobId);
       },

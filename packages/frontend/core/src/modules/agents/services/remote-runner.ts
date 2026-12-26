@@ -690,6 +690,23 @@ export interface EnqueueRemoteJob {
    * progress once a device claims the job, and hands them back when it ends.
    */
   taskIds?: string[];
+  /**
+   * Start it even though another run holds one of its tasks: the person was
+   * told which run (see {@link taskHeldBy}) and chose to run this one beside it.
+   */
+  force?: boolean;
+}
+
+/**
+ * The run that holds a task, when the server refused a second run on it (a
+ * 409 whose data names the job); null for any other error.
+ */
+export function taskHeldBy(err: unknown): string | null {
+  const { status, data } = (err ?? {}) as {
+    status?: unknown;
+    data?: { jobId?: unknown } | null;
+  };
+  return status === 409 && typeof data?.jobId === 'string' ? data.jobId : null;
 }
 
 /** How often to ask the server whether a remote run has moved on. */
