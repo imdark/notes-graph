@@ -201,6 +201,23 @@ impl BlockDraft {
     self.text.is_empty() && self.children.is_empty()
   }
 
+  /// Drops one newline from the end of the text: pulldown-cmark ends a code
+  /// block's text with one, and a quote gets one per paragraph. The editor's
+  /// blocks don't end in one, and the markdown writer adds its own.
+  fn trim_trailing_newline(&mut self) {
+    if let Some(TextDeltaOp::Insert {
+      insert: TextInsert::Text(text),
+      ..
+    }) = self.text.last_mut()
+      && text.ends_with('\n')
+    {
+      text.pop();
+      if text.is_empty() {
+        self.text.pop();
+      }
+    }
+  }
+
   fn finish(self) -> BlockNode {
     BlockNode {
       spec: BlockSpec {
@@ -528,7 +545,8 @@ fn parse_markdown_inner(markdown: &str) -> Result<MarkdownDocument, ParseError> 
       }
       Event::End(TagEnd::BlockQuote(_)) => {
         in_blockquote = false;
-        if let Some(block) = active.take() {
+        if let Some(mut block) = active.take() {
+          block.trim_trailing_newline();
           attach_block(block.finish(), &mut list_items, &mut blocks);
         }
       }
@@ -599,7 +617,8 @@ fn parse_markdown_inner(markdown: &str) -> Result<MarkdownDocument, ParseError> 
         active = Some(draft);
       }
       Event::End(TagEnd::CodeBlock) => {
-        if let Some(block) = active.take() {
+        if let Some(mut block) = active.take() {
+          block.trim_trailing_newline();
           attach_block(block.finish(), &mut list_items, &mut blocks);
         }
       }

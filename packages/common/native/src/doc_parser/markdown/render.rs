@@ -14,16 +14,18 @@ impl<'a> MarkdownWriter<'a> {
 
   pub(crate) fn push_paragraph(&mut self, prefix: &str, text: &str) {
     if prefix == "> " {
+      // Each line of the quote is its own paragraph, so it reads back as a
+      // line rather than joining the one before it. No empty `> ` line at the
+      // end: it would merge the quote with a quote that follows.
       let quoted = text
+        .strip_suffix('\n')
+        .unwrap_or(text)
         .split('\n')
         .map(|line| format!("{prefix}{line}"))
         .collect::<Vec<_>>()
-        .join("\n");
+        .join("\n>\n");
       self.output.push_str(&quoted);
-      if !text.ends_with('\n') {
-        self.output.push('\n');
-      }
-      self.output.push('\n');
+      self.output.push_str("\n\n");
       return;
     }
 

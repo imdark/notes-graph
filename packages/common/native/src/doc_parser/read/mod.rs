@@ -318,6 +318,9 @@ pub fn parse_doc_to_markdown(
   let mut skipped_subtrees = HashSet::new();
   let md_options = DeltaToMdOptions::new(doc_url_prefix);
   let renderer = MarkdownRenderer::new(&md_options);
+  // List items end in a single newline, so a block after a list needs a blank
+  // line, or reading the markdown back folds it into the last item.
+  let mut after_list = false;
 
   while let Some((_parent_block_id, block_id)) = walker.next() {
     let block = match context.block_pool.get(&block_id) {
@@ -376,6 +379,7 @@ pub fn parse_doc_to_markdown(
     let ai_block = ai_editable && block_level == 2;
 
     let mut block_markdown = String::new();
+    let is_list = flavour == "notesgraph:list";
 
     match flavour.as_str() {
       "notesgraph:database" => {
@@ -395,6 +399,12 @@ pub fn parse_doc_to_markdown(
       }
     }
 
+    if !block_markdown.is_empty() {
+      if after_list && !is_list {
+        markdown.push('\n');
+      }
+      after_list = is_list;
+    }
     if ai_block {
       markdown.push_str(&format!("<!-- block_id={block_id} flavour={flavour} -->\n"));
     }
