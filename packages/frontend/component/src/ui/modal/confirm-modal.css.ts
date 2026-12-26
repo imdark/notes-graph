@@ -1,13 +1,18 @@
 import { bodyEmphasized, bodyRegular } from '@toeverything/theme/typography';
 import { style } from '@vanilla-extract/css';
 
+// A long description (a confirm listing every pull request it takes) would
+// push the buttons below the modal's max-height, out of reach. It scrolls
+// instead: min-height 0 lets the flex child shrink below its content.
+const scrollingDescription = { minHeight: 0, overflowY: 'auto' } as const;
+
 // desktop
 export const desktopStyles = {
   container: style({
     display: 'flex',
     flexDirection: 'column',
   }),
-  description: style({}),
+  description: style(scrollingDescription),
   header: style({}),
   content: style({
     height: '100%',
@@ -46,6 +51,7 @@ export const mobileStyles = {
     bodyRegular,
     {
       padding: '11px 22px',
+      ...scrollingDescription,
     },
   ]),
   header: style([
