@@ -25,10 +25,22 @@ export function runQuery(query: Query, block: Block) {
   const blockViewType = getBlockViewType(query, block);
   block.blockViewType = blockViewType;
 
-  if (blockViewType !== 'hidden') {
+  if (blockViewType !== 'hidden' && canHide(query)) {
     const queryMode = query.mode;
     setAncestorsToDisplayIfHidden(queryMode, block);
   }
+}
+
+/**
+ * Whether any block can be hidden. In loose mode only a match can hide one;
+ * without such a match there is no hidden ancestor to reveal, and skipping
+ * the walk up matters: each step scans the whole doc, which made adding n
+ * blocks to the default store cost O(n²).
+ */
+function canHide(query: Query) {
+  return (
+    query.mode !== 'loose' || query.match.some(m => m.viewType === 'hidden')
+  );
 }
 
 function getBlockViewType(query: Query, block: Block): BlockViewType {

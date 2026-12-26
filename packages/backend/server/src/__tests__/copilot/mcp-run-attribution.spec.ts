@@ -57,6 +57,7 @@ async function serverFor(run?: string) {
   const writer = {
     updateDoc: async (_ws: string, docId: string, markdown: string) => {
       writes.push({ docId, body: markdown });
+      return { success: true, revision: 'r1' };
     },
     updateBlock: async (
       _ws: string,

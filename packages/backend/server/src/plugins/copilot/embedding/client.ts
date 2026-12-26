@@ -18,6 +18,7 @@ import {
   EmbeddingClient,
   normalizeEmbeddingCallOptions,
   type ReRankResult,
+  wrongDimensions,
 } from './types';
 
 class ProductionEmbeddingClient extends EmbeddingClient {
@@ -28,6 +29,10 @@ class ProductionEmbeddingClient extends EmbeddingClient {
     private readonly runtime: CapabilityRuntime
   ) {
     super();
+  }
+
+  get modelId() {
+    return this.taskPolicy.resolveEmbeddingModelId();
   }
 
   override async configured(): Promise<boolean> {
@@ -253,6 +258,10 @@ export class OpenAICompatibleEmbeddingClient extends EmbeddingClient {
     super();
   }
 
+  get modelId() {
+    return this.model;
+  }
+
   private fail(message: string): never {
     throw new CopilotFailedToGenerateEmbedding({
       provider: `${this.model} at ${this.url}`,
@@ -294,9 +303,7 @@ export class OpenAICompatibleEmbeddingClient extends EmbeddingClient {
     }
     for (const item of data) {
       if (item.embedding?.length !== EMBEDDING_DIMENSIONS) {
-        this.fail(
-          `Expected ${EMBEDDING_DIMENSIONS} dimensions, got ${item.embedding?.length}; pick a model that outputs ${EMBEDDING_DIMENSIONS}`
-        );
+        this.fail(wrongDimensions(item.embedding?.length));
       }
     }
     return data.map(item => item.embedding);
@@ -384,6 +391,10 @@ export class CopilotEmbeddingClientService {
 }
 
 export class MockEmbeddingClient extends EmbeddingClient {
+  get modelId() {
+    return 'mock-embedding';
+  }
+
   private embed(content: string) {
     const seed = createHash('sha256').update(content).digest();
     return Array.from({ length: EMBEDDING_DIMENSIONS }, (_, index) => {

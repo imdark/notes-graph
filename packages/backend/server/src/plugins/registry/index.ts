@@ -30,6 +30,7 @@ import { SessionNumbers } from './session-numbers';
 import { RegistryJobShareController, RegistryJobShareService } from './share';
 import { SkillNoteService } from './skill-notes';
 import { SkillTextService } from './skill-text';
+import { SkillUsageService } from './skill-usage';
 import { JobTaskClaims } from './task-claims';
 import { TerminalGateway } from './terminal-gateway';
 import { TerminalSessionService } from './terminal-sessions';
@@ -61,6 +62,7 @@ import { TerminalSessionService } from './terminal-sessions';
     AgentRules,
     SkillNoteService,
     SkillTextService,
+    SkillUsageService,
     LibraryService,
     JobGates,
     SessionNumbers,

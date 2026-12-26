@@ -269,6 +269,12 @@ test('permissions that would let through what always asks are never approvable',
     'Bash(psql:*)',
     'mcp__stripe__create_payment',
     'mcp__notes__delete_doc',
+    'mcp__gmail__send_email',
+    'mcp__slack__post_message',
+    'Bash(gh pr comment 1 -b x)',
+    'Bash(gh pr comment:*)',
+    'Bash(gh issue:*)',
+    'Bash(wf slack:*)',
   ]) {
     t.true(permissionAlwaysAsks(rule), rule);
     t.false(approvable(rule), rule);
@@ -283,9 +289,16 @@ test('permissions that would let through what always asks are never approvable',
     'Bash(timeout 60 yarn test:*)',
     'Bash(git -C . status)',
     'Bash(npm install)',
+    'Bash(gh pr view 1)',
+    'Bash(gh pr view:*)',
     'WebFetch',
     'Write',
     'mcp__omniseek__gather',
+    'mcp__notesgraph__update_block',
+    'mcp__notesgraph__create_document',
+    'mcp__notesgraph__reply_to_comment',
+    'mcp__run__ask_user',
+    'mcp__run__log_decision',
   ]) {
     t.false(permissionAlwaysAsks(rule), rule);
     t.true(approvable(rule), rule);

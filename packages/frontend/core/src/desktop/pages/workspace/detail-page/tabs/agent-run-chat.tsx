@@ -45,17 +45,13 @@ export const AgentRunChat = ({
   const executor = useService(AgentExecutorService);
   const runContinue = useService(RunContinueService);
 
-  // Asked of the agent that ran it, on the same runtime — a run on a device's
-  // Claude Code is asked there, not on the server's model.
-  const openModel = useCallback(async () => {
-    const agent = await runContinue.agentOf(run);
-    if (!agent) {
-      throw new Error(
-        `The agent that ran this (${run.agentName}) no longer exists, so there is no one to ask.`
-      );
-    }
-    return executor.chatFor(agent);
-  }, [executor, run, runContinue]);
+  // Asked on the runtime the run ran on: a run that became a device or cloud
+  // job is asked there as the model it ran as, not on the browser's model.
+  const openModel = useCallback(
+    async () =>
+      executor.chatAboutRun(run, (await runContinue.agentOf(run)) ?? null),
+    [executor, run, runContinue]
+  );
 
   const opening = useCallback(
     async () => runChatMessages(run, await runContinue.recordOf(run, output)),
@@ -154,8 +150,8 @@ export const AgentRunChat = ({
       title="Ask about this run"
       hint={
         followUp
-          ? "A chat with what the run was given, what it did and how it ended. Asking only explains. To carry on the work, type what to do and press Continue the run: a new run picks up from this one's transcript."
-          : "A chat with what the run was given, what it did and how it ended. It can explain, not act: the agent doesn't see it and nothing changes in the note."
+          ? "A chat with what the run was given, what it did and how it ended. It explains, and creates a task or a new note when you ask; it doesn't change the run's work. To carry on the work, type what to do and press Continue the run: a new run picks up from this one's transcript."
+          : "A chat with what the run was given, what it did and how it ended. It explains, and creates a task or a new note when you ask: the agent doesn't see it, and nothing it wrote changes."
       }
       placeholder={
         run.status === 'error'

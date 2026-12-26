@@ -45,9 +45,11 @@ export class CopilotWorkspaceConfigModel extends BaseModel {
    * find docs to embed, excluding ignored and already embedded docs
    * newer docs will be list first
    * @param workspaceId id of the workspace
+   * @param model the model embeddings come from now; a doc with chunks from
+   *   another model (or from before the model was recorded) is embedded again
    * @returns docIds
    */
-  async findDocsToEmbed(workspaceId: string): Promise<string[]> {
+  async findDocsToEmbed(workspaceId: string, model: string): Promise<string[]> {
     // NOTE: for unknown reason, the transaction will timeout if call from event handler
     // so we use an independent client here
     const docIds = await this.database.$queryRaw<{ id: string }[]>`
@@ -63,8 +65,13 @@ export class CopilotWorkspaceConfigModel extends BaseModel {
           AND s.guid <> s.workspace_id
           AND s.guid NOT LIKE '%$%'
           AND s.guid NOT LIKE '%:settings:%'
-          -- never embedded, or cut short partway (see PENDING_EMBEDDING_AT)
-          AND (e.doc_id IS NULL OR e.updated_at = to_timestamp(0))
+          -- never embedded, cut short partway (see PENDING_EMBEDDING_AT),
+          -- or embedded by another model
+          AND (
+            e.doc_id IS NULL
+            OR e.updated_at = to_timestamp(0)
+            OR e.model IS DISTINCT FROM ${model}
+          )
           AND id.doc_id IS NULL
           AND s.blob <> E'\\\\x0000';`;
 
@@ -195,8 +202,12 @@ export class CopilotWorkspaceConfigModel extends BaseModel {
     return rows.map(r => r.id);
   }
 
+  /**
+   * @param model the model embeddings come from now; a doc counts as embedded
+   *   only when every chunk it has is from this model
+   */
   @Transactional()
-  async getEmbeddingStatus(workspaceId: string) {
+  async getEmbeddingStatus(workspaceId: string, model: string) {
     const ignoredDocIds = (await this.listIgnoredDocIds(workspaceId)).map(
       d => d.docId
     );
@@ -211,7 +222,13 @@ export class CopilotWorkspaceConfigModel extends BaseModel {
         select: { id: true },
       }),
       this.db.snapshot.findMany({
-        where: { ...snapshotCondition, embedding: { some: {} } },
+        where: {
+          ...snapshotCondition,
+          embedding: {
+            some: {},
+            none: { OR: [{ model: null }, { model: { not: model } }] },
+          },
+        },
         select: { id: true },
       }),
       this.db.aiWorkspaceFiles.count({ where: { workspaceId } }),
@@ -241,11 +258,17 @@ export class CopilotWorkspaceConfigModel extends BaseModel {
   }
 
   @Transactional()
-  async checkDocNeedEmbedded(workspaceId: string, docId: string) {
+  async checkDocNeedEmbedded(
+    workspaceId: string,
+    docId: string,
+    model: string
+  ) {
     // NOTE: check if the document needs re-embedding.
     // 1. first-time embedding when no embedding exists
     // 2. re-embedding only when the doc has updates newer than the last embedding
     //    AND the last embedding is older than 10 minutes (avoid frequent updates)
+    // 3. re-embedding when a chunk was made by another model than `model`,
+    //    even if the doc hasn't changed
     const result = await this.db.$queryRaw<{ needs_embedding: boolean }[]>`
       SELECT
         EXISTS (
@@ -281,6 +304,7 @@ export class CopilotWorkspaceConfigModel extends BaseModel {
           WHERE
             e.updated_at IS NULL
             OR (docs.updated_at > e.updated_at AND e.updated_at < NOW() - INTERVAL '10 minutes')
+            OR e.model IS DISTINCT FROM ${model}
         ) AS needs_embedding;
     `;
 
@@ -299,7 +323,8 @@ export class CopilotWorkspaceConfigModel extends BaseModel {
   private processEmbeddings(
     workspaceId: string,
     fileOrBlobId: string,
-    embeddings: Embedding[]
+    embeddings: Embedding[],
+    model: string
   ) {
     const groups = embeddings.map(e =>
       [
@@ -308,6 +333,7 @@ export class CopilotWorkspaceConfigModel extends BaseModel {
         e.index,
         e.content,
         Prisma.raw(`'[${e.embedding.join(',')}]'`),
+        model,
       ].filter(v => v !== undefined)
     );
     return Prisma.join(groups.map(row => Prisma.sql`(${Prisma.join(row)})`));
@@ -335,11 +361,13 @@ export class CopilotWorkspaceConfigModel extends BaseModel {
     return file;
   }
 
+  /** @param model the model that made the embeddings */
   @Transactional()
   async insertFileEmbeddings(
     workspaceId: string,
     fileId: string,
-    embeddings: Embedding[]
+    embeddings: Embedding[],
+    model: string
   ) {
     if (embeddings.length === 0) {
       this.logger.warn(
@@ -348,10 +376,15 @@ export class CopilotWorkspaceConfigModel extends BaseModel {
       return;
     }
 
-    const values = this.processEmbeddings(workspaceId, fileId, embeddings);
+    const values = this.processEmbeddings(
+      workspaceId,
+      fileId,
+      embeddings,
+      model
+    );
     await this.db.$executeRaw`
           INSERT INTO "ai_workspace_file_embeddings"
-          ("workspace_id", "file_id", "chunk", "content", "embedding") VALUES ${values}
+          ("workspace_id", "file_id", "chunk", "content", "embedding", "model") VALUES ${values}
           ON CONFLICT (workspace_id, file_id, chunk) DO NOTHING;
       `;
   }
@@ -441,11 +474,13 @@ export class CopilotWorkspaceConfigModel extends BaseModel {
     }, new Map<string, number>());
   }
 
+  /** @param model the model that made the embeddings */
   @Transactional()
   async insertBlobEmbeddings(
     workspaceId: string,
     blobId: string,
-    embeddings: Embedding[]
+    embeddings: Embedding[],
+    model: string
   ) {
     if (embeddings.length === 0) {
       this.logger.warn(
@@ -454,10 +489,15 @@ export class CopilotWorkspaceConfigModel extends BaseModel {
       return;
     }
 
-    const values = this.processEmbeddings(workspaceId, blobId, embeddings);
+    const values = this.processEmbeddings(
+      workspaceId,
+      blobId,
+      embeddings,
+      model
+    );
     await this.db.$executeRaw`
           INSERT INTO "ai_workspace_blob_embeddings"
-          ("workspace_id", "blob_id", "chunk", "content", "embedding") VALUES ${values}
+          ("workspace_id", "blob_id", "chunk", "content", "embedding", "model") VALUES ${values}
           ON CONFLICT (workspace_id, blob_id, chunk) DO NOTHING;
       `;
   }

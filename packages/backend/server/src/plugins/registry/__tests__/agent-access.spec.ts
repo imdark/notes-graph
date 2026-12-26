@@ -248,6 +248,57 @@ test('a Bash command cut at the cap, or one that cannot be read, asks', t => {
   }
 });
 
+test('sending, posting and messaging always ask', t => {
+  for (const command of [
+    'gh pr comment 1 -b x',
+    'gh issue create --title x --body y',
+    'gh issue comment 3 --body x',
+    'wf slack message "shipped"',
+    'wf slack notify',
+  ]) {
+    t.true(alwaysAsks('Allow Bash?', bash(command)), command);
+  }
+  for (const tool of [
+    'mcp__slack__post_message',
+    'mcp__slack__slack_reply_to_thread',
+    'mcp__gmail__send_email',
+    'mcp__twilio__sms',
+    'mcp__telegram__sendMessage',
+    'mcp__x__post_tweet',
+    'mcp__drive__share_file',
+    'mcp__blog__publish',
+    // Only sending is let through for the user's own notes.
+    'mcp__notesgraph__delete_document',
+  ]) {
+    t.true(alwaysAsks(`Allow ${tool}?`, '{}'), tool);
+  }
+});
+
+test('writing notes and reading messages are covered by "Allow all"', t => {
+  for (const command of [
+    'gh pr view 1',
+    'gh pr view 1 --comments',
+    'gh issue view 3 --comments',
+    'gh issue list',
+  ]) {
+    t.false(alwaysAsks('Allow Bash?', bash(command)), command);
+  }
+  for (const tool of [
+    'mcp__notesgraph__update_block',
+    'mcp__notesgraph__create_document',
+    'mcp__notesgraph__reply_to_comment',
+    'mcp__notesgraph__slack_search',
+    'mcp__run__ask_user',
+    'mcp__run__log_decision',
+    'mcp__slack__slack_get_thread_replies',
+    'mcp__gmail__search_emails',
+    'mcp__whatsapp__list_messages',
+    'mcp__omniseek__omniseek_gather',
+  ]) {
+    t.false(alwaysAsks(`Allow ${tool}?`, '{}'), tool);
+  }
+});
+
 test('pushing a branch and everyday work are covered by "Allow all"', t => {
   for (const command of [
     'git push -u origin feat/x',
