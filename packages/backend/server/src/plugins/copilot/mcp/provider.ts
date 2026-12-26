@@ -91,6 +91,7 @@ import {
   subtaskJobBody,
   type SubtaskKind,
 } from './subtask-runs';
+import { unknownArgumentsError } from './unknown-arguments';
 
 function first(value: unknown): string {
   const item = Array.isArray(value) ? value[0] : value;
@@ -295,6 +296,9 @@ function defineTool<T extends z.ZodTypeAny>(
     execute: async (args, options) => {
       const aborted = abortIfNeeded(options.signal);
       if (aborted) return aborted;
+
+      const unknown = unknownArgumentsError(args, config.inputSchema);
+      if (unknown) return toolError(`Invalid arguments: ${unknown}`);
 
       const parsed = config.parser.safeParse(args ?? {});
       if (!parsed.success) return toInputError(parsed.error);
