@@ -1676,12 +1676,30 @@ export class RegistryJobService {
         instructions: job.instructions,
         title: job.title,
         maxCostUsd: job.maxCostUsd,
+        saved: await this.savedRoutes(job.createdBy),
       }),
     };
     if (!profile || !this.rules) return profile;
     const rules = await this.rules.read(job.workspaceId, job.createdBy);
     if (!rules) return profile;
     return withAgentRules(profile, rules, await this.rules.runContext(job));
+  }
+
+  /**
+   * The model and effort the run's starter saved per kind of run (the Agents
+   * page). A job the server queued itself has no starter and gets the
+   * defaults, and settings that can't be read mustn't fail the claim.
+   */
+  private async savedRoutes(userId: string | null | undefined) {
+    if (!userId) return null;
+    try {
+      return (await this.models.userSettings.get(userId)).agentRoutes ?? null;
+    } catch (err) {
+      this.logger.warn(
+        `couldn't read the agent routes of ${userId}: ${(err as Error).message}`
+      );
+      return null;
+    }
   }
 
   async report(

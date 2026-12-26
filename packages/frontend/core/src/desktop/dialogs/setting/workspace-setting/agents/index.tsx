@@ -31,6 +31,7 @@ import { useCallback, useState } from 'react';
 
 import { agentDraftFromLibrary, ImportBox } from '../skill-library';
 import { AgentEditor } from './agent-editor';
+import { ModelAndEffort } from './model-effort';
 import * as styles from './styles.css';
 
 const targetSummary = (agent: Agent) => {
@@ -270,6 +271,10 @@ const WorkspaceSettingAgentsMain = ({
   );
   const hasServer = useService(RemoteAgentRunnerService).hasServer;
   const canImport = libraryOn && hasServer;
+  const modelSettingsOn =
+    useLiveData(
+      useService(FeatureFlagService).flags.enable_agent_model_settings.$
+    ) && hasServer;
 
   const handleCreate = useCallback(
     (draft: AgentDraft) => {
@@ -349,6 +354,8 @@ const WorkspaceSettingAgentsMain = ({
       </div>
 
       <AgentRules onCloseSetting={onCloseSetting} />
+
+      {modelSettingsOn ? <ModelAndEffort /> : null}
 
       <AgentList
         title="My agents"

@@ -282,7 +282,7 @@ async function omniseek(settings: RunnerSettings, fetchImpl: typeof fetch) {
 export const routeLine = (route: ModelRoute) =>
   `  Model: ${route.model}, effort ${route.effort}` +
   (route.reasons?.length ? ` (${route.reasons.join('; ')})` : '') +
-  '. Put #model:<name> or #effort:<level> in the note to choose.';
+  '. Set the defaults on the Agents page, or put #model:<name> or #effort:<level> in the note for one run.';
 
 export const DEFAULT_HEADROOM_URL = 'http://127.0.0.1:8787';
 

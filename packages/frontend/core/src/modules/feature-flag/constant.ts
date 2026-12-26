@@ -754,6 +754,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_agent_model_settings: {
+    commit: 'a17e50920c4763aa9fe108362fbf6b4a9b6fe650',
+    category: 'notesgraph',
+    displayName: 'Model and effort settings for agent runs',
+    description:
+      'Settings → Agents lists each kind of agent run (research, code, notes chores and so on) with the Claude model and effort it starts on, and lets you change them. Turned off, runs still use the defaults and any #model or #effort in a note.',
+    configurable: true,
+    defaultState: true,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

@@ -23,6 +23,7 @@ import { PushPolicySchema } from '../../models/user-settings';
 import { AiSessionService } from './ai-sessions';
 import { RegistryHealthService } from './health';
 import { automationOfToken, RegistryJobService } from './jobs';
+import { agentRoutesDto, parseSavedRoutes } from './model-router';
 import { type AgentSettings, MonitoringAgentService } from './monitoring-agent';
 import { AgentPushService } from './push';
 import { localMinutes } from './push-policy';
@@ -144,6 +145,30 @@ export class RegistryController {
     }
     await this.models.userSettings.set(user.id, { pushPolicy: parsed.data });
     return { policy: parsed.data };
+  }
+
+  /**
+   * The model and effort agent runs start on, by kind of run: the router's
+   * defaults and what this user saved over them (the Agents page).
+   */
+  @Get('/agent-routes')
+  async getAgentRoutes(@CurrentUser() user: CurrentUserType) {
+    this.assertEnabled();
+    const settings = await this.models.userSettings.get(user.id);
+    return agentRoutesDto(settings.agentRoutes);
+  }
+
+  /** Replaces the saved choices; a kind left out goes back to its default. */
+  @Put('/agent-routes')
+  async setAgentRoutes(
+    @CurrentUser() user: CurrentUserType,
+    @Body() body: { saved?: unknown }
+  ) {
+    this.assertEnabled();
+    const parsed = parseSavedRoutes(body?.saved ?? {});
+    if ('error' in parsed) throw new BadRequest(`saved: ${parsed.error}`);
+    await this.models.userSettings.set(user.id, { agentRoutes: parsed.saved });
+    return agentRoutesDto(parsed.saved);
   }
 
   @Get('/workspaces/:workspaceId/devices')

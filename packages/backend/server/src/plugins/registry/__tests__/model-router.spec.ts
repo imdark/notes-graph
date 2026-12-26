@@ -1,6 +1,14 @@
 import test from 'ava';
 
-import { overridesIn, type RouteInput, routeModel } from '../model-router';
+import {
+  agentRoutesDto,
+  DEFAULT_ROUTES,
+  overridesIn,
+  parseSavedRoutes,
+  ROUTE_KINDS,
+  type RouteInput,
+  routeModel,
+} from '../model-router';
 
 const code = (context: string, over: Partial<RouteInput> = {}) =>
   routeModel({
@@ -20,20 +28,21 @@ const notes = (context: string, over: Partial<RouteInput> = {}) =>
     ...over,
   });
 
-test('a routine code task runs on Opus at high effort', t => {
+test('a routine code task runs on Opus at medium effort', t => {
   const route = code('Add a share button to the run page');
   t.is(route.model, 'opus');
-  t.is(route.effort, 'high');
+  t.is(route.effort, 'medium');
+  t.is(route.kind, 'code');
   t.is(route.tier, 'code');
   t.is(route.fallbackModel, 'sonnet');
 });
 
-test('a hard code task gets more effort, and says why', t => {
+test('a hard code task is told apart, and says why', t => {
   const route = code(
     'Research and implement a model router that will analyze the task'
   );
   t.is(route.model, 'opus');
-  t.is(route.effort, 'xhigh');
+  t.is(route.kind, 'code-hard');
   t.is(route.tier, 'hard');
   t.regex(route.reasons.join(' '), /research/);
 });
@@ -43,7 +52,7 @@ test('a long checklist counts as hard', t => {
     '\n'
   );
   const route = code(`Polish the settings page\n${list}`);
-  t.is(route.effort, 'xhigh');
+  t.is(route.kind, 'code-hard');
   t.regex(route.reasons.join(' '), /6 items/);
 });
 
@@ -69,10 +78,10 @@ test('an open notes task runs on Sonnet', t => {
 test('a notes task that needs thought runs on Opus', t => {
   const route = notes('Design a weekly review process for my projects');
   t.is(route.model, 'opus');
-  t.is(route.effort, 'high');
+  t.is(route.kind, 'notes-hard');
 });
 
-test('research runs on Opus at high effort', t => {
+test('research runs on Opus at medium effort', t => {
   const route = routeModel({
     agent: 'research',
     workdir: 'job',
@@ -80,7 +89,71 @@ test('research runs on Opus at high effort', t => {
     instructions: '',
   });
   t.is(route.model, 'opus');
+  t.is(route.effort, 'medium');
+});
+
+test('no kind of run defaults above medium effort', t => {
+  for (const kind of ROUTE_KINDS) {
+    t.true(
+      ['low', 'medium'].includes(DEFAULT_ROUTES[kind].effort),
+      `${kind}: ${DEFAULT_ROUTES[kind].effort}`
+    );
+  }
+});
+
+test('a saved choice for a kind of run replaces its default', t => {
+  const route = code('Add a share button to the run page', {
+    saved: { code: { model: 'sonnet', effort: 'low' } },
+  });
+  t.is(route.model, 'sonnet');
+  t.is(route.effort, 'low');
+  t.regex(route.reasons.join(' '), /Agents page/);
+  // Another kind keeps its default.
+  t.is(
+    code('Fix the typo in the README', {
+      saved: { code: { model: 'sonnet', effort: 'low' } },
+    }).effort,
+    'medium'
+  );
+});
+
+test('#effort in the note wins over a saved choice', t => {
+  const route = code('Add a share button to the run page #effort:high', {
+    saved: { code: { model: 'sonnet', effort: 'low' } },
+  });
+  t.is(route.model, 'sonnet');
   t.is(route.effort, 'high');
+});
+
+test('a saved choice the router no longer knows is ignored', t => {
+  const route = code('Add a share button to the run page', {
+    saved: { code: { model: 'gpt-5', effort: 'low' } },
+  });
+  t.is(route.model, 'opus');
+  t.is(route.effort, 'medium');
+});
+
+test('saving refuses unknown kinds, models and efforts', t => {
+  t.deepEqual(parseSavedRoutes({ code: { model: 'haiku', effort: 'low' } }), {
+    saved: { code: { model: 'haiku', effort: 'low' } },
+  });
+  t.deepEqual(parseSavedRoutes({}), { saved: {} });
+  t.true(
+    'error' in parseSavedRoutes({ coding: { model: 'opus', effort: 'low' } })
+  );
+  t.true(
+    'error' in parseSavedRoutes({ code: { model: 'opus', effort: 'huge' } })
+  );
+  t.true('error' in parseSavedRoutes([]));
+});
+
+test('the table lists every kind with its default and saved choice', t => {
+  const dto = agentRoutesDto({ notes: { model: 'opus', effort: 'low' } });
+  t.is(dto.routes.length, ROUTE_KINDS.length);
+  const notesRow = dto.routes.find(row => row.kind === 'notes');
+  t.deepEqual(notesRow?.saved, { model: 'opus', effort: 'low' });
+  t.deepEqual(notesRow?.default, DEFAULT_ROUTES.notes);
+  t.is(dto.routes.find(row => row.kind === 'code')?.saved, null);
 });
 
 test('words are matched where they start, not inside others', t => {
