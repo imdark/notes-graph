@@ -304,10 +304,10 @@ class MainActivity : BridgeActivity(), AIButtonPlugin.Callback, NotesGraphThemeP
     }
 
     /**
-     * "Share to NotesGraph": when another app shares text, a URL or images to
-     * us, hand it to the web layer (window.notesgraphReceiveShare) which turns
-     * it into a note. Guarded so a config change doesn't re-process the same
-     * share.
+     * "Share to NotesGraph": when another app shares text, a URL, images or a
+     * .txt/.zip file (a WhatsApp chat export) to us, hand it to the web layer
+     * (window.notesgraphReceiveShare) which turns it into a note. Guarded so a
+     * config change doesn't re-process the same share.
      */
     private fun handleShareIntent(intent: Intent?) {
         Log.i("NGShare", "handleShareIntent action=${intent?.action} type=${intent?.type}")
@@ -333,6 +333,22 @@ class MainActivity : BridgeActivity(), AIButtonPlugin.Callback, NotesGraphThemeP
             }
             return
         }
+        // WhatsApp's "Export chat" shares the chat as a .txt or .zip file, with
+        // only a line about the attachment in EXTRA_TEXT; the file is the share.
+        val uris = SharedImages.uris(intent)
+        if (SharedFiles.isFileShare(intent.action, intent.type, uris.isNotEmpty())) {
+            intent.putExtra("ng_share_handled", true)
+            val type = intent.type
+            lifecycleScope.launch {
+                val files = withContext(Dispatchers.IO) {
+                    SharedFiles.copy(this@MainActivity, uris, type, title)
+                }
+                Log.i("NGShare", "delivering ${files.size} of ${uris.size} shared files")
+                if (files.isEmpty() && text == null) return@launch
+                deliverShare(sharePayload(text, title, emptyList(), files), 0)
+            }
+            return
+        }
         if (intent.action != Intent.ACTION_SEND) return
         if (intent.type?.startsWith("text/") != true) return
         if (text == null) return
@@ -341,11 +357,17 @@ class MainActivity : BridgeActivity(), AIButtonPlugin.Callback, NotesGraphThemeP
         deliverShare(sharePayload(text, title, emptyList()), 0)
     }
 
-    private fun sharePayload(text: String?, title: String?, images: List<JSONObject>) =
+    private fun sharePayload(
+        text: String?,
+        title: String?,
+        images: List<JSONObject>,
+        files: List<JSONObject> = emptyList()
+    ) =
         JSONObject()
             .apply { if (text != null) put("text", text) }
             .apply { if (title != null) put("title", title) }
             .apply { if (images.isNotEmpty()) put("images", JSONArray(images)) }
+            .apply { if (files.isNotEmpty()) put("files", JSONArray(files)) }
             .toString()
 
     // The web handler is registered only after the bundle boots, so poll until

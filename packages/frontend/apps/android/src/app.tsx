@@ -39,6 +39,10 @@ import { DocsService } from '@notesgraph/core/modules/doc';
 import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { GlobalContextService } from '@notesgraph/core/modules/global-context';
 import { I18nProvider } from '@notesgraph/core/modules/i18n';
+import {
+  importWhatsAppExports,
+  isWhatsAppExportShare,
+} from '@notesgraph/core/modules/import/whatsapp';
 import { JournalService } from '@notesgraph/core/modules/journal';
 import { LifecycleService } from '@notesgraph/core/modules/lifecycle';
 import { ReadAloudProvider } from '@notesgraph/core/modules/read-aloud';
@@ -53,7 +57,10 @@ import {
   configureBrowserWorkbenchModule,
   WorkbenchService,
 } from '@notesgraph/core/modules/workbench';
-import { WorkspacesService } from '@notesgraph/core/modules/workspace';
+import {
+  type Workspace,
+  WorkspacesService,
+} from '@notesgraph/core/modules/workspace';
 import { configureBrowserWorkspaceFlavours } from '@notesgraph/core/modules/workspace-engine';
 import { getWorkerUrl } from '@notesgraph/env/worker';
 import { I18n } from '@notesgraph/i18n';
@@ -319,6 +326,8 @@ type SharePayload = {
   title?: string;
   /** Shared images, copied into the app's cache by native (SharedImages). */
   images?: { path: string; type: string }[];
+  /** A shared .txt or .zip, e.g. a WhatsApp chat export (SharedFiles). */
+  files?: { path: string; type: string; name: string }[];
 };
 
 // A copy native has since pruned is left out rather than failing the share.
@@ -338,16 +347,85 @@ async function readSharedImages(images: SharePayload['images'] = []) {
   return blobs;
 }
 
+// As readSharedImages, keeping each file's name: it names the chat.
+async function readSharedFiles(files: SharePayload['files'] = []) {
+  const read: File[] = [];
+  for (const { path, type, name } of files) {
+    try {
+      const response = await fetch(Capacitor.convertFileSrc(path));
+      if (!response.ok) {
+        throw new Error(`Couldn't read the shared file (${response.status})`);
+      }
+      read.push(new File([await response.arrayBuffer()], name, { type }));
+    } catch (err) {
+      console.error(err);
+    }
+  }
+  return read;
+}
+
+// A WhatsApp "Export chat" shared to us: the chat's note is made on the first
+// share and gets only the new messages after that. Open it and say how many
+// came in, since a re-share can add nothing.
+async function importSharedChat(workspace: Workspace, files: File[]) {
+  // A long chat takes a while; say so until it's in.
+  const progressToast = notify(
+    { title: I18n['com.notesgraph.import.whatsapp.importing']() },
+    { duration: Infinity }
+  );
+  try {
+    const results = await importWhatsAppExports(
+      workspace.scope.get(DocsService),
+      files
+    );
+    for (const result of results) {
+      if (result.created) {
+        workspace.scope
+          .get(JournalService)
+          .addToTodayJournal(result.docId)
+          .catch(console.error);
+      }
+      notify.success({
+        title: result.title,
+        message: result.created
+          ? I18n['com.notesgraph.import.whatsapp.imported']({
+              count: result.added,
+            })
+          : result.added
+            ? I18n['com.notesgraph.import.whatsapp.added']({
+                count: result.added,
+              })
+            : I18n['com.notesgraph.import.whatsapp.up-to-date'](),
+      });
+    }
+    if (results[0]) {
+      workspace.scope
+        .get(WorkbenchService)
+        .workbench.openDoc({ docId: results[0].docId, fromTab: 'true' });
+    }
+  } catch (err) {
+    console.error('Failed to import the shared WhatsApp chat', err);
+    notify.error({
+      title: I18n['com.notesgraph.import.whatsapp.failed'](),
+      message: err instanceof Error ? err.message : String(err),
+    });
+  } finally {
+    notify.dismiss(progressToast);
+  }
+}
+
 // Receive content shared into the app from the OS share sheet ("Share to
-// NotesGraph"). Native passes a `{ text?, title?, images? }` payload (title
-// comes from EXTRA_SUBJECT — e.g. the article title on Google Feed shares); we
-// create a note (bookmark for URLs, paragraph otherwise, then the images) in
-// the current workspace and open it. Returns false when no workspace is
-// available yet (signed-out cold start, mid-login) so the caller can park the
-// payload instead of losing it.
+// NotesGraph"). Native passes a `{ text?, title?, images?, files? }` payload
+// (title comes from EXTRA_SUBJECT, e.g. the article title on Google Feed
+// shares); we create a note (bookmark for URLs, paragraph otherwise, then the
+// images) in the current workspace and open it. Shared files that are a
+// WhatsApp chat export go to its chat note instead; another shared .txt
+// becomes a note of its text. Returns false when no workspace is available yet
+// (signed-out cold start, mid-login) so the caller can park the payload
+// instead of losing it.
 async function handleSharedContent(payload: SharePayload): Promise<boolean> {
-  const text = payload?.text ?? '';
-  if (!text && !payload?.images?.length) {
+  let text = payload?.text ?? '';
+  if (!text && !payload?.images?.length && !payload?.files?.length) {
     return true;
   }
   const globalContextService = frameworkProvider.get(GlobalContextService);
@@ -362,6 +440,15 @@ async function handleSharedContent(payload: SharePayload): Promise<boolean> {
   }
   const { workspace, dispose: disposeWorkspace } = workspaceRef;
   try {
+    const files = await readSharedFiles(payload.files);
+    if (files.length && (await isWhatsAppExportShare(files))) {
+      await importSharedChat(workspace, files);
+      return true;
+    }
+    if (!text) {
+      const textFile = files.find(file => file.type.startsWith('text/'));
+      text = textFile ? (await textFile.text()).trim() : '';
+    }
     const images = await readSharedImages(payload.images);
     if (!text && !images.length) {
       return true;
@@ -405,7 +492,7 @@ function drainPendingShare() {
       stored = null;
     }
     if (
-      !(stored?.text || stored?.images?.length) ||
+      !(stored?.text || stored?.images?.length || stored?.files?.length) ||
       Date.now() - (stored.at ?? 0) > PENDING_SHARE_TTL_MS
     ) {
       localStorage.removeItem(PENDING_SHARE_KEY);
