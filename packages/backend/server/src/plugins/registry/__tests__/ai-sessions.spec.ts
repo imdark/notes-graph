@@ -125,3 +125,25 @@ test('a session says what its agent does, newest first, and who is told', t => {
     ['done', 'All pass.', 60],
   ]);
 });
+
+test('a session is where its agent works now, and keeps its conversation', t => {
+  const s = new AiSessionService();
+  report(s, 'session-one', { cwd: '/code/app' });
+  const moved = report(
+    s,
+    'session-one',
+    {
+      cwd: '/code/app-wt',
+      conversation: 'conv-1',
+      conversationCwd: '/code/app',
+    },
+    1_030_000
+  );
+  t.is(moved?.cwd, '/code/app-wt');
+  t.is(moved?.conversation, 'conv-1');
+  t.is(moved?.conversationCwd, '/code/app');
+  t.is(
+    report(s, 'session-one', { cwd: '/code/app-wt' }, 1_060_000)?.conversation,
+    'conv-1'
+  );
+});

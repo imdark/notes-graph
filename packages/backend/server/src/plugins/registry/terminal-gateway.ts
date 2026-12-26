@@ -577,6 +577,44 @@ export class TerminalGateway implements OnGatewayDisconnect {
     return { data: { ok: true } };
   }
 
+  /** Where a session's harness works now, and its conversation, as the device sees them change. */
+  @SubscribeMessage('terminal:device:place')
+  async devicePlace(
+    @CurrentUser() user: CurrentUser,
+    @ConnectedSocket() client: Socket,
+    @MessageBody()
+    body: SessionRef & {
+      cwd?: string;
+      conversation?: string;
+      conversationCwd?: string;
+    }
+  ) {
+    await this.assertAllowed(user, body?.workspaceId);
+    // Only the device it runs on says where it is: a session is started again there.
+    const known = this.session(body);
+    const device = client.data?.terminalDevice as
+      | { workspaceId: string; deviceKey: string }
+      | undefined;
+    if (
+      device?.workspaceId !== known.workspaceId ||
+      device.deviceKey !== known.deviceKey
+    ) {
+      throw new BadRequest('That session runs on another device');
+    }
+    const session = this.sessions.place(
+      body.workspaceId,
+      String(body.sessionId),
+      body
+    );
+    if (session) {
+      this.server
+        .to(viewerRoom(session.workspaceId, session.id))
+        .emit('terminal:status', { session });
+      this.announce(session.workspaceId);
+    }
+    return { data: { ok: true } };
+  }
+
   @SubscribeMessage('terminal:device:exit')
   async deviceExit(
     @CurrentUser() user: CurrentUser,
