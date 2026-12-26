@@ -13,6 +13,7 @@ import {
   isNoChange,
 } from '../../../core/doc/effect';
 import { docRevision } from '../../../core/doc/revision';
+import { anchorComment } from '../../../core/doc/text-edit';
 import { PermissionAccess } from '../../../core/permission';
 import { RealtimePublisher } from '../../../core/realtime';
 import { clearEmbeddingChunk, Models } from '../../../models';
@@ -3253,6 +3254,103 @@ export class WorkspaceMcpProvider {
         },
       });
 
+      const commentOnText = defineTool({
+        name: 'comment_on_text',
+        title: 'Comment on Text',
+        description:
+          'Start a comment thread on a quoted span of a note, as a person selecting text and commenting does, to remark on it without rewriting it. The quote must be exact and inside one block; one found more than once needs occurrence (counted from the top). Returns the commentId.' +
+          firstPersonGuidance,
+        parser: z.object({
+          docId: z.string(),
+          quote: z.string().min(1),
+          text: z.string().min(1),
+          occurrence: z.number().int().min(1).optional(),
+          agent: z.string().optional(),
+        }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            docId: { type: 'string' },
+            quote: {
+              type: 'string',
+              description: 'The exact text the comment is about',
+            },
+            text: {
+              type: 'string',
+              description: 'The comment, plain text; one paragraph per line.',
+            },
+            occurrence: {
+              type: 'number',
+              description: 'Which match, from 1, when the quote repeats',
+            },
+            agent: agentInputSchema,
+          },
+          required: ['docId', 'quote', 'text'],
+          additionalProperties: false,
+        },
+        execute: async ({ docId, quote, text, occurrence, agent }, options) => {
+          const secret = guardSecrets(text, agent);
+          if (secret) return toolError(secret);
+
+          const docAccess = this.ac
+            .user(userId)
+            .workspace(workspaceId)
+            .doc(docId);
+          if (!(await docAccess.can('Doc.Comments.Create'))) {
+            return toolError(`Doc with id ${docId} not found.`);
+          }
+          const aborted = abortIfNeeded(options.signal);
+          if (aborted) return aborted;
+
+          try {
+            // Find the quote before there is a comment to undo.
+            const binary = await this.writer.readDocBinary(workspaceId, docId);
+            if (!binary) return toolError(`Doc with id ${docId} not found.`);
+            anchorComment(binary, docId, quote, occurrence, 'probe');
+
+            const name =
+              (agent ?? '').replace(/[\r\n]+/g, ' ').trim() || 'AI agent';
+            const comment = await this.models.comment.create({
+              workspaceId,
+              docId,
+              userId,
+              content: {
+                ...replyContent(`${text.trim()}\n— ${name}, via MCP`),
+                preview: quote,
+                mode: 'page',
+              },
+            });
+            let blockId: string;
+            try {
+              ({ blockId } = await this.writer.editDoc(
+                workspaceId,
+                docId,
+                binary =>
+                  anchorComment(binary, docId, quote, occurrence, comment.id),
+                userId
+              ));
+            } catch (error) {
+              // The note changed under us: no thread without its anchor.
+              await this.models.comment.delete(comment.id);
+              throw error;
+            }
+            publishCommentChanged(this.realtime, workspaceId, docId);
+            return toolText(
+              JSON.stringify({
+                success: true,
+                docId,
+                commentId: comment.id,
+                blockId,
+              })
+            );
+          } catch (error) {
+            return toolError(
+              `Failed to comment: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+          }
+        },
+      });
+
       /**
        * The doc a block-appending tool writes to: `docId`, stamped with the
        * agent first (the markdown can't carry the appended block, and the
@@ -4083,6 +4181,7 @@ export class WorkspaceMcpProvider {
 
       tools.push(
         replyToComment,
+        commentOnText,
         createWidget,
         attachFile,
         createPlugin,

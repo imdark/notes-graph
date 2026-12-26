@@ -61,6 +61,12 @@ function charsOf(text: Y.Text) {
   return chars;
 }
 
+function plainOf(text: Y.Text) {
+  return charsOf(text)
+    .map(c => c.char)
+    .join('');
+}
+
 /** Where each `quote` in `plain` starts, not overlapping. */
 function startsOf(plain: string, quote: string): number[] {
   if (!quote) throw new BadRequest('The text to find is empty.');
@@ -149,9 +155,8 @@ export function replaceTextInBlock(
   const before = Y.encodeStateVector(doc);
   const text = textOf(doc, blockId);
   const chars = charsOf(text);
-  const plain = chars.map(c => c.char).join('');
   const start = pick(
-    startsOf(plain, find),
+    startsOf(plainOf(text), find),
     find,
     occurrence,
     `block ${blockId}`
@@ -196,6 +201,58 @@ export function replaceTextInBlock(
     update: Y.encodeStateAsUpdate(doc, before),
     text: text.toString(),
   };
+}
+
+/** The text blocks of a doc in reading order: the page's tree, depth first. */
+function textBlocksInOrder(doc: Y.Doc) {
+  const blocks = blocksOf(doc);
+  const ordered: { id: string; text: Y.Text }[] = [];
+  const seen = new Set<string>();
+  const walk = (id: string) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const block = blocks.get(id);
+    if (!block) return;
+    const text = block.get('prop:text');
+    if (text instanceof Y.Text) ordered.push({ id, text });
+    const children = block.get('sys:children');
+    if (children instanceof Y.Array) {
+      for (const child of children.toArray()) walk(String(child));
+    }
+  };
+  blocks.forEach((block, id) => {
+    if (block.get('sys:flavour') === 'notesgraph:page') walk(id);
+  });
+  return ordered;
+}
+
+/**
+ * Marks the `occurrence`th `quote` in the doc (counted in reading order) as
+ * the span comment `commentId` is about, the way the editor anchors a
+ * comment: a `comment-<id>` attribute on the text. A quote has to sit inside
+ * one block. Returns the update and the block it is in.
+ */
+export function anchorComment(
+  binary: Uint8Array,
+  docId: string,
+  quote: string,
+  occurrence: number | undefined,
+  commentId: string
+): { update: Uint8Array; blockId: string } {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, binary);
+  const before = Y.encodeStateVector(doc);
+  const matches = textBlocksInOrder(doc).flatMap(({ id, text }) =>
+    startsOf(plainOf(text), quote).map(start => ({ id, text, start }))
+  );
+  const { id, text, start } = pick(
+    matches,
+    quote,
+    occurrence,
+    `note ${docId} (a quote can't span two blocks)`
+  );
+  text.format(start, quote.length, { [`comment-${commentId}`]: true });
+  return { update: Y.encodeStateAsUpdate(doc, before), blockId: id };
 }
 
 /** The parent of each block, by id. */
