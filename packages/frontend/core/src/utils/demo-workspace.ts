@@ -1,6 +1,5 @@
 import dayjs from 'dayjs';
 
-import { getStoreManager } from '../blocksuite/manager/store';
 import { AgentRunLogsStore } from '../modules/agents/stores/agent-run-logs';
 import { WorkspaceDBService } from '../modules/db/services/db';
 import { DEMO_IDS, seedDemoContent } from '../modules/demo-mode/seed';
@@ -59,7 +58,11 @@ export async function openDemoWorkspace(workspacesService: WorkspacesService) {
       await seedDemoContent(
         {
           docCollection: workspace.docCollection,
-          extensions: getStoreManager().config.init().value.get('store'),
+          // None of its own: this workspace's getStore adds the store
+          // extensions, set up with its feature flags. A second copy set up
+          // without them registers StoreExtensionManager twice, and opening
+          // a note throws DuplicateServiceDefinitionError.
+          extensions: [],
           docProperties,
           projects,
           agentRuns,
