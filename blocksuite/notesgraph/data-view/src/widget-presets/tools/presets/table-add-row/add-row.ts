@@ -29,7 +29,7 @@ export class DataViewHeaderToolsAddRow extends WidgetBase {
   }
 
   override render() {
-    if (this.readonly$.value) {
+    if (this.readonly$.value || !this.view.manager.dataSource.canAddRow) {
       return;
     }
     return html` <data-view-component-button

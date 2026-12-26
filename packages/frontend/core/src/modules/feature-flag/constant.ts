@@ -716,6 +716,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: isAndroid,
     defaultState: false,
   },
+  enable_project_board: {
+    commit: '7c35feb38b03c7749846d1ff3bd7607b4d4b94cc',
+    category: 'notesgraph',
+    displayName: 'Board and Gantt chart for every project',
+    description:
+      'Every project in the sidebar has a Board and Gantt chart page, filled from the tasks in its notes and under its heading in your journal. The board has a lane for each status the tasks use. The Gantt chart takes a task\u2019s dates from its Scheduled, Deadline, Started and Closed stamps, or from the day it was written; dragging a bar plans the task.',
+    configurable: true,
+    defaultState: true,
+  },
   // Not to be on by default before the terms of service carry the use
   // restrictions of the voice's licence (Open RAIL-M, paragraphs 4a and 5).
   enable_read_aloud: {

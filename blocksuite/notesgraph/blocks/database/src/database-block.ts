@@ -287,7 +287,12 @@ export class DatabaseBlockComponent extends CaptionedBlockComponent<DatabaseBloc
     const queryProps = this.model.props.queryProps$.value ?? [];
     const statuses = this.model.props.queryStatus$.value ?? [];
     const due = this.model.props.queryDueInDays$.value;
+    const source = this.dataSource.value;
+    const project =
+      source instanceof QueryListDataSource ? source.projectName : null;
     const chips = [
+      ...(project ? [`project: ${project}`] : []),
+      ...(this.model.props.queryNoProject$.value ? ['no project'] : []),
       ...tags.map(tag => `#${tag}`),
       ...queryProps.map(prop => `#${prop}`),
       ...statuses.map(status => `status: ${status}`),
@@ -312,6 +317,30 @@ export class DatabaseBlockComponent extends CaptionedBlockComponent<DatabaseBloc
             @click="${this.clickEditQueryScope}"
             >${FilterIcon()} Edit</span
           >`}
+    </div>`;
+  }
+
+  /**
+   * Says where a project's tasks come from, as they can't be added on the
+   * board itself. The list view has its own "No results.".
+   */
+  private renderEmptyProjectHint(viewType: string) {
+    const source = this.dataSource.value;
+    if (
+      viewType === 'list' ||
+      !(source instanceof QueryListDataSource) ||
+      !source.isEmptyProject
+    ) {
+      return nothing;
+    }
+    const name = source.projectName;
+    return html`<div
+      class="${queryScopeBarStyles}"
+      contenteditable="false"
+      data-testid="project-board-hint"
+    >
+      No tasks yet. Add a to-do to a note in ${name}, or under a heading called
+      ${name} in any note, and it shows up here.
     </div>`;
   }
 
@@ -397,6 +426,7 @@ export class DatabaseBlockComponent extends CaptionedBlockComponent<DatabaseBloc
             ${this.renderTitle(props.dataViewLogic)} ${this.renderDatabaseOps()}
           </div>
           ${this.renderQueryScopeBar()}
+          ${this.renderEmptyProjectHint(props.dataViewLogic.view.type)}
           <div class="${databaseToolbarRowStyles} ${databaseHeaderBarStyles}">
             <div class="${databaseViewBarContainerStyles}">
               ${renderUniLit(widgetPresets.viewBar, {

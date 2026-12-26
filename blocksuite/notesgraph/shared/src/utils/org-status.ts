@@ -78,6 +78,36 @@ export function parseOrgStatusPrefix(
   return { statusText: match[1], length: match[1].length };
 }
 
+/**
+ * Keywords that are a status when typed out as text. Any other capitalised
+ * first word is just a word: "API docs" is not a task with status "API".
+ */
+const TYPED_STATUS_KEYWORDS = new Set([
+  'TODO',
+  'DONE',
+  'DOING',
+  'WIP',
+  'STRT',
+  'NEXT',
+  'STARTED',
+  'IN-PROGRESS',
+  'WAITING',
+  'HOLD',
+  'BLOCKED',
+  'CANCELLED',
+  'CANCELED',
+  'FAILED',
+  'QUEUED',
+  'COMMITTED',
+  'MERGED',
+  'DEPLOYED',
+]);
+
+/** Whether a typed (not chip) annotation is a status rather than a word. */
+export function isTypedOrgStatus(statusText: string): boolean {
+  return statusText.startsWith('[') || TYPED_STATUS_KEYWORDS.has(statusText);
+}
+
 /** True when two statuses mean the same thing (`[x]` vs `Done` vs `DONE`). */
 export function orgStatusMatches(statusText: string, label: string): boolean {
   return (

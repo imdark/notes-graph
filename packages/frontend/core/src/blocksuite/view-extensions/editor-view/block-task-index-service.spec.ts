@@ -80,7 +80,37 @@ describe('patchBlockTaskIndexService', () => {
 
     local$.next({ nodes: [nativeTaskNode('doc', 'block')] });
     expect(results.at(-1)?.hits).toEqual([
-      { docId: 'doc', blockId: 'block', text: 'task', trail: 'Inbox' },
+      {
+        docId: 'doc',
+        blockId: 'block',
+        text: 'task',
+        trail: 'Inbox',
+        done: false,
+      },
+    ]);
+    sub.unsubscribe();
+  });
+
+  test('a task is done by its status, or its checkbox when it has none', () => {
+    const { local$, provider } = setup();
+    const results: { hits: { blockId: string; done?: boolean }[] }[] = [];
+    const sub = provider.queryTaskBlocks$({}).subscribe(r => results.push(r));
+    const node = (blockId: string, fields: object) => {
+      const base = taskNode('doc', blockId);
+      return { ...base, fields: { ...base.fields, ...fields } };
+    };
+
+    local$.next({
+      nodes: [
+        node('a', { orgStatus: 'done', todoStatus: 'todo' }),
+        node('b', { orgStatus: 'merged', todoStatus: 'todo' }),
+        node('c', { orgStatus: undefined, todoStatus: 'done' }),
+      ],
+    });
+    expect(results.at(-1)?.hits.map(hit => hit.done)).toEqual([
+      true,
+      false,
+      true,
     ]);
     sub.unsubscribe();
   });

@@ -4,6 +4,8 @@ import {
   formatLaneDeclaration,
   inferLaneRole,
   type InsertToPosition,
+  isDoneStatus,
+  isTypedOrgStatus,
   LANE_DECLARATION_PREFIX,
   type LaneRole,
   orgKeywordForDateColumn,
@@ -15,7 +17,10 @@ import {
   parseTaskType,
   setOrgTimestampIn,
   TASK_TYPES,
+  taskTimeline,
   taskTypeInfo,
+  type TimelineEdge,
+  timelineEdgeForDateColumn,
 } from '@blocksuite/notesgraph-shared/utils';
 import { type BlockModel, type Store, Text } from '@blocksuite/store';
 import {
@@ -255,6 +260,35 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
     this.sourceTextVersion$.value++;
   }
 
+  /** The status typed at the start of `text`, unless it is just a word. */
+  private typedStatus(text: string) {
+    const prefix = parseOrgStatusPrefix(text);
+    return prefix && this.isStatusAnnotation(prefix.statusText) ? prefix : null;
+  }
+
+  /** A task's text with each link to a note, a single space, as its title. */
+  private textWithLinks(model: BlockModel): string {
+    const { meta } = model.store.workspace;
+    return (model.text?.toDelta() ?? [])
+      .map(({ insert, attributes }) => {
+        const { reference } = (attributes ?? {}) as {
+          reference?: { pageId?: string; title?: string };
+        };
+        if (!reference) return insert ?? '';
+        const title =
+          reference.title ||
+          (reference.pageId && meta.getDocMeta(reference.pageId)?.title);
+        return title || insert || '';
+      })
+      .join('');
+  }
+
+  rowLabel(rowId: string): string {
+    void this.sourceTextVersion$.value;
+    const model = this.getModelById(rowId);
+    return model ? this.taskDisplayText(model) : '';
+  }
+
   /** Org status text of an arbitrary task model (chip, raw, or checkbox). */
   private modelOrgStatusText(model: BlockModel): string | null {
     const text = model.text;
@@ -265,7 +299,7 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
       if (typeof first?.attributes?.orgStatus === 'string') {
         return first.attributes.orgStatus;
       }
-      const prefix = parseOrgStatusPrefix(text.toString());
+      const prefix = this.typedStatus(text.toString());
       if (prefix) return prefix.statusText;
     }
     if (model.flavour === MIRROR_ROW_FLAVOUR) {
@@ -277,8 +311,8 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
 
   /** A task line's display text: raw annotations and stamps stripped. */
   private taskDisplayText(model: BlockModel): string {
-    let text = model.text?.toString() ?? '';
-    const prefix = parseOrgStatusPrefix(text);
+    let text = this.textWithLinks(model);
+    const prefix = this.typedStatus(text);
     if (prefix) text = text.slice(prefix.length);
     text = text.replace(
       /(SCHEDULED|DEADLINE|CLOSED|STARTED|CREATED):\s*[[<][^\]>]*[\]>]/g,
@@ -323,7 +357,7 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
     if (typeof first?.attributes?.orgStatus === 'string' && first.insert) {
       text.format(0, first.insert.length, { orgStatus: statusText });
     } else {
-      const prefix = parseOrgStatusPrefix(text.toString());
+      const prefix = this.typedStatus(text.toString());
       if (prefix) {
         let length = prefix.length;
         if (text.toString()[length] === ' ') length++;
@@ -367,9 +401,32 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
         embedded: true,
       };
     }
-    const prefix = parseOrgStatusPrefix(text.toString());
+    const prefix = this.typedStatus(text.toString());
     if (!prefix) return null;
     return { ...prefix, embedded: false };
+  }
+
+  /**
+   * Whether a typed first word is a status: a known keyword, or the name of
+   * one of the board's own lanes. Without this "API docs" had the status
+   * "API", and moving its card replaced the word with the new status.
+   */
+  private isStatusAnnotation(statusText: string): boolean {
+    if (isTypedOrgStatus(statusText)) return true;
+    const propertyId = this.orgStatusPropertyId();
+    return (
+      !!propertyId &&
+      this.statusOptions(propertyId).some(option =>
+        orgStatusMatches(statusText, option.value)
+      )
+    );
+  }
+
+  /** The row's status text: its annotation, else its native checkbox. */
+  private rowStatusText(rowId: string): string | null {
+    return (
+      this.rowOrgStatus(rowId)?.statusText ?? this.nativeCheckboxOrgText(rowId)
+    );
   }
 
   /**
@@ -400,6 +457,39 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
     return orgKeywordForDateColumn(this.propertyNameGet(propertyId));
   }
 
+  /**
+   * Date columns named "Timeline start" / "Timeline end" are worked out from
+   * all of the task's stamps (see taskTimeline), so a Gantt view has a bar for
+   * a task nobody has planned yet. Moving a bar plans the task: the start is
+   * written as SCHEDULED, the end as DEADLINE, or CLOSED once it is done.
+   */
+  protected timelineEdge(propertyId: string): TimelineEdge | null {
+    if (this.propertyTypeGet(propertyId) !== 'date') return null;
+    return timelineEdgeForDateColumn(this.propertyNameGet(propertyId));
+  }
+
+  private rowTimeline(rowId: string) {
+    const model = this.getModelById(rowId);
+    if (!model) return { start: null, end: null };
+    const stamp = (keyword: OrgPlanningKeyword) =>
+      this.rowTimestamp(rowId, keyword)?.epochMs;
+    return taskTimeline(
+      {
+        scheduled: stamp('SCHEDULED'),
+        deadline: stamp('DEADLINE'),
+        started: stamp('STARTED'),
+        closed: stamp('CLOSED'),
+        created:
+          stamp('CREATED') ??
+          (model.props as { 'meta:createdAt'?: number })['meta:createdAt'],
+        noteCreated: model.store.workspace.meta.getDocMeta(model.store.id)
+          ?.createDate,
+        statusText: this.rowStatusText(rowId),
+      },
+      Date.now()
+    );
+  }
+
   /** Finds a keyword's timestamp on a row — chip embed or raw typed text. */
   protected rowTimestamp(rowId: string, keyword: OrgPlanningKeyword) {
     const text = this.getModelById(rowId)?.text;
@@ -417,6 +507,11 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
   }
 
   override cellValueGet(rowId: string, propertyId: string): unknown {
+    const edge = this.timelineEdge(propertyId);
+    if (edge) {
+      void this.sourceTextVersion$.value;
+      return this.rowTimeline(rowId)[edge];
+    }
     const dateKeyword = this.orgDateKeyword(propertyId);
     if (dateKeyword) {
       void this.sourceTextVersion$.value;
@@ -433,9 +528,7 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
     }
     if (this.isOrgStatusProperty(propertyId)) {
       void this.sourceTextVersion$.value;
-      const statusText =
-        this.rowOrgStatus(rowId)?.statusText ??
-        this.nativeCheckboxOrgText(rowId);
+      const statusText = this.rowStatusText(rowId);
       if (!statusText) return null;
       const option = this.statusOptions(propertyId).find(o =>
         orgStatusMatches(statusText, o.value)
@@ -458,8 +551,7 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
    */
   taskDoneGet(rowId: string): boolean | undefined {
     void this.sourceTextVersion$.value;
-    const statusText =
-      this.rowOrgStatus(rowId)?.statusText ?? this.nativeCheckboxOrgText(rowId);
+    const statusText = this.rowStatusText(rowId);
     if (!statusText) return undefined;
     return orgStatusLabel(statusText) === 'Done';
   }
@@ -495,7 +587,14 @@ export abstract class OrgTaskRowsDataSource extends DatabaseBlockDataSource {
     propertyId: string,
     value: unknown
   ): void {
-    const dateKeyword = this.orgDateKeyword(propertyId);
+    const edge = this.timelineEdge(propertyId);
+    const dateKeyword = edge
+      ? edge === 'start'
+        ? 'SCHEDULED'
+        : isDoneStatus(this.rowStatusText(rowId))
+          ? 'CLOSED'
+          : 'DEADLINE'
+      : this.orgDateKeyword(propertyId);
     if (dateKeyword) {
       const store = this.getModelById(rowId)?.store;
       if (!store) return;
