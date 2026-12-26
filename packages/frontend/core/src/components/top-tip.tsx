@@ -8,6 +8,7 @@ import { useCallback, useState } from 'react';
 
 import { useEnableCloud } from '../components/hooks/notesgraph/use-enable-cloud';
 import { AuthService } from '../modules/cloud';
+import { isDemoMode } from '../modules/demo-mode';
 import { GlobalDialogService } from '../modules/dialogs';
 import type { Workspace } from '../modules/workspace';
 
@@ -75,6 +76,10 @@ export const TopTip = ({
   const onLogin = useCallback(() => {
     globalDialogService.open('sign-in', {});
   }, [globalDialogService]);
+
+  // A demo recording shows the app, not tips about where its notes are kept
+  // (the Demo workspace is local on purpose).
+  if (isDemoMode()) return null;
 
   if (
     !BUILD_CONFIG.isElectron &&
