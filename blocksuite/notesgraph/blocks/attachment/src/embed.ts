@@ -23,6 +23,7 @@ import type { TemplateResult } from 'lit';
 import { html } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 
+import { isGltfModel } from './model-file';
 import { getAttachmentBlob } from './utils';
 
 export type AttachmentEmbedConfig = {
@@ -249,6 +250,27 @@ const embedConfig: AttachmentEmbedConfig[] = [
         src=${blobUrl}
         controls
       ></audio>`,
+  },
+  {
+    name: 'model',
+    shouldShowStatus: true,
+    check: (model, maxFileSize) =>
+      isGltfModel(model.props) && model.props.size <= maxFileSize,
+    action: model => {
+      const bound = Bound.deserialize(model.props.xywh);
+      bound.w = EMBED_CARD_WIDTH.video;
+      bound.h = EMBED_CARD_HEIGHT.video;
+      model.store.updateBlock(model, {
+        embed: true,
+        style: 'video',
+        xywh: bound.serialize(),
+      });
+    },
+    render: (model, blobUrl) =>
+      html`<notesgraph-attachment-model-embed
+        .src=${blobUrl}
+        .name=${model.props.name}
+      ></notesgraph-attachment-model-embed>`,
   },
 ];
 
