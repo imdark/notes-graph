@@ -119,17 +119,26 @@ async function main() {
   const context = await browser.newContext({
     viewport: { width: 1536, height: 864 },
     deviceScaleFactor: 1.25,
-    recordVideo: { dir: raw, size: { width: 1920, height: 1080 } },
+    // At the page's own size: a bigger canvas only pads it with grey. The
+    // encode below scales it to 1920x1080.
+    recordVideo: { dir: raw, size: { width: 1536, height: 864 } },
   });
   await context.addInitScript(CURSOR);
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
-  const began = Date.now();
+  // The video starts with the page; the clip starts once the app has drawn.
+  const opened = Date.now();
+  let began = opened;
   const clicks = [];
   let failed = null;
 
   try {
-    await page.goto(start, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.goto(start, { waitUntil: 'load', timeout: 60000 });
+    await page
+      .waitForFunction(() => (document.body?.innerText ?? '').trim().length > 80, null, { timeout: 30000 })
+      .catch(() => console.log('note: the page showed little text after 30 s; recording anyway'));
+    await page.waitForTimeout(800);
+    began = Date.now();
     for (const [i, step] of steps.entries()) {
       const label = 'step ' + (i + 1) + ' (' + step.action + ')';
       try {
@@ -179,8 +188,8 @@ async function main() {
   if (!webm) fail('the browser wrote no video');
   // A constant 30 fps: HyperFrames slows or cuts clips with a variable rate.
   execFileSync('ffmpeg', [
-    '-y', '-v', 'error', '-i', path.join(raw, webm),
-    '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-crf', '18', '-an', out,
+    '-y', '-v', 'error', '-ss', ((began - opened) / 1000).toFixed(2), '-i', path.join(raw, webm),
+    '-vf', 'scale=1920:1080:flags=lanczos,fps=30,format=yuv420p', '-c:v', 'libx264', '-crf', '18', '-an', out,
   ]);
   rmSync(raw, { recursive: true, force: true });
   const clicksFile = out.replace(/\.mp4$/, '.clicks.json');
