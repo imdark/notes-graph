@@ -4,6 +4,7 @@ import type { RegistryJob } from '@prisma/client';
 
 import { Config, OnEvent } from '../../base';
 import { DocReader, DocWriter } from '../../core/doc';
+import { docRevision } from '../../core/doc/revision';
 import { PermissionAccess } from '../../core/permission';
 import { Models } from '../../models';
 import {
@@ -116,9 +117,17 @@ const LESSONS_ROOT_BODY =
   'name the words that mark such tasks, e.g. "Applies to: trip, travel, ' +
   'vacation". Edit or delete anything here.';
 
+interface MemoryNote {
+  docId: string;
+  subject: string;
+  markdown: string;
+  /** The revision `markdown` was read at, for the write's baseRevision. */
+  revision?: string;
+}
+
 interface Memory {
   rootId: string | null;
-  notes: { docId: string; subject: string; markdown: string }[];
+  notes: MemoryNote[];
 }
 
 /**
@@ -248,8 +257,19 @@ export class AgentMemoryService {
 
     const runtime = this.promptRuntime();
     if (!runtime) return;
-    const memory = await this.load(workspaceId, userId, MEMORY_ROOT_TITLE);
-    const lessons = await this.load(workspaceId, userId, LESSONS_ROOT_TITLE);
+    const forWrite = { forWrite: true };
+    const memory = await this.load(
+      workspaceId,
+      userId,
+      MEMORY_ROOT_TITLE,
+      forWrite
+    );
+    const lessons = await this.load(
+      workspaceId,
+      userId,
+      LESSONS_ROOT_TITLE,
+      forWrite
+    );
     // A memory note this person can't read is not one to write to either.
     if (!memory && !lessons) return;
 
@@ -328,13 +348,8 @@ export class AgentMemoryService {
         if (!can) continue;
         const next = applyMemoryOps(note.markdown, note.subject, add, today);
         if (!next.created) continue;
-        await this.writer.updateDoc(
-          workspaceId,
-          note.docId,
-          next.markdown,
-          userId
-        );
-        note.markdown = next.markdown;
+        if (!(await this.writeNote(workspaceId, userId, note, next.markdown)))
+          continue;
         created += next.created;
         continue;
       }
@@ -416,13 +431,8 @@ export class AgentMemoryService {
         // with the same fact under different dates.
         const merged = consolidateFacts(applied.markdown, note.subject);
         if (!applied.created && !applied.deleted && !merged.merged) continue;
-        await this.writer.updateDoc(
-          workspaceId,
-          note.docId,
-          merged.markdown,
-          userId
-        );
-        note.markdown = merged.markdown;
+        if (!(await this.writeNote(workspaceId, userId, note, merged.markdown)))
+          continue;
         created += applied.created;
         deleted += applied.deleted + merged.merged;
         continue;
@@ -463,6 +473,36 @@ export class AgentMemoryService {
     return { created, deleted };
   }
 
+  /**
+   * `markdown` written over `note`, refused when the note changed since it
+   * was read (someone edited it while the extraction ran): the edit is
+   * kept, this note's changes are dropped for this run, and the rest go on.
+   */
+  private async writeNote(
+    workspaceId: string,
+    userId: string,
+    note: MemoryNote,
+    markdown: string
+  ): Promise<boolean> {
+    try {
+      const { revision } = await this.writer.updateDoc(
+        workspaceId,
+        note.docId,
+        markdown,
+        userId,
+        { baseRevision: note.revision }
+      );
+      note.markdown = markdown;
+      note.revision = revision;
+      return true;
+    } catch (err) {
+      this.logger.warn(
+        `agent memory: left "${note.subject}" as it is: ${(err as Error).message}`
+      );
+      return false;
+    }
+  }
+
   private async createRoot(
     workspaceId: string,
     userId: string,
@@ -487,12 +527,14 @@ export class AgentMemoryService {
   /**
    * The note titled `title` ("Agent memory" or "Agent lessons") and the
    * subject notes linked from it. Null when there is one but `userId` may not
-   * read it; no root when there is none yet.
+   * read it; no root when there is none yet. `forWrite` reads each note's
+   * revision too, to write it back with.
    */
   private async load(
     workspaceId: string,
     userId: string,
-    title: string
+    title: string,
+    { forWrite = false }: { forWrite?: boolean } = {}
   ): Promise<Memory | null> {
     const found = await this.models.doc.findIdsByExactTitle(workspaceId, title);
     const key = `${workspaceId}\n${title}`;
@@ -519,10 +561,18 @@ export class AgentMemoryService {
       : [];
     const notes: Memory['notes'] = [];
     for (const { docId } of readable) {
+      // The revision first: a change between the two reads makes it older
+      // than the markdown, so the write is refused rather than let over it.
+      let revision: string | undefined;
+      if (forWrite) {
+        const bin = (await this.reader.getDoc(workspaceId, docId))?.bin;
+        if (!bin?.length) continue;
+        revision = docRevision(bin);
+      }
       const doc = await this.reader.getDocMarkdown(workspaceId, docId, false);
       const subject = doc?.title.trim();
       if (doc && subject)
-        notes.push({ docId, subject, markdown: doc.markdown });
+        notes.push({ docId, subject, markdown: doc.markdown, revision });
     }
     return { rootId, notes };
   }

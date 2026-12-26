@@ -10,6 +10,8 @@
  * a person adds to the note is a fact too: the note is theirs to edit.
  */
 
+import { findSecret, maskSecrets } from '../copilot/mcp/secret-guard';
+
 export const MEMORY_ROOT_TITLE = 'Agent memory';
 
 export interface MemoryFact {
@@ -143,7 +145,9 @@ export function linkedDocIds(markdown: string, selfId?: string): string[] {
 
 /**
  * An extraction's output, made safe to write: trimmed one-line strings,
- * capped, nothing empty, nothing filed under the memory note itself.
+ * capped, nothing empty, nothing filed under the memory note itself, and
+ * nothing that carries a secret (a model can copy a token out of the
+ * transcript however the prompt tells it not to).
  */
 export function parseExtraction(
   value: unknown
@@ -161,7 +165,8 @@ export function parseExtraction(
         op =>
           op.subject &&
           op.fact &&
-          op.subject.toLowerCase() !== MEMORY_ROOT_TITLE.toLowerCase()
+          op.subject.toLowerCase() !== MEMORY_ROOT_TITLE.toLowerCase() &&
+          !findSecret(`${op.subject}\n${op.fact}`)
       )
       .slice(0, MAX_OPS);
   const record = (value ?? {}) as Record<string, unknown>;
@@ -175,7 +180,8 @@ export function parseExtraction(
       op =>
         op.domain &&
         op.lesson &&
-        op.domain.toLowerCase() !== LESSONS_ROOT_TITLE.toLowerCase()
+        op.domain.toLowerCase() !== LESSONS_ROOT_TITLE.toLowerCase() &&
+        !findSecret(`${op.domain}\n${op.lesson}\n${op.appliesTo}`)
     )
     .slice(0, MAX_LESSON_OPS);
   return { create: ops(record.create), delete: ops(record.delete), lessons };
@@ -590,7 +596,11 @@ const MAX_RESULT = 4_000;
 const MAX_LOG = 12_000;
 const MAX_KNOWN = 6_000;
 
-/** What the extraction prompt reads about one run, bounded. */
+/**
+ * What the extraction prompt reads about one run, bounded, with any secret
+ * in it blanked: the model has no use for a token, and can't copy one it
+ * never saw.
+ */
 export function extractionContent(input: ExtractionInput): string {
   const tail = (text: string, max: number) =>
     text.length > max ? `…${text.slice(text.length - max)}` : text;
@@ -621,5 +631,5 @@ export function extractionContent(input: ExtractionInput): string {
       ) || '(none yet)'
     }`,
   ];
-  return sections.join('\n\n');
+  return maskSecrets(sections.join('\n\n')).text;
 }

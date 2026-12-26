@@ -405,6 +405,52 @@ test('learn ends a finding with the repo its runs worked in', async t => {
   t.notRegex(item('split'), /#repo:/);
 });
 
+test('learn blanks tokens and passwords in the examples it writes', async t => {
+  // Assembled at runtime so this file holds no token-shaped literal.
+  const ghp = 'ghp' + '_' + 'aB1cD2eF3g'.repeat(4).slice(0, 36);
+  const bearer =
+    'eyJ' + 'hbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.' + 'Qw3rTy'.repeat(3);
+  const logs: Record<string, string> = {
+    gh: transcript(
+      [1, 2, 3].flatMap(() => [
+        `→ Bash  {"command":"curl -H \\"Authorization: token ${ghp}\\" https://api.github.com/user"}`,
+        '  ✗ Exit code 22 curl: (22) The requested URL returned error: 401',
+      ])
+    ),
+    db: transcript(
+      [1, 2, 3].flatMap(() => [
+        '→ Bash  {"command":"psql postgres://app@db/app password=hunter2xx -c select"}',
+        '  ✗ Exit code 2 psql: connection refused',
+      ])
+    ),
+    api: transcript(
+      [1, 2, 3].flatMap(() => [
+        `→ Bash  {"command":"curl -H \\"Authorization: Bearer ${bearer}\\" https://notes.test/api"}`,
+        '  ✗ Exit code 7 curl: could not resolve host',
+      ])
+    ),
+  };
+  const jobs = Object.keys(logs).map(id => ({ id, title: id, status: 'done' }));
+  const { calls } = await run(LEARN_FROM_RUNS_TEMPLATE, (method, path) => {
+    if (path.startsWith('/api/registry/workspaces/ws1/jobs?')) return { jobs };
+    const one = /\/jobs\/([^/?]+)\?logFrom=0$/.exec(path);
+    if (one) return { job: { id: one[1], log: logs[one[1]], questions: [] } };
+    if (path.startsWith('/api/notes/workspaces/ws1/docs?q='))
+      return { docs: [] };
+    if (method === 'POST' && path === '/api/notes/workspaces/ws1/docs') {
+      return { docId: 'note-1', folderId: 'f' };
+    }
+    throw new Error(`unexpected ${method} ${path}`);
+  });
+  const { markdown } = calls.find(c => c.method === 'POST')!.body as {
+    markdown: string;
+  };
+  t.regex(markdown, /e\.g\. `curl -H .*<secret>.* https:\/\/api\.github\.com/);
+  t.false(markdown.includes('ghp_'));
+  t.false(markdown.includes('hunter2xx'));
+  t.false(markdown.includes(bearer.slice(0, 20)));
+});
+
 test('learn says when a finding was seen in more than one repo', async t => {
   const stuckIn = (repo: string) =>
     transcript(

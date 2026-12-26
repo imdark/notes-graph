@@ -96,6 +96,28 @@ export function findSecret(text: string, existing = ''): string | null {
   return null;
 }
 
+/**
+ * `text` with each secret that isn't in `existing` replaced by a placeholder
+ * naming its kind ("[redacted GitHub token]"), and the kinds found. For a
+ * write that should still land without the secret rather than be refused:
+ * a published transcript is worth keeping with its tokens blanked.
+ */
+export function maskSecrets(
+  text: string,
+  existing = ''
+): { text: string; labels: string[] } {
+  const labels = new Set<string>();
+  let masked = text;
+  for (const { value, label } of secrets(text)) {
+    if (existing.includes(value) || !masked.includes(value)) continue;
+    masked = masked
+      .split(value)
+      .join(`[redacted ${label.replace(/^an? /, '')}]`);
+    labels.add(label);
+  }
+  return { text: masked, labels: [...labels] };
+}
+
 export function secretRefusal(label: string): string {
   return `Refused: this text contains what looks like ${label}. Remove it (or replace it with a placeholder) and try again; secrets in notes stay in their history on every device.`;
 }
