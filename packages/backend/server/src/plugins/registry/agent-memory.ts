@@ -32,11 +32,15 @@ import {
   lessonsSection,
   linkedDocIds,
   MEMORY_ROOT_TITLE,
+  type MemoryOp,
   type MemoryOps,
   newLessonNote,
   parseExtraction,
   parseFacts,
   parseLessons,
+  privacyCleared,
+  privacyContent,
+  PRIVACY_RULES,
   recallFacts,
   recallLessons,
   recallSection,
@@ -52,6 +56,7 @@ import {
 } from './goals';
 
 const EXTRACT_PROMPT = 'Extract user memory';
+const PRIVACY_PROMPT = 'Check user memory privacy';
 /** #goal to-dos read from the index per run, open or not. */
 const GOAL_SEARCH_LIMIT = 100;
 
@@ -121,6 +126,29 @@ const EXTRACTION_SCHEMA = {
   additionalProperties: false,
 };
 
+/** One yes/no per privacy rule for each numbered fact. */
+const PRIVACY_SCHEMA = {
+  type: 'object',
+  properties: {
+    verdicts: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          index: { type: 'integer' },
+          ...Object.fromEntries(
+            PRIVACY_RULES.map(([key]) => [key, { type: 'boolean' }])
+          ),
+        },
+        required: ['index', ...PRIVACY_RULES.map(([key]) => key)],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['verdicts'],
+  additionalProperties: false,
+};
+
 /** Subject notes read per run; a memory larger than this is read in part. */
 const MAX_NOTES = 60;
 
@@ -182,7 +210,11 @@ export class AgentMemoryService {
    * don't each create "Agent memory" or the same subject note.
    */
   private readonly queues = new Map<string, Promise<void>>();
-  private contract?: RequiredStructuredOutputContract;
+  /** Structured-output contracts by schema, built on first use. */
+  private readonly contracts = new Map<
+    Record<string, unknown>,
+    RequiredStructuredOutputContract
+  >();
 
   constructor(
     private readonly config: Config,
@@ -316,6 +348,15 @@ export class AgentMemoryService {
       }
     );
     const ops = parseExtraction(output.value);
+    ops.create = memory
+      ? await this.withoutPrivate(
+          runtime,
+          ops.create,
+          workspaceId,
+          userId,
+          jobId
+        )
+      : [];
     if (memory && (ops.create.length || ops.delete.length)) {
       const { created, deleted } = await this.apply(
         workspaceId,
@@ -345,6 +386,51 @@ export class AgentMemoryService {
         );
       }
     }
+  }
+
+  /**
+   * `facts` less those a privacy rule says yes to (health, IDs, pay, quoted
+   * private messages, guessed job titles), all in one cheap call. It fails
+   * closed: when the check can't be run or doesn't judge every fact, no new
+   * fact is kept this run.
+   */
+  private async withoutPrivate(
+    runtime: PromptRuntime,
+    facts: MemoryOp[],
+    workspaceId: string,
+    userId: string,
+    jobId: string
+  ): Promise<MemoryOp[]> {
+    if (!facts.length) return facts;
+    let cleared: boolean[] | null = null;
+    try {
+      const output = await runtime.runStructured(
+        PRIVACY_PROMPT,
+        { content: privacyContent(facts) },
+        {
+          responseContract: this.contractFor(PRIVACY_SCHEMA),
+          providerOptions: { user: userId, workspace: workspaceId },
+        }
+      );
+      cleared = privacyCleared(output.value, facts.length);
+    } catch (err) {
+      this.logger.warn(
+        `job ${jobId}: privacy check failed: ${(err as Error).message}`
+      );
+    }
+    if (!cleared) {
+      this.logger.warn(
+        `job ${jobId}: no privacy verdict for every fact; kept none of ${facts.length}`
+      );
+      return [];
+    }
+    const kept = facts.filter((_, i) => cleared[i]);
+    if (kept.length < facts.length) {
+      this.logger.log(
+        `job ${jobId}: privacy rules dropped ${facts.length - kept.length} fact(s)`
+      );
+    }
+    return kept;
   }
 
   /**
@@ -705,14 +791,23 @@ export class AgentMemoryService {
   }
 
   private responseContract(): RequiredStructuredOutputContract {
-    if (!this.contract) {
+    return this.contractFor(EXTRACTION_SCHEMA);
+  }
+
+  /** The structured-output contract for `schema`, built once. */
+  private contractFor(
+    schema: Record<string, unknown>
+  ): RequiredStructuredOutputContract {
+    let contract = this.contracts.get(schema);
+    if (!contract) {
       const { responseSchemaJson, schemaHash } =
-        buildStructuredResponseFromSchemaJson(EXTRACTION_SCHEMA);
+        buildStructuredResponseFromSchemaJson(schema);
       if (!responseSchemaJson || !schemaHash) {
-        throw new Error('Agent memory extraction contract is required');
+        throw new Error('Agent memory response contract is required');
       }
-      this.contract = { responseSchemaJson, schemaHash };
+      contract = { responseSchemaJson, schemaHash };
+      this.contracts.set(schema, contract);
     }
-    return this.contract;
+    return contract;
   }
 }

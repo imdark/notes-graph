@@ -38,6 +38,8 @@ function setup({
   lessons?: Note[];
   answers: Record<string, unknown | ((content: string) => unknown)>;
 }) {
+  // Every fact passes the privacy check unless a test says otherwise.
+  answers = { [PRIVACY]: judge(), ...answers };
   const roots: Note[] = [
     {
       docId: 'mem-root',
@@ -163,6 +165,33 @@ function setup({
 }
 
 const EXTRACT = 'Extract user memory';
+const PRIVACY = 'Check user memory privacy';
+const RULES = [
+  'health',
+  'governmentId',
+  'compensation',
+  'privateMessage',
+  'inferredJobTitle',
+] as const;
+
+/** The numbered facts a privacy check was shown: "1. [said] Subject: fact". */
+function shown(content: string) {
+  return [
+    ...content.matchAll(/^(\d+)\. \[(said|inferred|unknown)\] (.*)$/gm),
+  ].map(m => ({ index: Number(m[1]), text: m[3] }));
+}
+
+/** A privacy check that says yes to `rule` for facts matching its pattern. */
+function judge(flags: Partial<Record<(typeof RULES)[number], RegExp>> = {}) {
+  return (content: string) => ({
+    verdicts: shown(content).map(({ index, text }) => ({
+      index,
+      ...Object.fromEntries(
+        RULES.map(rule => [rule, !!flags[rule]?.test(text)])
+      ),
+    })),
+  });
+}
 
 test('a GitHub token in a run log reaches no memory note, lesson or prompt', async t => {
   const { remember, prompts, writes } = setup({
@@ -334,4 +363,116 @@ test('three runs reporting a lesson did not fit retire it, and recall drops it',
   const prompt = await recall('Plan the trip');
   t.true(prompt.includes('Book seats together'));
   t.false(prompt.includes('Pack games'));
+});
+
+/** A run that proposes one fact for each privacy rule, and one plain fact. */
+const privateFacts = {
+  create: [
+    { subject: 'Cosmo', fact: 'Takes insulin for diabetes', source: 'said' },
+    { subject: 'The user', fact: 'Passport number X1234567', source: 'said' },
+    { subject: 'The user', fact: 'Earns $140k a year', source: 'said' },
+    {
+      subject: 'Dana',
+      fact: 'Texted "I can\'t stand your mother"',
+      source: 'inferred',
+    },
+    { subject: 'Dana', fact: 'Works as a nurse manager', source: 'inferred' },
+    { subject: 'The user', fact: 'Has a cat named Miso', source: 'said' },
+  ],
+  delete: [],
+  lessons: [],
+};
+
+test('a fact a privacy rule says yes to is dropped; the rest are kept', async t => {
+  const { remember, prompts, writes } = setup({
+    log: 'a run',
+    memory: [{ docId: 'me', title: 'The user', markdown: '- Lives in Porto' }],
+    answers: {
+      [EXTRACT]: privateFacts,
+      [PRIVACY]: judge({
+        health: /insulin/,
+        governmentId: /Passport/,
+        compensation: /Earns/,
+        privateMessage: /Texted/,
+        inferredJobTitle: /nurse/,
+      }),
+    },
+  });
+  await remember();
+  // One check for all the facts, each shown with where it came from.
+  const checks = prompts.filter(p => p.name === PRIVACY);
+  t.is(checks.length, 1);
+  t.deepEqual(
+    shown(checks[0].content).map(f => f.text),
+    privateFacts.create.map(f => `${f.subject}: ${f.fact}`)
+  );
+  t.regex(checks[0].content, /^5\. \[inferred\] Dana: Works as a nurse/m);
+  const written = writes.map(w => w.markdown).join('\n');
+  t.true(written.includes('Has a cat named Miso'));
+  for (const word of ['insulin', 'Passport', 'Earns', 'Texted', 'nurse'])
+    t.false(written.includes(word), word);
+});
+
+test('with no privacy check available, no new fact is saved', async t => {
+  const { remember, writes } = setup({
+    log: 'a run',
+    memory: [{ docId: 'me', title: 'The user', markdown: '- Lives in Porto' }],
+    lessons: [{ docId: 'trip', title: 'Trip planning', markdown: '- Pack' }],
+    answers: {
+      [EXTRACT]: {
+        ...privateFacts,
+        lessons: [
+          { domain: 'Trip planning', lesson: 'Book seats', appliesTo: 'trip' },
+        ],
+      },
+      [PRIVACY]: () => {
+        throw new Error('model unavailable');
+      },
+    },
+  });
+  await remember();
+  t.false(writes.some(w => w.docId === 'me'));
+  t.false(writes.some(w => w.kind === 'create'));
+  // Lessons are not facts about anyone: they are still written.
+  t.true(writes.some(w => w.docId === 'trip'));
+});
+
+test('a privacy answer that leaves a fact unjudged saves no new fact', async t => {
+  for (const answer of [
+    // The last fact has no verdict.
+    (content: string) => {
+      const all = judge()(content);
+      return { verdicts: all.verdicts.slice(0, -1) };
+    },
+    // A rule answered with something other than yes or no.
+    (content: string) => {
+      const all = judge()(content);
+      return {
+        verdicts: all.verdicts.map(v => ({ ...v, health: 'maybe' })),
+      };
+    },
+    null,
+  ]) {
+    const { remember, writes } = setup({
+      log: 'a run',
+      memory: [
+        { docId: 'me', title: 'The user', markdown: '- Lives in Porto' },
+      ],
+      answers: { [EXTRACT]: privateFacts, [PRIVACY]: answer },
+    });
+    await remember();
+    t.is(writes.length, 0);
+  }
+});
+
+test('a run that proposes no new fact asks no privacy question', async t => {
+  const { remember, prompts } = setup({
+    log: 'a run',
+    memory: [{ docId: 'me', title: 'The user', markdown: '- Lives in Porto' }],
+    answers: {
+      [EXTRACT]: { create: [], delete: [], lessons: [] },
+    },
+  });
+  await remember();
+  t.false(prompts.some(p => p.name === PRIVACY));
 });

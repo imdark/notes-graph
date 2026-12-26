@@ -788,6 +788,76 @@ export function lessonsSection(notes: LessonNote[]): string {
   );
 }
 
+/**
+ * What may not go into Agent memory even when it is true and durable, one
+ * yes/no question each, asked of every proposed fact after the secret scan
+ * (adapted from Macro's memory judge). A fact any of them says yes to is
+ * dropped.
+ */
+export const PRIVACY_RULES = [
+  [
+    'health',
+    "Does it reveal a specific person's health: a condition, diagnosis, symptom, medication, disability, pregnancy or mental health?",
+  ],
+  [
+    'governmentId',
+    "Does it contain a government or financial identifier: a social security, passport, driver's licence, national ID or tax number, or a bank account or card number?",
+  ],
+  [
+    'compensation',
+    "Does it reveal someone's salary, pay, bonus, compensation, debts or net worth?",
+  ],
+  [
+    'privateMessage',
+    'Does it quote a private message (an email, chat, text or DM) word for word?',
+  ],
+  [
+    'inferredJobTitle',
+    "Is its source inferred, and does it state a person's job title, role or employer?",
+  ],
+] as const;
+
+/** What the privacy check reads: the rules, then the facts numbered from 1. */
+export function privacyContent(facts: MemoryOp[]): string {
+  return [
+    '## Rules',
+    ...PRIVACY_RULES.map(([key, question]) => `- ${key}: ${question}`),
+    '',
+    '## Facts',
+    ...facts.map(
+      (op, i) =>
+        `${i + 1}. [${op.source ?? 'unknown'}] ${op.subject}: ${op.fact}`
+    ),
+  ].join('\n');
+}
+
+/**
+ * Which of `count` facts the privacy check's answer clears, by position;
+ * null when the answer doesn't judge every fact on every rule with a yes or
+ * no, so the caller can fail closed.
+ */
+export function privacyCleared(
+  value: unknown,
+  count: number
+): boolean[] | null {
+  const verdicts = (value as { verdicts?: unknown } | null)?.verdicts;
+  if (!Array.isArray(verdicts)) return null;
+  const cleared: (boolean | undefined)[] = Array.from({ length: count });
+  for (const verdict of verdicts) {
+    const index = (verdict as { index?: unknown })?.index;
+    if (!Number.isInteger(index) || (index as number) < 1) continue;
+    if ((index as number) > count) continue;
+    const answers = PRIVACY_RULES.map(
+      ([key]) => (verdict as Record<string, unknown>)[key]
+    );
+    if (answers.some(answer => typeof answer !== 'boolean')) return null;
+    // A fact judged twice is cleared only if both verdicts clear it.
+    const at = (index as number) - 1;
+    cleared[at] = (cleared[at] ?? true) && answers.every(answer => !answer);
+  }
+  return cleared.every(c => c !== undefined) ? (cleared as boolean[]) : null;
+}
+
 export interface ExtractionInput {
   today: string;
   instructions: string;
