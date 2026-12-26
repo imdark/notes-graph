@@ -1,0 +1,264 @@
+import { nanoid } from 'nanoid';
+import * as Y from 'yjs';
+
+import { BadRequest } from '../../base';
+
+/** A link shown after the attribution stamp: the agent run behind the edit. */
+export interface StampLink {
+  label: string;
+  url: string;
+}
+
+/** Who made an edit, for the "Edited via MCP" stamp at the note's end. */
+export interface EditStamp {
+  agent?: string;
+  /** Minute-precision naive ISO time, as `2026-12-26T09:30`. */
+  now: string;
+  links?: StampLink[];
+}
+
+type Attributes = Record<string, unknown>;
+
+interface DeltaOp {
+  insert: string | object;
+  attributes?: Attributes;
+}
+
+/** Inline attributes that stand for a thing (a person, a note), not a style. */
+const ENTITY_ATTRIBUTES = ['reference', 'mention'];
+
+/** Stands for an embed in a text's plain form, so indexes line up. */
+const EMBED = '￼';
+
+function blocksOf(doc: Y.Doc) {
+  return doc.getMap<Y.Map<unknown>>('blocks');
+}
+
+/** The text of block `blockId`, or a client error saying why there is none. */
+function textOf(doc: Y.Doc, blockId: string): Y.Text {
+  const block = blocksOf(doc).get(blockId);
+  if (!block) throw new BadRequest(`Block ${blockId} not found.`);
+  const text = block.get('prop:text');
+  if (!(text instanceof Y.Text)) {
+    throw new BadRequest(`Block ${blockId} has no text.`);
+  }
+  return text;
+}
+
+/** One character per index of `text`: its delta ops flattened. */
+function charsOf(text: Y.Text) {
+  const chars: { char: string; attributes: Attributes; embed: boolean }[] = [];
+  for (const op of text.toDelta() as DeltaOp[]) {
+    const attributes = op.attributes ?? {};
+    if (typeof op.insert === 'string') {
+      for (let i = 0; i < op.insert.length; i++) {
+        chars.push({ char: op.insert[i], attributes, embed: false });
+      }
+    } else {
+      chars.push({ char: EMBED, attributes, embed: true });
+    }
+  }
+  return chars;
+}
+
+/** Where each `quote` in `plain` starts, not overlapping. */
+function startsOf(plain: string, quote: string): number[] {
+  if (!quote) throw new BadRequest('The text to find is empty.');
+  const starts: number[] = [];
+  for (
+    let at = plain.indexOf(quote);
+    at !== -1;
+    at = plain.indexOf(quote, at + quote.length)
+  ) {
+    starts.push(at);
+  }
+  return starts;
+}
+
+/**
+ * The `occurrence`th (1-based) of the matches of `quote`. Without an
+ * occurrence, a quote found more than once is refused: the caller can't
+ * have meant all of them.
+ */
+function pick<T>(
+  matches: T[],
+  quote: string,
+  occurrence: number | undefined,
+  where: string
+): T {
+  const n = matches.length;
+  if (n === 0) {
+    throw new BadRequest(
+      `"${quote}" is not in ${where}; nothing was changed. Read it again and quote it exactly.`
+    );
+  }
+  if (occurrence === undefined) {
+    if (n > 1) {
+      throw new BadRequest(
+        `"${quote}" appears ${n} times in ${where}; pass occurrence (1 to ${n}) to say which, or quote more of it.`
+      );
+    }
+    return matches[0];
+  }
+  if (occurrence < 1 || occurrence > n) {
+    throw new BadRequest(
+      `"${quote}" appears ${n} time${n === 1 ? '' : 's'} in ${where}, so there is no occurrence ${occurrence}.`
+    );
+  }
+  return matches[occurrence - 1];
+}
+
+function commonPrefix(a: string, b: string) {
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n++;
+  return n;
+}
+
+function commonSuffix(a: string, b: string, max: number) {
+  let n = 0;
+  while (n < max && a[a.length - 1 - n] === b[b.length - 1 - n]) n++;
+  return n;
+}
+
+function styleOf(attributes: Attributes): Attributes {
+  return Object.fromEntries(
+    Object.entries(attributes).filter(
+      ([key]) => !ENTITY_ATTRIBUTES.includes(key)
+    )
+  );
+}
+
+/**
+ * Replaces the `occurrence`th `find` in block `blockId`'s text with
+ * `replace`, keeping the formatting: only the part of `find` that differs
+ * from `replace` is deleted, and what goes in takes the bold, italic, link
+ * and so on of the text it replaces. A span that holds a mention or a note
+ * link is refused rather than flattened. Stamps the note with `stamp`.
+ * Returns the update and the block's text after it.
+ */
+export function replaceTextInBlock(
+  binary: Uint8Array,
+  blockId: string,
+  find: string,
+  replace: string,
+  occurrence: number | undefined,
+  stamp: EditStamp
+): { update: Uint8Array; text: string } {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, binary);
+  const before = Y.encodeStateVector(doc);
+  const text = textOf(doc, blockId);
+  const chars = charsOf(text);
+  const plain = chars.map(c => c.char).join('');
+  const start = pick(
+    startsOf(plain, find),
+    find,
+    occurrence,
+    `block ${blockId}`
+  );
+
+  const prefix = commonPrefix(find, replace);
+  const suffix = commonSuffix(
+    find,
+    replace,
+    Math.min(find.length, replace.length) - prefix
+  );
+  const from = start + prefix;
+  const deleteCount = find.length - prefix - suffix;
+  const insert = replace.slice(prefix, replace.length - suffix);
+
+  const removed = chars.slice(from, from + deleteCount);
+  if (
+    removed.some(
+      c => c.embed || ENTITY_ATTRIBUTES.some(key => key in c.attributes)
+    )
+  ) {
+    throw new BadRequest(
+      `The text to replace in block ${blockId} holds a mention or a link to a note, which plain text would lose; quote only the words around it.`
+    );
+  }
+  // What goes in looks like what it replaces, else like the text before it
+  // inside the match, else the text after.
+  const source =
+    removed[0] ??
+    (prefix > 0 ? chars[from - 1] : undefined) ??
+    chars[from] ??
+    chars[from - 1];
+  const style = source ? styleOf(source.attributes) : {};
+
+  doc.transact(() => {
+    if (deleteCount > 0) text.delete(from, deleteCount);
+    if (insert) text.insert(from, insert, style);
+    stampNote(doc, blockId, stamp);
+  });
+
+  return {
+    update: Y.encodeStateAsUpdate(doc, before),
+    text: text.toString(),
+  };
+}
+
+/** The parent of each block, by id. */
+function parentsOf(blocks: Y.Map<Y.Map<unknown>>) {
+  const parents = new Map<string, string>();
+  blocks.forEach((block, id) => {
+    const children = block.get('sys:children');
+    if (children instanceof Y.Array) {
+      for (const child of children.toArray()) parents.set(String(child), id);
+    }
+  });
+  return parents;
+}
+
+/**
+ * Appends the "Edited via MCP by <agent> — <time>" quote to the end of the
+ * note holding `blockId`, or refreshes it when the note already ends with
+ * that agent's stamp: what the native update_block_text does, for edits made
+ * here in yjs.
+ */
+export function stampNote(doc: Y.Doc, blockId: string, stamp: EditStamp) {
+  const blocks = blocksOf(doc);
+  const parents = parentsOf(blocks);
+  let note: Y.Map<unknown> | undefined;
+  for (let id = parents.get(blockId); id; id = parents.get(id)) {
+    const block = blocks.get(id);
+    if (block?.get('sys:flavour') === 'notesgraph:note') {
+      note = block;
+      break;
+    }
+  }
+  const children = note?.get('sys:children');
+  if (!(children instanceof Y.Array)) return;
+
+  const name = stamp.agent?.replace(/[\r\n]+/g, ' ').trim() || 'AI agent';
+  const prefix = `Edited via MCP by ${name} — `;
+  const ops: DeltaOp[] = [
+    { insert: `${prefix}${stamp.now.replace('T', ' ')}` },
+  ];
+  for (const link of stamp.links ?? []) {
+    ops.push({ insert: ' · ' });
+    ops.push({ insert: link.label, attributes: { link: link.url } });
+  }
+
+  const last = blocks.get(String(children.get(children.length - 1)));
+  const lastText = last?.get('prop:text');
+  if (lastText instanceof Y.Text && lastText.toString().startsWith(prefix)) {
+    lastText.delete(0, lastText.length);
+    lastText.applyDelta(ops);
+    return;
+  }
+
+  const id = nanoid(10);
+  const block = new Y.Map<unknown>();
+  const text = new Y.Text();
+  block.set('sys:id', id);
+  block.set('sys:flavour', 'notesgraph:paragraph');
+  block.set('sys:version', 1);
+  block.set('sys:children', new Y.Array<string>());
+  block.set('prop:type', 'quote');
+  block.set('prop:text', text);
+  blocks.set(id, block);
+  children.push([id]);
+  // Formatting given to a Y.Text before it is in the doc is dropped.
+  text.applyDelta(ops);
+}

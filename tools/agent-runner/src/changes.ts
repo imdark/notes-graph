@@ -40,6 +40,7 @@ const EDIT_TOOLS = new Set([
   'update_document',
   'update_document_meta',
   'update_block',
+  'replace_text',
   'update_task',
 ]);
 const FILE_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);

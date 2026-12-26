@@ -52,6 +52,7 @@ import {
   isNoChange,
 } from './effect';
 import { revisionOf } from './revision';
+import { type EditStamp, replaceTextInBlock } from './text-edit';
 
 export interface CreateDocResult {
   docId: string;
@@ -488,6 +489,43 @@ export class DocWriter {
     );
 
     return { success: true, effect };
+  }
+
+  /**
+   * Replaces the `occurrence`th `find` in one block's text with `replace`,
+   * keeping its bold, links and mentions (see replaceTextInBlock), stamped
+   * like updateBlock. Returns the block's text after the edit.
+   */
+  async replaceText(
+    workspaceId: string,
+    docId: string,
+    edit: {
+      blockId: string;
+      find: string;
+      replace: string;
+      occurrence?: number;
+    },
+    stamp: Omit<EditStamp, 'now'>,
+    editorId?: string
+  ): Promise<{ text: string; effect: BlockEffect }> {
+    const { text, effect } = await this.editDoc(
+      workspaceId,
+      docId,
+      binary => {
+        const { update, text } = replaceTextInBlock(
+          binary,
+          edit.blockId,
+          edit.find,
+          edit.replace,
+          edit.occurrence,
+          { ...stamp, now: new Date().toISOString().slice(0, 16) }
+        );
+        const effect = effectOf(binary, update);
+        return { update: isNoChange(effect) ? null : update, text, effect };
+      },
+      editorId
+    );
+    return { text, effect };
   }
 
   /**

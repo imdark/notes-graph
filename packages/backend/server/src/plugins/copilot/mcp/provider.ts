@@ -2686,7 +2686,7 @@ export class WorkspaceMcpProvider {
         name: 'update_block',
         title: 'Update Block',
         description:
-          'Replace the text of one specific block (paragraph, heading, list item — found via search_blocks / list_blocks / read_document) without rewriting the whole document. The new text is plain (that block\'s inline formatting is dropped; the rest of the doc is untouched); the edit is a surgical CRDT delta, safe alongside concurrent editors, and the document gets the standard "Edited via MCP" attribution stamp. The answer says which blocks changed, or "no change". For task status changes or progress notes prefer update_task, which handles org annotations and planning stamps.' +
+          'Replace the text of one specific block (paragraph, heading, list item — found via search_blocks / list_blocks / read_document) without rewriting the whole document. The new text is plain (that block\'s inline formatting is dropped; the rest of the doc is untouched); the edit is a surgical CRDT delta, safe alongside concurrent editors, and the document gets the standard "Edited via MCP" attribution stamp. To change a few words and keep the formatting, use replace_text. The answer says which blocks changed, or "no change". For task status changes or progress notes prefer update_task, which handles org annotations and planning stamps.' +
           firstPersonGuidance,
         parser: z.object({
           docId: z.string(),
@@ -2751,6 +2751,84 @@ export class WorkspaceMcpProvider {
           } catch (error) {
             return toolError(
               `Failed to update block: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+          }
+        },
+      });
+
+      const replaceText = defineTool({
+        name: 'replace_text',
+        title: 'Replace Text',
+        description:
+          "Replace words inside one block, keeping its bold, links and mentions (update_block drops them). Fails, changing nothing, when find isn't in the block, or appears more than once and no occurrence is given. Returns the block's new text." +
+          firstPersonGuidance,
+        parser: z.object({
+          docId: z.string(),
+          blockId: z.string(),
+          find: z.string().min(1),
+          replace: z.string(),
+          occurrence: z.number().int().min(1).optional(),
+          agent: z.string().optional(),
+        }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            docId: { type: 'string' },
+            blockId: {
+              type: 'string',
+              description: 'The block id (from read_document/search_blocks)',
+            },
+            find: {
+              type: 'string',
+              description: 'The exact text to replace, as the block reads',
+            },
+            replace: { type: 'string', description: 'The text to put in' },
+            occurrence: {
+              type: 'number',
+              description: 'Which match to replace, from 1, when find repeats',
+            },
+            agent: agentInputSchema,
+          },
+          required: ['docId', 'blockId', 'find', 'replace'],
+          additionalProperties: false,
+        },
+        execute: async (
+          { docId, blockId, find, replace, occurrence, agent },
+          options
+        ) => {
+          const secret = guardSecrets(replace, agent);
+          if (secret) return toolError(secret);
+
+          const accessible = await this.ac
+            .user(userId)
+            .workspace(workspaceId)
+            .doc(docId)
+            .can('Doc.Update');
+          if (!accessible) return toolError(`Doc with id ${docId} not found.`);
+
+          const aborted = abortIfNeeded(options.signal);
+          if (aborted) return aborted;
+
+          try {
+            const { text, effect } = await this.writer.replaceText(
+              workspaceId,
+              docId,
+              { blockId, find, replace, occurrence },
+              { agent, links: stampLinks },
+              userId
+            );
+            return toolText(
+              JSON.stringify({
+                success: true,
+                docId,
+                blockId,
+                text,
+                ...effectAnswer(effect),
+              })
+            );
+          } catch (error) {
+            return toolError(
+              `Failed to replace text: ${error instanceof Error ? error.message : 'Unknown error'}`
             );
           }
         },
@@ -4019,6 +4097,7 @@ export class WorkspaceMcpProvider {
         linkDocument,
         updateTask,
         updateBlock,
+        replaceText,
         appendToSection,
         reportMonitorValue,
         createDiagram,
