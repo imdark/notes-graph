@@ -36,6 +36,8 @@ const FILE_LINES = 400;
 /** Sections line their items up at the start; a diff takes the full width. */
 const STRETCH = { alignItems: 'stretch' } as const;
 
+const NO_DECISIONS: RemoteDecision[] = [];
+
 const NoteLink = ({
   docId,
   fallback,
@@ -208,7 +210,7 @@ export const AgentRunChanges = ({
   run,
   summary,
   changes,
-  decisions = [],
+  decisions = NO_DECISIONS,
   loading,
   onClose,
 }: {

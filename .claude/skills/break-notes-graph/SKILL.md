@@ -54,7 +54,7 @@ recipes for notes-graph.
   (a tool schema, a prompt field), check the request against the provider's
   published schema or a free validation endpoint. That is not a paid call.
 - **A finding is something you made happen on the running system.** Something
-  you can only argue from the code is a *suspicion*: list it apart, with what
+  you can only argue from the code is a _suspicion_: list it apart, with what
   it would take to show it.
 - **Every finding is seen twice**, on two attempts from a clean state with
   the same steps, before it is reported.
@@ -182,17 +182,17 @@ so and stop. A copy or styling change usually ends here.
 
 ### Which attacks apply
 
-| If the change                                            | Try                                                                                                                   |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| edits a note or its meta                                 | two tabs on it; offline mid-edit, then reconnect; close the tab mid-typing                                            |
-| checks, then writes (a "create if missing")              | two tabs or two devices doing it at once; a double click                                                              |
-| saves through the backend                                | the backend restarted mid-save; the reply lost after the write                                                        |
-| adds or changes an MCP tool                              | the reply lost, then a retry; odd but valid arguments a model would send                                              |
-| runs in the agent runner or acts on what a run returns   | the model and agent attacks below                                                                                     |
-| has an automation, cron or retry                         | a poison run, the runner killed mid-run (lease), two runs at once                                                     |
-| calls an outside service (weather, GitHub, a model)      | it down, slow or hanging                                                                                              |
-| reads a setting or feature flag                          | the shipped defaults: flag off, setting unset                                                                         |
-| adds a rule that decides (a filter, a detector, a limit) | both directions: it fires when it shouldn't, and stays quiet when it should fire                                      |
+| If the change                                            | Try                                                                              |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| edits a note or its meta                                 | two tabs on it; offline mid-edit, then reconnect; close the tab mid-typing       |
+| checks, then writes (a "create if missing")              | two tabs or two devices doing it at once; a double click                         |
+| saves through the backend                                | the backend restarted mid-save; the reply lost after the write                   |
+| adds or changes an MCP tool                              | the reply lost, then a retry; odd but valid arguments a model would send         |
+| runs in the agent runner or acts on what a run returns   | the model and agent attacks below                                                |
+| has an automation, cron or retry                         | a poison run, the runner killed mid-run (lease), two runs at once                |
+| calls an outside service (weather, GitHub, a model)      | it down, slow or hanging                                                         |
+| reads a setting or feature flag                          | the shipped defaults: flag off, setting unset                                    |
+| adds a rule that decides (a filter, a detector, a limit) | both directions: it fires when it shouldn't, and stays quiet when it should fire |
 
 When the task states a goal ("one journal per day") as well as a mechanism
 ("subscribe to the day's journals"), attack the goal.
@@ -421,7 +421,7 @@ Before a break becomes a finding:
   `launch` there on its own port. Label the finding `new` (the change brought
   it), `not fixed by the change` (the old behaviour survives where the task
   promised a fix), `pre-existing` (it shows on base too), or `base not
-  checked` with the reason.
+checked` with the reason.
 - **Name who gets hurt and how.** Severity comes from that: lost or wrong
   note text and model-call loops are high; a confusing message with a
   working retry is low.

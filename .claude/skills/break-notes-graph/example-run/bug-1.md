@@ -6,6 +6,7 @@ Two tabs that press "Create Daily Journal" for the same day at the same moment m
 **Severity:** low as shown (one person has to press in both tabs within about a tenth of a second). It would be medium if two devices can do it while one is offline, which was not tried.
 
 **Steps** (signed-out local workspace, `scripts/verify-app.sh launch`):
+
 1. Open `/journals?date=2027-01-15` in two tabs. Both say "No Journal".
 2. Press Create Daily Journal in both at the same moment (0 to 2 ms apart in these runs).
 3. Wait 10 s, then look at the sidebar and All docs in either tab.

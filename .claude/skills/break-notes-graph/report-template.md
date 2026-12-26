@@ -17,15 +17,15 @@ between steps, each with the interleaving to force.
 
 ## Hypotheses, worst first
 
-| id  | If (fault)  | During (moment) | Then after settling (rule) | Starting states | Attempts |
-| --- | ----------- | --------------- | -------------------------- | --------------- | -------- |
-| A1  |             |                 |                            |                 |          |
+| id  | If (fault) | During (moment) | Then after settling (rule) | Starting states | Attempts |
+| --- | ---------- | --------------- | -------------------------- | --------------- | -------- |
+| A1  |            |                 |                            |                 |          |
 
 ## Guarantees
 
-| name             | rule, in data terms | read that checks it (eval, MCP call, SQL) |
-| ---------------- | ------------------- | ----------------------------------------- |
-| `no_lost_text`   |                     |                                           |
+| name           | rule, in data terms | read that checks it (eval, MCP call, SQL) |
+| -------------- | ------------------- | ----------------------------------------- |
+| `no_lost_text` |                     |                                           |
 
 ## Considered and skipped
 

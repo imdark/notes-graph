@@ -46,6 +46,9 @@ packages/frontend/admin/src/config.json
 **/test-docs.json
 **/test-blocks.json
 
+# published plugin versions: signed as they are, so reformatting breaks the signature
+tools/notesgraph-plugin-server/data
+
 # vendored upstream snapshot of @toeverything/theme (kept pristine for re-vendoring)
 packages/common/theme/src
 packages/common/theme/fonts
