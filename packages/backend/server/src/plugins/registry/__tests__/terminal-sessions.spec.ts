@@ -226,3 +226,25 @@ test('a session is called something else, or by its title again', t => {
   t.is(s.rename('other', id, 'x'), null);
   t.is(s.rename('w', 'nope', 'x'), null);
 });
+
+test('a session takes where its device says it works now, and its conversation', t => {
+  const s = new TerminalSessionService();
+  const session = open(s);
+  t.is(session.conversation, null);
+  const moved = s.place('w', session.id, {
+    cwd: '/code/app-wt',
+    conversation: 'conv-1',
+    conversationCwd: '/code/app',
+  });
+  t.is(moved?.conversationCwd, '/code/app');
+  t.is(moved?.cwd, '/code/app-wt');
+  t.is(moved?.conversation, 'conv-1');
+  // Nothing changed, nothing to tell; what is not a path or an id is left out.
+  t.is(s.place('w', session.id, { cwd: '/code/app-wt' }), null);
+  t.is(
+    s.place('w', session.id, { cwd: 'relative', conversation: 'a; b' }),
+    null
+  );
+  t.is(s.get('w', session.id)?.cwd, '/code/app-wt');
+  t.is(s.place('other', session.id, { cwd: '/x' }), null);
+});

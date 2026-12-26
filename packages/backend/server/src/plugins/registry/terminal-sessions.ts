@@ -36,7 +36,16 @@ export interface TerminalSession {
    * own folder.
    */
   folderKey: string | null;
+  /**
+   * Where the harness works: where it started, and then where the device
+   * says it went (`terminal:device:place`), a worktree say, so that one
+   * started again in its place starts there.
+   */
   cwd: string | null;
+  /** The harness conversation it is in, once the device has said; what to resume. */
+  conversation: string | null;
+  /** The folder that conversation began in, which is where it can be resumed. */
+  conversationCwd: string | null;
   /**
    * What the harness last called its window (see takeTitle): Claude Code
    * and the like name it after the task once they are on one. Null until
@@ -255,6 +264,8 @@ export class TerminalSessionService {
       cwd:
         input.folder?.path ??
         (harness === 'shell' ? parseCwd(input.cwd) : null),
+      conversation: null,
+      conversationCwd: null,
       title: null,
       name: parseName(input.title),
       model,
@@ -296,6 +307,44 @@ export class TerminalSessionService {
     return this.list(workspaceId, deviceKey).filter(
       s => s.status === 'starting'
     );
+  }
+
+  /**
+   * Where the device says a session's harness works now, and its
+   * conversation; null when the session is gone or nothing changed. What is
+   * not one (a path that isn't absolute, an id that isn't one) is left out.
+   */
+  place(
+    workspaceId: string,
+    id: string,
+    place: { cwd?: unknown; conversation?: unknown; conversationCwd?: unknown }
+  ) {
+    const s = this.find(workspaceId, id);
+    if (!s || s.status === 'exited') return null;
+    const valid = <T>(parse: (v: unknown) => T | null, value: unknown) => {
+      try {
+        return parse(value);
+      } catch {
+        return null;
+      }
+    };
+    const cwd = valid(parseCwd, place.cwd) ?? s.cwd;
+    const conversation =
+      valid(parseResume, place.conversation) ?? s.conversation;
+    const conversationCwd =
+      valid(parseCwd, place.conversationCwd) ?? s.conversationCwd;
+    if (
+      cwd === s.cwd &&
+      conversation === s.conversation &&
+      conversationCwd === s.conversationCwd
+    ) {
+      return null;
+    }
+    s.cwd = cwd;
+    s.conversation = conversation;
+    s.conversationCwd = conversationCwd;
+    s.updatedAt = Date.now();
+    return this.view(s);
   }
 
   markRunning(workspaceId: string, id: string) {
