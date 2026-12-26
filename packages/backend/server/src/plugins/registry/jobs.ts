@@ -40,6 +40,7 @@ import { AgentMemoryService } from './agent-memory';
 import {
   type AgentProfile,
   alwaysAsks,
+  MAX_DETAIL,
   parseAccess,
   profileFor,
   WEB_READING_MODELS,
@@ -522,9 +523,6 @@ export function capChanges(
 
 const MAX_INSTRUCTIONS = 20_000;
 const MAX_QUESTION = 4_000;
-// A permission's detail is the tool input, which the page renders as a diff:
-// clipped JSON no longer parses, so leave room for a whole file.
-const MAX_DETAIL = 200_000;
 const MAX_ANSWER = 20_000;
 const MAX_OPTIONS = 10;
 const MAX_OPTION = 500;
