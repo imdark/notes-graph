@@ -65,21 +65,24 @@ export const VoiceTasksSheet = () => {
     setListening(true);
     startSession();
     voiceTasks
-      .listen({
-        onPartial: partial => {
-          if (current()) hearPartial(partial);
+      .listen(
+        {
+          onPartial: partial => {
+            if (current()) hearPartial(partial);
+          },
+          onSegment: segment => {
+            if (current()) hearSegment(segment);
+          },
+          onEnd: endError => {
+            if (!current()) return;
+            sessionRef.current = null;
+            setListening(false);
+            endPartial();
+            if (endError) setError(endError);
+          },
         },
-        onSegment: segment => {
-          if (current()) hearSegment(segment);
-        },
-        onEnd: endError => {
-          if (!current()) return;
-          sessionRef.current = null;
-          setListening(false);
-          endPartial();
-          if (endError) setError(endError);
-        },
-      })
+        { vocabulary: vocabularyRef.current }
+      )
       .then(session => {
         if (current()) sessionRef.current = session;
         else session.stop().catch(console.error);
@@ -90,7 +93,14 @@ export const VoiceTasksSheet = () => {
         setListening(false);
         setError('failed');
       });
-  }, [endPartial, hearPartial, hearSegment, startSession, voiceTasks]);
+  }, [
+    endPartial,
+    hearPartial,
+    hearSegment,
+    startSession,
+    voiceTasks,
+    vocabularyRef,
+  ]);
 
   // Opening the sheet is the request to listen; closing it ends listening.
   useEffect(() => {

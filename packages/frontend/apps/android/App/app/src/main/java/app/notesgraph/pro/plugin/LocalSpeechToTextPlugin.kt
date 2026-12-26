@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.WindowManager
+import app.notesgraph.pro.R
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
@@ -18,42 +19,53 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
+import com.k2fsa.sherpa.onnx.EndpointConfig
+import com.k2fsa.sherpa.onnx.EndpointRule
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
+import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineRecognizer
+import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OnlineStream
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
-import okhttp3.OkHttpClient
-import okhttp3.Request
+import org.json.JSONException
 import timber.log.Timber
 import java.io.File
-import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
  * Dictation that runs on the phone, for capture: a sharper alternative to the
  * system recognizer (SpeechToTextPlugin). Audio comes from the mic with the
- * platform noise suppressor on; Silero VAD keeps only the stretches that are
- * speech, so background noise never reaches the recognizer; each stretch is
+ * platform noise suppressor on, and goes to one of two models (SpeechModel):
+ *
+ * Whisper, the default: Silero VAD keeps only the stretches that are speech,
+ * so background noise never reaches the recognizer; each stretch is
  * transcribed by Whisper (small, English). While someone is still talking, the
  * speech so far is re-transcribed now and then as the partial text.
+ *
+ * Streaming, behind the enable_streaming_dictation flag: X-ASR, a streaming
+ * Zipformer, hears the mic directly and decodes each 480 ms of audio once. It
+ * can be told phrases to expect (`hotwords`); Whisper can't. On an S24 Ultra
+ * Whisper took 3.6 s to transcribe 10 s of speech, again for every partial; a
+ * streaming chunk took 0.1 s at most, on one thread.
  *
  * Whisper small.en replaced Moonshine base: on two real captures, cut the way
  * this plugin cuts them, it got 4 words wrong where Moonshine got 10 (Moonshine
  * heard "undo that last line" as "undo their flashlight").
  *
- * The models (about 375 MB) aren't in the APK: download() fetches them once
- * into app storage, each file checked against its hash.
+ * The models (375 MB, and 169 MB for streaming) aren't in the APK: download()
+ * fetches one into app storage, each file checked against its hash.
  *
  * start({ record: true }) also keeps everything the mic heard, as a WAV file
  * in the cache; `end` says where, and the web layer reads it and then has it
@@ -63,7 +75,9 @@ import kotlin.concurrent.thread
  *  - `partial` { text }: the utterance in progress
  *  - `segment` { text }: a finished utterance
  *  - `end` { error?, recording? { path, mimeType } }: listening is over
- *  - `progress` { downloaded, total }: model download, in bytes
+ *  - `progress` { model, downloaded, total }: model download, in bytes
+ *
+ * status(), download() and start() take `model`, a SpeechModel's id.
  */
 @CapacitorPlugin(
     name = "LocalSpeechToText",
@@ -79,17 +93,19 @@ class LocalSpeechToTextPlugin : Plugin() {
     // recognizer is made, used and released on this thread only.
     private val decoder = Executors.newSingleThreadExecutor { Thread(it, "local-stt-decode") }
     private var recognizer: OfflineRecognizer? = null
-    private val releaseIdle = Runnable { queue { releaseRecognizer() } }
+    private var streamingRecognizer: OnlineRecognizer? = null
+    private val releaseIdle = Runnable { queue { releaseRecognizers() } }
 
-    private val downloading = AtomicBoolean(false)
-    private val waiting = mutableListOf<PluginCall>()
+    /** Downloads asked for, oldest first, and whether a thread is on them. Guarded by itself. */
+    private val waiting = mutableListOf<Pair<SpeechModel, PluginCall>>()
+    private var downloading = false
 
     // Main thread only.
     private var session = 0
     private var recording: Recording? = null
 
-    private val modelDir get() = File(context.filesDir, "speech/$MODEL_NAME")
-    private val vadFile get() = File(context.filesDir, "speech/silero_vad.onnx")
+    private val speechDir get() = File(context.filesDir, "speech")
+    private val vadFile get() = File(speechDir, VAD_NAME)
     private val recordingsDir get() = File(context.cacheDir, "capture-recordings")
 
     override fun load() {
@@ -98,56 +114,61 @@ class LocalSpeechToTextPlugin : Plugin() {
             val stale = System.currentTimeMillis() - STALE_RECORDING_MS
             recordingsDir.listFiles()?.forEach { if (it.lastModified() < stale) it.delete() }
             // A model this version no longer uses (Moonshine, before Whisper).
-            modelDir.parentFile?.listFiles()?.forEach {
-                if (it.isDirectory && it.name != MODEL_NAME) it.deleteRecursively()
+            val used = SpeechModel.entries.map { it.folder }
+            speechDir.listFiles()?.forEach {
+                if (it.isDirectory && it.name !in used) it.deleteRecursively()
             }
         }
     }
 
-    private fun fileFor(file: ModelFile) = if (file.name == VAD_NAME) vadFile else File(modelDir, file.name)
+    private fun SpeechModel.file(name: String) =
+        if (name == VAD_NAME) vadFile else File(File(speechDir, folder), name)
 
-    private fun ready() = FILES.all { fileFor(it).length() == it.size }
+    private fun SpeechModel.download() = ModelDownload(files) { file(it.name) }
+
+    private fun modelOf(call: PluginCall) = SpeechModel.of(call.getString("model"))
 
     @PluginMethod
     fun status(call: PluginCall) {
+        val model = modelOf(call)
+        val download = model.download()
         val state = when {
-            downloading.get() -> "downloading"
-            ready() -> "ready"
+            synchronized(waiting) { waiting.any { it.first == model } } -> "downloading"
+            download.ready() -> "ready"
             else -> "missing"
         }
         call.resolve(
-            JSObject()
-                .put("state", state)
-                .put("downloaded", FILES.sumOf { minOf(partialLength(it), it.size) })
-                .put("total", TOTAL_BYTES),
+            JSObject().put("state", state).put("downloaded", download.downloaded).put("total", download.total),
         )
     }
 
-    private fun partialLength(file: ModelFile): Long {
-        val done = fileFor(file)
-        return if (done.exists()) done.length() else File(done.path + ".part").length()
-    }
-
-    /** Fetch the models. Resolves once all are in place; a cut-off download resumes. */
+    /** Fetch a model. Resolves once all of it is in place; a cut-off download resumes. */
     @PluginMethod
     fun download(call: PluginCall) {
-        // A second caller waits for the download already going.
-        synchronized(waiting) { waiting += call }
-        if (!downloading.compareAndSet(false, true)) return
+        synchronized(waiting) {
+            // A second caller for the same model waits for the download already going.
+            waiting += modelOf(call) to call
+            if (downloading) return
+            downloading = true
+        }
         thread(name = "local-stt-download") {
-            var error: Exception? = null
-            try {
-                fetchModels()
-            } catch (e: Exception) {
-                Timber.w(e, "LocalSpeechToText: download failed")
-                error = e
-            }
-            val calls = synchronized(waiting) {
-                downloading.set(false)
-                waiting.toList().also { waiting.clear() }
-            }
-            calls.forEach {
-                if (error == null) it.resolve() else it.reject(error.message ?: "Download failed", "failed")
+            while (true) {
+                val model = synchronized(waiting) {
+                    waiting.firstOrNull()?.first.also { if (it == null) downloading = false }
+                } ?: break
+                var error: Exception? = null
+                try {
+                    fetch(model)
+                } catch (e: Exception) {
+                    Timber.w(e, "LocalSpeechToText: download failed")
+                    error = e
+                }
+                val calls = synchronized(waiting) {
+                    waiting.filter { it.first == model }.also { waiting.removeAll(it) }
+                }
+                calls.forEach { (_, waiter) ->
+                    if (error == null) waiter.resolve() else waiter.reject(error.message ?: "Download failed", "failed")
+                }
             }
         }
     }
@@ -156,13 +177,13 @@ class LocalSpeechToTextPlugin : Plugin() {
     @PluginMethod
     fun remove(call: PluginCall) {
         main.post {
-            if (recording != null || downloading.get()) {
+            if (recording != null || synchronized(waiting) { downloading }) {
                 call.reject("In use", "busy")
                 return@post
             }
             queue {
-                releaseRecognizer()
-                File(context.filesDir, "speech").deleteRecursively()
+                releaseRecognizers()
+                speechDir.deleteRecursively()
                 call.resolve()
             }
         }
@@ -189,14 +210,21 @@ class LocalSpeechToTextPlugin : Plugin() {
 
     private fun startNow(call: PluginCall) {
         main.post {
-            if (!ready()) {
+            val model = modelOf(call)
+            if (!model.download().ready()) {
                 call.reject("The speech model isn't downloaded", "unavailable")
                 return@post
             }
+            ReadAloud.pauseForMicrophone()
             recording?.finish(null)
             session += 1
             main.removeCallbacks(releaseIdle)
-            val next = Recording(session, call.getBoolean("record", false) == true)
+            val next = Recording(
+                session,
+                call.getBoolean("record", false) == true,
+                model,
+                StreamingDictation.hotwords(hotwordsOf(call)),
+            )
             if (!next.open()) {
                 call.reject("Couldn't open the microphone", "failed")
                 return@post
@@ -205,6 +233,13 @@ class LocalSpeechToTextPlugin : Plugin() {
             keepScreenOn(true)
             call.resolve(JSObject().put("session", session))
         }
+    }
+
+    private fun hotwordsOf(call: PluginCall): List<String> = try {
+        call.getArray("hotwords")?.toList<String>() ?: emptyList()
+    } catch (e: JSONException) {
+        Timber.w(e, "LocalSpeechToText: unreadable hotwords")
+        emptyList()
     }
 
     /** Stop listening. What was being said still arrives as a segment. */
@@ -235,12 +270,17 @@ class LocalSpeechToTextPlugin : Plugin() {
 
     override fun handleOnDestroy() {
         main.post { recording?.finish(null) }
-        queue { releaseRecognizer() }
+        queue { releaseRecognizers() }
         decoder.shutdown()
     }
 
-    /** One listening session: the mic, the VAD and the speech heard so far. */
-    private inner class Recording(val id: Int, private val keepAudio: Boolean) {
+    /** One listening session: the mic, the VAD (for Whisper) and the speech heard so far. */
+    private inner class Recording(
+        val id: Int,
+        private val keepAudio: Boolean,
+        private val model: SpeechModel,
+        private val hotwords: String,
+    ) {
         private var audio: AudioRecord? = null
         private var suppressor: NoiseSuppressor? = null
         private var vad: Vad? = null
@@ -260,11 +300,17 @@ class LocalSpeechToTextPlugin : Plugin() {
          */
         @Volatile private var utterances = 0
         /** Record thread only: the mic's recent audio, to cut speech with its surroundings. */
-        private val padding = SpeechPadding(
-            sampleRate = SAMPLE_RATE,
-            historySeconds = MAX_SPEECH_S + HISTORY_MARGIN_S,
-            maxSpeechSeconds = MAX_SPEECH_S,
-        )
+        private val padding by lazy {
+            SpeechPadding(
+                sampleRate = SAMPLE_RATE,
+                historySeconds = MAX_SPEECH_S + HISTORY_MARGIN_S,
+                maxSpeechSeconds = MAX_SPEECH_S,
+            )
+        }
+        /** Decode thread only: this session on the streaming model, from its first audio. */
+        private var streaming: SherpaStream? = null
+        private var dictation: StreamingDictation? = null
+        private var streamingFailed = false
 
         @SuppressLint("MissingPermission") // checked in start()
         fun open(): Boolean {
@@ -290,24 +336,11 @@ class LocalSpeechToTextPlugin : Plugin() {
                 if (NoiseSuppressor.isAvailable()) {
                     suppressor = NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true }
                 }
-                vad = Vad(
-                    config = VadModelConfig(
-                        sileroVadModelConfig = SileroVadModelConfig(
-                            model = vadFile.absolutePath,
-                            threshold = VAD_THRESHOLD,
-                            minSilenceDuration = MIN_SILENCE_S,
-                            minSpeechDuration = MIN_SPEECH_S,
-                            windowSize = WINDOW,
-                            maxSpeechDuration = MAX_SPEECH_S,
-                        ),
-                        sampleRate = SAMPLE_RATE,
-                        numThreads = 1,
-                    ),
-                )
+                if (model == SpeechModel.WHISPER) vad = openVad()
                 if (keepAudio) wav = openWav()
                 // Loading the recognizer takes a moment; the mic is already
                 // recording, and what it hears waits in the decode queue.
-                queue { loadRecognizer() }
+                queue { if (model == SpeechModel.STREAMING) openStream() else loadRecognizer() }
                 record.startRecording()
                 running = true
                 started = true
@@ -322,6 +355,21 @@ class LocalSpeechToTextPlugin : Plugin() {
                 false
             }
         }
+
+        private fun openVad() = Vad(
+            config = VadModelConfig(
+                sileroVadModelConfig = SileroVadModelConfig(
+                    model = vadFile.absolutePath,
+                    threshold = VAD_THRESHOLD,
+                    minSilenceDuration = MIN_SILENCE_S,
+                    minSpeechDuration = MIN_SPEECH_S,
+                    windowSize = WINDOW,
+                    maxSpeechDuration = MAX_SPEECH_S,
+                ),
+                sampleRate = SAMPLE_RATE,
+                numThreads = 1,
+            ),
+        )
 
         /** A file for this session's audio; without one, dictation goes on unrecorded. */
         private fun openWav(): WavWriter? = try {
@@ -360,49 +408,9 @@ class LocalSpeechToTextPlugin : Plugin() {
 
         private fun readLoop() {
             val record = audio ?: return
-            val vad = vad ?: return
-            val pcm = ShortArray(WINDOW)
-            // The current utterance, for partial text.
-            var live = FloatArray(0)
-            var sinceLastPartial = 0
             try {
-                while (running) {
-                    val n = record.read(pcm, 0, pcm.size)
-                    if (n <= 0) {
-                        if (n < 0) throw IllegalStateException("AudioRecord.read returned $n")
-                        continue
-                    }
-                    writeWav(pcm, n)
-                    val samples = FloatArray(n) { pcm[it] / 32768f }
-                    padding.add(samples)
-                    vad.acceptWaveform(samples)
-                    if (vad.isSpeechDetected()) {
-                        // Speech has just begun: start from a little before
-                        // it, where the phrase's first sound is.
-                        live = if (live.isEmpty()) padding.leadIn() else live + samples
-                        sinceLastPartial += n
-                        if (sinceLastPartial >= PARTIAL_EVERY_SAMPLES && decodingPartial.compareAndSet(false, true)) {
-                            sinceLastPartial = 0
-                            val snapshot = live
-                            val utterance = utterances
-                            queue {
-                                try {
-                                    if (utterance == utterances) {
-                                        transcribe(snapshot)?.let { emit(id, "partial", it) }
-                                    }
-                                } finally {
-                                    decodingPartial.set(false)
-                                }
-                            }
-                        }
-                    }
-                    if (drain(vad)) {
-                        live = FloatArray(0)
-                        sinceLastPartial = 0
-                    }
-                }
-                vad.flush()
-                drain(vad)
+                val vad = vad
+                if (vad == null) streamSpeech(record) else cutSpeech(record, vad)
                 closeWav()
                 queue { main.post { finish(null) } }
             } catch (e: Exception) {
@@ -414,9 +422,110 @@ class LocalSpeechToTextPlugin : Plugin() {
                 // This thread is the only one that touches the mic, the VAD
                 // and the recording once started, so it alone lets them go.
                 closeAudio()
-                safely { vad.release() }
+                safely { vad?.release() }
                 closeWav()
+                queue { closeStream() }
             }
+        }
+
+        /** Hand on what the mic hears, a window at a time, until told to stop. */
+        private inline fun listen(record: AudioRecord, heard: (FloatArray) -> Unit) {
+            val pcm = ShortArray(WINDOW)
+            while (running) {
+                val n = record.read(pcm, 0, pcm.size)
+                if (n <= 0) {
+                    if (n < 0) throw IllegalStateException("AudioRecord.read returned $n")
+                    continue
+                }
+                writeWav(pcm, n)
+                heard(FloatArray(n) { pcm[it] / 32768f })
+            }
+        }
+
+        /** The streaming model hears everything, and finds the pauses itself. */
+        private fun streamSpeech(record: AudioRecord) {
+            listen(record) { samples -> queue { stream { feed(samples) } } }
+            queue { stream { finish() } }
+        }
+
+        /** Whisper hears the stretches of speech the VAD cuts out. */
+        private fun cutSpeech(record: AudioRecord, vad: Vad) {
+            // The current utterance, for partial text.
+            var live = FloatArray(0)
+            var sinceLastPartial = 0
+            listen(record) { samples ->
+                padding.add(samples)
+                vad.acceptWaveform(samples)
+                if (vad.isSpeechDetected()) {
+                    // Speech has just begun: start from a little before
+                    // it, where the phrase's first sound is.
+                    live = if (live.isEmpty()) padding.leadIn() else live + samples
+                    sinceLastPartial += samples.size
+                    if (sinceLastPartial >= PARTIAL_EVERY_SAMPLES && decodingPartial.compareAndSet(false, true)) {
+                        sinceLastPartial = 0
+                        val snapshot = live
+                        val utterance = utterances
+                        queue {
+                            try {
+                                if (utterance == utterances) {
+                                    transcribe(snapshot)?.let { emit(id, "partial", it) }
+                                }
+                            } finally {
+                                decodingPartial.set(false)
+                            }
+                        }
+                    }
+                }
+                if (drain(vad)) {
+                    live = FloatArray(0)
+                    sinceLastPartial = 0
+                }
+            }
+            vad.flush()
+            drain(vad)
+        }
+
+        // Decode thread only, from here to closeStream().
+
+        private fun openStream() {
+            if (dictation != null || streamingFailed) return
+            val recognizer = loadStreamingRecognizer()
+            if (recognizer == null) {
+                streamingFailed = true
+                return
+            }
+            val opened = SherpaStream(recognizer, recognizer.createStream(hotwords))
+            streaming = opened
+            dictation = StreamingDictation(
+                opened,
+                SAMPLE_RATE,
+                onPartial = { emit(id, "partial", it) },
+                onSegment = {
+                    emit(id, "segment", it)
+                    opened.logTiming()
+                },
+            )
+        }
+
+        /** Do something with this session's dictation, if the model is there for it. */
+        private fun stream(action: StreamingDictation.() -> Unit) {
+            openStream()
+            // The recognizer goes when the plugin does; its streams are no use after.
+            if (streaming?.recognizer !== streamingRecognizer) return
+            try {
+                dictation?.action()
+            } catch (e: Exception) {
+                Timber.w(e, "LocalSpeechToText: streaming failed")
+                closeStream()
+                main.post { finish("failed") }
+            }
+        }
+
+        private fun closeStream() {
+            streamingFailed = true
+            dictation = null
+            safely { streaming?.release() }
+            streaming = null
         }
 
         /** Queue each finished stretch of speech for transcription. */
@@ -481,21 +590,64 @@ class LocalSpeechToTextPlugin : Plugin() {
         }
     }
 
-    // Decode thread only, from here to releaseRecognizer().
+    // Decode thread only, from here to releaseRecognizers().
+
+    private fun loadStreamingRecognizer(): OnlineRecognizer? {
+        streamingRecognizer?.let { return it }
+        val model = SpeechModel.STREAMING
+        return try {
+            // How the model's words are spelled in pieces, which hotwords need:
+            // the English part of its bpe.model, as text. The library reads
+            // it from a file.
+            val vocabulary = model.file("bpe.vocab")
+            context.resources.openRawResource(R.raw.x_asr_bpe_vocab).use { from ->
+                vocabulary.outputStream().use { from.copyTo(it) }
+            }
+            OnlineRecognizer(
+                config = OnlineRecognizerConfig(
+                    modelConfig = OnlineModelConfig(
+                        transducer = OnlineTransducerModelConfig(
+                            encoder = model.file("encoder.int8.onnx").absolutePath,
+                            decoder = model.file("decoder.onnx").absolutePath,
+                            joiner = model.file("joiner.int8.onnx").absolutePath,
+                        ),
+                        tokens = model.file("tokens.txt").absolutePath,
+                        numThreads = STREAMING_THREADS,
+                        modelingUnit = "bpe",
+                        bpeVocab = vocabulary.absolutePath,
+                    ),
+                    endpointConfig = EndpointConfig(
+                        rule1 = EndpointRule(false, STREAMING_RESET_S, 0f),
+                        rule2 = EndpointRule(true, MIN_SILENCE_S, 0f),
+                        rule3 = EndpointRule(false, 0f, MAX_SPEECH_S),
+                    ),
+                    enableEndpoint = true,
+                    // Hotwords work in beam search only.
+                    decodingMethod = "modified_beam_search",
+                    hotwordsScore = HOTWORDS_SCORE,
+                ),
+            ).also { streamingRecognizer = it }
+        } catch (e: Exception) {
+            Timber.w(e, "LocalSpeechToText: couldn't load the streaming model")
+            main.post { recording?.finish("failed") }
+            null
+        }
+    }
 
     private fun loadRecognizer(): OfflineRecognizer? {
         recognizer?.let { return it }
+        val model = SpeechModel.WHISPER
         return try {
             OfflineRecognizer(
                 config = OfflineRecognizerConfig(
                     modelConfig = OfflineModelConfig(
                         whisper = OfflineWhisperModelConfig(
-                            encoder = File(modelDir, "small.en-encoder.int8.onnx").absolutePath,
-                            decoder = File(modelDir, "small.en-decoder.int8.onnx").absolutePath,
+                            encoder = model.file("small.en-encoder.int8.onnx").absolutePath,
+                            decoder = model.file("small.en-decoder.int8.onnx").absolutePath,
                             language = "en",
                             task = "transcribe",
                         ),
-                        tokens = File(modelDir, "small.en-tokens.txt").absolutePath,
+                        tokens = model.file("small.en-tokens.txt").absolutePath,
                         numThreads = DECODE_THREADS,
                         modelType = "whisper",
                     ),
@@ -534,72 +686,22 @@ class LocalSpeechToTextPlugin : Plugin() {
         }
     }
 
-    private fun releaseRecognizer() {
+    private fun releaseRecognizers() {
         safely { recognizer?.release() }
         recognizer = null
+        safely { streamingRecognizer?.release() }
+        streamingRecognizer = null
     }
 
-    private fun fetchModels() {
-        val client = OkHttpClient.Builder()
-            .readTimeout(60, TimeUnit.SECONDS)
-            .build()
-        var done = FILES.sumOf { if (fileFor(it).length() == it.size) it.size else 0L }
-        var lastReported = -1L
-        val report = { bytes: Long ->
-            // About every 1%, so the bridge isn't flooded.
-            if (bytes - lastReported >= TOTAL_BYTES / 100 || bytes == TOTAL_BYTES) {
-                lastReported = bytes
-                emitNow(session, "progress", JSObject().put("downloaded", bytes).put("total", TOTAL_BYTES))
-            }
+    private fun fetch(model: SpeechModel) {
+        val download = model.download()
+        download.fetch { bytes ->
+            emitNow(
+                session,
+                "progress",
+                JSObject().put("model", model.id).put("downloaded", bytes).put("total", download.total),
+            )
         }
-        report(done)
-        for (file in FILES) {
-            val target = fileFor(file)
-            if (target.length() == file.size) continue
-            target.parentFile?.mkdirs()
-            val part = File(target.path + ".part")
-            if (part.length() > file.size) part.delete()
-            val have = part.length()
-            val request = Request.Builder().url(file.url).apply {
-                if (have > 0) header("Range", "bytes=$have-")
-            }.build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code} for ${file.name}")
-                val append = have > 0 && response.code == 206
-                var written = if (append) have else 0L
-                FileOutputStream(part, append).use { out ->
-                    val input = response.body.byteStream()
-                    val buf = ByteArray(1 shl 16)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        written += n
-                        report(done + written)
-                    }
-                }
-            }
-            if (part.length() != file.size || sha256(part) != file.sha256) {
-                part.delete()
-                throw IllegalStateException("${file.name} didn't download intact")
-            }
-            if (!part.renameTo(target)) throw IllegalStateException("Couldn't save ${file.name}")
-            done += file.size
-            report(done)
-        }
-    }
-
-    private fun sha256(file: File): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buf = ByteArray(1 shl 16)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                md.update(buf, 0, n)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
     /** Run on the decode thread, unless the plugin is already gone. */
@@ -638,12 +740,10 @@ class LocalSpeechToTextPlugin : Plugin() {
         }
     }
 
-    private class ModelFile(val name: String, val url: String, val size: Long, val sha256: String)
-
     companion object {
         const val MICROPHONE = "microphone"
 
-        private const val SAMPLE_RATE = 16000
+        internal const val SAMPLE_RATE = 16000
         /** Silero's window: 32 ms of audio. */
         private const val WINDOW = 512
         /**
@@ -667,43 +767,60 @@ class LocalSpeechToTextPlugin : Plugin() {
         /** Re-transcribe the utterance in progress after this much more speech. */
         private const val PARTIAL_EVERY_SAMPLES = SAMPLE_RATE * 7 / 10
         private const val DECODE_THREADS = 4
-        /** The model takes ~400 MB of memory; let it go when dictation stops for a while. */
+        /**
+         * On an S24 Ultra one thread decodes a 480 ms chunk in 46-102 ms, for
+         * 17% of a core; two take 41-81 ms and twice the CPU.
+         */
+        private const val STREAMING_THREADS = 1
+        /** This much silence with nothing said starts the streaming model afresh. */
+        private const val STREAMING_RESET_S = 2.4f
+        /**
+         * How hard hotwords pull. At 2 a list of 437 changed nothing in speech
+         * without them; at 3 words around them went missing.
+         */
+        private const val HOTWORDS_SCORE = 2f
+        /** A model takes hundreds of MB of memory; let it go when dictation stops for a while. */
         private const val RELEASE_IDLE_MS = 120_000L
         /** A recording still in the cache after this long was never collected. */
         private const val STALE_RECORDING_MS = 24 * 60 * 60 * 1000L
+    }
+}
 
-        private const val MODEL_NAME = "whisper-small-en-int8"
-        private const val VAD_NAME = "silero_vad.onnx"
-        private const val HF =
-            "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small.en/resolve/d9533f69affd85061aee349af7fea5cb2996dbbe"
+/** sherpa-onnx's streaming recognizer, for StreamingDictation. Decode thread only. */
+private class SherpaStream(val recognizer: OnlineRecognizer, private val stream: OnlineStream) : SpeechStream {
+    private var samples = 0L
+    private var tookMs = 0L
+    private var slowestMs = 0L
 
-        private val FILES = listOf(
-            ModelFile(
-                VAD_NAME,
-                "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
-                643_854,
-                "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
-            ),
-            ModelFile(
-                "small.en-tokens.txt",
-                "$HF/small.en-tokens.txt",
-                835_554,
-                "306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930",
-            ),
-            ModelFile(
-                "small.en-encoder.int8.onnx",
-                "$HF/small.en-encoder.int8.onnx",
-                112_442_483,
-                "8bdac288f369aa94ee2194059238c465ed82ea9d47ee8fa4a8c0a891873e462f",
-            ),
-            ModelFile(
-                "small.en-decoder.int8.onnx",
-                "$HF/small.en-decoder.int8.onnx",
-                262_223_042,
-                "710ccf890e10f3faa15f51ec346081a2723c9f3adb6e4da81c6573a5a6f877fb",
-            ),
-        )
-        private val TOTAL_BYTES = FILES.sumOf { it.size }
+    override fun accept(samples: FloatArray) {
+        this.samples += samples.size
+        stream.acceptWaveform(samples, LocalSpeechToTextPlugin.SAMPLE_RATE)
+    }
+
+    override fun decode(): Boolean {
+        var any = false
+        while (recognizer.isReady(stream)) {
+            val began = System.nanoTime()
+            recognizer.decode(stream)
+            val ms = (System.nanoTime() - began) / 1_000_000
+            tookMs += ms
+            slowestMs = maxOf(slowestMs, ms)
+            any = true
+        }
+        return any
+    }
+
+    override fun text(): String = recognizer.getResult(stream).text
+    override fun atEndpoint() = recognizer.isEndpoint(stream)
+    override fun reset() = recognizer.reset(stream)
+    override fun inputFinished() = stream.inputFinished()
+
+    fun release() = stream.release()
+
+    /** The counterpart of transcribe()'s line in logcat. */
+    fun logTiming() {
+        val audioMs = samples * 1000 / LocalSpeechToTextPlugin.SAMPLE_RATE
+        Log.i("LocalSpeechToText", "streamed $audioMs ms of audio in $tookMs ms, slowest chunk $slowestMs ms")
     }
 }
 

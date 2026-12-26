@@ -128,8 +128,18 @@ function transcriptHint(clip, checked) {
   return 'The transcript will be at the end of the note.';
 }
 
+/**
+ * Why the clip went through a NotesGraph tab rather than straight to the
+ * server, when that wasn't what Settings asked for; '' otherwise.
+ */
+function tabHint(clip) {
+  if (!clip || clip.mode !== 'tab') return '';
+  return clip.tabReason || '';
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+    tabHint,
     filterParents,
     newParentTitle,
     clipStatus,

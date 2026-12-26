@@ -1,4 +1,5 @@
 import { Divider, Tooltip } from '@notesgraph/component';
+import { isDemoMode } from '@notesgraph/core/modules/demo-mode';
 import { WorkbenchService } from '@notesgraph/core/modules/workbench';
 import {
   type WorkspaceMetadata,
@@ -137,8 +138,10 @@ export const TeamList = memo(() => {
   }, [workspaceProfiles, workspaceMetas]);
 
   if (
-    teamWorkspaces.ownerWorkspaces.length === 0 &&
-    teamWorkspaces.memberWorkspaces.length === 0
+    // other workspaces' names stay off screen in demo mode
+    isDemoMode() ||
+    (teamWorkspaces.ownerWorkspaces.length === 0 &&
+      teamWorkspaces.memberWorkspaces.length === 0)
   ) {
     return null;
   }

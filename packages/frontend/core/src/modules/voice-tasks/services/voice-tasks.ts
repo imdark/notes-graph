@@ -6,6 +6,8 @@ import type {
   SpeechToTextSession,
 } from '../providers/speech-to-text';
 import { webSpeechToText } from '../providers/web-speech-to-text';
+import type { VocabularyTerm } from '../utils/clean-dictation';
+import { dictationHotwords } from '../utils/dictation-hotwords';
 
 export interface VoiceTasksRequest {
   docId: string;
@@ -51,13 +53,20 @@ export class VoiceTasksService extends Service {
 
   async listen(
     handlers: SpeechToTextHandlers,
-    { record = false }: { record?: boolean } = {}
+    {
+      record = false,
+      vocabulary,
+    }: { record?: boolean; vocabulary?: readonly VocabularyTerm[] } = {}
   ): Promise<SpeechToTextSession> {
     const provider = this.provider;
     if (!provider || !(await provider.isAvailable())) {
       handlers.onEnd('unavailable');
       return { stop: async () => {} };
     }
-    return provider.start(handlers, { lang: this.lang, record });
+    return provider.start(handlers, {
+      lang: this.lang,
+      record,
+      hotwords: dictationHotwords(vocabulary),
+    });
   }
 }

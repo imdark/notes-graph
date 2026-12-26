@@ -162,6 +162,7 @@ interface GroupedWorkerOps {
   sync: {
     enableBatterySaveMode: [void, void];
     disableBatterySaveMode: [void, void];
+    setAppVisible: [boolean, void];
     pauseSync: [void, void];
     resumeSync: [void, void];
   };

@@ -170,6 +170,8 @@ export type OutlineSource = {
   title: string;
   markdown: string;
   headings: Map<string, HeadingBlock>;
+  /** The binary it was read from, for the doc's revision. */
+  bin: Uint8Array;
 };
 
 /** Reads the doc once, for both its AI-editable markdown and its headings. */
@@ -186,5 +188,10 @@ export async function loadOutlineSource(
     doc.bin,
     true
   );
-  return { title, markdown, headings: readHeadingBlocks(doc.bin) };
+  return {
+    title,
+    markdown,
+    headings: readHeadingBlocks(doc.bin),
+    bin: doc.bin,
+  };
 }

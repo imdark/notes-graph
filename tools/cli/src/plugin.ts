@@ -4,24 +4,19 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer } from 'node:http';
-import { extname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { Command, Option } from './command';
+import {
+  PLUGIN_DEV_HOST,
+  pluginDevOrigins,
+  startPluginDevServer,
+} from './plugin-dev-server';
 
 const DEFAULT_REGISTRY =
   process.env.NOTESGRAPH_PLUGIN_REGISTRY ?? 'http://localhost:8099';
-
-const MIME: Record<string, string> = {
-  '.js': 'text/javascript',
-  '.mjs': 'text/javascript',
-  '.json': 'application/json',
-  '.css': 'text/css',
-  '.svg': 'image/svg+xml',
-};
 
 interface PluginManifestLite {
   entry?: { client?: string; server?: string };
@@ -98,34 +93,21 @@ export class PluginDevCommand extends Command {
   static override paths = [['plugin', 'dev']];
   dir = Option.String({ required: false });
   port = Option.String('--port,-p', '5999');
+  origin = Option.Array('--origin', [], {
+    description:
+      'Another origin NotesGraph runs at (e.g. a self-hosted server) that may load the plugin',
+  });
 
   async execute() {
     const root = resolve(this.dir ?? process.cwd());
     maybeBuild(root, m => this.logger.info(m));
-    const server = createServer((req, res) => {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      const path = decodeURIComponent((req.url ?? '/').split('?')[0]);
-      const file = join(root, path);
-      if (
-        !file.startsWith(root) ||
-        !existsSync(file) ||
-        statSync(file).isDirectory()
-      ) {
-        res.writeHead(404);
-        res.end('not found');
-        return;
-      }
-      res.writeHead(200, {
-        'content-type': MIME[extname(file)] ?? 'application/octet-stream',
-      });
-      res.end(readFileSync(file));
-    });
+    const origins = pluginDevOrigins(process.env, this.origin);
     const port = Number(this.port);
-    server.listen(port, () =>
-      this.logger.info(
-        `Dev server: http://localhost:${port} — load this URL in NotesGraph → Settings → Plugins`
-      )
+    await startPluginDevServer(root, port, origins, m => this.logger.info(m));
+    this.logger.info(
+      `Dev server: http://${PLUGIN_DEV_HOST}:${port} — load this URL in NotesGraph → Settings → Plugins`
     );
+    this.logger.info(`Allowed origins: ${[...origins].join(', ')}`);
     await new Promise<void>(() => {});
   }
 }

@@ -95,6 +95,7 @@ export const AgentBlockRunsDialog = ({
                   run={run}
                   now={now}
                   onOpen={setLogRunId}
+                  onNavigate={close}
                   onRetry={run => {
                     runActions.retry(run);
                     close();

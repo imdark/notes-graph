@@ -1,5 +1,5 @@
 /* global filterParents, newParentTitle, clipStatus, filingStatus, noteUrl,
-   transcriptHint, youtubeVideoId */
+   transcriptHint, tabHint, youtubeVideoId */
 
 // Opening the popup clips the page. The background worker keeps the clip in
 // chrome.storage.session; this page shows it and sends the worker the parent
@@ -8,6 +8,7 @@
 
 const statusEl = document.getElementById('status');
 const filingEl = document.getElementById('filing');
+const tabHintEl = document.getElementById('tab-hint');
 const retryBtn = document.getElementById('retry');
 const openNoteLink = document.getElementById('open-note');
 const clipAgainBtn = document.getElementById('clip-again');
@@ -74,6 +75,9 @@ function render() {
   } else {
     setLine(statusEl, clipStatus(clip));
   }
+  const hint = tabHint(clip);
+  tabHintEl.hidden = !hint;
+  tabHintEl.textContent = hint;
   retryBtn.hidden = !(startError || (clip && clip.phase === 'failed'));
   const existing = !!clip && clip.phase === 'existing';
   clipAgainBtn.hidden = !existing;

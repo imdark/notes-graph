@@ -12,6 +12,8 @@
 
 import type { AgentHeadroom } from '../headroom';
 import type { ModelRoute } from './model-router';
+import { shellCommands } from './shell-commands';
+import { LOCAL_NAME, PRIVATE_RANGES } from './web-read';
 
 export type AgentMcpServer = 'notesgraph' | 'run' | 'omniseek';
 
@@ -365,10 +367,23 @@ const PONYTAIL: AgentSkill[] = [
   url: `https://raw.githubusercontent.com/DietrichGebert/ponytail/${PONYTAIL_RELEASE}/skills/${name}/SKILL.md`,
 }));
 
+/**
+ * ECC's loop-design-check (MIT): give an agent loop a goal a machine can
+ * decide, a list of what it must not do, a retry cap and a human who flips
+ * "done", and review one against five ways loops run away. Pinned to the
+ * commit that was read. The Fix it agent gets it (fix-task.ts).
+ */
+const ECC_RELEASE = '88e768f5966094ce7ee163d205ce61c0a566ae31';
+const LOOP_DESIGN_CHECK: AgentSkill = {
+  name: 'loop-design-check',
+  url: `https://raw.githubusercontent.com/affaan-m/ecc/${ECC_RELEASE}/skills/loop-design-check/SKILL.md`,
+};
+
 /** Every skill an agent can be given, by name; what the agent editor offers. */
 export const SKILL_CATALOG: AgentSkill[] = [
   ...ANTISLOP,
   ...PONYTAIL,
+  LOOP_DESIGN_CHECK,
   OMNISEEK_INVESTIGATE,
   VIDEO_USE,
 ];
@@ -596,25 +611,109 @@ const WORKFLOW_AUTOMATION: Automation = {
   ],
 };
 
+const MAX_REDIRECTS = 5;
+
+/**
+ * fetch_source's download, run on the runner by `python3 -I` (isolated: a
+ * socket.py saved in the sources folder is never imported). The tool is
+ * allowed without asking, so each hop is checked before curl starts: http(s)
+ * only, no bare or local-network name, and no address the name resolves to
+ * in `blocked`. curl then connects to the address checked and nowhere else
+ * (--connect-to with no host matches whatever host curl reads in the URL),
+ * and a redirect comes back here to be checked rather than followed by curl.
+ * The script is one single-quoted shell word, so it has no single quotes.
+ */
+const fetchSourceScript = (blocked: readonly string[]) => `
+import ipaddress, os, re, socket, subprocess, sys
+from urllib.parse import urlsplit
+
+BLOCKED = [ipaddress.ip_network(n) for n in "${blocked.join(' ')}".split()]
+LOCAL_NAME = re.compile(r"${LOCAL_NAME.source}")
+out = sys.argv[1]
+part = out + ".part"
+
+def refuse(url, why):
+    if os.path.exists(part):
+        os.remove(part)
+    sys.exit("fetch_source refused %s: %s. It downloads only from public http(s) addresses." % (url, why))
+
+def address(url):
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").rstrip(".")
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        refuse(url, "not a URL")
+    if parts.scheme not in ("http", "https"):
+        refuse(url, "not http or https")
+    if not host:
+        refuse(url, "no host")
+    try:
+        found = [ipaddress.ip_address(host)]
+    except ValueError:
+        if "." not in host or LOCAL_NAME.search(host):
+            refuse(url, "a name on the local network")
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, flags=socket.AI_ADDRCONFIG)
+            found = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos]
+        except (OSError, UnicodeError, ValueError):
+            refuse(url, "the host does not resolve")
+    if not found or any(ip in net for ip in found for net in BLOCKED):
+        refuse(url, "a private address")
+    ip = found[0]
+    return ("[%s]" % ip if ip.version == 6 else str(ip)), port
+
+url = os.environ.get("ARG_URL", "")
+for hop in range(${MAX_REDIRECTS} + 1):
+    ip, port = address(url)
+    curl = subprocess.run(
+        ["curl", "-q", "-fsS", "--proto", "=http,https", "--proto-redir", "=http,https",
+         "--max-time", "120", "--max-filesize", "52428800",
+         "--connect-to", "::%s:%d" % (ip, port), "-o", part,
+         "-w", "%{http_code} %{redirect_url}", url],
+        stdout=subprocess.PIPE, text=True)
+    if curl.returncode:
+        if os.path.exists(part):
+            os.remove(part)
+        sys.exit(curl.returncode)
+    status, _, location = curl.stdout.partition(" ")
+    if not (status.startswith("3") and location):
+        if not os.path.exists(part):
+            open(part, "wb").close()
+        os.replace(part, out)
+        sys.exit(0)
+    url = location
+refuse(url, "more than ${MAX_REDIRECTS} redirects")
+`;
+
+/**
+ * fetch_source, refusing what `blocked` holds; PRIVATE_RANGES (web-read.ts)
+ * unless a test says otherwise.
+ */
+export function fetchSourceTool(
+  blocked: readonly string[] = PRIVATE_RANGES
+): AutomationTool {
+  return {
+    name: 'fetch_source',
+    description:
+      "Download a public http(s) URL (a PDF, a dataset, a page) into this run's sources " +
+      'folder and return where it was saved, so you can Read it. Follows up to ' +
+      `${MAX_REDIRECTS} redirects; addresses on the runner's own network are refused.`,
+    run:
+      'cd {job_dir}/sources && name="$(basename "${ARG_URL%%\\?*}")" && ' +
+      `python3 -I -c '${fetchSourceScript(blocked)}' "\${name:-source}" && ` +
+      'echo "saved {job_dir}/sources/${name:-source} ($(wc -c < "${name:-source}") bytes)"',
+    params: {
+      url: { description: 'The http(s) URL to download.', required: true },
+    },
+    timeout: 180,
+  };
+}
+
 /** Research keeps what it reads in the job directory, like OmniSeek's own downloads. */
 const RESEARCH_AUTOMATION: Automation = {
   setup: [{ name: 'sources', run: 'mkdir -p {job_dir}/sources' }],
-  tools: [
-    {
-      name: 'fetch_source',
-      description:
-        "Download a URL (a PDF, a dataset, a page) into this run's sources folder and " +
-        'return where it was saved, so you can Read it.',
-      run:
-        'cd {job_dir}/sources && name="$(basename "${ARG_URL%%\\?*}")" && ' +
-        'curl -fsSL --max-time 120 --max-filesize 52428800 -o "${name:-source}" "$ARG_URL" && ' +
-        'echo "saved {job_dir}/sources/${name:-source} ($(wc -c < "${name:-source}") bytes)"',
-      params: {
-        url: { description: 'The http(s) URL to download.', required: true },
-      },
-      timeout: 180,
-    },
-  ],
+  tools: [fetchSourceTool()],
   teardown: [],
 };
 
@@ -955,8 +1054,8 @@ export const WEB_READING_MODELS: ReadonlySet<string> = new Set(['research']);
  *   manage  also edits files; shell asks
  *   full    everything, as if "Allow all" were pressed when it started
  *
- * Whatever the level, a tool call that deploys, spends or deletes still asks
- * (alwaysAsks).
+ * Whatever the level, a tool call that deploys, spends, deletes or sends to
+ * other people still asks (alwaysAsks).
  */
 export const ACCESS_LEVELS = ['read', 'write', 'manage', 'full'] as const;
 export type AccessLevel = (typeof ACCESS_LEVELS)[number];
@@ -1036,33 +1135,139 @@ export function profileFor(
   };
 }
 
-// Shell commands that deploy, spend money or delete. Pushing a branch is not
-// among them: the person chose (2026-10-14) to let that through once they
-// press "Allow all" (and `wf done`, which pushes, doesn't ask at all).
+// Database shells, whose SQL can delete.
+const SQL_CLIENTS = [
+  'psql',
+  'mysql',
+  'mariadb',
+  'sqlite3',
+  'sqlcmd',
+  'duckdb',
+  'clickhouse-client',
+];
+
+/**
+ * `trigger`, then `tail` (with `unless`, no `tail`) before the command ends,
+ * or the line with `ends` '\n'. Matched from each command's first trigger
+ * only: retrying every later one took seconds on a long line of them.
+ */
+function firstThen(
+  trigger: RegExp,
+  tail: RegExp,
+  { ends = '\\n;&|', unless = false } = {}
+): RegExp {
+  const rest = `[^${ends}]*`;
+  const then = unless ? `(?!${rest}${tail.source})` : rest + tail.source;
+  // (?=(...))\1 takes the text up to the first trigger and never gives it back.
+  return new RegExp(
+    `(?<=^|[${ends}])(?=(${rest}?${trigger.source}))\\1${then}`
+  );
+}
+
+// Shell commands that deploy, spend money, delete or post where other people
+// read it. Pushing a branch is not among them: the person chose (2026-10-14)
+// to let that through once they press "Allow all" (and `wf done`, which
+// pushes and opens the PR, doesn't ask at all).
+// Each runs on the text as written and on each command shell-commands.ts
+// reads in it, so `"rm" -rf` and `git -C . reset --hard` match too.
 const ALWAYS_ASK_COMMANDS: RegExp[] = [
   /\bdeploy/i,
   /\bwf\s+(release|ship)\b/,
+  /\bwf\s+slack\s+(message|notify)\b/,
   /\bgh\s+(pr\s+merge|release\s+create|repo\s+delete)\b/,
+  /\bgh\s+(pr\s+comment|issue\s+(create|comment))\b/,
   /\b(npm|yarn|pnpm)\s+publish\b/,
   /\bdocker\s+push\b/,
   /\bkubectl\s+(apply|delete|rollout)\b/,
   /\bterraform\s+(apply|destroy)\b/,
   /\bfly\s+deploy\b/,
-  /\brm\s+(-\w*[rf]\w*\s+)+/,
-  /\bgit\s+push\b[^\n]*(--force\b|-f\b|--delete\b|\s:)/,
-  /\bgit\s+(reset\s+--hard|clean\s+-\w*f|branch\s+-D)\b/,
+  // -r alone or -f alone, anywhere among the options, short or long.
+  /\brm\s+(-\S*\s+)*(-\w*[rRf]|--(recursive|force)\b)/,
+  firstThen(/\bgit\s+push\b/, /(--force\b|-f\b|--delete\b|\s:)/, {
+    ends: '\\n',
+  }),
+  // -d, a forced +ref, or a push that deletes what the remote has extra.
+  firstThen(/\bgit\s+push\b/, /(\s-[a-zA-Z]*d\b|\s\+\S|\s--(mirror|prune)\b)/),
+  firstThen(/\bgit\s+reset\b/, /\s--hard\b/),
+  firstThen(/\bgit\s+clean\b/, /\s(-\w*f|--force\b)/),
+  firstThen(/\bgit\s+branch\b/, /\s-[a-zA-Z]*D/),
+  // Discards uncommitted work: `checkout -- path`, `checkout .`, -f.
+  firstThen(/\bgit\s+checkout\b/, /\s(--|\.|-f|--force)(\s|$)/),
+  // restore writes over the work tree unless it only unstages (--staged).
+  firstThen(/\bgit\s+restore\b/, /\s(--staged|-[a-zA-Z]*S)/, { unless: true }),
+  firstThen(/\bgit\s+restore\b/, /\s(--worktree|-[a-zA-Z]*W)/),
+  /\bgit\s+stash\s+(clear|drop)\b/,
+  firstThen(/\bfind\b/, /\s-delete\b/),
+  firstThen(/\bdd\b/, /\sof=/),
+  /\b(mkfs(\.\w+)?|shred|wipefs)\b/,
   /\b(drop\s+(table|database)|truncate\s+table)\b/i,
-  /\bcurl\b[^\n]*(-X\s*(DELETE|POST|PUT|PATCH)\b|--data\b|-d\s)/,
+  // SQL that deletes, sent to a database shell (-c, a pipe, a heredoc).
+  new RegExp(
+    String.raw`^(?=[\s\S]*\b(${SQL_CLIENTS.join('|')})\b)[\s\S]*\b(delete\s+from|truncate|drop\s+(schema|view|index|column|owner|role|user))\b`,
+    'i'
+  ),
+  firstThen(/\bcurl\b/, /(-X\s*(DELETE|POST|PUT|PATCH)\b|--data\b|-d\s)/, {
+    ends: '\\n',
+  }),
+  // A download run as it arrives.
+  firstThen(
+    /\b(curl|wget)\b/,
+    /\|\s*(sudo\s+)?((ba|z|da|k)?sh|python[\d.]*|node|perl|ruby)\b/,
+    { ends: '\\n;&' }
+  ),
+  firstThen(/\b(ba|z|da|k)?sh\b/, /(<\(|\$\()\s*(curl|wget)\b/),
 ];
+
+// Code that deletes files, in an interpreter's inline code (`python3 -c`,
+// `node -e`, a heredoc on its stdin).
+const DELETING_CODE =
+  /\b(rmtree|remove_tree|removedirs|unlink(Sync)?|rmdir(Sync)?|rmSync|rm_r|rm_rf|rimraf)\b|\b(os|fs|fsp|promises|FileUtils)\.(remove|rm)\b|\bFile\.delete\b|['"]rm['"]\s*,/;
+
+const CODE_INTERPRETER =
+  /^(python[\d.]*|pypy[\d.]*|node|nodejs|deno|bun|perl|ruby|php)$/;
+
+/**
+ * Whether an interpreter runs code that is in the command: -c, -e and the
+ * like, `-`, or no script at all (its stdin, a heredoc or a pipe).
+ */
+function runsInlineCode([name, ...args]: string[]): boolean {
+  if (!CODE_INTERPRETER.test(name)) return false;
+  return (
+    args.every(arg => arg.startsWith('-')) ||
+    args.some(
+      arg =>
+        arg === 'eval' || /^(-|-[a-zA-Z]*[ceEpr]|--eval|--print)$/.test(arg)
+    )
+  );
+}
+
+/** Whether a shell command deploys, spends or deletes, however it's written. */
+function commandAlwaysAsks(command: string): boolean {
+  const commands = shellCommands(command);
+  // Nested deeper than shell-commands.ts opens: what runs can't be seen.
+  if (!commands) return true;
+  const texts = [command, ...commands.map(words => words.join(' '))];
+  return (
+    texts.some(text =>
+      ALWAYS_ASK_COMMANDS.some(pattern => pattern.test(text))
+    ) ||
+    (DELETING_CODE.test(command) && commands.some(runsInlineCode))
+  );
+}
 
 // One command for each of ALWAYS_ASK_COMMANDS: a prefix rule that any of
 // them starts with ("Bash(git:*)" and git push --force) would let it through.
-const RISKY_COMMAND_EXAMPLES = [
+export const RISKY_COMMAND_EXAMPLES = [
   'wf release',
   'wf ship',
+  'wf slack message x',
+  'wf slack notify',
   'gh pr merge 1',
   'gh release create v1',
   'gh repo delete x',
+  'gh pr comment 1',
+  'gh issue create',
+  'gh issue comment 1',
   'npm publish',
   'yarn publish',
   'pnpm publish',
@@ -1075,22 +1280,93 @@ const RISKY_COMMAND_EXAMPLES = [
   'fly deploy',
   'rm -rf x',
   'git push --force',
+  'git push origin +main',
   'git reset --hard',
   'git clean -fd',
   'git branch -D x',
+  'git checkout -- .',
+  'git restore .',
+  'git stash clear',
+  'find . -delete',
+  'dd of=/dev/sda',
+  'mkfs /dev/sda',
+  'shred x',
+  'wipefs -a /dev/sda',
+  ...SQL_CLIENTS.map(client => `${client} "DELETE FROM x"`),
   'curl -X DELETE x',
   'curl --data x x',
+  'python3 -c "import shutil; shutil.rmtree(\'x\')"',
 ];
 
 // Tools whose every call deletes or spends, whatever their input.
 const ALWAYS_ASK_TOOL =
   /(delete|remove|destroy|purchase|checkout|payment|transfer|deploy)/i;
 
+// Interpreters, shells and package runners: given no script or package of
+// their own, they run whatever follows.
+const RUNS_WHAT_FOLLOWS =
+  /^(python[\d.]*|pypy[\d.]*|node|nodejs|deno|bun|bunx|npx|pnpx|perl|ruby|php|osascript|pwsh|(ba|z|da|k|a|mk)?sh|fish|su)$/;
+
+// Commands that run, fetch or send anything whatever comes first: find
+// (-exec), a remote shell or copy, a raw socket, a download to any file.
+const REACHES_ANYTHING = new Set([
+  'find',
+  'ssh',
+  'scp',
+  'sftp',
+  'rsync',
+  'nc',
+  'ncat',
+  'netcat',
+  'socat',
+  'telnet',
+  'wget',
+]);
+
+/** Whether a command, followed by anything at all, is a whole shell. */
+function wholeShell([name, ...args]: string[]): boolean {
+  return (
+    REACHES_ANYTHING.has(name) ||
+    (RUNS_WHAT_FOLLOWS.test(name) && args.every(arg => arg.startsWith('-')))
+  );
+}
+
+// Tools that send to other people, by a whole word of their name
+// (send_email, post_message, sendMessage); list_messages only reads.
+const SENDING_WORDS = new Set([
+  'send',
+  'post',
+  'publish',
+  'share',
+  'reply',
+  'message',
+  'email',
+  'sms',
+  'tweet',
+]);
+
+// The run's own servers write to the user's own notes, so their
+// reply_to_comment and note writes are covered by "Allow all".
+const OWN_SERVERS = new Set(['notesgraph', 'run']);
+
+/** Whether an MCP tool ("mcp__gmail__send_email") always asks. */
+function toolAlwaysAsks(tool: string): boolean {
+  const parts = tool.split('__');
+  const name = parts.pop() ?? '';
+  if (ALWAYS_ASK_TOOL.test(name)) return true;
+  if (OWN_SERVERS.has(parts[1] ?? '')) return false;
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .some(word => SENDING_WORDS.has(word));
+}
+
 /**
  * Whether a Claude Code permission rule ("Bash(ffmpeg:*)", "mcp__x__y")
  * would let through what always asks: a whole shell, a command that
- * deploys, spends or deletes, or such a tool. A rule like that is never
- * granted up front (library/analysis.ts approvable).
+ * deploys, spends, deletes or posts, or such a tool. A rule like that is
+ * never granted up front (library/analysis.ts approvable).
  */
 export function permissionAlwaysAsks(rule: string): boolean {
   const bash = /^Bash(?:\((.*)\))?$/.exec(rule.trim());
@@ -1100,23 +1376,44 @@ export function permissionAlwaysAsks(rule: string): boolean {
     const prefix = /(:\*|\*)$/.test(raw);
     const command = raw.replace(/:\*$/, '').replace(/\*+/g, ' ').trim();
     if (!command) return true;
-    if (ALWAYS_ASK_COMMANDS.some(pattern => pattern.test(command))) {
-      return true;
-    }
-    return (
-      prefix &&
+    if (commandAlwaysAsks(command)) return true;
+    if (!prefix) return false;
+    // What it starts with, wrappers taken off: nothing left ("sudo:*",
+    // "env:*", "timeout 60:*") is a whole shell too.
+    const starts = shellCommands(command) ?? [];
+    if (!starts.length || starts.some(wholeShell)) return true;
+    return [command, ...starts.map(words => words.join(' '))].some(start =>
       RISKY_COMMAND_EXAMPLES.some(
-        example => example === command || example.startsWith(`${command} `)
+        example => example === start || example.startsWith(`${start} `)
       )
     );
   }
   const tool = /^(mcp__[^(]+)/.exec(rule.trim())?.[1];
-  return !!tool && ALWAYS_ASK_TOOL.test(tool.split('__').pop() ?? '');
+  return !!tool && toolAlwaysAsks(tool);
+}
+
+// A permission's detail is the tool input, which the page renders as a diff:
+// clipped JSON no longer parses, so leave room for a whole file. jobs.ts and
+// the runners cut it at this length.
+export const MAX_DETAIL = 200_000;
+
+/** A Bash permission's command; null when the detail may not hold all of it. */
+function bashCommand(detail: string | null | undefined): string | null {
+  if (!detail || detail.length >= MAX_DETAIL) return null;
+  try {
+    const command = (JSON.parse(detail) as { command?: unknown } | null)
+      ?.command;
+    return typeof command === 'string' ? command : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
  * Whether a permission (its "Allow <tool>?" text and the tool input as JSON)
- * deploys, spends or deletes, so "Allow all" and the full level don't cover it.
+ * deploys, spends, deletes or sends to other people, so "Allow all" and the
+ * full level don't cover it. A Bash command that may have been cut, or that
+ * can't be read, asks: the part that deletes may be the part we can't see.
  */
 export function alwaysAsks(
   text: string,
@@ -1125,18 +1422,8 @@ export function alwaysAsks(
   const tool = /^Allow (\S+)\?$/.exec(text.trim())?.[1] ?? '';
   if (!tool) return false;
   if (tool === 'Bash') {
-    let command = detail ?? '';
-    try {
-      command = String(
-        (JSON.parse(command) as { command?: unknown }).command ?? ''
-      );
-    } catch {
-      // Not JSON: look at it as it came.
-    }
-    return ALWAYS_ASK_COMMANDS.some(pattern => pattern.test(command));
+    const command = bashCommand(detail);
+    return command === null || commandAlwaysAsks(command);
   }
-  return (
-    tool.startsWith('mcp__') &&
-    ALWAYS_ASK_TOOL.test(tool.split('__').pop() ?? '')
-  );
+  return tool.startsWith('mcp__') && toolAlwaysAsks(tool);
 }

@@ -10,6 +10,8 @@ export type CodeBlockPreviewRenderer = (
 export type CodeBlockPreviewContext = {
   renderer: CodeBlockPreviewRenderer;
   lang: string;
+  /** Show the preview on a block whose preview was never toggled. */
+  previewByDefault?: boolean;
 };
 
 export const CodeBlockPreviewIdentifier =
@@ -17,11 +19,16 @@ export const CodeBlockPreviewIdentifier =
 
 export function CodeBlockPreviewExtension(
   lang: string,
-  renderer: CodeBlockPreviewRenderer
+  renderer: CodeBlockPreviewRenderer,
+  options: { previewByDefault?: boolean } = {}
 ): ExtensionType {
   return {
     setup: di => {
-      di.addImpl(CodeBlockPreviewIdentifier(lang), { renderer, lang });
+      di.addImpl(CodeBlockPreviewIdentifier(lang), {
+        renderer,
+        lang,
+        ...options,
+      });
     },
   };
 }

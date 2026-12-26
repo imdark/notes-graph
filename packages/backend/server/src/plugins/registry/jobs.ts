@@ -40,6 +40,7 @@ import { AgentMemoryService } from './agent-memory';
 import {
   type AgentProfile,
   alwaysAsks,
+  MAX_DETAIL,
   parseAccess,
   profileFor,
   WEB_READING_MODELS,
@@ -522,9 +523,6 @@ export function capChanges(
 
 const MAX_INSTRUCTIONS = 20_000;
 const MAX_QUESTION = 4_000;
-// A permission's detail is the tool input, which the page renders as a diff:
-// clipped JSON no longer parses, so leave room for a whole file.
-const MAX_DETAIL = 200_000;
 const MAX_ANSWER = 20_000;
 const MAX_OPTIONS = 10;
 const MAX_OPTION = 500;
@@ -881,7 +879,19 @@ export class RegistryJobService {
     }
 
     await this.checkBudget(workspaceId);
-    const access = parseAccess(body.access);
+    const forked = await this.forkedJob(workspaceId, body.forkOf);
+    // What a person allowed their run goes to their own fork of it only; a
+    // read-only run's fork is read-only whoever asks.
+    const ownFork = forked?.createdBy === userId;
+    const access = parseAccess(
+      forked
+        ? ownFork || forked.access === 'read'
+          ? forked.access
+          : null
+        : body.access
+    );
+    const skills =
+      forked && Array.isArray(forked.skills) ? forked.skills : body.skills;
 
     // A device that hit its session limit can't run anything until it
     // resets, so a job asked for meanwhile waits with the others.
@@ -923,7 +933,7 @@ export class RegistryJobService {
       // Tasks are blocks of the job's note; without one there is nowhere to
       // find them.
       taskIds: docId ? parseTaskIds(body.taskIds) : [],
-      skills: Array.isArray(body.skills) ? body.skills.map(String) : null,
+      skills: Array.isArray(skills) ? skills.map(String) : null,
       createdBy: userId,
       runAfter,
       maxCostUsd: parseUsd(body.maxCostUsd),
@@ -934,13 +944,19 @@ export class RegistryJobService {
       planStepId: origin.plan?.stepId ?? null,
       parentJobId: origin.plan?.parentJobId ?? parent?.id ?? null,
       work: origin.plan?.work ?? null,
-      ...(origin.answers ? { payload: { answers: origin.answers } } : {}),
+      ...(origin.answers
+        ? { payload: { answers: origin.answers } }
+        : forked
+          ? { payload: { forkOf: forked.id } }
+          : {}),
     });
     // Full access is "Allow all" from the start. So is a follow-up of a run
     // that was given Allow all, when the same person asks for it: it builds
-    // on that run's work and would otherwise ask for every tool again.
+    // on that run's work and would otherwise ask for every tool again. A
+    // fork has what its run has.
     const inheritsAllowAll =
-      !!followed?.allowAllTools && followed.createdBy === userId;
+      (!!followed?.allowAllTools && followed.createdBy === userId) ||
+      (!!forked?.allowAllTools && ownFork);
     if (access === 'full' || inheritsAllowAll) {
       await this.models.registryJob.allowAllTools(job.id, userId);
       job.allowAllTools = true;
@@ -1316,6 +1332,20 @@ export class RegistryJobService {
   }
 
   /**
+   * The run a side chat's turn is a fork of, in any state: its permissions
+   * are read from its row, so the asker can't claim others for it.
+   */
+  private async forkedJob(workspaceId: string, value: unknown) {
+    if (value === undefined || value === null || value === '') return null;
+    const id = String(value);
+    const job = await this.models.registryJob.get(workspaceId, id);
+    if (!job) {
+      throw new BadRequest(`No job '${id}' in this workspace to fork`);
+    }
+    return job;
+  }
+
+  /**
    * What a job changed, in full: notes created and edited, files, and its
    * git work with the patch, which the run's list entry leaves out. The
    * patch is how work a run never pushed can still be recovered.
@@ -1437,8 +1467,9 @@ export class RegistryJobService {
    * many jobs the device may run at once (null: the runner's own setting),
    * so a runner can follow what was set in the app.
    *
-   * The limit counts jobs holding a live lease on the device, from every
-   * runner on it: a run waiting on its starter still holds its slot.
+   * The limit counts agent runs holding a live lease on the device, from
+   * every runner on it: a run waiting on its starter still holds its slot.
+   * Automations don't count, and are handed out whatever it says.
    */
   async claimNext(
     workspaceId: string,
@@ -1478,19 +1509,26 @@ export class RegistryJobService {
     } catch (err) {
       this.logger.warn(`reading ${deviceKey}'s job limit failed: ${err}`);
     }
+    // The limit is on agent runs. Automations are short code with a lane of
+    // their own on the runner, so a device full of long runs still takes
+    // them.
+    let wanted: readonly JobKind[] = kinds ?? ['agent'];
     if (
       maxJobs !== null &&
-      (await this.models.registryJob.countHeld(workspaceId, deviceKey)) >=
-        maxJobs
+      wanted.includes('agent') &&
+      (await this.models.registryJob.countHeld(workspaceId, deviceKey, [
+        'agent',
+      ])) >= maxJobs
     ) {
-      return { job: null, maxJobs };
+      wanted = wanted.filter(kind => kind !== 'agent');
+      if (!wanted.length) return { job: null, maxJobs };
     }
     const job = await this.models.registryJob.claim(
       workspaceId,
       deviceKey,
       runnerId || 'runner',
       leaseSeconds,
-      kinds
+      wanted
     );
     if (!job) return { job: null, maxJobs };
     return { job: await this.claimed(job), maxJobs };
@@ -1860,7 +1898,8 @@ export class RegistryJobService {
         : undefined;
     // After "Allow all" a permission is recorded as allowed by whoever
     // started the run, rather than waiting on them again, unless it deploys,
-    // spends or deletes. So is one of the run's own tools, or a web read.
+    // spends, deletes or sends to other people. So is one of the run's own
+    // tools, or a web read.
     const allowAll =
       kind === 'permission' &&
       !refused &&
@@ -2018,7 +2057,8 @@ export class RegistryJobService {
     const closed = [questionId];
     if (allowAll && question.kind === 'permission') {
       // The permissions still open beside this one are allowed with it, so
-      // their notifications go too; those that deploy, spend or delete stay.
+      // their notifications go too; those that deploy, spend, delete or send
+      // stay.
       const { allowed, kept } = await this.openPermissions(jobId, questionId);
       closed.push(...allowed);
       await this.models.registryJob.allowAllTools(jobId, userId, kept);
@@ -2139,7 +2179,7 @@ export class RegistryJobService {
       );
     }
     // Any permission already waiting is allowed with it, so its notification
-    // goes, unless it deploys, spends or deletes.
+    // goes, unless it deploys, spends, deletes or sends.
     const { allowed: open, kept } = await this.openPermissions(jobId);
     await this.models.registryJob.allowAllTools(jobId, userId, kept);
     this.logger.log(`job ${jobId}: allow all tools (up front)`);

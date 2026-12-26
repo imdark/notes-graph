@@ -198,6 +198,57 @@
     };
   }
 
+  // ---------- X: the video files its API names --------------------------------
+  // X plays a stream (blob:), but the post data its API answers with lists
+  // each video as whole MP4 files on video.twimg.com, in several sizes, with
+  // audio. Those links are kept in a hidden element for video-source.js,
+  // which matches them to the post's players by media id.
+  if (
+    /(^|\.)(x|twitter)\.com$/.test(location.hostname) &&
+    typeof XMLHttpRequest !== 'undefined'
+  ) {
+    const MAX_LINKS = 2000;
+    const MAX_RESPONSE_CHARS = 8 * 1024 * 1024;
+    const links = [];
+    const seen = {};
+    let holder = null;
+    const keepVideoLinks = function (text) {
+      if (text.indexOf('video.twimg.com') === -1) return;
+      const re = /https:(?:\\?\/){2}video\.twimg\.com[^"\s]+?\.mp4[^"\s]*/g;
+      let added = false;
+      let m;
+      while ((m = re.exec(text))) {
+        const url = m[0].replace(/\\\//g, '/').replace(/\\u0026/gi, '&');
+        if (seen[url]) continue;
+        seen[url] = 1;
+        links.push(url);
+        added = true;
+      }
+      if (!added) return;
+      if (links.length > MAX_LINKS) links.splice(0, links.length - MAX_LINKS);
+      if (!holder) {
+        holder = document.createElement('code');
+        holder.hidden = true;
+        holder.dataset.ngClipXVideos = '1';
+      }
+      holder.textContent = links.join('\n');
+      if (!holder.isConnected && document.documentElement) {
+        document.documentElement.append(holder);
+      }
+    };
+    const origSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function () {
+      this.addEventListener('load', function () {
+        try {
+          if (this.responseType !== '' && this.responseType !== 'text') return;
+          const text = this.responseText;
+          if (text && text.length <= MAX_RESPONSE_CHARS) keepVideoLinks(text);
+        } catch {}
+      });
+      return origSend.apply(this, arguments);
+    };
+  }
+
   // ---------- fallback path: copy MSE segments (video track only) -------------
   if (typeof MediaSource !== 'undefined' && MediaSource.prototype) {
     const origAdd = MediaSource.prototype.addSourceBuffer;

@@ -3,6 +3,7 @@ import { track } from '@notesgraph/track';
 
 import type { DocsService } from '../../doc';
 import type { UrlService } from '../../url';
+import type { VirtualViewsService } from '../../virtual-views';
 import type { WorkbenchService } from '../../workbench';
 import { AskGraphQuickSearchSession } from '../impls/ask-graph';
 import { CollectionsQuickSearchSession } from '../impls/collections';
@@ -20,7 +21,8 @@ export class CMDKQuickSearchService extends Service {
     private readonly quickSearchService: QuickSearchService,
     private readonly workbenchService: WorkbenchService,
     private readonly docsService: DocsService,
-    private readonly urlService: UrlService
+    private readonly urlService: UrlService,
+    private readonly virtualViewsService: VirtualViewsService
   ) {
     super();
   }
@@ -103,6 +105,8 @@ export class CMDKQuickSearchService extends Service {
           }
 
           if (result.source === 'virtual-item') {
+            // A WhatsApp chat opens in the app; other items are links.
+            if (this.virtualViewsService.openItem(result.payload)) return;
             if (result.payload.url) {
               this.urlService.openPopupWindow(result.payload.url);
             }

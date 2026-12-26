@@ -198,3 +198,59 @@ test('a stuck run pushes once per kind of trouble, opening its note', async t =>
     blockId: 'b',
   });
 });
+
+const session = (state: string, more: object = {}) =>
+  ({
+    id: 'sess-1',
+    workspaceId: 'ws',
+    userId: 'u1',
+    state,
+    stateMessage: 'Claude needs your permission to use Bash',
+    stateAt: 100,
+    title: 'Fix the flaky test',
+    taskTitle: null,
+    harness: 'claude',
+    number: 1,
+    ...more,
+  }) as any;
+
+test('a wf session that waits on its person pushes whatever the hour, as one alert per session', async t => {
+  const { service, sent, log } = setup({
+    quietHours: { start: '00:00', end: '23:59', timeZone: 'UTC' },
+  });
+  await service.aiSessionState(session('needs-input'));
+  t.is(sent.length, 1);
+  t.like(sent[0], {
+    type: 'monitor-alert',
+    monitorId: 'session:sess-1',
+    name: 'Fix the flaky test',
+    value: 'needs your input',
+    reason: 'Claude needs your permission to use Bash',
+    workspaceId: 'ws',
+    docId: '',
+  });
+  t.is(log[0].status, 'sent');
+  // Done goes through the policy: held in the quiet hours.
+  await service.aiSessionState(
+    session('done', { stateAt: 200, stateMessage: 'All tests pass.' })
+  );
+  t.is(sent.length, 1);
+  t.is(log[1].status, 'held');
+});
+
+test('a wf session pushes nothing while working, without a person, or when turned off', async t => {
+  const off = setup({ agentSessions: { needsInput: false } });
+  await off.service.aiSessionState(session('needs-input'));
+  t.is(off.sent.length, 0);
+  await off.service.aiSessionState(
+    session('done', { stateAt: 200, title: null, taskTitle: null })
+  );
+  t.is(off.sent.length, 1);
+  t.is(off.sent[0].name, 'claude 1');
+  t.is(off.sent[0].value, 'is done');
+
+  const on = setup();
+  await on.service.aiSessionState(session('working'));
+  await on.service.aiSessionState(session('needs-input', { userId: null }));
+  t.is(on.sent.length, 0);
+});

@@ -81,7 +81,14 @@ export class TerminalGateway implements OnGatewayDisconnect {
     private readonly ac: PermissionAccess,
     private readonly config: Config,
     private readonly aiSessions: AiSessionService
-  ) {}
+  ) {
+    // Viewers of the workspace's sessions see at once what a `wf ai` session's agent is doing.
+    this.aiSessions.onStateChange(session => {
+      this.server
+        ?.to(watchRoom(session.workspaceId))
+        .emit('ai:state', { workspaceId: session.workspaceId, session });
+    });
+  }
 
   /**
    * The handshakes viewers began for `wf ai` sessions, and until when each
@@ -163,6 +170,8 @@ export class TerminalGateway implements OnGatewayDisconnect {
       model?: string;
       /** A folder device on `deviceKey` to start the harness in. */
       folderKey?: string;
+      /** For a shell with no folder: where on the device to start it. */
+      cwd?: string;
       cols?: number;
       rows?: number;
     }
@@ -344,6 +353,30 @@ export class TerminalGateway implements OnGatewayDisconnect {
     @CurrentUser() user: CurrentUser,
     @MessageBody() body: SessionRef & { data: string; offset?: number }
   ) {
+    // One piece at a time per session, in the order they came: the check
+    // below waits, and a piece whose check ends sooner must not be added
+    // before one sent ahead of it, or the output is kept and relayed in
+    // another order than the device printed it.
+    const key = `${body?.workspaceId}:${body?.sessionId}`;
+    const turn = (this.outputTurns.get(key) ?? Promise.resolve())
+      .catch(() => {})
+      .then(() => this.takeOutput(user, body));
+    this.outputTurns.set(key, turn);
+    turn
+      .finally(() => {
+        if (this.outputTurns.get(key) === turn) this.outputTurns.delete(key);
+      })
+      .catch(() => {});
+    return turn;
+  }
+
+  /** Each session's last piece of output being taken: the next waits for it. */
+  private readonly outputTurns = new Map<string, Promise<unknown>>();
+
+  private async takeOutput(
+    user: CurrentUser,
+    body: SessionRef & { data: string; offset?: number }
+  ) {
     await this.assertAllowed(user, body?.workspaceId);
     if (typeof body.data !== 'string' || body.data.length > MAX_OUTPUT) {
       throw new BadRequest('output must be a string under 256 KB');
@@ -508,12 +541,10 @@ export class TerminalGateway implements OnGatewayDisconnect {
       this.aiAsked.delete(key);
       return { data: { ok: false } };
     }
-    this.server
-      .to(body.viewer)
-      .emit('ai:signal', {
-        sessionId: String(body.sessionId),
-        data: body.data,
-      });
+    this.server.to(body.viewer).emit('ai:signal', {
+      sessionId: String(body.sessionId),
+      data: body.data,
+    });
     return { data: { ok: true } };
   }
 

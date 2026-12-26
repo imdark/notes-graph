@@ -1368,7 +1368,7 @@ test('claiming a job starts its tasks', async t => {
   t.is(calls.length, 1);
 });
 
-test('a device set to N jobs at once hands out none while N are held', async t => {
+test('a device set to N jobs at once hands out no agent run while N are held', async t => {
   const job = {
     id: 'job-1',
     workspaceId,
@@ -1376,7 +1376,7 @@ test('a device set to N jobs at once hands out none while N are held', async t =
     tools: [],
     createdAt: new Date(0),
   };
-  const claimed: string[] = [];
+  const claimed: string[][] = [];
   const service = (held: number, maxJobs: number | null) =>
     new RegistryJobService({
       registryDevice: {
@@ -1384,9 +1384,12 @@ test('a device set to N jobs at once hands out none while N are held', async t =
         get: async () => ({ key: 'cloud', maxJobs }),
       },
       registryJob: {
-        countHeld: async () => held,
-        claim: async () => {
-          claimed.push('claim');
+        countHeld: async (_w: string, _d: string, kinds: string[]) => {
+          t.deepEqual(kinds, ['agent']);
+          return held;
+        },
+        claim: async (...args: any[]) => {
+          claimed.push(args[4]);
           return job;
         },
       },
@@ -1411,6 +1414,26 @@ test('a device set to N jobs at once hands out none while N are held', async t =
   );
   t.is(unset.job?.id, 'job-1');
   t.is(unset.maxJobs, null);
+
+  // Full of agent runs, a claim for either kind can still get an automation.
+  claimed.length = 0;
+  const both = await service(2, 2).claimNext(
+    workspaceId,
+    'cloud',
+    'runner',
+    300,
+    ['agent', 'automation']
+  );
+  t.is(both.job?.id, 'job-1');
+  t.deepEqual(claimed, [['automation']]);
+  t.is(
+    (
+      await service(2, 2).claimNext(workspaceId, 'cloud', 'runner', 300, [
+        'automation',
+      ])
+    ).job?.id,
+    'job-1'
+  );
 });
 
 test('a job that ends, however it ends, hands its tasks back', async t => {
@@ -1880,6 +1903,24 @@ test('"Allow all" does not cover deploying, spending or deleting', async t => {
     kind: 'permission',
     text: 'Allow Bash?',
     detail: JSON.stringify({ command: 'git push -u origin feat/x' }),
+  });
+  t.false('allowedBy' in asked[0]);
+  t.is(asked[1].allowedBy, userId);
+});
+
+test('"Allow all" does not cover sending an email, but covers replying in a note', async t => {
+  const { service, asked } = questionService(
+    storedJob({ createdBy: userId, allowAllTools: true })
+  );
+  await service.ask(workspaceId, 'job-1', {
+    kind: 'permission',
+    text: 'Allow mcp__gmail__send_email?',
+    detail: JSON.stringify({ to: 'someone@example.com' }),
+  });
+  await service.ask(workspaceId, 'job-1', {
+    kind: 'permission',
+    text: 'Allow mcp__notesgraph__reply_to_comment?',
+    detail: JSON.stringify({ text: 'done' }),
   });
   t.false('allowedBy' in asked[0]);
   t.is(asked[1].allowedBy, userId);

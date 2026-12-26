@@ -1,0 +1,237 @@
+19:51:39 attempt 1: attempt 1 begins: If the network drops for 30 s while typing in today's journal with the weather on, then after reconnecting every line is there, after a reload too, the status said offline then online, and the weather is shown, not spinning
+19:51:41 attempt 1: new Chrome: its page is tab 1 now, the earlier tabs are gone
+19:51:42 attempt 1: tab 1 eval: (async () => { for (let i = 0; i < 60 && !/^\/workspace\/[^/]+\/./.test(location.pathname); i++) await new Promise(r => setTimeout(r, 250)); return location.pathname; })() -> "/workspace/gDt75AKk0qfe0yS9nUpag/Y6MgFqNucT"
+19:51:42 attempt 1: fresh browser data (verify-app.sh reset)
+19:51:43 attempt 1: tab 1 eval: (localStorage.setItem('global-state:editor-setting', JSON.stringify({journalWeather: 'true', journalWeatherPlace: JSON.stringify({name: 'London', latitude: 51.51, longitude: -0.13})})), 'weather on') -> "weather on"
+19:51:43 attempt 1: tab 1 eval: (() => { setTimeout(() => location.reload(), 50); return 1; })() -> 1
+19:51:45 attempt 1: tab 1 eval: (() => { const ws = location.pathname.split('/')[2]; location.assign('/workspace/' + ws + '/journals'); return ws; })() -> "gDt75AKk0qfe0yS9nUpag"
+19:51:46 attempt 1: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=confirm-create-journal-button]') || document.querySelector('notesgraph-paragraph [contenteditable=true]')) return Math.round(performance.now() - t0) + ' ms'; await new Promi -> "430 ms"
+19:51:47 attempt 1: tab 1 eval: document.querySelector('[data-testid=confirm-create-journal-button]')?.click() ?? 'had one' -> "had one"
+19:51:48 attempt 1: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('notesgraph-paragraph [contenteditable=true]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "263 ms"
+19:51:50 attempt 1: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=journal-weather]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:51:50 attempt 1: tab 1 brought to the front
+19:51:50 attempt 1: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "​"
+19:51:51 attempt 1: tab 1 type: brk-20261221-193805-on-0 -> typed 24 chars
+19:51:51 attempt 1: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-on-0'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:51:51 attempt 1: tab 1 eval: document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' -> "true"
+19:51:51 attempt 1: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "reached 200"
+19:51:51 attempt 1: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i < 40 && read().length < 1; i++) await new  -> ["M-on-0"]
+19:51:51 attempt 1: tab 1 eval: (document.querySelector('[data-testid=journal-weather]')?.innerText ?? 'no band').replace(/\s+/g, ' ').slice(0, 160) -> "42° ☾ Clear H 47° · L 41° · feels 36° · 18% wet 4 AM ☾ 42° 5 AM ☾ 42° 6 AM ☾ 41° 7 AM ☾ 41° 8 AM ☾ 42° 9 AM ⛅ 42° London ▾ Winter coat"
+19:51:52 attempt 1: net offline on: 2 target(s), 2 failed
+19:51:52 attempt 1: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "cut off: Failed to fetch"
+19:51:52 attempt 1: tab 1 brought to the front
+19:51:52 attempt 1: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-on-0"
+19:51:53 attempt 1: tab 1 type: {Enter}brk-20261221-193805-off-1 -> typed 32 chars
+19:51:53 attempt 1: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-1'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:51:53 attempt 1: tab 1 brought to the front
+19:51:53 attempt 1: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-off-1"
+19:51:54 attempt 1: tab 1 type: {Enter}brk-20261221-193805-off-2 -> typed 32 chars
+19:51:54 attempt 1: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-2'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:51:54 attempt 1: tab 1 brought to the front
+19:51:54 attempt 1: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-off-2"
+19:51:55 attempt 1: tab 1 type: {Enter}brk-20261221-193805-off-3 -> typed 32 chars
+19:51:55 attempt 1: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-3'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:51:55 attempt 1: tab 1 shot a1-offline-typed-tab1.png
+19:52:23 attempt 1: tab 1 eval: document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' -> "true"
+19:52:23 attempt 1: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "cut off: Failed to fetch"
+19:52:23 attempt 1: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i < 40 && read().length < 4; i++) await new  -> ["M-on-0","M-off-1","M-off-2","M-off-3"]
+19:52:23 attempt 1: tab 1 eval: (document.querySelector('[data-testid=journal-weather]')?.innerText ?? 'no band').replace(/\s+/g, ' ').slice(0, 160) -> "42° ☾ Clear H 47° · L 41° · feels 36° · 18% wet 4 AM ☾ 42° 5 AM ☾ 42° 6 AM ☾ 41° 7 AM ☾ 41° 8 AM ☾ 42° 9 AM ⛅ 42° London ▾ Winter coat"
+19:52:23 attempt 1: tab 1 shot a1-offline-30s-tab1.png
+19:52:23 attempt 1: net back online
+19:52:23 attempt 1: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' === 'true') return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOU -> "0 ms"
+19:52:23 attempt 1: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "reached 200"
+19:52:23 attempt 1: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i < 40 && read().length < 4; i++) await new  -> ["M-on-0","M-off-1","M-off-2","M-off-3"]
+19:52:29 attempt 1: tab 1 eval: (document.querySelector('[data-testid=journal-weather]')?.innerText ?? 'no band').replace(/\s+/g, ' ').slice(0, 160) -> "42° ☾ Clear H 47° · L 41° · feels 36° · 18% wet 4 AM ☾ 42° 5 AM ☾ 42° 6 AM ☾ 41° 7 AM ☾ 41° 8 AM ☾ 42° 9 AM ⛅ 42° London ▾ Winter coat"
+19:52:29 attempt 1: tab 1 shot a1-online-tab1.png
+19:52:29 attempt 1: tab 1 eval: (() => { setTimeout(() => location.reload(), 50); return 1; })() -> 1
+19:52:30 attempt 1: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i < 40 && read().length < 4; i++) await new  -> ["M-on-0","M-off-1","M-off-2","M-off-3"]
+19:52:30 attempt 1: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=journal-weather]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:52:31 attempt 1: tab 1 eval: (document.querySelector('[data-testid=journal-weather]')?.innerText ?? 'no band').replace(/\s+/g, ' ').slice(0, 160) -> "42° ☾ Clear H 47° · L 41° · feels 36° · 18% wet 4 AM ☾ 42° 5 AM ☾ 42° 6 AM ☾ 41° 7 AM ☾ 41° 8 AM ☾ 42° 9 AM ⛅ 42° London ▾ Winter coat"
+19:52:31 attempt 1: tab 1 shot a1-reloaded-tab1.png
+19:52:48 attempt 1: net offline on: 2 target(s), 2 failed
+19:52:50 attempt 1: net back online
+19:52:51 attempt 1: tab 1 eval: navigator.userAgent -> "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+19:52:58 attempt 1: tab 1 eval: (window.__ev=[['start',Date.now(),navigator.onLine]], addEventListener('offline',()=>__ev.push(['offline',Date.now(),navigator.onLine])), addEventListener('online',()=>__ev.push(['online',Date.now(),navigator.onLine])), new MutationObserver(()=>__ev.push(['status',Date.now(),document.querySelector(' -> "listening"
+19:52:59 attempt 1: net offline on: 2 target(s), 2 failed
+19:53:08 attempt 1: tab 1 eval: (async()=>{await new Promise(r=>setTimeout(r,8000)); return {ev:__ev, now:Date.now(), onLine:navigator.onLine, status:document.querySelector('[data-testid=network-status]')?.dataset.online, n:document.querySelectorAll('[data-testid=network-status]').length}})() -> {"ev":[["start",1797911578549,true],["offline",1797911579307,false],["status",1797911579307,"false"]],"now":1797911588532,"onLine":false,"status":"false","n":1}
+19:53:09 attempt 1: net back online
+19:53:12 attempt 1: tab 1 eval: (async()=>{await new Promise(r=>setTimeout(r,1500)); return {ev:__ev, now:Date.now(), onLine:navigator.onLine, status:document.querySelector('[data-testid=network-status]')?.dataset.online}})() -> {"ev":[["start",1797911578549,true],["offline",1797911579307,false],["status",1797911579307,"false"],["online",1797911588540,true],["status",1797911588540,"true"]],"now":1797911592340,"onLine":true,"status":"true"}
+19:53:28 attempt 1: tab 1 eval: (window.__ev = [], ['offline', 'online'].forEach(n => addEventListener(n, () => __ev.push([n, Date.now() % 1e6]))), window.__of ??= window.fetch, window.fetch = (...a) => { const p = window.__of(...a); if (String(a[0]).endsWith('/info')) p.then(r => __ev.push(['info ' + r.status, Date.now() % 1e6]), -> "listening"
+19:53:28 attempt 1: net offline on: 2 target(s), 2 failed
+19:53:28 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":608853,"onLine":false,"status":"false","ev":[["offline",1797911608528,false],["offline",608528],["info failed",608528],["status",1797911608529,"false"],["status false",608529]]}
+19:53:28 attempt 1: tab 1 brought to the front
+19:53:29 attempt 1: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-off-3"
+19:53:30 attempt 1: tab 1 type: {Enter}brk-20261221-193805-trail-1 -> typed 34 chars
+19:53:30 attempt 1: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-trail-1'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:53:30 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":610236,"onLine":true,"status":"true","ev":[["online",1797911608856,true],["online",608856],["status",1797911608856,"true"],["status true",608856]]}
+19:53:30 attempt 1: tab 1 brought to the front
+19:53:30 attempt 1: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-trail-1"
+19:53:31 attempt 1: tab 1 type: {Enter}brk-20261221-193805-trail-2 -> typed 34 chars
+19:53:31 attempt 1: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-trail-2'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:53:31 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":611568,"onLine":true,"status":"true","ev":[]}
+19:53:31 attempt 1: tab 1 shot a1-trail-tab1.png
+19:53:31 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":611801,"onLine":true,"status":"true","ev":[]}
+19:53:48 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":628950,"onLine":true,"status":"true","ev":[]}
+19:53:49 attempt 1: net back online
+19:53:50 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":630410,"onLine":true,"status":"true","ev":[]}
+19:54:43 attempt 1: tab 1 eval: (window.__ev = [], ['offline', 'online'].forEach(n => addEventListener(n, () => __ev.push([n, Date.now() % 1e6]))), window.__of ??= window.fetch, window.fetch = (...a) => { const p = window.__of(...a); if (String(a[0]).endsWith('/info')) p.then(r => __ev.push(['info ' + r.status, Date.now() % 1e6]), -> "listening"
+19:54:43 attempt 1: net offline on: 2 target(s), 0 failed
+19:54:43 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":683553,"onLine":false,"status":"false","ev":[["offline",1797911683236,false],["offline",683236],["offline",683236],["info failed",683236],["status",1797911683237,"false"],["status false",683237],["status false",683237]]}
+19:54:43 attempt 1: tab 1 brought to the front
+19:54:44 attempt 1: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-trail-2"
+19:54:44 attempt 1: tab 1 type: {Enter}brk-20261221-193805-trail-1 -> typed 34 chars
+19:54:45 attempt 1: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-trail-1'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:54:45 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":685088,"onLine":false,"status":"false","ev":[["online",1797911683554,false],["online",683554],["online",683554],["info failed",683555]]}
+19:54:45 attempt 1: tab 1 brought to the front
+19:54:45 attempt 1: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-trail-1"
+19:54:46 attempt 1: tab 1 type: {Enter}brk-20261221-193805-trail-2 -> typed 34 chars
+19:54:46 attempt 1: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-trail-2'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:54:46 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":686390,"onLine":false,"status":"false","ev":[]}
+19:54:46 attempt 1: tab 1 shot a1-trail-tab1.png
+19:54:46 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":686629,"onLine":false,"status":"false","ev":[]}
+19:55:03 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":703729,"onLine":false,"status":"false","ev":[["info failed",698578]]}
+19:55:04 attempt 1: net back online
+19:55:05 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":705213,"onLine":true,"status":"true","ev":[["online",1797911703760,true],["online",703760],["online",703760],["status",1797911703761,"true"],["status true",703761],["status true",703761]]}
+19:55:21 attempt 1: tab 1 eval: (window.__ev = [], ['offline', 'online'].forEach(n => addEventListener(n, () => __ev.push([n, Date.now() % 1e6]))), window.__of ??= window.fetch, window.fetch = (...a) => { const p = window.__of(...a); if (String(a[0]).endsWith('/info')) p.then(r => __ev.push(['info ' + r.status, Date.now() % 1e6]), -> "listening"
+19:55:22 attempt 1: net offline on: 2 target(s), 0 failed
+19:55:22 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":722330,"onLine":false,"status":"false","ev":[["offline",1797911722025,false],["offline",722025],["offline",722025],["offline",722025],["info failed",722025],["status",1797911722026,"false"],["status false",722026],["status false",722026],["status false",722026]]}
+19:55:22 attempt 1: tab 1 brought to the front
+19:55:22 attempt 1: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-trail-2"
+19:55:23 attempt 1: tab 1 type: {Enter}brk-20261221-193805-trail-1 -> typed 34 chars
+19:55:23 attempt 1: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-trail-1'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:55:23 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":723686,"onLine":false,"status":"false","ev":[["online",1797911722331,false],["online",722331],["online",722331],["online",722331],["info failed",722332]]}
+19:55:23 attempt 1: tab 1 brought to the front
+19:55:24 attempt 1: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-trail-1"
+19:55:24 attempt 1: tab 1 type: {Enter}brk-20261221-193805-trail-2 -> typed 34 chars
+19:55:24 attempt 1: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-trail-2'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:55:25 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":725002,"onLine":false,"status":"false","ev":[]}
+19:55:25 attempt 1: tab 1 shot a1-trail-tab1.png
+19:55:25 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":725239,"onLine":false,"status":"false","ev":[]}
+19:55:42 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":742408,"onLine":false,"status":"false","ev":[["info failed",737371]]}
+19:55:42 attempt 1: net back online
+19:55:43 attempt 1: tab 1 eval: ({ now: Date.now() % 1e6, onLine: navigator.onLine, status: document.querySelector('[data-testid=network-status]')?.dataset.online, ev: window.__ev.splice(0) }) -> {"now":743901,"onLine":true,"status":"true","ev":[["online",1797911742437,true],["online",742437],["online",742437],["online",742437],["status",1797911742439,"true"],["status true",742439],["status true",742439],["status true",742439]]}
+19:55:44 attempt 1: harness: attempt 1 status reads are void (Chrome reset navigator.onLine after each CDP command; the network itself stayed cut off). Fixed in break-cdp.mjs; attempt 1 is redone from fresh data
+19:55:50 attempt 1: check no_lost_text: held (on-0, off-1..off-3 all there after 30 s cut off)
+19:55:50 attempt 1: check tabs_agree: unexercised (A3 uses one tab and no Create race, on a local workspace)
+19:55:50 attempt 1: check survives_reload: held (same 4 lines after the reload)
+19:55:50 attempt 1: check one_journal_per_day: unexercised (A3 uses one tab and no Create race, on a local workspace)
+19:55:50 attempt 1: check opens_new_journal: unexercised (A3 uses one tab and no Create race, on a local workspace)
+19:55:50 attempt 1: check told_offline: could-not-run (the harness reset navigator.onLine after each command; status reads void, fixed for attempt 2)
+19:55:50 attempt 1: check no_stuck_spinner: held (London 42° Clear with hours shown 5 s after reconnecting and after the reload)
+19:55:50 attempt 1: check all_consumers_agree: unexercised (A3 uses one tab and no Create race, on a local workspace)
+19:55:57 attempt 2: attempt 2 begins
+19:55:58 attempt 2: new Chrome: its page is tab 1 now, the earlier tabs are gone
+19:56:00 attempt 2: tab 1 eval: (async () => { for (let i = 0; i < 60 && !/^\/workspace\/[^/]+\/./.test(location.pathname); i++) await new Promise(r => setTimeout(r, 250)); return location.pathname; })() -> "/workspace/JTVv3sbtJdyxXN47u0RAc/KrHcWY_ZJt"
+19:56:00 attempt 2: fresh browser data (verify-app.sh reset)
+19:56:01 attempt 2: tab 1 eval: (localStorage.setItem('global-state:editor-setting', JSON.stringify({journalWeather: 'true', journalWeatherPlace: JSON.stringify({name: 'London', latitude: 51.51, longitude: -0.13})})), 'weather on') -> "weather on"
+19:56:01 attempt 2: tab 1 eval: (() => { setTimeout(() => location.reload(), 50); return 1; })() -> 1
+19:56:03 attempt 2: tab 1 eval: (() => { const ws = location.pathname.split('/')[2]; location.assign('/workspace/' + ws + '/journals'); return ws; })() -> "JTVv3sbtJdyxXN47u0RAc"
+19:56:04 attempt 2: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=confirm-create-journal-button]') || document.querySelector('notesgraph-paragraph [contenteditable=true]')) return Math.round(performance.now() - t0) + ' ms'; await new Promi -> "100 ms"
+19:56:05 attempt 2: tab 1 eval: document.querySelector('[data-testid=confirm-create-journal-button]')?.click() ?? 'had one' -> "had one"
+19:56:06 attempt 2: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('notesgraph-paragraph [contenteditable=true]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "398 ms"
+19:56:08 attempt 2: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=journal-weather]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:56:08 attempt 2: tab 1 brought to the front
+19:56:09 attempt 2: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "​"
+19:56:09 attempt 2: tab 1 type: brk-20261221-193805-on-0 -> typed 24 chars
+19:56:09 attempt 2: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-on-0'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:56:09 attempt 2: tab 1 eval: document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' -> "true"
+19:56:09 attempt 2: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "reached 200"
+19:56:10 attempt 2: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i < 40 && read().length < 1; i++) await new  -> ["M-on-0"]
+19:56:10 attempt 2: tab 1 eval: (document.querySelector('[data-testid=journal-weather]')?.innerText ?? 'no band').replace(/\s+/g, ' ').slice(0, 160) -> "42° ☾ Clear H 47° · L 41° · feels 36° · 18% wet 4 AM ☾ 42° 5 AM ☾ 42° 6 AM ☾ 41° 7 AM ☾ 41° 8 AM ☾ 42° 9 AM ⛅ 42° London ▾ Winter coat"
+19:56:10 attempt 2: net offline on: 2 target(s), 0 failed
+19:56:10 attempt 2: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "cut off: Failed to fetch"
+19:56:10 attempt 2: tab 1 brought to the front
+19:56:10 attempt 2: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-on-0"
+19:56:11 attempt 2: tab 1 type: {Enter}brk-20261221-193805-off-1 -> typed 32 chars
+19:56:11 attempt 2: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-1'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:56:11 attempt 2: tab 1 brought to the front
+19:56:12 attempt 2: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-off-1"
+19:56:12 attempt 2: tab 1 type: {Enter}brk-20261221-193805-off-2 -> typed 32 chars
+19:56:12 attempt 2: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-2'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:56:12 attempt 2: tab 1 brought to the front
+19:56:13 attempt 2: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-off-2"
+19:56:13 attempt 2: tab 1 type: {Enter}brk-20261221-193805-off-3 -> typed 32 chars
+19:56:14 attempt 2: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-3'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:56:14 attempt 2: tab 1 shot a2-offline-typed-tab1.png
+19:56:40 attempt 2: tab 1 eval: document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' -> "false"
+19:56:40 attempt 2: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "cut off: Failed to fetch"
+19:56:40 attempt 2: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i < 40 && read().length < 4; i++) await new  -> ["M-on-0","M-off-1","M-off-2","M-off-3"]
+19:56:40 attempt 2: tab 1 eval: (document.querySelector('[data-testid=journal-weather]')?.innerText ?? 'no band').replace(/\s+/g, ' ').slice(0, 160) -> "42° ☾ Clear H 47° · L 41° · feels 36° · 18% wet 4 AM ☾ 42° 5 AM ☾ 42° 6 AM ☾ 41° 7 AM ☾ 41° 8 AM ☾ 42° 9 AM ⛅ 42° London ▾ Winter coat"
+19:56:40 attempt 2: tab 1 shot a2-offline-30s-tab1.png
+19:56:41 attempt 2: net back online
+19:56:41 attempt 2: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' === 'true') return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOU -> "0 ms"
+19:56:41 attempt 2: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "reached 200"
+19:56:41 attempt 2: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i < 40 && read().length < 4; i++) await new  -> ["M-on-0","M-off-1","M-off-2","M-off-3"]
+19:56:46 attempt 2: tab 1 eval: (document.querySelector('[data-testid=journal-weather]')?.innerText ?? 'no band').replace(/\s+/g, ' ').slice(0, 160) -> "42° ☾ Clear H 47° · L 41° · feels 36° · 18% wet 4 AM ☾ 42° 5 AM ☾ 42° 6 AM ☾ 41° 7 AM ☾ 41° 8 AM ☾ 42° 9 AM ⛅ 42° London ▾ Winter coat"
+19:56:46 attempt 2: tab 1 shot a2-online-tab1.png
+19:56:46 attempt 2: tab 1 eval: (() => { setTimeout(() => location.reload(), 50); return 1; })() -> 1
+19:56:49 attempt 2: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i < 40 && read().length < 4; i++) await new  -> ["M-on-0","M-off-1","M-off-2","M-off-3"]
+19:56:49 attempt 2: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=journal-weather]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:56:49 attempt 2: tab 1 eval: (document.querySelector('[data-testid=journal-weather]')?.innerText ?? 'no band').replace(/\s+/g, ' ').slice(0, 160) -> "42° ☾ Clear H 47° · L 41° · feels 36° · 18% wet 4 AM ☾ 42° 5 AM ☾ 42° 6 AM ☾ 41° 7 AM ☾ 41° 8 AM ☾ 42° 9 AM ⛅ 42° London ▾ Winter coat"
+19:56:49 attempt 2: tab 1 shot a2-reloaded-tab1.png
+19:56:58 attempt 2: check no_lost_text: held (on-0, off-1..off-3 all there after 30 s cut off)
+19:56:58 attempt 2: check tabs_agree: unexercised (A3 uses one tab and no Create race, on a local workspace)
+19:56:58 attempt 2: check survives_reload: held (same 4 lines after the reload)
+19:56:58 attempt 2: check one_journal_per_day: unexercised (A3 uses one tab and no Create race, on a local workspace)
+19:56:58 attempt 2: check opens_new_journal: unexercised (A3 uses one tab and no Create race, on a local workspace)
+19:56:58 attempt 2: check told_offline: held (data-online false at 30 s cut off, true at the first read after reconnecting)
+19:56:58 attempt 2: check no_stuck_spinner: held (London 42° Clear with hours shown 5 s after reconnecting and after the reload)
+19:56:58 attempt 2: check all_consumers_agree: unexercised (A3 uses one tab and no Create race, on a local workspace)
+19:56:59 attempt 3: attempt 3 begins
+19:57:00 attempt 3: new Chrome: its page is tab 1 now, the earlier tabs are gone
+19:57:02 attempt 3: tab 1 eval: (async () => { for (let i = 0; i < 60 && !/^\/workspace\/[^/]+\/./.test(location.pathname); i++) await new Promise(r => setTimeout(r, 250)); return location.pathname; })() -> "/workspace/JOD_je2QGsIowAcK9m1Fb/Yg8ayQL77Y"
+19:57:02 attempt 3: fresh browser data (verify-app.sh reset)
+19:57:04 attempt 3: tab 1 eval: (localStorage.setItem('global-state:editor-setting', JSON.stringify({journalWeather: 'true', journalWeatherPlace: JSON.stringify({name: 'London', latitude: 51.51, longitude: -0.13})})), 'weather on') -> "weather on"
+19:57:04 attempt 3: tab 1 eval: (() => { setTimeout(() => location.reload(), 50); return 1; })() -> 1
+19:57:06 attempt 3: tab 1 eval: (() => { const ws = location.pathname.split('/')[2]; location.assign('/workspace/' + ws + '/journals'); return ws; })() -> "JOD_je2QGsIowAcK9m1Fb"
+19:57:07 attempt 3: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=confirm-create-journal-button]') || document.querySelector('notesgraph-paragraph [contenteditable=true]')) return Math.round(performance.now() - t0) + ' ms'; await new Promi -> "483 ms"
+19:57:09 attempt 3: tab 1 eval: document.querySelector('[data-testid=confirm-create-journal-button]')?.click() ?? 'had one' -> "had one"
+19:57:09 attempt 3: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('notesgraph-paragraph [contenteditable=true]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "365 ms"
+19:57:11 attempt 3: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=journal-weather]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:57:11 attempt 3: tab 1 brought to the front
+19:57:12 attempt 3: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "​"
+19:57:12 attempt 3: tab 1 type: brk-20261221-193805-on-0 -> typed 24 chars
+19:57:12 attempt 3: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-on-0'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:57:13 attempt 3: tab 1 eval: document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' -> "true"
+19:57:13 attempt 3: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "reached 200"
+19:57:13 attempt 3: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i < 40 && read().length < 1; i++) await new  -> ["M-on-0"]
+19:57:13 attempt 3: tab 1 eval: (document.querySelector('[data-testid=journal-weather]')?.innerText ?? 'no band').replace(/\s+/g, ' ').slice(0, 160) -> "42° ☾ Clear H 47° · L 41° · feels 36° · 18% wet 4 AM ☾ 42° 5 AM ☾ 42° 6 AM ☾ 41° 7 AM ☾ 41° 8 AM ☾ 42° 9 AM ⛅ 42° London ▾ Winter coat"
+19:57:13 attempt 3: net offline on: 2 target(s), 0 failed
+19:57:13 attempt 3: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "cut off: Failed to fetch"
+19:57:13 attempt 3: tab 1 brought to the front
+19:57:14 attempt 3: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-on-0"
+19:57:14 attempt 3: tab 1 type: {Enter}brk-20261221-193805-off-1 -> typed 32 chars
+19:57:14 attempt 3: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-1'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:57:14 attempt 3: tab 1 brought to the front
+19:57:15 attempt 3: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-off-1"
+19:57:16 attempt 3: tab 1 type: {Enter}brk-20261221-193805-off-2 -> typed 32 chars
+19:57:16 attempt 3: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-2'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:57:16 attempt 3: tab 1 brought to the front
+19:57:16 attempt 3: tab 1 eval: (async () => { const ps = [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')]; const el = ps.filter(e => e.innerText.includes('brk-20261221-193805')).at(-1) ?? ps[0]; el.scrollIntoView({ block: 'center' }); el.focus(); const n = [...[...el.querySelectorAll('[data-v-text]')] -> "M-off-2"
+19:57:17 attempt 3: tab 1 type: {Enter}brk-20261221-193805-off-3 -> typed 32 chars
+19:57:17 attempt 3: tab 1 eval: (async () => { const has = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].some(e => e.innerText.trim() === 'brk-20261221-193805-off-3'); for (let i = 0; i < 12 && !has(); i++) await new Promise(r => setTimeout(r, 250)); return has(); })() -> true
+19:57:17 attempt 3: tab 1 shot a3-offline-typed-tab1.png
+19:57:43 attempt 3: tab 1 eval: document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' -> "false"
+19:57:43 attempt 3: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "cut off: Failed to fetch"
+19:57:43 attempt 3: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i < 40 && read().length < 4; i++) await new  -> ["M-on-0","M-off-1","M-off-2","M-off-3"]
+19:57:44 attempt 3: tab 1 eval: (document.querySelector('[data-testid=journal-weather]')?.innerText ?? 'no band').replace(/\s+/g, ' ').slice(0, 160) -> "42° ☾ Clear H 47° · L 41° · feels 36° · 18% wet 4 AM ☾ 42° 5 AM ☾ 42° 6 AM ☾ 41° 7 AM ☾ 41° 8 AM ☾ 42° 9 AM ⛅ 42° London ▾ Winter coat"
+19:57:44 attempt 3: tab 1 shot a3-offline-30s-tab1.png
+19:57:44 attempt 3: net back online
+19:57:44 attempt 3: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=network-status]')?.dataset.online ?? 'no element' === 'true') return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOU -> "0 ms"
+19:57:44 attempt 3: tab 1 eval: fetch('/info', { cache: 'no-store' }).then(r => 'reached ' + r.status, e => 'cut off: ' + e.message) -> "reached 200"
+19:57:44 attempt 3: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i < 40 && read().length < 4; i++) await new  -> ["M-on-0","M-off-1","M-off-2","M-off-3"]
+19:57:49 attempt 3: tab 1 eval: (document.querySelector('[data-testid=journal-weather]')?.innerText ?? 'no band').replace(/\s+/g, ' ').slice(0, 160) -> "42° ☾ Clear H 47° · L 41° · feels 36° · 18% wet 4 AM ☾ 42° 5 AM ☾ 42° 6 AM ☾ 41° 7 AM ☾ 41° 8 AM ☾ 42° 9 AM ⛅ 42° London ▾ Winter coat"
+19:57:50 attempt 3: tab 1 shot a3-online-tab1.png
+19:57:50 attempt 3: tab 1 eval: (() => { setTimeout(() => location.reload(), 50); return 1; })() -> 1
+19:57:52 attempt 3: tab 1 eval: (async () => { const read = () => [...document.querySelectorAll('notesgraph-paragraph [contenteditable=true]')].map(e => e.innerText.trim()).filter(t => t.includes('brk-20261221-193805')).map(t => t.replaceAll('brk-20261221-193805', 'M')); for (let i = 0; i < 40 && read().length < 4; i++) await new  -> ["M-on-0","M-off-1","M-off-2","M-off-3"]
+19:57:52 attempt 3: tab 1 eval: (async () => { const t0 = performance.now(); while (performance.now() - t0 < 30000) { if (document.querySelector('[data-testid=journal-weather]')) return Math.round(performance.now() - t0) + ' ms'; await new Promise(r => setTimeout(r, 100)); } return 'TIMEOUT'; })() -> "0 ms"
+19:57:52 attempt 3: tab 1 eval: (document.querySelector('[data-testid=journal-weather]')?.innerText ?? 'no band').replace(/\s+/g, ' ').slice(0, 160) -> "42° ☾ Clear H 47° · L 41° · feels 36° · 18% wet 4 AM ☾ 42° 5 AM ☾ 42° 6 AM ☾ 41° 7 AM ☾ 41° 8 AM ☾ 42° 9 AM ⛅ 42° London ▾ Winter coat"
+19:57:53 attempt 3: tab 1 shot a3-reloaded-tab1.png
+19:58:01 attempt 3: check no_lost_text: held (on-0, off-1..off-3 all there after 30 s cut off)
+19:58:01 attempt 3: check tabs_agree: unexercised (A3 uses one tab and no Create race, on a local workspace)
+19:58:01 attempt 3: check survives_reload: held (same 4 lines after the reload)
+19:58:01 attempt 3: check one_journal_per_day: unexercised (A3 uses one tab and no Create race, on a local workspace)
+19:58:01 attempt 3: check opens_new_journal: unexercised (A3 uses one tab and no Create race, on a local workspace)
+19:58:01 attempt 3: check told_offline: held (data-online false at 30 s cut off, true at the first read after reconnecting)
+19:58:01 attempt 3: check no_stuck_spinner: held (London 42° Clear with hours shown 5 s after reconnecting and after the reload)
+19:58:01 attempt 3: check all_consumers_agree: unexercised (A3 uses one tab and no Create race, on a local workspace)

@@ -16,7 +16,7 @@
  */
 
 import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
+import { BlockList, isIP } from 'node:net';
 
 const PIPE = Symbol('pipe');
 type Token = string | typeof PIPE;
@@ -301,29 +301,51 @@ export function readOnlyCurlHosts(command: string): string[] | null {
   return curlHosts(curl);
 }
 
-/** Whether an address is loopback, private, link-local or not unicast. */
+/**
+ * The addresses a run must not reach: loopback, private, link-local (cloud
+ * metadata), carrier-grade NAT, benchmarking, multicast and reserved. As
+ * data, because fetch_source checks the same list on the runner
+ * (agent-profiles.ts).
+ */
+export const PRIVATE_RANGES: readonly string[] = [
+  '0.0.0.0/8',
+  '10.0.0.0/8',
+  '100.64.0.0/10',
+  '127.0.0.0/8',
+  '169.254.0.0/16',
+  '172.16.0.0/12',
+  '192.168.0.0/16',
+  '198.18.0.0/15',
+  '224.0.0.0/3',
+  // Public IPv6 unicast is 2000::/3, so everything else is out: ::/3 holds
+  // the unspecified address, loopback, IPv4-mapped and NAT64 (64:ff9b::/96);
+  // 8000::/1 holds unique local, link-local and multicast. 6to4 carries an
+  // IPv4 address inside.
+  '::/3',
+  '4000::/2',
+  '8000::/1',
+  '2002::/16',
+];
+
+// One list per family: a BlockList matches an IPv4 address against IPv6
+// subnets as ::ffff:a.b.c.d, which ::/3 holds.
+const BLOCKED = { 4: new BlockList(), 6: new BlockList() };
+for (const range of PRIVATE_RANGES) {
+  const [network, prefix] = range.split('/');
+  const family = isIP(network) as 4 | 6;
+  BLOCKED[family].addSubnet(
+    network,
+    Number(prefix),
+    family === 4 ? 'ipv4' : 'ipv6'
+  );
+}
+
+/** Whether an address is in PRIVATE_RANGES, or not an address at all. */
 export function isPrivateAddress(address: string): boolean {
-  const ip = address.toLowerCase();
-  if (isIP(ip) === 4) {
-    const [a, b] = ip.split('.').map(Number);
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 198 && (b === 18 || b === 19)) ||
-      a >= 224
-    );
-  }
-  if (isIP(ip) === 6) {
-    // Public unicast is 2000::/3. Under :: are the unspecified address,
-    // loopback and IPv4-mapped ones; then unique local, link-local,
-    // multicast, and NAT64 and 6to4, which carry an IPv4 address inside.
-    return /^(::|fc|fd|fe[89ab]|ff|64:ff9b:|2002:)/.test(ip);
-  }
+  const ip = address.toLowerCase().replace(/%.*$/, '');
+  const family = isIP(ip);
+  if (family === 4) return BLOCKED[4].check(ip, 'ipv4');
+  if (family === 6) return BLOCKED[6].check(ip, 'ipv6');
   return true;
 }
 
@@ -335,7 +357,7 @@ const resolveHost: Resolve = async host =>
   (await lookup(host, { all: true })).map(entry => entry.address);
 
 // Names that only mean something on the runner's own network.
-const LOCAL_NAME = /(^|\.)(localhost|local|internal|lan|home\.arpa)$/;
+export const LOCAL_NAME = /(^|\.)(localhost|local|internal|lan|home\.arpa)$/;
 
 /**
  * Whether a host is on the public internet: an address outside the private

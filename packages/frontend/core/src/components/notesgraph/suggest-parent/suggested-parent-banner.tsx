@@ -8,6 +8,7 @@ import { Tooltip, useConfirmModal } from '@notesgraph/component';
 import { Menu } from '@notesgraph/component/ui/menu';
 import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { PeekViewService } from '@notesgraph/core/modules/peek-view';
+import { isProjectBoardDoc } from '@notesgraph/core/modules/projects';
 import { useLiveData, useService } from '@notesgraph/infra';
 import { useCallback, useMemo, useState } from 'react';
 
@@ -30,7 +31,8 @@ const dismissed = new Set<string>();
 
 export const SuggestedParentBanner = ({ docId }: { docId: string }) => {
   const featureFlagService = useService(FeatureFlagService);
-  const enabled = useLiveData(featureFlagService.flags.enable_suggest_parent.$);
+  const flag = useLiveData(featureFlagService.flags.enable_suggest_parent.$);
+  const enabled = flag && !isProjectBoardDoc(docId);
 
   const parents = useCurrentParents(docId);
   const suggestions = useSuggestedParents(docId, 3);

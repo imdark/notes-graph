@@ -29,12 +29,16 @@ import {
   addCustomSection,
   addLink,
   addPanel,
+  addTopSection,
   hiddenLinks,
   hiddenPanels,
   type ItemContainer,
+  itemsOf,
   landingIndex,
   moveItem,
   moveSection,
+  moveSectionFromTop,
+  moveSectionToTop,
   removeItem,
   removeSection,
   renameSection,
@@ -45,11 +49,14 @@ import {
   SidebarLayoutService,
   type SidebarPanel,
   type SidebarSection,
+  type SidebarTopEntry,
+  type SidebarTopSection,
   TOP_LINKS,
 } from '@notesgraph/core/modules/app-sidebar';
 import { WorkspaceDialogService } from '@notesgraph/core/modules/dialogs';
 import { DocsService } from '@notesgraph/core/modules/doc';
 import { DocDisplayMetaService } from '@notesgraph/core/modules/doc-display-meta';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import type { NotesGraphDNDData } from '@notesgraph/core/types/dnd';
 import { useI18n } from '@notesgraph/i18n';
 import { useLiveData, useService } from '@notesgraph/infra';
@@ -98,6 +105,59 @@ const FROM = { at: 'setting:sidebar-layout' } as const;
 const slotAt = (index: number, edge: string | null) =>
   edge === 'bottom' ? index + 1 : index;
 
+type DragEntity = NotesGraphDNDData['draggable']['entity'];
+
+/**
+ * Whether a dragged row or section may land in a list: a section lands only
+ * among the top links (a custom one from below too), never inside a section.
+ */
+const accepts = (
+  layout: SidebarLayout,
+  entity: DragEntity,
+  container: ItemContainer
+) => {
+  if (entity?.type === 'sidebar-item') {
+    return (
+      container === TOP_LINKS ||
+      itemsOf(layout, entity.container)?.[entity.index]?.type !== 'section'
+    );
+  }
+  if (entity?.type === 'sidebar-section') {
+    return (
+      container === TOP_LINKS &&
+      layout.sections[entity.index]?.kind === 'custom'
+    );
+  }
+  return false;
+};
+
+/** The layout once a dragged row or section lands in gap `slot` of a list. */
+const dropInto = (
+  layout: SidebarLayout,
+  entity: DragEntity,
+  container: ItemContainer,
+  slot: number
+): SidebarLayout => {
+  if (entity?.type === 'sidebar-section') {
+    return moveSectionToTop(layout, entity.id, slot);
+  }
+  if (entity?.type !== 'sidebar-item') return layout;
+  return moveItem(
+    layout,
+    { container: entity.container, index: entity.index },
+    {
+      container,
+      index: landingIndex(entity.container === container, entity.index, slot),
+    }
+  );
+};
+
+/** A dragged entry is this row itself. */
+const isSelf = (entity: DragEntity, container: ItemContainer, index: number) =>
+  entity?.type === 'sidebar-item' &&
+  entity.container === container &&
+  entity.index === index;
+
 const DocLabel = ({ docId }: { docId: string }) => {
   const t = useI18n();
   const displayMeta = useService(DocDisplayMetaService);
@@ -138,7 +198,7 @@ const ItemRow = ({
   count: number;
 }) => {
   const t = useI18n();
-  const { update, linkLabels } = useEditor();
+  const { layout, update, linkLabels } = useEditor();
 
   const { dragRef, dragHandleRef } = useDraggable<NotesGraphDNDData>(
     () => ({
@@ -152,34 +212,18 @@ const ItemRow = ({
   const { dropTargetRef, closestEdge } = useDropTarget<NotesGraphDNDData>(
     () => ({
       canDrop: data =>
-        data.source.data.entity?.type === 'sidebar-item' &&
-        !(
-          data.source.data.entity.container === container &&
-          data.source.data.entity.index === index
-        ),
+        accepts(layout, data.source.data.entity, container) &&
+        !isSelf(data.source.data.entity, container, index),
       closestEdge: { allowedEdges: ['top', 'bottom'] },
       isSticky: true,
       onDrop: data => {
-        const source = data.source.data.entity;
-        if (source?.type !== 'sidebar-item') return;
         const slot = slotAt(index, data.closestEdge);
         update(layout =>
-          moveItem(
-            layout,
-            { container: source.container, index: source.index },
-            {
-              container,
-              index: landingIndex(
-                source.container === container,
-                source.index,
-                slot
-              ),
-            }
-          )
+          dropInto(layout, data.source.data.entity, container, slot)
         );
       },
     }),
-    [container, index, update]
+    [container, index, layout, update]
   );
 
   const step = (by: number) =>
@@ -259,31 +303,18 @@ const ListEnd = ({
   count: number;
 }) => {
   const t = useI18n();
-  const { update } = useEditor();
+  const { layout, update } = useEditor();
   const { dropTargetRef, closestEdge } = useDropTarget<NotesGraphDNDData>(
     () => ({
-      canDrop: data => data.source.data.entity?.type === 'sidebar-item',
+      canDrop: data => accepts(layout, data.source.data.entity, container),
       closestEdge: { allowedEdges: ['top'] },
       onDrop: data => {
-        const source = data.source.data.entity;
-        if (source?.type !== 'sidebar-item') return;
         update(layout =>
-          moveItem(
-            layout,
-            { container: source.container, index: source.index },
-            {
-              container,
-              index: landingIndex(
-                source.container === container,
-                source.index,
-                count
-              ),
-            }
-          )
+          dropInto(layout, data.source.data.entity, container, count)
         );
       },
     }),
-    [container, count, update]
+    [container, count, layout, update]
   );
   return (
     <div
@@ -303,11 +334,14 @@ const ItemList = ({
   items,
 }: {
   container: ItemContainer;
-  items: SidebarItem[];
+  items: SidebarTopEntry[];
 }) => {
   const t = useI18n();
   const { layout, update, linkLabels } = useEditor();
   const workspaceDialogService = useService(WorkspaceDialogService);
+  const topSections = useLiveData(
+    useService(FeatureFlagService).flags.enable_sidebar_top_sections.$
+  );
   const hidden = hiddenLinks(layout);
 
   const choosePages = useCallback(() => {
@@ -321,15 +355,24 @@ const ItemList = ({
   return (
     <>
       <div className={styles.list}>
-        {items.map((item, index) => (
-          <ItemRow
-            key={`${item.type}:${item.id}`}
-            item={item}
-            container={container}
-            index={index}
-            count={items.length}
-          />
-        ))}
+        {items.map((item, index) =>
+          item.type === 'section' ? (
+            <TopSectionCard
+              key={`section:${item.id}`}
+              section={item}
+              index={index}
+              count={items.length}
+            />
+          ) : (
+            <ItemRow
+              key={`${item.type}:${item.id}`}
+              item={item}
+              container={container}
+              index={index}
+              count={items.length}
+            />
+          )
+        )}
         <ListEnd container={container} count={items.length} />
       </div>
       <div className={styles.listActions}>
@@ -358,6 +401,26 @@ const ItemList = ({
               {t['com.notesgraph.appearanceSettings.sidebarLayout.addLink']()}
             </Button>
           </Menu>
+        ) : null}
+        {container === TOP_LINKS && topSections ? (
+          <Button
+            variant="secondary"
+            prefix={<PlusIcon />}
+            onClick={() =>
+              update(layout =>
+                addTopSection(
+                  layout,
+                  nanoid(),
+                  t[
+                    'com.notesgraph.appearanceSettings.sidebarLayout.untitled'
+                  ]()
+                )
+              )
+            }
+            data-testid="sidebar-layout-new-top-section"
+          >
+            {t['com.notesgraph.appearanceSettings.sidebarLayout.newSection']()}
+          </Button>
         ) : null}
       </div>
     </>
@@ -401,7 +464,7 @@ const SectionCard = ({
   count: number;
 }) => {
   const t = useI18n();
-  const { update, panelLabels } = useEditor();
+  const { layout, update, panelLabels } = useEditor();
 
   const { dragRef, dragHandleRef } = useDraggable<NotesGraphDNDData>(
     () => ({
@@ -414,15 +477,26 @@ const SectionCard = ({
   );
   const { dropTargetRef, closestEdge } = useDropTarget<NotesGraphDNDData>(
     () => ({
-      canDrop: data =>
-        data.source.data.entity?.type === 'sidebar-section' &&
-        data.source.data.entity.index !== index,
+      canDrop: data => {
+        const source = data.source.data.entity;
+        if (source?.type === 'sidebar-section') return source.index !== index;
+        // A section among the top links, dragged down here.
+        return (
+          source?.type === 'sidebar-item' &&
+          source.container === TOP_LINKS &&
+          layout.links[source.index]?.type === 'section'
+        );
+      },
       closestEdge: { allowedEdges: ['top', 'bottom'] },
       isSticky: true,
       onDrop: data => {
         const source = data.source.data.entity;
-        if (source?.type !== 'sidebar-section') return;
         const slot = slotAt(index, data.closestEdge);
+        if (source?.type === 'sidebar-item') {
+          update(layout => moveSectionFromTop(layout, source.id, slot));
+          return;
+        }
+        if (source?.type !== 'sidebar-section') return;
         update(layout =>
           moveSection(
             layout,
@@ -432,7 +506,7 @@ const SectionCard = ({
         );
       },
     }),
-    [index, update]
+    [index, layout, update]
   );
 
   return (
@@ -504,6 +578,123 @@ const SectionCard = ({
       {section.kind === 'custom' ? (
         <ItemList container={section.id} items={section.items} />
       ) : null}
+      <DropIndicator edge={closestEdge} noTerminal />
+    </div>
+  );
+};
+
+/**
+ * A section among the top links: it drags and steps as one of their rows,
+ * and holds a list of its own.
+ */
+const TopSectionCard = ({
+  section,
+  index,
+  count,
+}: {
+  section: SidebarTopSection;
+  index: number;
+  count: number;
+}) => {
+  const t = useI18n();
+  const { layout, update } = useEditor();
+
+  const { dragRef, dragHandleRef } = useDraggable<NotesGraphDNDData>(
+    () => ({
+      data: {
+        entity: {
+          type: 'sidebar-item',
+          id: section.id,
+          container: TOP_LINKS,
+          index,
+        },
+        from: FROM,
+      },
+    }),
+    [section.id, index]
+  );
+  // Only the header and the card's edges reach this: the rows inside are
+  // drop targets of their own, and the innermost one takes the drop.
+  const { dropTargetRef, closestEdge } = useDropTarget<NotesGraphDNDData>(
+    () => ({
+      canDrop: data =>
+        accepts(layout, data.source.data.entity, TOP_LINKS) &&
+        !isSelf(data.source.data.entity, TOP_LINKS, index),
+      closestEdge: { allowedEdges: ['top', 'bottom'] },
+      isSticky: true,
+      onDrop: data => {
+        const slot = slotAt(index, data.closestEdge);
+        update(layout =>
+          dropInto(layout, data.source.data.entity, TOP_LINKS, slot)
+        );
+      },
+    }),
+    [index, layout, update]
+  );
+
+  const step = (by: number) =>
+    update(layout =>
+      moveItem(
+        layout,
+        { container: TOP_LINKS, index },
+        { container: TOP_LINKS, index: index + by }
+      )
+    );
+
+  return (
+    <div
+      className={`${styles.card} ${styles.nestedCard}`}
+      ref={el => {
+        dragRef.current = el;
+        dropTargetRef.current = el;
+      }}
+      data-testid={`sidebar-layout-top-section-${section.id}`}
+    >
+      <div className={styles.cardHeader}>
+        <span
+          className={styles.grip}
+          ref={dragHandleRef}
+          title={t['com.notesgraph.appearanceSettings.sidebarLayout.drag']()}
+        />
+        <SectionTitle
+          key={section.title}
+          id={section.id}
+          title={section.title}
+        />
+        <span className={styles.rowActions}>
+          <IconButton
+            size="16"
+            disabled={index === 0}
+            onClick={() => step(-1)}
+            aria-label={t[
+              'com.notesgraph.appearanceSettings.sidebarLayout.moveUp'
+            ]()}
+          >
+            <ArrowUpSmallIcon />
+          </IconButton>
+          <IconButton
+            size="16"
+            disabled={index === count - 1}
+            onClick={() => step(1)}
+            aria-label={t[
+              'com.notesgraph.appearanceSettings.sidebarLayout.moveDown'
+            ]()}
+          >
+            <ArrowDownSmallIcon />
+          </IconButton>
+          <IconButton
+            size="16"
+            onClick={() => update(layout => removeSection(layout, section.id))}
+            aria-label={t[
+              'com.notesgraph.appearanceSettings.sidebarLayout.removeSection'
+            ]()}
+            data-testid="sidebar-layout-remove-section"
+          >
+            <CloseIcon />
+          </IconButton>
+        </span>
+      </div>
+      <ItemList container={section.id} items={section.items} />
       <DropIndicator edge={closestEdge} noTerminal />
     </div>
   );

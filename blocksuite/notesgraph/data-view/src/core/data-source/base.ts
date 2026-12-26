@@ -46,6 +46,12 @@ export interface DataSource {
    */
   rowChildIds?(rowId: string): string[];
 
+  /**
+   * A row's title as plain text, for a view that draws a label rather than
+   * the title cell. Absent where the title's own text will do.
+   */
+  rowLabel?(rowId: string): string;
+
   cellValueGet(rowId: string, propertyId: string): unknown;
   cellValueGet$(
     rowId: string,
@@ -62,6 +68,11 @@ export interface DataSource {
    * synchronous leave this false.
    */
   rowsLoading$: ReadonlySignal<boolean>;
+  /**
+   * False for a source whose rows can't be added from a view (a query has no
+   * place to insert one), so views leave their add buttons out.
+   */
+  canAddRow: boolean;
   rowAdd(InsertToPosition: InsertToPosition | number): string;
   rowDelete(ids: string[]): void;
   rowMove(rowId: string, position: InsertToPosition): void;
@@ -299,6 +310,8 @@ export abstract class DataSourceBase implements DataSource {
   }
 
   abstract propertyTypeSet(propertyId: string, type: string): void;
+
+  canAddRow = true;
 
   abstract rowAdd(InsertToPosition: InsertToPosition | number): string;
 

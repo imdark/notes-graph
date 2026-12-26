@@ -2,6 +2,7 @@ import { notify } from '@notesgraph/component';
 import { LiveData, Service } from '@notesgraph/infra';
 import type { Observable } from 'rxjs';
 
+import type { AutomationsService } from '../../agents/services/automations';
 import { getCrawler } from '../crawlers';
 import { encryptSecret } from '../crawlers/crypto';
 import { VirtualViews } from '../entities/virtual-views';
@@ -10,6 +11,16 @@ import type {
   VirtualItem,
   VirtualViewsStore,
 } from '../stores/virtual-views';
+import {
+  chatToItem,
+  readChats,
+  readMessages,
+  WHATSAPP_REFRESH_MS,
+  WHATSAPP_TEMPLATE_ID,
+  WHATSAPP_VIEW_TYPE,
+  whatsAppConfig,
+  type WhatsAppMessages,
+} from '../whatsapp';
 
 export interface TrackerInput {
   url: string;
@@ -39,11 +50,37 @@ export interface GmailInput {
 }
 
 export class VirtualViewsService extends Service {
-  constructor(private readonly store: VirtualViewsStore) {
+  constructor(
+    private readonly store: VirtualViewsStore,
+    private readonly automations: AutomationsService
+  ) {
     super();
   }
 
   views = this.framework.createEntity(VirtualViews);
+
+  /** The WhatsApp chat open on screen (from the sidebar or Ctrl+K), if any. */
+  openChat$ = new LiveData<{
+    viewId: string;
+    jid: string;
+    name: string;
+  } | null>(null);
+
+  /**
+   * Open an item inside the app when its view reads it there (a WhatsApp
+   * chat); returns false for an item that is a link to open instead.
+   */
+  openItem(item: Pick<VirtualItem, 'viewId' | 'externalId' | 'title'>) {
+    if (this.store.getView(item.viewId)?.type !== WHATSAPP_VIEW_TYPE) {
+      return false;
+    }
+    this.openChat$.setValue({
+      viewId: item.viewId,
+      jid: item.externalId,
+      name: item.title,
+    });
+    return true;
+  }
 
   /** Views currently being (re)crawled, by id. */
   crawling$ = new LiveData<ReadonlySet<string>>(new Set());
@@ -177,9 +214,59 @@ export class VirtualViewsService extends Service {
     return view.id;
   }
 
+  /**
+   * Add a WhatsApp view read from WhatsApp for Mac on `target` (a wf
+   * device): makes the automation from its template, deploys it there and
+   * reads the chats once. See ../whatsapp.ts.
+   */
+  async addWhatsApp(target: string): Promise<string> {
+    const template = (await this.automations.templates()).find(
+      t => t.id === WHATSAPP_TEMPLATE_ID
+    );
+    if (!template) {
+      throw new Error('This server has no WhatsApp automation yet.');
+    }
+    const { automation } = await this.automations.create(
+      {
+        name: template.name,
+        description: template.description,
+        runtime: template.runtime,
+        requires: template.requires,
+        triggers: template.triggers,
+        secrets: [],
+        timeoutSeconds: template.timeoutSeconds ?? 120,
+        maxRetries: 0,
+        enabled: true,
+      },
+      template.code
+    );
+    await this.automations.deploy(automation.id, target);
+    const view = this.store.createView({
+      type: WHATSAPP_VIEW_TYPE,
+      name: 'WhatsApp',
+      config: { automationId: automation.id, target },
+    });
+    this.crawl(view.id).catch(console.error);
+    return view.id;
+  }
+
+  /** A WhatsApp chat's recent messages, read now from the Mac; not stored. */
+  async whatsAppMessages(
+    viewId: string,
+    jid: string,
+    options: { limit?: number; signal?: AbortSignal } = {}
+  ): Promise<WhatsAppMessages> {
+    const config = whatsAppConfig(this.store.getView(viewId)?.config ?? {});
+    if (!config) throw new Error('This WhatsApp view has lost its setup.');
+    return readMessages(this.automations, config, jid, options);
+  }
+
   async crawl(viewId: string): Promise<void> {
     const view = this.store.getView(viewId);
     if (!view) return;
+    if (view.type === WHATSAPP_VIEW_TYPE) {
+      return this.crawlWhatsApp(viewId, view.config);
+    }
     const crawler = getCrawler(view.type);
     if (!crawler) return;
 
@@ -209,6 +296,40 @@ export class VirtualViewsService extends Service {
     } finally {
       this.setCrawling(viewId, false);
     }
+  }
+
+  private readonly inFlight = new Map<string, Promise<void>>();
+
+  /** One read at a time per view: a refresh while one runs joins it. */
+  private crawlWhatsApp(
+    viewId: string,
+    config: Record<string, unknown>
+  ): Promise<void> {
+    const running = this.inFlight.get(viewId);
+    if (running) return running;
+    const read = (async () => {
+      this.setCrawling(viewId, true);
+      try {
+        const setup = whatsAppConfig(config);
+        if (!setup) throw new Error('This WhatsApp view has lost its setup.');
+        const chats = await readChats(this.automations, setup);
+        this.store.replaceItems(viewId, chats.map(chatToItem));
+        this.store.updateView(viewId, {
+          lastCrawledAt: Date.now(),
+          lastError: null,
+        });
+      } catch (error) {
+        this.store.updateView(viewId, {
+          lastError: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      } finally {
+        this.setCrawling(viewId, false);
+        this.inFlight.delete(viewId);
+      }
+    })();
+    this.inFlight.set(viewId, read);
+    return read;
   }
 
   /** Notify when a tracked value newly crosses its threshold. */
@@ -247,9 +368,14 @@ export class VirtualViewsService extends Service {
   async refreshStale(maxAgeMs = 30 * 60 * 1000): Promise<void> {
     const now = Date.now();
     const views = this.views.views$.value ?? [];
-    const stale = views.filter(
-      view => !view.lastCrawledAt || now - view.lastCrawledAt > maxAgeMs
-    );
+    const stale = views.filter(view => {
+      // WhatsApp is read from the Mac, so it is worth reading more often.
+      const age =
+        view.type === WHATSAPP_VIEW_TYPE
+          ? Math.min(maxAgeMs, WHATSAPP_REFRESH_MS)
+          : maxAgeMs;
+      return !view.lastCrawledAt || now - view.lastCrawledAt > age;
+    });
     await Promise.allSettled(stale.map(view => this.crawl(view.id)));
   }
 

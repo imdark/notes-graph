@@ -22,15 +22,16 @@ import { useAsyncCallback } from '@notesgraph/core/components/hooks/notesgraph-a
 import {
   AgentExecutorService,
   AgentRunsStore,
+  LinkedRunsService,
 } from '@notesgraph/core/modules/agents';
 import {
   OPERATIONS_SECTION_ID,
   shownLinks,
   type SidebarButton,
-  type SidebarItem,
   SidebarLayoutService,
   type SidebarPanel,
   type SidebarSection,
+  type SidebarTopEntry,
 } from '@notesgraph/core/modules/app-sidebar';
 import {
   AddPageButton,
@@ -267,17 +268,19 @@ const RunAdopter = () => {
 const RunReconciler = () => {
   const running = useRunningCount();
   const executor = useService(AgentExecutorService);
+  const linkedRuns = useService(LinkedRunsService);
   useEffect(() => {
     if (running === 0) return;
     const reconcile = () => {
-      executor.reconcileRuns().catch(() => {
-        // Best effort: the next pass tries again.
-      });
+      // Best effort both: the next pass tries again.
+      executor.reconcileRuns().catch(() => {});
+      // Plans and automations started on a line: settled from the server.
+      linkedRuns.reconcile().catch(() => {});
     };
     reconcile();
     const id = setInterval(reconcile, RECONCILE_RUNS_MS);
     return () => clearInterval(id);
-  }, [executor, running]);
+  }, [executor, linkedRuns, running]);
 
   return null;
 };
@@ -444,8 +447,23 @@ const PANELS: Record<SidebarPanel, ComponentType> = {
   projects: NavigationPanelProjects,
 };
 
-const SidebarItems = ({ items }: { items: SidebarItem[] }) =>
+const SidebarItems = ({ items }: { items: SidebarTopEntry[] }) =>
   items.map(item => {
+    if (item.type === 'section') {
+      return (
+        <CollapsibleSection
+          key={`section:${item.id}`}
+          path={['top-section', item.id]}
+          defaultCollapsed={false}
+          title={item.title}
+          testId={`sidebar-top-section-${item.id}`}
+          className={pinnedSectionStyle}
+          contentStyle={{ padding: '6px 6px 0 6px' }}
+        >
+          <SidebarItems items={item.items} />
+        </CollapsibleSection>
+      );
+    }
     if (item.type === 'doc') {
       return <SidebarDocLink key={`doc:${item.id}`} docId={item.id} />;
     }

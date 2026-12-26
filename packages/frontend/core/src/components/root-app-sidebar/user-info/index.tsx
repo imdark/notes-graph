@@ -7,9 +7,9 @@ import {
 } from '@notesgraph/component';
 import {
   type AuthAccountInfo,
-  AuthService,
   ServerService,
 } from '@notesgraph/core/modules/cloud';
+import { useDisplayAccount } from '@notesgraph/core/modules/demo-mode';
 import { GlobalDialogService } from '@notesgraph/core/modules/dialogs';
 import { useLiveData, useService } from '@notesgraph/infra';
 import { useCallback } from 'react';
@@ -23,8 +23,7 @@ import { TeamList } from './team-list';
 import { UnknownUserIcon } from './unknow-user';
 
 export default function UserInfo() {
-  const session = useService(AuthService).session;
-  const account = useLiveData(session.account$);
+  const account = useDisplayAccount();
   return account ? (
     <AuthorizedUserInfo account={account} />
   ) : (

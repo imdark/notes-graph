@@ -149,3 +149,22 @@ test('a fact stamped longer ago than staleDays is stale, oldest first', t => {
   );
   t.is(report.staleFacts[1].ageDays, 378);
 });
+
+test('a project board is neither an orphan nor a stub', t => {
+  const report = notesHealth(
+    {
+      docs: [doc('project-board-p1', 'Rocket board', ''), doc('a', 'A', '')],
+      links: [],
+      blocks: [],
+    },
+    { now }
+  );
+  t.deepEqual(
+    report.orphans.map(o => o.docId),
+    ['a']
+  );
+  t.deepEqual(
+    report.stubs.map(s => s.docId),
+    ['a']
+  );
+});

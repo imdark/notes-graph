@@ -146,6 +146,57 @@ const none = withPage(
 );
 assert.deepStrictEqual(none, [], 'no files: blob: and manifests skipped');
 
+// X: each video of the post (not a reply's), by media id, from the files the
+// page's API named; the largest up to 1080p first. Portrait sizes count
+// their shorter side.
+const xLinks = [
+  'https://video.twimg.com/amplify_video/111/vid/avc1/480x270/a.mp4?tag=14',
+  'https://video.twimg.com/amplify_video/111/vid/avc1/1920x1080/b.mp4?tag=14',
+  'https://video.twimg.com/amplify_video/111/vid/avc1/1280x720/c.mp4?tag=14',
+  'https://video.twimg.com/amplify_video/111/vid/avc1/640x360/d.mp4?tag=14',
+  'https://video.twimg.com/amplify_video/222/vid/avc1/1080x1920/e.mp4?tag=14',
+  'https://video.twimg.com/amplify_video/222/vid/avc1/1440x2560/f.mp4?tag=14',
+  'https://video.twimg.com/amplify_video/333/vid/avc1/1280x720/reply.mp4',
+].join('\n');
+const xPost = withPage(
+  'https://x.com/someone/status/900',
+  `<body><code hidden data-ng-clip-x-videos="1">${xLinks}</code>
+    <article><a href="/someone/status/900"><time>1h</time></a>
+      <video poster="https://pbs.twimg.com/amplify_video_thumb/111/img/p.jpg" src="blob:https://x.com/1"></video>
+      <video poster="https://pbs.twimg.com/amplify_video_thumb/222/img/q.jpg" src="blob:https://x.com/2"></video>
+    </article>
+    <article><a href="/other/status/901"><time>1h</time></a>
+      <video poster="https://pbs.twimg.com/amplify_video_thumb/333/img/r.jpg" src="blob:https://x.com/3"></video>
+    </article></body>`,
+  findVideoSources
+);
+assert.deepStrictEqual(
+  xPost.map(s => [s.group, s.height, s.url.split('/').pop()]),
+  [
+    [0, 1080, 'b.mp4?tag=14'],
+    [0, 720, 'c.mp4?tag=14'],
+    [0, 360, 'd.mp4?tag=14'],
+    [1, 1080, 'e.mp4?tag=14'],
+    [1, 1440, 'f.mp4?tag=14'],
+  ],
+  "x: the post's two videos in order, best file first, not the reply's"
+);
+assert.ok(
+  xPost.every(s => s.site === 'x'),
+  'x: sources are marked as from X'
+);
+
+// X with no links kept (the page opened before the clipper was loaded):
+// nothing to download, so the clip falls back to the playback recording.
+const xBare = withPage(
+  'https://x.com/someone/status/900',
+  `<body><article><a href="/someone/status/900"><time>1h</time></a>
+      <video poster="https://pbs.twimg.com/amplify_video_thumb/111/img/p.jpg" src="blob:https://x.com/1"></video>
+    </article></body>`,
+  findVideoSources
+);
+assert.deepStrictEqual(xBare, [], 'x: no kept links, no sources');
+
 console.log('video-source smoke test: PASS', {
   linkedin: li.length,
   facebook: fb.length,
@@ -610,4 +661,320 @@ console.log('facebook title smoke test: PASS');
     cls: 'ok',
   });
   console.log('popup-lib smoke test: PASS');
+}
+
+// ---- clip-api.js: the clip written through the server, with no tab ----
+/** A fake NotesGraph server: answers by path, records every request. */
+function fakeClipServer(routes) {
+  const calls = [];
+  const io = {
+    subtle: globalThis.crypto.subtle,
+    fetch: async (url, init = {}) => {
+      const path = url.replace('https://app.test', '');
+      const call = { path, method: init.method || 'GET', init };
+      calls.push(call);
+      const route = routes(path, init, call);
+      if (route instanceof Error) throw route;
+      const [status, body] = route;
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        json: async () => body,
+      };
+    },
+  };
+  return { io, calls };
+}
+
+{
+  const {
+    blobKey,
+    listClipWorkspaces,
+    createClipNote,
+    sendClipContent,
+    fileClipNote,
+  } = require('./clip-api.js');
+  const { webcrypto } = await import('node:crypto');
+  const { tabHint } = require('./popup-lib.js');
+
+  // The app's blob key: SHA-256 in URL-safe base64, with padding.
+  const bytes = new TextEncoder().encode('hello');
+  assert.strictEqual(
+    await blobKey({ subtle: webcrypto.subtle }, bytes),
+    'LPJNul-wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ='
+  );
+
+  // Cookies go with every call; 401 is "signed out", no answer "unreachable".
+  {
+    const { io, calls } = fakeClipServer(() => [
+      200,
+      { workspaces: [{ id: 'w1', name: 'Mine' }] },
+    ]);
+    assert.deepStrictEqual(await listClipWorkspaces(io, 'https://app.test'), [
+      { id: 'w1', name: 'Mine' },
+    ]);
+    assert.strictEqual(calls[0].init.credentials, 'include');
+    const out = fakeClipServer(() => [401, { message: 'Unauthorized' }]);
+    await assert.rejects(
+      createClipNote(out.io, 'https://app.test', 'w1', { title: 't' }),
+      err => err.kind === 'signed-out'
+    );
+    const down = fakeClipServer(() => new TypeError('Failed to fetch'));
+    await assert.rejects(
+      listClipWorkspaces(down.io, 'https://app.test'),
+      err => err.kind === 'unreachable'
+    );
+    const restarting = fakeClipServer(() => [502, null]);
+    await assert.rejects(
+      listClipWorkspaces(restarting.io, 'https://app.test'),
+      err => err.kind === 'unreachable'
+    );
+  }
+
+  // A page with an image and a video: both uploaded (the image the server
+  // has already), the image pointed at its blob, the video sent as a player.
+  {
+    const image = `data:image/png;base64,${Buffer.from('img').toString('base64')}`;
+    const video = `data:video/mp4;base64,${Buffer.from('vid').toString('base64')}`;
+    let filled = null;
+    const { io, calls } = fakeClipServer((path, init) => {
+      if (path === '/graphql' && typeof init.body === 'string') {
+        const { variables } = JSON.parse(init.body);
+        return [
+          200,
+          {
+            data: {
+              createBlobUpload: {
+                method: 'GRAPHQL',
+                alreadyUploaded: variables.mime === 'image/png',
+              },
+            },
+          },
+        ];
+      }
+      if (path === '/graphql') return [200, { data: { setBlob: 'k' } }];
+      filled = JSON.parse(init.body);
+      return [200, { ok: true }];
+    });
+    await sendClipContent(io, 'https://app.test', 'w1', 'doc1', {
+      title: 'A post',
+      contentMarkdown:
+        '# A post\n\n[Original](https://x.com/a/status/1)\n\n![](image-0.png)\n\nText',
+      sourceUrl: 'https://x.com/a/status/1',
+      attachmentsData: { 'image-0.png': image, 'video-0.mp4': video },
+      videoEmbeds: [],
+    });
+    const imageKey = await blobKey(io, Buffer.from('img'));
+    const videoKey = await blobKey(io, Buffer.from('vid'));
+    assert.match(
+      filled.markdown,
+      new RegExp(`!\\[\\]\\(blob://${imageKey.replace(/[-=]/g, '\\$&')}\\)`)
+    );
+    assert.deepStrictEqual(filled.videos, [
+      { key: videoKey, name: 'video-0.mp4' },
+    ]);
+    const uploads = calls.filter(c => c.init.body instanceof FormData);
+    assert.strictEqual(
+      uploads.length,
+      1,
+      'only the video was sent; the image was there'
+    );
+    const form = uploads[0].init.body;
+    assert.deepStrictEqual(JSON.parse(form.get('map')), {
+      0: ['variables.blob'],
+    });
+    assert.strictEqual(form.get('0').name, videoKey);
+    assert.strictEqual(form.get('0').type, 'video/mp4');
+    assert.strictEqual(uploads[0].init.headers['x-operation-name'], 'setBlob');
+    assert.strictEqual(
+      calls.at(-1).path,
+      '/api/clipper/workspaces/w1/clips/doc1'
+    );
+  }
+
+  // A video the server refuses leaves the rest of the clip, and says so.
+  {
+    let filled = null;
+    const { io } = fakeClipServer((path, init) => {
+      if (path === '/graphql') {
+        return [200, { errors: [{ message: 'File too large' }] }];
+      }
+      filled = JSON.parse(init.body);
+      return [200, { ok: true }];
+    });
+    await sendClipContent(io, 'https://app.test', 'w1', 'doc1', {
+      title: 'A post',
+      contentMarkdown:
+        '# A post\n\n[Original](https://x.com/a/status/1)\n\nText',
+      sourceUrl: 'https://x.com/a/status/1',
+      attachmentsData: {
+        'video-0.mp4': `data:video/mp4;base64,${Buffer.from('v').toString('base64')}`,
+      },
+    });
+    assert.deepStrictEqual(filled.videos, []);
+    assert.match(
+      filled.markdown,
+      /\[Original\]\(https:\/\/x\.com\/a\/status\/1\)\n\n> 📹 The video wasn't saved: File too large/
+    );
+  }
+
+  // Filing posts the popup's choice as it is.
+  {
+    const { io, calls } = fakeClipServer(() => [
+      200,
+      { ok: true, project: null },
+    ]);
+    const answer = await fileClipNote(io, 'https://app.test', 'w1', 'doc1', {
+      parentId: '',
+      previousParentId: 'p1',
+    });
+    assert.deepStrictEqual(answer, { ok: true, project: null });
+    assert.strictEqual(
+      calls[0].path,
+      '/api/clipper/workspaces/w1/clips/doc1/filing'
+    );
+    assert.deepStrictEqual(JSON.parse(calls[0].init.body), {
+      parentId: '',
+      previousParentId: 'p1',
+    });
+  }
+
+  // The popup says why a clip opened a tab, when it wasn't asked to.
+  assert.strictEqual(tabHint({ mode: 'api' }), '');
+  assert.strictEqual(tabHint({ mode: 'tab', tabReason: '' }), '');
+  assert.match(
+    tabHint({ mode: 'tab', tabReason: 'Not signed in to NotesGraph.' }),
+    /Not signed in/
+  );
+  console.log('clip-api smoke test: PASS');
+}
+
+// ---- X threads: the author's run of posts round the one clipped ----
+{
+  const {
+    extractClip: extract,
+    placeClipImages,
+    xPostsOnPage,
+    pickXThread,
+    readXThread,
+  } = require('./extract-clip.js');
+
+  const post = (handle, id, text, photos = []) => `
+    <article>
+      <a href="/${handle}">${handle}</a>
+      <a href="/${handle}/status/${id}"><time datetime="2026-12-20">Dec 20</time></a>
+      <div data-testid="tweetText">${text}</div>
+      ${photos
+        .map(src => `<div data-testid="tweetPhoto"><img src="${src}" /></div>`)
+        .join('')}
+      <img src="https://pbs.twimg.com/profile_images/1/me_normal.jpg" />
+    </article>`;
+  // Someone asks; the author answers in three posts (the middle one
+  // clipped); someone else replies.
+  const html = `<head><title>Thread / X</title>
+      <meta property="og:title" content="Ada on X: &quot;Part one&quot;" /></head>
+    <body><main>
+      ${post('bob', '100', 'Any tips?')}
+      ${post('Ada', '101', 'Part one', ['https://pbs.twimg.com/media/A1?format=jpg&name=small'])}
+      ${post('ada', '102', 'Part two')}
+      ${post('ada', '103', 'Part three', ['https://pbs.twimg.com/media/A3?format=png&name=900x900'])}
+      ${post('carol', '104', 'Great thread')}
+    </main></body>`;
+
+  await withPage('https://x.com/ada/status/102', html, async () => {
+    const posts = xPostsOnPage();
+    assert.deepStrictEqual(
+      posts.map(p => [p.author, p.id]),
+      [
+        ['bob', '100'],
+        ['ada', '101'],
+        ['ada', '102'],
+        ['ada', '103'],
+        ['carol', '104'],
+      ],
+      'each post with its author (lowercased) and id'
+    );
+    assert.deepStrictEqual(
+      posts[1].photos,
+      ['https://pbs.twimg.com/media/A1?format=jpg&name=large'],
+      "a post's photos at the large size, no avatars"
+    );
+
+    const thread = pickXThread(posts, '102');
+    assert.deepStrictEqual(
+      thread.posts.map(p => p.id),
+      ['101', '102', '103'],
+      "the author's run round the clipped post, not the others' posts"
+    );
+    assert.strictEqual(
+      thread.complete,
+      true,
+      'a reply by someone else ends it'
+    );
+
+    // Read with the scrolling reader: the thread is all there at once.
+    const read = await readXThread({ stepMs: 1 });
+    assert.deepStrictEqual(
+      read.posts.map(p => p.id),
+      ['101', '102', '103']
+    );
+    assert.strictEqual(read.complete, true);
+
+    const clip = extract({ xThread: read });
+    assert.deepStrictEqual(clip.thread, { posts: 3, complete: true });
+    assert.deepStrictEqual(clip.images, [
+      'https://pbs.twimg.com/media/A1?format=jpg&name=large',
+      'https://pbs.twimg.com/media/A3?format=png&name=large',
+    ]);
+    assert.ok(
+      clip.text.indexOf('Part one') < clip.text.indexOf('Part two') &&
+        clip.text.indexOf('Part two') < clip.text.indexOf('Part three'),
+      'posts in order'
+    );
+    assert.ok(
+      !clip.text.includes('Any tips') && !clip.text.includes('Great thread')
+    );
+
+    // The photos land after their own post; one that didn't load is left out.
+    const placed = placeClipImages(clip.text, {
+      'https://pbs.twimg.com/media/A1?format=jpg&name=large': 'image-0.jpeg',
+    });
+    assert.strictEqual(
+      placed.text,
+      'Part one\n\n![](image-0.jpeg)\n\nPart two\n\nPart three\n\n'
+    );
+    assert.deepStrictEqual(placed.used, ['image-0.jpeg']);
+  });
+
+  // A thread with no replies after it still counts as whole once the page
+  // ends; a lone post is not a thread and clips as before.
+  await withPage(
+    'https://x.com/ada/status/101',
+    `<body>${post('ada', '101', 'Part one')}${post('ada', '102', 'Part two')}</body>`,
+    async () => {
+      const read = await readXThread({ stepMs: 1 });
+      assert.deepStrictEqual(
+        read.posts.map(p => p.id),
+        ['101', '102']
+      );
+      assert.strictEqual(read.complete, true, 'the end of the page ends it');
+    }
+  );
+  await withPage(
+    'https://x.com/ada/status/101',
+    `<body><article><div>whole article text</div></article>${post('bob', '200', 'reply')}</body>`,
+    async () => {
+      const read = await readXThread({ stepMs: 1 });
+      const clip = extract({ xThread: read });
+      assert.strictEqual(clip.thread, null, 'no thread: the page as before');
+    }
+  );
+  assert.strictEqual(
+    await withPage('https://example.com/a/status/1', '<body></body>', () =>
+      readXThread({ stepMs: 1 })
+    ),
+    null,
+    'only X pages'
+  );
+  console.log('x thread smoke test: PASS');
 }

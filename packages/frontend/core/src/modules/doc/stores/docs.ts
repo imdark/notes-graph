@@ -12,6 +12,7 @@ import { distinctUntilChanged, map, switchMap } from 'rxjs';
 import { Array as YArray, Map as YMap, transact } from 'yjs';
 
 import type { WorkspaceService } from '../../workspace';
+import { docListReady } from './doc-list-ready';
 import type { DocPropertiesStore } from './doc-properties';
 
 export class DocsStore extends Store {
@@ -256,9 +257,11 @@ export class DocsStore extends Store {
   }
 
   watchDocListReady() {
-    return this.workspaceService.workspace.engine.doc
-      .docState$(this.workspaceService.workspace.id)
-      .pipe(map(state => state.synced));
+    return docListReady(
+      this.workspaceService.workspace.engine.doc.docState$(
+        this.workspaceService.workspace.id
+      )
+    );
   }
 
   setDocMeta(id: string, meta: Partial<DocMeta>) {

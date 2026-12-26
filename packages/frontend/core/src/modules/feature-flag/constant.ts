@@ -545,6 +545,24 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_sidebar_top_sections: {
+    commit: 'f6a54976451cfea15a9c87e2fa96ff9b7bbb14ca',
+    category: 'notesgraph',
+    displayName: 'Sections in the top links',
+    description:
+      'The sidebar layout editor can add sections inside the top links: a named, collapsible group of links and pages that sits among them, in the part of the sidebar that does not scroll.',
+    configurable: true,
+    defaultState: true,
+  },
+  enable_whatsapp_view: {
+    commit: '03f65f6176c2a16e511d4840813458061d5f3caa',
+    category: 'notesgraph',
+    displayName: 'WhatsApp view',
+    description:
+      "Virtual views can add WhatsApp: the chats from WhatsApp for Mac on one of your wf devices, read read-only and sealed for this browser on the way. A chat's messages are read when you open it and are not stored.",
+    configurable: true,
+    defaultState: true,
+  },
   enable_sidebar_search: {
     commit: '2f7113534161c31e27609ff36629c7a68dd775a5',
     category: 'notesgraph',
@@ -668,6 +686,71 @@ export const NOTESGRAPH_FLAGS = {
     displayName: 'Skill library',
     description:
       'Settings \u2192 Skill library: import Claude Code skills and agents from a GitHub repository. Each one is analyzed when it is imported for the programs it runs, where it can run and the permissions it will ask for, so you can install what it needs on a device ahead of time and approve its permissions once. Agents are given library skills in the agent editor.',
+    configurable: true,
+    defaultState: true,
+  },
+  enable_sgf_go_board: {
+    commit: '55ce7a8ce450947530013a5dc8b4ee3489b7c777',
+    category: 'notesgraph',
+    displayName: 'Go boards from SGF',
+    description:
+      'A code block marked sgf shows its Go game record as a board you can step through and edit; edits on the board change the SGF. A .sgf file dropped or uploaded into a page becomes such a block.',
+    configurable: true,
+    defaultState: true,
+  },
+  enable_agent_skills_everywhere: {
+    commit: '06a34dc34b880088d100313c2aacc8efb54c925a',
+    category: 'notesgraph',
+    displayName: 'Skills for every agent',
+    description:
+      'The agent editor offers skills whatever the agent runs on, not only Claude Code. An agent on the on-device model, the server copilot or Research reads its skills as text in its prompt: it follows their instructions but can\u2019t run their scripts, and the on-device model takes only about 6,000 characters of them.',
+    configurable: true,
+    defaultState: true,
+  },
+  enable_streaming_dictation: {
+    commit: 'b080e33301e0b112a639e5c1c33855f4e38038c4',
+    category: 'notesgraph',
+    displayName: 'Streaming dictation',
+    description:
+      'Capture and voice tasks listen with a speech model that writes words as you say them and expects your commands and the names in your notes. English, on this phone, works offline. The next time you open Capture it offers the model to download (169 MB); until then dictation works as before.',
+    configurable: isAndroid,
+    defaultState: false,
+  },
+  enable_project_board: {
+    commit: '7c35feb38b03c7749846d1ff3bd7607b4d4b94cc',
+    category: 'notesgraph',
+    displayName: 'Board and Gantt chart for every project',
+    description:
+      'Every project in the sidebar has a Board and Gantt chart page, filled from the tasks in its notes and under its heading in your journal. The board has a lane for each status the tasks use. The Gantt chart takes a task\u2019s dates from its Scheduled, Deadline, Started and Closed stamps, or from the day it was written; dragging a bar plans the task.',
+    configurable: true,
+    defaultState: true,
+  },
+  // Not to be on by default before the terms of service carry the use
+  // restrictions of the voice's licence (Open RAIL-M, paragraphs 4a and 5).
+  enable_read_aloud: {
+    commit: '42c9e49ede811695456fd13259941576400f64e7',
+    category: 'notesgraph',
+    displayName: 'Read aloud',
+    description:
+      'The menu of a note offers to read it aloud, with a voice that runs on this phone. English, works offline. The first time, it asks before downloading the voice (145 MB).',
+    configurable: isAndroid,
+    defaultState: false,
+  },
+  enable_ask_from_notification: {
+    commit: '9d7b32bace755d8930a4d7d2fa6ef274198dcd54',
+    category: 'notesgraph',
+    displayName: 'Ask from a permission notification',
+    description:
+      'The Ask button on a permission notification opens a chat with a fork of the run: it knows the run’s task and what it has done so far, has the run’s permissions, and leaves the run waiting. Allow or deny below the chat. Turned off, Ask opens the run’s log instead.',
+    configurable: true,
+    defaultState: true,
+  },
+  enable_demo_mode: {
+    commit: '48fb1c44355212ab9704df89b4c4e78f2fcc7aac',
+    category: 'notesgraph',
+    displayName: 'Demo mode for recording',
+    description:
+      'Open the app with ?demo=1 to record it: it opens a local Demo workspace of made-up notes, lays the app out for 1920×1080 at a 125% browser zoom, and keeps the account email, avatar and other workspace names off screen. ?demo=0 turns it off.',
     configurable: true,
     defaultState: true,
   },

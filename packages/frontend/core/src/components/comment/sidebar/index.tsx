@@ -24,6 +24,10 @@ import type {
   DocComment,
   DocCommentReply,
 } from '@notesgraph/core/modules/comment/types';
+import {
+  isDemoMode,
+  maskAccountForDemo,
+} from '@notesgraph/core/modules/demo-mode/demo-mode';
 import { DocService } from '@notesgraph/core/modules/doc';
 import { toDocSearchParams } from '@notesgraph/core/modules/navigation';
 import { WorkbenchService } from '@notesgraph/core/modules/workbench';
@@ -59,7 +63,7 @@ export const useCommentAccount = (): CommentAccount | null => {
   const isLocal = workspaceService.workspace.flavour === 'local';
   return useMemo(
     () =>
-      rawAccount ??
+      (isDemoMode() ? maskAccountForDemo(rawAccount) : rawAccount) ??
       (isLocal ? { id: 'local', label: 'You', avatar: null } : null),
     [rawAccount, isLocal]
   );

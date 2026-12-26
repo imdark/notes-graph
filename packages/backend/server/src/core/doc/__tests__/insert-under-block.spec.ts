@@ -135,3 +135,37 @@ test('a block that is not in the note is refused', t => {
     instanceOf: BlockNotFoundError,
   });
 });
+
+test('a code item is a code block with its language, beside lines', t => {
+  const original = note();
+  const [first] = load(original).top;
+  const sgf = '(;GM[1]SZ[19]\nAB[dd]AW[pp])';
+
+  const { update, blockIds } = insertUnderBlock(original, docId, first, [
+    { text: 'Board from the photo:' },
+    { text: '', code: { text: sgf, language: 'sgf' } },
+  ]);
+  const after = load(original, update);
+
+  t.deepEqual(after.kids(first), blockIds);
+  const code = after.blocks.get(blockIds[1])!;
+  t.is(code.get('sys:flavour'), 'notesgraph:code');
+  t.is(code.get('prop:language'), 'sgf');
+  t.is(code.get('prop:wrap'), false);
+  // The text keeps its line breaks: a code block is not one line.
+  t.is(after.text(blockIds[1]).toString(), sgf);
+});
+
+test('a code item without a language is plain text', t => {
+  const original = note();
+  const [first] = load(original).top;
+
+  const { update, blockIds } = insertUnderBlock(original, docId, first, [
+    { text: '', code: { text: 'echo hi' } },
+  ]);
+
+  t.is(
+    load(original, update).blocks.get(blockIds[0])!.get('prop:language'),
+    null
+  );
+});

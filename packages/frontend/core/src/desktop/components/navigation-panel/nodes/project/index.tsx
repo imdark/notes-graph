@@ -1,5 +1,6 @@
 import {
   ArrowUpBigTopIcon,
+  DatabaseKanbanViewIcon,
   DeleteIcon,
   FolderIcon,
   MemberIcon,
@@ -8,17 +9,69 @@ import {
 import { MenuItem, MenuSeparator, MenuSub, toast } from '@notesgraph/component';
 import { RenameModal } from '@notesgraph/component/rename-modal';
 import { WorkspaceDialogService } from '@notesgraph/core/modules/dialogs';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { NavigationPanelService } from '@notesgraph/core/modules/navigation-panel';
-import { ProjectsService } from '@notesgraph/core/modules/projects';
+import {
+  type Project,
+  projectBoardDocId,
+  ProjectBoardService,
+  ProjectsService,
+} from '@notesgraph/core/modules/projects';
+import { WorkbenchService } from '@notesgraph/core/modules/workbench';
 import { WorkspaceService } from '@notesgraph/core/modules/workspace';
 import { useI18n } from '@notesgraph/i18n';
-import { useLiveData, useService, useServices } from '@notesgraph/infra';
+import {
+  LiveData,
+  useLiveData,
+  useService,
+  useServices,
+} from '@notesgraph/infra';
 import { useCallback, useContext, useMemo, useState } from 'react';
 
 import { NotesTreeDocNodeContext } from '../../sections/notes/doc-node-context';
 import { NavigationPanelTreeNode } from '../../tree';
 import type { NodeOperation } from '../../tree/types';
 import type { GenericNavigationPanelNode } from '../types';
+
+const noop = () => {};
+
+/** The project's own board, first among its notes. Made when first opened. */
+const ProjectBoardNode = ({ project }: { project: Project }) => {
+  const t = useI18n();
+  const { projectBoardService, workbenchService, featureFlagService } =
+    useServices({ ProjectBoardService, WorkbenchService, FeatureFlagService });
+  const enabled = useLiveData(featureFlagService.flags.enable_project_board.$);
+  const docId = projectBoardDocId(project.id);
+  const active = useLiveData(
+    useMemo(
+      () =>
+        LiveData.computed(
+          get =>
+            get(workbenchService.workbench.location$).pathname === `/${docId}`
+        ),
+      [docId, workbenchService]
+    )
+  );
+
+  const handleOpen = useCallback(() => {
+    workbenchService.workbench.openDoc(projectBoardService.ensure(project));
+  }, [project, projectBoardService, workbenchService]);
+
+  if (!enabled) return null;
+
+  return (
+    <NavigationPanelTreeNode
+      icon={DatabaseKanbanViewIcon}
+      name={t['com.notesgraph.projects.board']()}
+      active={active}
+      collapsed
+      setCollapsed={noop}
+      collapsible={false}
+      onClick={handleOpen}
+      data-testid={`project-board-${project.id}`}
+    />
+  );
+};
 
 export const NavigationPanelProjectNode = ({
   projectId,
@@ -28,12 +81,17 @@ export const NavigationPanelProjectNode = ({
   projectId: string;
 } & GenericNavigationPanelNode) => {
   const t = useI18n();
-  const { projectsService, workspaceDialogService, workspaceService } =
-    useServices({
-      ProjectsService,
-      WorkspaceDialogService,
-      WorkspaceService,
-    });
+  const {
+    projectBoardService,
+    projectsService,
+    workspaceDialogService,
+    workspaceService,
+  } = useServices({
+    ProjectBoardService,
+    ProjectsService,
+    WorkspaceDialogService,
+    WorkspaceService,
+  });
   const navigationPanelService = useService(NavigationPanelService);
   const DocNode = useContext(NotesTreeDocNodeContext);
   const [renaming, setRenaming] = useState(false);
@@ -81,15 +139,26 @@ export const NavigationPanelProjectNode = ({
 
   const handleRename = useCallback(
     (newName: string) => {
-      projectsService.renameProject(projectId, newName).catch(console.error);
+      const from = project?.name;
+      projectsService
+        .renameProject(projectId, newName)
+        .then(() =>
+          from
+            ? projectBoardService.rename(projectId, from, newName)
+            : undefined
+        )
+        .catch(console.error);
     },
-    [projectId, projectsService]
+    [project?.name, projectBoardService, projectId, projectsService]
   );
 
   const handleDelete = useCallback(() => {
-    projectsService.deleteProject(projectId).catch(console.error);
+    projectsService
+      .deleteProject(projectId)
+      .then(() => projectBoardService.discard(projectId))
+      .catch(console.error);
     toast(t['com.notesgraph.projects.delete-project.toast']());
-  }, [projectId, projectsService, t]);
+  }, [projectBoardService, projectId, projectsService, t]);
 
   const handleManageMembers = useCallback(() => {
     workspaceDialogService.open('project-members', { projectId });
@@ -227,6 +296,7 @@ export const NavigationPanelProjectNode = ({
           currentName={project.name}
         />
       )}
+      <ProjectBoardNode project={project} />
       {childProjects
         // Guard against a cycle in bad data: never render an ancestor again.
         .filter(child => !path.includes(`project-${child.id}`))

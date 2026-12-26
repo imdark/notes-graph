@@ -44,8 +44,9 @@ import {
   LOCAL_MODELS,
 } from '@notesgraph/core/modules/ai-button/services/models';
 import { useSignalValue } from '@notesgraph/core/modules/doc-info/utils';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { WorkspaceService } from '@notesgraph/core/modules/workspace';
-import { useService } from '@notesgraph/infra';
+import { useLiveData, useService } from '@notesgraph/infra';
 import { useCallback, useEffect, useState } from 'react';
 
 import * as styles from './styles.css';
@@ -283,6 +284,16 @@ export const AgentEditor = ({
   const modelService = useService(AIModelService);
   const remoteRunner = useService(RemoteAgentRunnerService);
   const workspaceService = useService(WorkspaceService);
+  // Skills for the runs in the tab too (on-device, server copilot,
+  // Research), which read them in their prompt; the server gives the text,
+  // so a local workspace has none.
+  const skillsEverywhere = useLiveData(
+    useService(FeatureFlagService).flags.enable_agent_skills_everywhere.$
+  );
+  const showSkills =
+    claudeHarness || (!!skillsEverywhere && remoteRunner.hasServer);
+  // A Claude model has a default set; the others start with none.
+  const defaultSkills = claudeHarness ? defaultSkillsFor(model) : [];
   const [devices, setDevices] = useState<
     { key: string; name: string; state: string; kind: string }[]
   >([]);
@@ -292,7 +303,7 @@ export const AgentEditor = ({
   // The workspace's skill library (Settings → Skill library), offered too.
   const [librarySkills, setLibrarySkills] = useState<LibraryItem[]>([]);
   useEffect(() => {
-    if (!claudeHarness) return;
+    if (!showSkills) return;
     const workspaceId = workspaceService.workspace?.id;
     if (!workspaceId) return;
     let cancelled = false;
@@ -313,7 +324,7 @@ export const AgentEditor = ({
     return () => {
       cancelled = true;
     };
-  }, [claudeHarness, remoteRunner, workspaceService]);
+  }, [showSkills, remoteRunner, workspaceService]);
 
   // Load the fleet only once "Remote device" is actually chosen: most agents
   // never are, and this is a network call.
@@ -384,7 +395,7 @@ export const AgentEditor = ({
       kind,
       ...savedPlacement(harness, model, deviceKey),
       tools,
-      skills: claudeHarness ? skills : undefined,
+      skills: showSkills ? skills : undefined,
       targets,
       output: 'panel',
       maxSteps,
@@ -397,7 +408,7 @@ export const AgentEditor = ({
     access,
     agent,
     canSave,
-    claudeHarness,
+    showSkills,
     costCap,
     runsAsJob,
     deviceKey,
@@ -753,12 +764,12 @@ export const AgentEditor = ({
               </span>
             </div>
 
-            {claudeHarness ? (
+            {showSkills ? (
               <div className={styles.field}>
                 <span className={styles.label}>Skills</span>
                 <div className={styles.checkGrid}>
                   {AGENT_SKILLS.map(({ name: skill, desc }) => {
-                    const current = skills ?? defaultSkillsFor(model);
+                    const current = skills ?? defaultSkills;
                     return (
                       <label key={skill} className={styles.check} title={desc}>
                         <Checkbox
@@ -771,7 +782,7 @@ export const AgentEditor = ({
                     );
                   })}
                   {skillNotes.map(({ ref, name: skill, title }) => {
-                    const current = skills ?? defaultSkillsFor(model);
+                    const current = skills ?? defaultSkills;
                     return (
                       <label
                         key={ref}
@@ -788,7 +799,7 @@ export const AgentEditor = ({
                     );
                   })}
                   {librarySkills.map(item => {
-                    const current = skills ?? defaultSkillsFor(model);
+                    const current = skills ?? defaultSkills;
                     const needs = item.analysis?.dependencies
                       .map(d => d.command)
                       .join(', ');
@@ -824,7 +835,15 @@ export const AgentEditor = ({
                 <span className={styles.hint}>
                   {skills
                     ? 'Only these skills are loaded for the run.'
-                    : 'Following the default set for this model; tick or untick to choose your own.'}{' '}
+                    : claudeHarness
+                      ? 'Following the default set for this model; tick or untick to choose your own.'
+                      : 'None yet: tick the skills to give it.'}{' '}
+                  {claudeHarness
+                    ? ''
+                    : 'This model reads a skill as text in its prompt: it can follow the skill’s instructions but not run its scripts' +
+                      (harness === 'on-device' || !harness
+                        ? ', and the on-device model has room for about 6,000 characters of skills, so long ones are cut. '
+                        : '. ')}
                   A note titled “Skill: &lt;name&gt;” is offered here as a skill
                   too, and so is each skill in Settings → Skill library.
                 </span>
@@ -872,7 +891,7 @@ export const AgentEditor = ({
                 </select>
                 <span className={styles.hint}>
                   What a run may do without asking you. Deploying, spending
-                  money and deleting always ask, at any level.
+                  money, deleting and sending messages always ask, at any level.
                 </span>
               </div>
             ) : null}

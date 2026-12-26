@@ -311,6 +311,17 @@ test('learn finds a stuck run and writes the proposals note under ai / proposals
   // Run B read web content, and the question finding spans it.
   t.regex(created.markdown, /repeated question[\s\S]*review closely/);
   t.regex(created.markdown, /e\.g\. `yarn vitest run packages\/x`/);
+  // Confidence grows with the runs behind a finding, and each kind says
+  // what to do next time.
+  t.regex(
+    created.markdown,
+    /\*\*stuck\*\*[^\n]*(?:\n {2}- [^\n]*)*\n {2}- confidence 0\.3 \(1 run\)\n {2}- next time: after the second identical failure, stop retrying/
+  );
+  t.regex(
+    created.markdown,
+    /\*\*repeated question\*\*[^\n]*(?:\n {2}- [^\n]*)*\n {2}- confidence 0\.45 \(2 runs\)\n {2}- next time: write the answer into Agent memory/
+  );
+  t.notRegex(created.markdown, /repos \(/);
   t.is((output as { docId: string }).docId, 'note-1');
   t.true(
     log.some(line =>
@@ -392,6 +403,52 @@ test('learn ends a finding with the repo its runs worked in', async t => {
   t.regex(item('checkout'), / #repo:robots_realtime$/);
   t.notRegex(item('nowhere'), /#repo:/);
   t.notRegex(item('split'), /#repo:/);
+});
+
+test('learn says when a finding was seen in more than one repo', async t => {
+  const stuckIn = (repo: string) =>
+    transcript(
+      [1, 2, 3].flatMap(() => [
+        `→ Bash  {"command":"cd /Users/someone/code/${repo}/app && make lint"}`,
+        '  ✗ Exit code 2 make: lint target broke',
+      ])
+    );
+  const logs: Record<string, string> = {
+    one: stuckIn('notes-graph'),
+    two: stuckIn('workflow'),
+  };
+  const jobs = Object.keys(logs).map(id => ({ id, title: id, status: 'done' }));
+  const { calls } = await run(LEARN_FROM_RUNS_TEMPLATE, (method, path) => {
+    if (path.startsWith('/api/registry/workspaces/ws1/jobs?')) return { jobs };
+    const one = /\/jobs\/([^/?]+)\?logFrom=0$/.exec(path);
+    if (one) {
+      return {
+        job: {
+          ...jobs.find(j => j.id === one[1]),
+          log: logs[one[1]],
+          questions: [],
+        },
+      };
+    }
+    if (path.startsWith('/api/notes/workspaces/ws1/docs?q='))
+      return { docs: [] };
+    if (method === 'POST' && path === '/api/notes/workspaces/ws1/docs') {
+      return { docId: 'note-1', folderId: 'f' };
+    }
+    throw new Error(`unexpected ${method} ${path}`);
+  });
+  const { markdown } = calls.find(c => c.method === 'POST')!.body as {
+    markdown: string;
+  };
+  const block = markdown.split('\n\n').find(b => b.includes('**stuck**'))!;
+  // One finding over both runs: no single repo to tag it with.
+  t.regex(block, /in 2 runs/);
+  t.notRegex(block.split('\n')[0], /#repo:/);
+  t.regex(block, /- confidence 0\.45 \(2 runs\)/);
+  t.regex(
+    block,
+    /- in 2 repos \(notes-graph, workflow\): a rule for every repo, not for one of them/
+  );
 });
 
 test('learn keeps a ticked finding ticked on the next night and updates in place', async t => {

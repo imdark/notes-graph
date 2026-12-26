@@ -20,14 +20,17 @@ function required(name: string): string {
   return value;
 }
 
-/** A Claude subscription token, or else an API key; one is required. */
+/**
+ * An Anthropic API key, or else a Claude subscription token; one is
+ * required. The key wins when both are set: task runs are billed to the API.
+ */
 function claudeLogin() {
-  const oauth = process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
-  if (oauth) return { claudeOauthToken: oauth };
   const key = process.env.ANTHROPIC_API_KEY?.trim();
   if (key) return { anthropicApiKey: key };
+  const oauth = process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+  if (oauth) return { claudeOauthToken: oauth };
   console.error(
-    'agent-runner: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY is required'
+    'agent-runner: ANTHROPIC_API_KEY (or CLAUDE_CODE_OAUTH_TOKEN, from `claude setup-token`) is required'
   );
   process.exit(2);
 }
@@ -98,6 +101,8 @@ await serve({
   maxJobs: Number(process.env.RUNNER_MAX_JOBS ?? 1),
   // Automations run workspace code here; RUNNER_AUTOMATIONS=0 turns them off.
   automations: process.env.RUNNER_AUTOMATIONS?.trim() !== '0',
+  // Beside the agent run, in their own lane: they are short and light.
+  automationJobs: Number(process.env.RUNNER_AUTOMATION_JOBS ?? 1),
   settings: {
     workRoot: process.env.RUNNER_WORK_ROOT?.trim() || '/work',
     repo: process.env.RUNNER_REPO?.trim() || undefined,

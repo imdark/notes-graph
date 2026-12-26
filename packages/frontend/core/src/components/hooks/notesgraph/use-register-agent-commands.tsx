@@ -1,10 +1,4 @@
 import { FlashPanelIcon, ToolIcon } from '@blocksuite/icons/rc';
-import { getSelectedModelsCommand } from '@blocksuite/notesgraph/shared/commands';
-import {
-  BlockSelection,
-  type BlockStdScope,
-  TextSelection,
-} from '@blocksuite/notesgraph/std';
 import { notify } from '@notesgraph/component';
 import { registerNotesGraphCommand } from '@notesgraph/core/commands';
 import {
@@ -25,6 +19,8 @@ import { WorkbenchService } from '@notesgraph/core/modules/workbench';
 import { useLiveData, useService } from '@notesgraph/infra';
 import { useEffect, useMemo } from 'react';
 
+import { targetBlockIds } from './palette-target';
+
 /**
  * The blocks the palette should run an agent on, captured when it opens —
  * the palette's input steals focus and collapses the caret. Unlike the
@@ -32,17 +28,6 @@ import { useEffect, useMemo } from 'react';
  * the same way the `/` menu does.
  */
 let paletteTarget: { blockIds: string[] } = { blockIds: [] };
-
-const targetBlockIds = (s: BlockStdScope): string[] => {
-  const text = s.selection.find(TextSelection);
-  if (text?.isCollapsed()) return [text.from.blockId];
-  if (!text && s.selection.filter(BlockSelection).length === 0) return [];
-  const [, ctx] = s.command
-    .chain()
-    .pipe(getSelectedModelsCommand, { types: ['block', 'text'] })
-    .run();
-  return ctx.selectedModels?.map(model => model.id) ?? [];
-};
 
 /**
  * Every agent that runs on a block, offered in the Cmd/Ctrl+K palette

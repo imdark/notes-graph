@@ -167,3 +167,9 @@ export const footer = style({
   marginTop: 12,
   flexWrap: 'wrap',
 });
+
+/** A section among the top links, set inside their card. */
+export const nestedCard = style({
+  margin: '4px 0',
+  background: cssVarV2('layer/background/secondary'),
+});

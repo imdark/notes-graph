@@ -24,9 +24,12 @@ import { AiSessionService } from './ai-sessions';
 import { RegistryHealthService } from './health';
 import { automationOfToken, RegistryJobService } from './jobs';
 import { type AgentSettings, MonitoringAgentService } from './monitoring-agent';
+import { AgentPushService } from './push';
 import { localMinutes } from './push-policy';
 import { RegistryService } from './service';
 import { SkillNoteService } from './skill-notes';
+import { SkillTextService } from './skill-text';
+import { SkillUsageService } from './skill-usage';
 import type { DeviceStatusBody, RegisterDeviceBody } from './types';
 
 /**
@@ -50,8 +53,16 @@ export class RegistryController {
     private readonly monitoringAgent: MonitoringAgentService,
     private readonly config: Config,
     private readonly skillNotes: SkillNoteService,
-    private readonly aiSessions: AiSessionService
-  ) {}
+    private readonly aiSessions: AiSessionService,
+    private readonly push: AgentPushService,
+    private readonly skillText: SkillTextService,
+    private readonly skillUsage: SkillUsageService
+  ) {
+    // A session's person is told when its agent waits on them or is done.
+    this.aiSessions.onStateChange(session => {
+      this.push.aiSessionState(session).catch(() => undefined);
+    });
+  }
 
   private assertEnabled() {
     if (!this.config.registry.enabled) {
@@ -317,7 +328,14 @@ export class RegistryController {
       .user(user.id)
       .workspace(workspaceId)
       .assert('Workspace.Settings.Update');
-    return { session: this.aiSessions.report(workspaceId, body ?? {}) };
+    return {
+      session: this.aiSessions.report(
+        workspaceId,
+        body ?? {},
+        Date.now(),
+        user.id
+      ),
+    };
   }
 
   // ── health checks ──────────────────────────────────────────────────────
@@ -981,6 +999,44 @@ export class RegistryController {
   }
 
   /**
+   * A running job's runner records one Skill() call in the skill-usage
+   * ledger: `{skill, found, argsLen, sessionId?}`, never the args. Workspace.Read,
+   * like the decision log: the runner's own side of its job.
+   */
+  @Post('/workspaces/:workspaceId/jobs/:jobId/skill-uses')
+  async recordSkillUse(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('jobId') jobId: string,
+    @Body() body: Record<string, unknown>
+  ) {
+    this.assertEnabled();
+    await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
+    return {
+      skillUse: await this.skillUsage.record(workspaceId, jobId, body ?? {}),
+    };
+  }
+
+  /**
+   * Skills runs asked for that their session didn't have, the most asked
+   * first, each with the agents and kinds of run that asked: `?limit=`
+   * (default 20, at most 100) and `?since=` (a date). Read only.
+   */
+  @Get('/workspaces/:workspaceId/skill-gaps')
+  async skillGaps(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Query('limit') limit?: string,
+    @Query('since') since?: string
+  ) {
+    this.assertEnabled();
+    await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
+    return {
+      gaps: await this.skillUsage.gaps(workspaceId, { limit, since }),
+    };
+  }
+
+  /**
    * A run and the runs it started, as a catch-up: what waits on the person,
    * each thread's tag, one next move; `text` is the same, written out.
    */
@@ -1166,6 +1222,21 @@ export class RegistryController {
     this.assertEnabled();
     await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
     return { skills: await this.skillNotes.list(workspaceId, user.id) };
+  }
+
+  // The text of an agent's skills, for a run in the tab (the on-device
+  // model, the server copilot, Research) to put in its prompt.
+  @Post('/workspaces/:workspaceId/skills/text')
+  async skillTexts(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Body() body: { refs?: unknown }
+  ) {
+    this.assertEnabled();
+    await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
+    return {
+      skills: await this.skillText.resolve(workspaceId, user.id, body?.refs),
+    };
   }
 
   @Get('/workspaces/:workspaceId/skills/:docId/SKILL.md')

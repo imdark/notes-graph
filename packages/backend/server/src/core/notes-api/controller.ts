@@ -24,6 +24,7 @@ import {
   PgWorkspaceDocStorageAdapter,
 } from '../doc';
 import {
+  blockFiles,
   BlockNotFoundError,
   type UnderBlockItem,
 } from '../doc/blocksuite-headless';
@@ -33,12 +34,16 @@ import { PermissionAccess } from '../permission';
 const MAX_UNDER_BLOCK_ITEMS = 50;
 const MAX_UNDER_BLOCK_CHILDREN = 2000;
 const MAX_UNDER_BLOCK_CHARS = 20_000;
+/** A code block's text: a game record from a long video runs long. */
+const MAX_UNDER_BLOCK_CODE_CHARS = 500_000;
+/** A code language, as the editor names them (sgf, typescript, c++). */
+const CODE_LANGUAGE = /^[\w+#.-]{1,40}$/;
 
 /** What to put under a block, as the API takes it. */
 export const underBlockItems = (value: unknown): UnderBlockItem[] => {
   const bad = () =>
     new BadRequestException(
-      `items must be 1-${MAX_UNDER_BLOCK_ITEMS} of {text, docId?, children?: string[]}, each text at most ${MAX_UNDER_BLOCK_CHARS} characters`
+      `items must be 1-${MAX_UNDER_BLOCK_ITEMS} of {text, docId?, children?: string[]} or {code: {text, language?}}, each text at most ${MAX_UNDER_BLOCK_CHARS} characters and each code at most ${MAX_UNDER_BLOCK_CODE_CHARS}`
     );
   const line = (text: unknown): string => {
     if (typeof text !== 'string' || text.length > MAX_UNDER_BLOCK_CHARS) {
@@ -58,6 +63,30 @@ export const underBlockItems = (value: unknown): UnderBlockItem[] => {
     const entry = (
       typeof raw === 'string' ? { text: raw } : (raw ?? {})
     ) as Record<string, unknown>;
+    if (entry.code !== undefined && entry.code !== null) {
+      const code = entry.code as Record<string, unknown>;
+      if (
+        typeof code !== 'object' ||
+        typeof code.text !== 'string' ||
+        !code.text.trim() ||
+        code.text.length > MAX_UNDER_BLOCK_CODE_CHARS ||
+        (code.language !== undefined &&
+          code.language !== null &&
+          (typeof code.language !== 'string' ||
+            !CODE_LANGUAGE.test(code.language)))
+      ) {
+        throw bad();
+      }
+      return {
+        text: '',
+        code: {
+          text: code.text,
+          ...(typeof code.language === 'string'
+            ? { language: code.language }
+            : {}),
+        },
+      };
+    }
     const item: UnderBlockItem = { text: line(entry.text ?? '') };
     if (entry.docId !== undefined && entry.docId !== null) {
       if (typeof entry.docId !== 'string' || !entry.docId.trim()) throw bad();
@@ -362,7 +391,13 @@ export class NotesApiController {
   async createDoc(
     @CurrentUser() user: CurrentUserType,
     @Param('workspaceId') workspaceId: string,
-    @Body() body: { title?: string; markdown?: string; folder?: string[] }
+    @Body()
+    body: {
+      title?: string;
+      markdown?: string;
+      folder?: string[];
+      capture?: boolean;
+    }
   ) {
     await this.ac
       .user(user.id)
@@ -375,11 +410,20 @@ export class NotesApiController {
       body.markdown ?? '',
       user.id
     );
+    if (body.capture === true) {
+      // A captured idea, as the app's capture box makes: Gale's new texts, until they are saved.
+      await this.docWriter.setCaptured(
+        workspaceId,
+        docId,
+        new Date().toISOString(),
+        user.id
+      );
+    }
     this.logger.log(`created doc ${docId} in ${workspaceId} by ${user.id}`);
     const folderId = folder
       ? await this.fileInFolder(workspaceId, docId, folder, user.id)
       : undefined;
-    return { docId, folderId };
+    return { docId, folderId, captured: body.capture === true };
   }
 
   /**
@@ -440,6 +484,33 @@ export class NotesApiController {
    * at the end of the line, and `children` are paragraphs folded under it.
    * How an automation run from a line shows its result there.
    */
+  /**
+   * The files (images, attachments) on a block and on the blocks under it,
+   * with the keys that download them from the workspace's blobs: how an
+   * automation run from a line finds the photo or video on it.
+   */
+  @Get('/workspaces/:workspaceId/docs/:docId/blocks/:blockId/files')
+  async getBlockFiles(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('docId') docId: string,
+    @Param('blockId') blockId: string
+  ) {
+    await this.assertReadable(user.id, workspaceId, docId);
+    const doc = await this.docReader.getDoc(workspaceId, docId);
+    if (!doc) {
+      throw new NotFound('Doc not found');
+    }
+    try {
+      return { files: blockFiles(doc.bin, docId, blockId) };
+    } catch (err) {
+      if (err instanceof BlockNotFoundError) {
+        throw new NotFound(`Block ${blockId} is not in this note`);
+      }
+      throw err;
+    }
+  }
+
   @Post('/workspaces/:workspaceId/docs/:docId/blocks/:blockId/children')
   async addUnderBlock(
     @CurrentUser() user: CurrentUserType,
@@ -542,12 +613,17 @@ export class NotesApiController {
     @CurrentUser() user: CurrentUserType,
     @Param('workspaceId') workspaceId: string,
     @Param('docId') docId: string,
-    @Body() body: { markdown?: string; title?: string }
+    @Body() body: { markdown?: string; title?: string; capture?: boolean }
   ) {
     await this.ac.user(user.id).doc(workspaceId, docId).assert('Doc.Update');
     const title = typeof body.title === 'string' ? body.title.trim() : '';
-    if (typeof body.markdown !== 'string' && !title) {
-      throw new BadRequestException('markdown or title is required');
+    const uncapture = body.capture === false;
+    if (typeof body.markdown !== 'string' && !title && !uncapture) {
+      throw new BadRequestException('markdown, title or capture is required');
+    }
+    if (uncapture) {
+      // A captured idea kept as a note of its own.
+      await this.docWriter.setCaptured(workspaceId, docId, null, user.id);
     }
     if (typeof body.markdown === 'string') {
       await this.docWriter.updateDoc(

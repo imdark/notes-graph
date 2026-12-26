@@ -16,13 +16,18 @@ import {
 } from '../../native';
 import { PgWorkspaceDocStorageAdapter } from './adapters/workspace';
 import {
+  appendAttachmentBlock,
   appendEmbedHtmlBlock,
   appendFlashcards,
   appendLinkedDocReference,
+  type AttachmentSpec,
   type Flashcard,
+  insertClipPlayers,
   insertTodosUnderHeading,
   insertUnderBlock,
+  removeLinkedDocReferences,
   type UnderBlockItem,
+  type YoutubeSpec,
 } from './blocksuite-headless';
 import {
   calendarEventPropertyUpdate,
@@ -30,7 +35,16 @@ import {
   docPropertiesDocId,
   findCalendarEventNote,
 } from './calendar-event-note';
+import {
+  capturedPropertyUpdate,
+  clipParents,
+  type ClipSource,
+  clipSourcePropertyUpdate,
+  findClipNote,
+  findNoteByTitle,
+} from './clip-notes';
 import { fileDocInFolders, foldersDocId } from './folders';
+import { revisionOf } from './revision';
 
 export interface CreateDocResult {
   docId: string;
@@ -192,17 +206,25 @@ export class DocWriter {
    * merging with concurrent edits.
    * Note: this does not update the document title.
    *
+   * The diff is against the doc as stored now, so a block someone added
+   * after the caller read the doc is missing from `markdown` and gets
+   * deleted. Pass the revision the caller read (see docRevision) as
+   * `baseRevision` and the write is refused when the doc has changed since.
+   *
    * @param workspaceId - The workspace ID
    * @param docId - The document ID to update
    * @param markdown - The new markdown content
    * @param editorId - Optional editor ID for tracking
+   * @returns The revision of the doc as written, to pass as the next
+   *   write's `baseRevision`
    */
   async updateDoc(
     workspaceId: string,
     docId: string,
     markdown: string,
-    editorId?: string
-  ): Promise<UpdateDocResult> {
+    editorId?: string,
+    { baseRevision }: { baseRevision?: string } = {}
+  ): Promise<UpdateDocResult & { revision: string }> {
     this.logger.debug(
       `Updating doc ${docId} in workspace ${workspaceId} from markdown`
     );
@@ -222,6 +244,16 @@ export class DocWriter {
           existingDoc.bin.byteOffset,
           existingDoc.bin.byteLength
         );
+    const ydoc = new Y.Doc();
+    Y.applyUpdate(ydoc, existingBinary);
+    if (baseRevision !== undefined) {
+      const current = revisionOf(ydoc);
+      if (current !== baseRevision) {
+        throw new BadRequest(
+          `Note changed since you read it (revision ${baseRevision}, now ${current}); read it again and redo your edit on what is there now.`
+        );
+      }
+    }
     const delta = asClientError(() =>
       updateDocWithMarkdown(existingBinary, markdown, docId)
     );
@@ -248,7 +280,11 @@ export class DocWriter {
       editorId
     );
 
-    return { success: true };
+    // The doc this write made, not a fresh read: an edit that landed in
+    // between gives the stored doc another revision, and the next write
+    // based on this one is refused instead of deleting it.
+    Y.applyUpdate(ydoc, delta);
+    return { success: true, revision: revisionOf(ydoc) };
   }
 
   /** The doc's binary, as a zero-copy Buffer view when possible. */
@@ -489,6 +525,25 @@ export class DocWriter {
   }
 
   /**
+   * Appends an attachment block for a blob already in the workspace's blob
+   * storage (a playable video/audio when `embed` is on) to the end of a
+   * document. Markdown has no way to express the block.
+   */
+  async appendAttachment(
+    workspaceId: string,
+    docId: string,
+    file: AttachmentSpec,
+    editorId?: string
+  ): Promise<UpdateDocResult> {
+    return await this.appendBlock(
+      workspaceId,
+      docId,
+      binary => appendAttachmentBlock(binary, docId, file),
+      editorId
+    );
+  }
+
+  /**
    * Appends flashcards (collapsed list items, answer hidden as the child) to
    * the end of a document.
    */
@@ -566,6 +621,8 @@ export class DocWriter {
           existingDoc.bin.byteLength
         );
     const delta = append(existingBinary);
+    // Nothing to change (a link already gone, a player already there).
+    if (this.storage.isEmptyBin(delta)) return { success: true };
 
     const timestamp = await this.storage.pushDocUpdates(
       workspaceId,
@@ -815,6 +872,143 @@ export class DocWriter {
       editor: editorId,
     });
     return { docId, created: true };
+  }
+
+  /**
+   * Takes a parent's links to `childDocId` out of it, undoing linkDoc: a
+   * line holding only the reference, and a card or embed of the child.
+   */
+  async unlinkDoc(
+    workspaceId: string,
+    parentDocId: string,
+    childDocId: string,
+    editorId?: string
+  ): Promise<UpdateDocResult> {
+    return await this.appendBlock(
+      workspaceId,
+      parentDocId,
+      binary => removeLinkedDocReferences(binary, parentDocId, childDocId),
+      editorId
+    );
+  }
+
+  /**
+   * Puts a clip's video files and YouTube videos into its note as players,
+   * below the link to the original page (see insertClipPlayers).
+   */
+  async insertClipPlayers(
+    workspaceId: string,
+    docId: string,
+    sourceUrl: string | null,
+    files: Omit<AttachmentSpec, 'embed' | 'caption'>[],
+    youtube: YoutubeSpec[],
+    editorId?: string
+  ): Promise<UpdateDocResult> {
+    return await this.appendBlock(
+      workspaceId,
+      docId,
+      binary => insertClipPlayers(binary, docId, sourceUrl, files, youtube),
+      editorId
+    );
+  }
+
+  /** Marks a doc as the web clipper's note of a page (`clipSource`). */
+  async setClipSource(
+    workspaceId: string,
+    docId: string,
+    source: ClipSource,
+    editorId?: string
+  ) {
+    const tableDocId = docPropertiesDocId(workspaceId);
+    const table = await this.storage.getDoc(workspaceId, tableDocId);
+    const update = clipSourcePropertyUpdate(
+      table?.bin ? new Uint8Array(table.bin) : null,
+      docId,
+      source
+    );
+    const timestamp = await this.storage.pushDocUpdates(
+      workspaceId,
+      tableDocId,
+      [update],
+      editorId
+    );
+    this.emitDocUpdatesPushed({
+      spaceId: workspaceId,
+      docId: tableDocId,
+      updates: [update],
+      timestamp,
+      editor: editorId,
+    });
+  }
+
+  /** Marks a doc a captured idea from `at` (an ISO time), or with null, a note of its own again. */
+  async setCaptured(
+    workspaceId: string,
+    docId: string,
+    at: string | null,
+    editorId?: string
+  ) {
+    const tableDocId = docPropertiesDocId(workspaceId);
+    const table = await this.storage.getDoc(workspaceId, tableDocId);
+    const update = capturedPropertyUpdate(
+      table?.bin ? new Uint8Array(table.bin) : null,
+      docId,
+      at
+    );
+    if (!update) return;
+    const timestamp = await this.storage.pushDocUpdates(
+      workspaceId,
+      tableDocId,
+      [update],
+      editorId
+    );
+    this.emitDocUpdatesPushed({
+      spaceId: workspaceId,
+      docId: tableDocId,
+      updates: [update],
+      timestamp,
+      editor: editorId,
+    });
+  }
+
+  /** The workspace root and doc-properties table, for the clip lookups. */
+  private async clipTables(workspaceId: string) {
+    const root = await this.storage.getDoc(workspaceId, workspaceId);
+    if (!root?.bin) {
+      throw new NotFoundException(
+        `Workspace ${workspaceId} not found or has no root document`
+      );
+    }
+    const table = await this.storage.getDoc(
+      workspaceId,
+      docPropertiesDocId(workspaceId)
+    );
+    return {
+      root: new Uint8Array(root.bin),
+      properties: table?.bin ? new Uint8Array(table.bin) : null,
+    };
+  }
+
+  /** The note an earlier clip of `url` made, the latest, or null. */
+  async findClipNote(workspaceId: string, url: string) {
+    const { root, properties } = await this.clipTables(workspaceId);
+    return findClipNote(properties, root, url);
+  }
+
+  /** The notes a clip can be filed under, most recently edited first. */
+  async listClipParents(workspaceId: string, clipDocId: string) {
+    const { root, properties } = await this.clipTables(workspaceId);
+    return clipParents(properties, root, clipDocId);
+  }
+
+  /** A live note titled `title` (any case), other than `exceptDocId`. */
+  async findNoteByTitle(
+    workspaceId: string,
+    title: string,
+    exceptDocId: string
+  ) {
+    const { root } = await this.clipTables(workspaceId);
+    return findNoteByTitle(root, title, exceptDocId);
   }
 
   /** The doc holding a calendar event's note, or null. */

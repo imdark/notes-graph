@@ -3,6 +3,10 @@ import type {
   AuthAccountInfo,
   AuthService,
 } from '@notesgraph/core/modules/cloud';
+import {
+  isDemoMode,
+  maskAccountForDemo,
+} from '@notesgraph/core/modules/demo-mode/demo-mode';
 import type { GlobalDialogService } from '@notesgraph/core/modules/dialogs';
 
 import type { AIRequestService } from '../runtime/request';
@@ -11,7 +15,9 @@ import { AIAppEvents } from './ai-app-events';
 import { AIProvider } from './ai-provider';
 import { setupTracker } from './tracker';
 
-function toAIUserInfo(account: AuthAccountInfo | null) {
+/** Who the chat shows as asking; nothing sends it anywhere. */
+function toAIUserInfo(raw: AuthAccountInfo | null) {
+  const account = isDemoMode() ? maskAccountForDemo(raw) : raw;
   if (!account) return null;
   return {
     avatarUrl: account.avatar ?? '',

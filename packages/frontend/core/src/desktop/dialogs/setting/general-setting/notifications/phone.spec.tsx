@@ -40,14 +40,16 @@ vi.mock('@notesgraph/component', () => ({
     checked,
     disabled,
     onChange,
+    'data-testid': testId,
   }: {
     checked: boolean;
     disabled?: boolean;
     onChange: (checked: boolean) => void;
+    'data-testid'?: string;
   }) => (
     <input
       type="checkbox"
-      aria-label="switch"
+      aria-label={testId ?? 'switch'}
       checked={checked}
       disabled={disabled}
       onChange={e => onChange(e.currentTarget.checked)}
@@ -138,7 +140,9 @@ describe('phone notification settings', () => {
 
   test('turning quiet hours on saves 22:00 to 07:00 in the browser zone', async () => {
     render(<PhoneNotificationSettings />);
-    const toggle = await screen.findByLabelText('switch');
+    const toggle = await screen.findByLabelText(
+      'notification-quiet-hours-trigger'
+    );
     await waitFor(() =>
       expect((toggle as HTMLInputElement).disabled).toBe(false)
     );
@@ -185,6 +189,28 @@ describe('phone notification settings', () => {
     fireEvent.blur(limit);
     await waitFor(() => expect(notifyError).toHaveBeenCalled());
     expect(server.puts).toHaveLength(1);
+  });
+
+  test('pushes about wf sessions are on until turned off, each on its own', async () => {
+    server.policy = { dailyLimit: 3 };
+    render(<PhoneNotificationSettings />);
+    const waiting = (await screen.findByLabelText(
+      'notification-session-needs-input-trigger'
+    )) as HTMLInputElement;
+    const done = (await screen.findByLabelText(
+      'notification-session-done-trigger'
+    )) as HTMLInputElement;
+    await waitFor(() => expect(waiting.disabled).toBe(false));
+    expect(waiting.checked).toBe(true);
+    expect(done.checked).toBe(true);
+    fireEvent.click(done);
+    await waitFor(() => expect(server.puts).toHaveLength(1));
+    expect(server.puts[0]).toEqual({
+      dailyLimit: 3,
+      agentSessions: { done: false },
+    });
+    await waitFor(() => expect(done.checked).toBe(false));
+    expect(waiting.checked).toBe(true);
   });
 
   test('parseLimit takes whole numbers from 0 to 1000', () => {

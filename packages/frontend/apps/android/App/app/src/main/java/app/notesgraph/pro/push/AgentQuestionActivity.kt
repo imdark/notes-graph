@@ -125,6 +125,10 @@ class AgentQuestionActivity : FragmentActivity() {
                             )
                             finish()
                         },
+                        onAsk = { question ->
+                            startActivity(NotificationTarget.ask(this, question))
+                            finish()
+                        },
                     )
                 }
             }
@@ -144,6 +148,8 @@ private fun QuestionScreen(
     pushed: AgentQuestion,
     onDone: () -> Unit,
     onOpenApp: () -> Unit,
+    /** Talk the question over with a fork of the run, which goes on waiting. */
+    onAsk: (AgentQuestion) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -306,6 +312,9 @@ private fun QuestionScreen(
                             modifier = Modifier.padding(12.dp),
                         )
                     }
+                }
+                TextButton(enabled = !sending, onClick = { onAsk(q) }) {
+                    Text("Not sure? Ask about this first")
                 }
                 if (!q.isPermission && q.options.isNotEmpty()) {
                     FlowRow(

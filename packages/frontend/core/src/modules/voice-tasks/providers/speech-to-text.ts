@@ -31,6 +31,8 @@ export interface SpeechToTextOptions {
   lang: string;
   /** Keep the audio as well as the words, as `session.recording`. */
   record?: boolean;
+  /** Phrases likely to be said, for a recognizer that can listen out for them. */
+  hotwords?: string[];
 }
 
 export interface OnDeviceModelStatus {

@@ -91,6 +91,7 @@ class SpeechToTextPlugin : Plugin() {
             }
             // One session at a time; a new start ends the old one.
             finish(null)
+            ReadAloud.pauseForMicrophone()
             session += 1
             active = true
             stopping = false

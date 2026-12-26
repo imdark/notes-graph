@@ -222,6 +222,7 @@ export class CopilotContextModel extends BaseModel {
     contextOrWorkspaceId: string,
     fileOrDocId: string,
     embeddings: Embedding[],
+    model: string,
     withId = true,
     updatedAt = new Date()
   ) {
@@ -233,6 +234,7 @@ export class CopilotContextModel extends BaseModel {
         e.index,
         e.content,
         Prisma.raw(`'[${e.embedding.join(',')}]'`),
+        model,
         updatedAt,
       ].filter(v => v !== undefined)
     );
@@ -252,10 +254,12 @@ export class CopilotContextModel extends BaseModel {
     return file?.map(f => clearEmbeddingContent(f.content)).join('\n');
   }
 
+  /** @param model the model that made the embeddings */
   async insertFileEmbedding(
     contextId: string,
     fileId: string,
-    embeddings: Embedding[]
+    embeddings: Embedding[],
+    model: string
   ) {
     if (embeddings.length === 0) {
       this.logger.warn(
@@ -264,13 +268,13 @@ export class CopilotContextModel extends BaseModel {
       return;
     }
 
-    const values = this.processEmbeddings(contextId, fileId, embeddings);
+    const values = this.processEmbeddings(contextId, fileId, embeddings, model);
 
     await this.db.$executeRaw`
     INSERT INTO "ai_context_embeddings"
-    ("id", "context_id", "file_id", "chunk", "content", "embedding", "updated_at") VALUES ${values}
+    ("id", "context_id", "file_id", "chunk", "content", "embedding", "model", "updated_at") VALUES ${values}
     ON CONFLICT (context_id, file_id, chunk) DO UPDATE SET
-    content = EXCLUDED.content, embedding = EXCLUDED.embedding, updated_at = excluded.updated_at;
+    content = EXCLUDED.content, embedding = EXCLUDED.embedding, model = EXCLUDED.model, updated_at = excluded.updated_at;
   `;
   }
 
@@ -298,13 +302,18 @@ export class CopilotContextModel extends BaseModel {
     return similarityChunks.filter(c => Number(c.distance) <= threshold);
   }
 
+  /**
+   * @param options.model only chunks this model made; chunks from another
+   *   model don't count as embedded content
+   */
   async getWorkspaceContent(
     workspaceId: string,
     docId: string,
-    chunk?: number
+    options: { chunk?: number; model?: string } = {}
   ): Promise<string | undefined> {
+    const { chunk, model } = options;
     const file = await this.db.aiWorkspaceEmbedding.findMany({
-      where: { workspaceId, docId, chunk },
+      where: { workspaceId, docId, chunk, model },
       select: { content: true },
       orderBy: { chunk: 'asc' },
     });
@@ -312,15 +321,16 @@ export class CopilotContextModel extends BaseModel {
   }
 
   /**
-   * Save a doc's chunk embeddings. With `pending`, they're stamped as not yet
-   * done, so the doc still reads as needing embedding until
-   * {@link finishWorkspaceEmbedding}; a run cut short resumes from them.
+   * Save a doc's chunk embeddings, made by `options.model`. With `pending`,
+   * they're stamped as not yet done, so the doc still reads as needing
+   * embedding until {@link finishWorkspaceEmbedding}; a run cut short resumes
+   * from them.
    */
   async insertWorkspaceEmbedding(
     workspaceId: string,
     docId: string,
     embeddings: Embedding[],
-    options?: { pending?: boolean }
+    options: { model: string; pending?: boolean }
   ) {
     if (embeddings.length === 0) {
       this.logger.warn(
@@ -333,28 +343,34 @@ export class CopilotContextModel extends BaseModel {
       workspaceId,
       docId,
       embeddings,
+      options.model,
       false,
-      options?.pending ? PENDING_EMBEDDING_AT : new Date()
+      options.pending ? PENDING_EMBEDDING_AT : new Date()
     );
     await this.db.$executeRaw`
       INSERT INTO "ai_workspace_embeddings"
-        ("workspace_id", "doc_id", "chunk", "content", "embedding", "updated_at")
+        ("workspace_id", "doc_id", "chunk", "content", "embedding", "model", "updated_at")
       VALUES ${values}
       ON CONFLICT (workspace_id, doc_id, chunk)
       DO UPDATE SET
         content = EXCLUDED.content,
         embedding = EXCLUDED.embedding,
+        model = EXCLUDED.model,
         updated_at = excluded.updated_at;
     `;
   }
 
-  /** Each saved chunk's content, by chunk index, to skip what's already done. */
+  /**
+   * Each chunk `model` saved, by chunk index, to skip what's already done.
+   * Chunks another model made are left out, so they get embedded again.
+   */
   async getWorkspaceChunks(
     workspaceId: string,
-    docId: string
+    docId: string,
+    model: string
   ): Promise<Map<number, string>> {
     const rows = await this.db.aiWorkspaceEmbedding.findMany({
-      where: { workspaceId, docId },
+      where: { workspaceId, docId, model },
       select: { chunk: true, content: true },
     });
     return new Map(rows.map(row => [row.chunk, row.content]));
@@ -378,7 +394,15 @@ export class CopilotContextModel extends BaseModel {
     });
   }
 
-  async fulfillEmptyEmbedding(workspaceId: string, docId: string) {
+  /**
+   * A placeholder row for a doc with nothing to embed. It carries the current
+   * `model` too, or the doc would read as stale and be queued again forever.
+   */
+  async fulfillEmptyEmbedding(
+    workspaceId: string,
+    docId: string,
+    model: string
+  ) {
     const emptyEmbedding = {
       index: 0,
       content: '',
@@ -387,15 +411,20 @@ export class CopilotContextModel extends BaseModel {
     await this.models.copilotContext.insertWorkspaceEmbedding(
       workspaceId,
       docId,
-      [emptyEmbedding]
+      [emptyEmbedding],
+      { model }
     );
   }
 
-  async deleteWorkspaceEmbedding(workspaceId: string, docId: string) {
+  async deleteWorkspaceEmbedding(
+    workspaceId: string,
+    docId: string,
+    model: string
+  ) {
     await this.db.aiWorkspaceEmbedding.deleteMany({
       where: { workspaceId, docId },
     });
-    await this.fulfillEmptyEmbedding(workspaceId, docId);
+    await this.fulfillEmptyEmbedding(workspaceId, docId, model);
   }
 
   /**

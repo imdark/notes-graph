@@ -6,6 +6,10 @@ import type {
   AuthService,
   PublicUserService,
 } from '@notesgraph/core/modules/cloud';
+import {
+  isDemoMode,
+  maskAccountForDemo,
+} from '@notesgraph/core/modules/demo-mode/demo-mode';
 import { UserFriendlyError } from '@notesgraph/error';
 
 export function patchUserExtensions(
@@ -14,7 +18,8 @@ export function patchUserExtensions(
 ) {
   return UserServiceExtension({
     // eslint-disable-next-line rxjs/finnish
-    currentUserInfo$: authService.session.account$.map(account => {
+    currentUserInfo$: authService.session.account$.map(raw => {
+      const account = isDemoMode() ? maskAccountForDemo(raw) : raw;
       if (!account) {
         return null;
       }

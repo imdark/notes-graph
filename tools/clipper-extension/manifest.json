@@ -1,17 +1,21 @@
 {
   "manifest_version": 3,
   "name": "NotesGraph Web Clipper",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Clip the current page — its text and images — into NotesGraph, from your own logged-in browser session (so it works on LinkedIn/Facebook, where servers can't reach).",
   "permissions": ["activeTab", "scripting", "tabs", "storage", "cookies"],
   "host_permissions": ["<all_urls>"],
-  "background": { "service_worker": "background.js" },
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
       "matches": [
         "*://*.linkedin.com/*",
         "*://*.facebook.com/*",
-        "*://*.fb.watch/*"
+        "*://*.fb.watch/*",
+        "*://*.x.com/*",
+        "*://*.twitter.com/*"
       ],
       "js": ["mse-hook.js"],
       "run_at": "document_start",
@@ -26,7 +30,10 @@
   "options_page": "options.html",
   "commands": {
     "clip-page": {
-      "suggested_key": { "default": "Ctrl+Shift+Y", "mac": "Command+Shift+Y" },
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y",
+        "mac": "Command+Shift+Y"
+      },
       "description": "Clip the current page to NotesGraph"
     }
   }

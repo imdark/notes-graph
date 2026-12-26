@@ -863,7 +863,7 @@ describe('serving', () => {
       expect(started).toHaveLength(1);
       expect(ng.queue).toHaveLength(2);
 
-      // Raised while it's full: noticed without a claim, and a second runs.
+      // Raised while it's full: noticed, and a second runs.
       ng.maxJobs = 2;
       await until(() => started.length === 2);
       await new Promise(r => setTimeout(r, 100));
@@ -1112,6 +1112,97 @@ describe('skills', () => {
   });
 });
 
+describe('skill-usage ledger', () => {
+  const skillInit = {
+    type: 'system',
+    subtype: 'init',
+    model: 'claude-x',
+    cwd: '/w',
+    session_id: 'sess-1',
+    skills: ['notesgraph-skills:antislop', 'code-review'],
+  } as unknown as SDKMessage;
+  const skillCall = (id: string, input: Record<string, unknown>) =>
+    ({
+      type: 'assistant',
+      session_id: 'sess-1',
+      message: {
+        content: [{ type: 'tool_use', id, name: 'Skill', input }],
+      },
+    }) as unknown as SDKMessage;
+  const skillResult = (id: string, content: string, isError = false) =>
+    ({
+      type: 'user',
+      session_id: 'sess-1',
+      message: {
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: id,
+            content,
+            is_error: isError,
+          },
+        ],
+      },
+    }) as unknown as SDKMessage;
+  const run = [
+    skillInit,
+    skillCall('t1', {
+      skill: 'notesgraph-skills:antislop',
+      args: 'review the copy',
+    }),
+    skillResult('t1', 'Launching skill: notesgraph-skills:antislop'),
+    skillCall('t2', { skill: 'deploy-prod' }),
+    skillResult(
+      't2',
+      '<tool_use_error>Unknown skill: deploy-prod</tool_use_error>',
+      true
+    ),
+    success('done'),
+  ];
+
+  test('each Skill() call is recorded once its result is in, without the args', async () => {
+    await runJob(job(), {
+      api: api(),
+      workspaceId: 'ws-1',
+      settings: settings(),
+      query: fakeQuery(run),
+      say: () => {},
+      signal: new AbortController().signal,
+    });
+    expect(ng.skillUses).toEqual([
+      {
+        jobId: 'job-1234abcd-ffff',
+        skill: 'notesgraph-skills:antislop',
+        found: true,
+        argsLen: 'review the copy'.length,
+        sessionId: 'sess-1',
+      },
+      {
+        jobId: 'job-1234abcd-ffff',
+        skill: 'deploy-prod',
+        found: false,
+        argsLen: 0,
+        sessionId: 'sess-1',
+      },
+    ]);
+    expect(JSON.stringify(ng.skillUses)).not.toContain('review the copy');
+  });
+
+  test('a ledger write that fails leaves the run to finish', async () => {
+    ng.refuseSkillUses = true;
+    const outcome = await runJob(job(), {
+      api: api(),
+      workspaceId: 'ws-1',
+      settings: settings(),
+      query: fakeQuery(run),
+      say: () => {},
+      signal: new AbortController().signal,
+    });
+    expect(outcome.result).toBe('done');
+    expect(ng.skillUses).toEqual([]);
+  });
+});
+
 describe('signing in to Claude', () => {
   test('a subscription token is passed instead of an API key', async () => {
     const seen: { options?: Options } = {};
@@ -1125,6 +1216,27 @@ describe('signing in to Claude', () => {
     });
     expect(seen.options!.env!.CLAUDE_CODE_OAUTH_TOKEN).toBe('oauth-tok');
     expect(seen.options!.env!.ANTHROPIC_API_KEY).toBeUndefined();
+  });
+
+  test('an API key wins over a subscription token', async () => {
+    const seen: { options?: Options } = {};
+    const lines: string[] = [];
+    await runJob(job(), {
+      api: api(),
+      workspaceId: 'ws-1',
+      settings: {
+        workRoot: root,
+        anthropicApiKey: 'sk-test',
+        claudeOauthToken: 'oauth-tok',
+      },
+      query: fakeQuery([success('done')], seen),
+      say: line => lines.push(line),
+      signal: new AbortController().signal,
+    });
+    expect(seen.options!.env!.ANTHROPIC_API_KEY).toBe('sk-test');
+    expect(seen.options!.env!.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+    // Billed to the key, as asked: not a billing surprise.
+    expect(lines.filter(l => l.includes('Billing'))).toEqual([]);
   });
 });
 

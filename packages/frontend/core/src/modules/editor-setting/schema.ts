@@ -60,6 +60,8 @@ const NotesGraphEditorSettingSchema = z.object({
     .default(null),
   journalWeatherUnit: z.enum(['auto', 'celsius', 'fahrenheit']).default('auto'),
   journalWeatherMotion: z.boolean().default(true),
+  // How fast notes are read aloud, in times the voice's usual pace.
+  readAloudSpeed: z.number().min(0.5).max(2).default(1),
   // linux only:
   enableMiddleClickPaste: z.boolean().default(false),
 });

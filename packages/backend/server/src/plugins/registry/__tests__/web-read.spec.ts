@@ -233,8 +233,10 @@ test('private addresses', t => {
     '::1',
     '::ffff:127.0.0.1',
     '::ffff:7f00:1',
+    '0:0:0:0:0:0:0:1',
     'fd00:ec2::254',
     'fe80::1',
+    'fe80::1%eth0',
     '64:ff9b::a9fe:a9fe',
     '2002:a9fe:a9fe::1',
     'not an address',
@@ -244,8 +246,10 @@ test('private addresses', t => {
   for (const address of [
     '93.184.215.14',
     '172.32.0.1',
+    '100.128.0.1',
     '8.8.8.8',
     '2606:4700::1111',
+    '2001:4860:4860::8888',
   ]) {
     t.false(isPrivateAddress(address), address);
   }

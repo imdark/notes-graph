@@ -1,7 +1,18 @@
 /**
  * NotesGraph Web Clipper — background service worker.
  *
- * Flow: open the NotesGraph app's /clipper/import receiver in a background tab
+ * A clip into a cloud workspace goes to the server's clipper API
+ * (clip-api.js), with no NotesGraph tab: the note is made from the tab's
+ * title and link at once, the page is read meanwhile, its images and videos
+ * are uploaded as blobs and the note filled. Which workspace is the
+ * `clipWorkspace` setting (options.js).
+ *
+ * The tab flow below is kept for what the API can't do: a local workspace,
+ * which lives only in the app's own storage in this browser; no NotesGraph
+ * session (the tab lets the user sign in); and no server to reach (the app
+ * writes the note offline and syncs it later).
+ *
+ * Tab flow: open the NotesGraph app's /clipper/import receiver in a background tab
  * and hand it a pending ClipperInput (title + link) via window.postMessage, so
  * the note exists at once. Meanwhile inject the extractor into the active tab
  * (the user's authenticated session) and capture title/text/images (fetched IN
@@ -16,15 +27,31 @@
  */
 
 /* global importScripts, youtubeVideoId, requestYoutubeVideo,
-   requestYoutubeTranscript, transcriptMarkdown */
-importScripts('youtube-video.js', 'youtube-transcript.js');
+   requestYoutubeTranscript, transcriptMarkdown, listClipWorkspaces,
+   createClipNote, clipTargets, fileClipNote, sendClipContent,
+   placeClipImages */
+importScripts(
+  'youtube-video.js',
+  'youtube-transcript.js',
+  'clip-api.js',
+  // For placeClipImages; its page readers only run in the page.
+  'extract-clip.js'
+);
+
+/** What clip-api.js reaches the server with. */
+const apiIo = {
+  fetch: (url, init) => fetch(url, init),
+  subtle: crypto.subtle,
+};
 
 const DEFAULT_APP_BASE = 'https://app.notesgraph.com';
 
 // Every step that waits on the page gets a deadline, so a stalled image host
 // or a page that never answers fails the clip with a reason instead of
 // leaving the popup on "Clipping…" forever.
-const READ_PAGE_MS = 15_000;
+// Room for an X thread to be scrolled through (readXThread, 12 s at most)
+// and its photos loaded.
+const READ_PAGE_MS = 30_000;
 const IMAGE_MS = 8_000;
 const VIDEO_MS = 20_000;
 // A whole video file can take a while on a slow connection.
@@ -63,8 +90,13 @@ async function getAppBase() {
  * load at once, each given `imageMs`; one that is slower is left out.
  */
 async function captureInPage(imageMs) {
-  /* global extractClip */
-  const clip = extractClip();
+  /* global extractClip, readXThread */
+  // On an X post, the thread its author wrote round it (null elsewhere).
+  const xThread =
+    typeof readXThread === 'function'
+      ? await readXThread().catch(() => null)
+      : null;
+  const clip = extractClip({ xThread });
   const toDataUrl = blob =>
     new Promise((resolve, reject) => {
       const fr = new FileReader();
@@ -96,7 +128,9 @@ async function captureInPage(imageMs) {
       (signal.aborted ? null : await loadWith(url, 'omit', signal))
     );
   };
-  const loaded = await Promise.all(clip.images.slice(0, 12).map(load));
+  const loaded = await Promise.all(
+    clip.images.slice(0, clip.thread ? 24 : 12).map(load)
+  );
   return { ...clip, imageData: loaded.filter(Boolean) };
 }
 
@@ -295,12 +329,13 @@ async function fetchVideoInPage(url, maxBytes, timeoutMs) {
 }
 
 /**
- * Download the page's own video file (see video-source.js): the whole video
- * with its audio, whether or not it was played. Null when the page has no
- * file to download or none came through, so the caller can fall back to the
- * recorded playback.
+ * Download the page's own video files (see video-source.js): each whole
+ * video with its audio, whether or not it was played. A page usually has
+ * one; an X post can have several, each tried from its best file down. All
+ * of them share one size budget. Empty when the page has no file to download
+ * or none came through, so the caller can fall back to the recorded playback.
  */
-async function downloadPageVideo(tabId) {
+async function downloadPageVideos(tabId) {
   let sources = [];
   try {
     const [{ result }] = await withTimeout(
@@ -317,10 +352,32 @@ async function downloadPageVideo(tabId) {
     );
     sources = Array.isArray(result) ? result : [];
   } catch {
-    return null;
+    return [];
+  }
+  const groups = [];
+  for (const source of sources) {
+    const group = source.group || 0;
+    if (!groups[group]) groups[group] = [];
+    groups[group].push(source);
   }
   const deadline = Date.now() + DOWNLOAD_MS;
-  for (const source of sources) {
+  const videos = [];
+  let budget = MAX_VIDEO_BYTES;
+  for (const files of groups) {
+    if (!files) continue;
+    if (deadline <= Date.now() || budget < 1024 * 1024) break;
+    const video = await downloadOneVideo(tabId, files, deadline, budget);
+    if (video) {
+      videos.push(video);
+      budget -= video.bytes;
+    }
+  }
+  return videos;
+}
+
+/** The first of one video's files (best first) that downloads whole. */
+async function downloadOneVideo(tabId, files, deadline, maxBytes) {
+  for (const source of files) {
     const left = deadline - Date.now();
     if (left <= 0) break;
     // The extension's own request first: no CORS, and the bytes stay here.
@@ -329,13 +386,14 @@ async function downloadPageVideo(tabId) {
         credentials: 'include',
         signal: AbortSignal.timeout(left),
       });
-      const body = await readVideoBody(res, MAX_VIDEO_BYTES);
+      const body = await readVideoBody(res, maxBytes);
       if (body) {
         return {
           ext: /webm/.test(body.mime) ? 'webm' : 'mp4',
           mime: body.mime,
           hasAudio: true,
           downloaded: true,
+          bytes: body.bytes.length,
           dataUrl: bytesToDataUrl(body.bytes, body.mime),
         };
       }
@@ -346,11 +404,7 @@ async function downloadPageVideo(tabId) {
       const [{ result }] = await chrome.scripting.executeScript({
         target: { tabId },
         func: fetchVideoInPage,
-        args: [
-          source.url,
-          MAX_VIDEO_BYTES,
-          Math.max(1000, deadline - Date.now()),
-        ],
+        args: [source.url, maxBytes, Math.max(1000, deadline - Date.now())],
       });
       if (result && result.dataUrl) {
         return {
@@ -358,11 +412,12 @@ async function downloadPageVideo(tabId) {
           mime: result.mime,
           hasAudio: true,
           downloaded: true,
+          bytes: result.size || 0,
           dataUrl: result.dataUrl,
         };
       }
     } catch {
-      /* next source */
+      /* next file */
     }
   }
   return null;
@@ -484,28 +539,35 @@ function waitForTabComplete(tabId) {
   });
 }
 
-function buildMarkdown(
-  clip,
-  imageKeys,
-  videoKey,
-  video,
-  videoProblem,
-  transcript
-) {
+function buildMarkdown(clip, imageKeys, videos, videoProblem, transcript) {
   const parts = [`# ${clip.title || clip.siteName || 'Clipped page'}`, ''];
   parts.push(`[Original](${clip.url})`, '');
-  // The video rides in attachments, not as an image ref (that'd be a broken
-  // thumbnail): the app puts it in as a player right below the Original link,
-  // and YouTube players on the page too. This line says what was kept.
-  if (videoKey && video) {
+  // The videos ride in attachments, not as image refs (that'd be broken
+  // thumbnails): the app puts each in as a player right below the Original
+  // link, and YouTube players on the page too. This line says what was kept.
+  const video = videos[0];
+  if (video) {
     if (video.downloaded) {
-      parts.push('> 📹 Video downloaded.', '');
+      parts.push(
+        videos.length > 1
+          ? `> 📹 ${videos.length} videos downloaded.`
+          : '> 📹 Video downloaded.',
+        ''
+      );
     } else {
       const audioNote = video.hasAudio ? ' (with audio)' : ' (video only)';
       parts.push(`> 📹 Recorded the played part of the video${audioNote}.`, '');
     }
   } else if (videoProblem) {
     parts.push(`> 📹 The video wasn't downloaded: ${videoProblem}`, '');
+  }
+  if (clip.thread) {
+    parts.push(
+      clip.thread.complete
+        ? `> 🧵 Thread of ${clip.thread.posts} posts.`
+        : `> 🧵 The first ${clip.thread.posts} posts of the thread: the rest didn't load in time.`,
+      ''
+    );
   }
   for (const key of imageKeys) parts.push(`![](${key})`, '');
   // Direct-src (non-MSE) videos we can only link to.
@@ -662,6 +724,7 @@ async function askAppTab(tabId, request, timeoutMs) {
  * Resolves with the app's answer, `{ ok, targets?, error? }`, or null.
  */
 async function askApp(clip, request) {
+  if (clip.mode === 'api') return askApi(clip, request);
   const full = {
     ...request,
     id: crypto.randomUUID(),
@@ -686,6 +749,64 @@ async function askApp(clip, request) {
   } finally {
     chrome.tabs.remove(tab.id).catch(() => {});
   }
+}
+
+/** askApp for a clip made through the server's API. */
+async function askApi(clip, request) {
+  try {
+    if (request.action === 'targets') {
+      return {
+        ok: true,
+        targets: await clipTargets(
+          apiIo,
+          clip.appBase,
+          clip.workspace.id,
+          clip.docId
+        ),
+      };
+    }
+    return await fileClipNote(
+      apiIo,
+      clip.appBase,
+      clip.workspace.id,
+      clip.docId,
+      request.filing
+    );
+  } catch (err) {
+    return { ok: false, error: String(err && err.message ? err.message : err) };
+  }
+}
+
+/**
+ * Where a clip goes: `{ workspace }`, a cloud workspace the API writes to,
+ * or `{ tabReason }`, why it goes through a NotesGraph tab ('' for a local
+ * workspace chosen in Settings, where that is expected).
+ */
+async function clipDestination(appBase) {
+  const { clipWorkspace } = await chrome.storage.sync
+    .get('clipWorkspace')
+    .catch(() => ({}));
+  if (clipWorkspace === 'local') return { tabReason: '' };
+  if (clipWorkspace && clipWorkspace.id) return { workspace: clipWorkspace };
+  // Not chosen yet: the only workspace there is, else the tab as before.
+  try {
+    const workspaces = await listClipWorkspaces(apiIo, appBase);
+    if (workspaces.length === 1) return { workspace: workspaces[0] };
+    return {
+      tabReason:
+        'Choose a workspace in Settings to clip without opening a NotesGraph tab.',
+    };
+  } catch (err) {
+    return { tabReason: tabReasonFor(err) };
+  }
+}
+
+/** Why a clip fell back to the tab, for the popup. */
+function tabReasonFor(err) {
+  if (err && err.kind === 'signed-out') {
+    return 'Not signed in to NotesGraph: finish in the NotesGraph tab.';
+  }
+  return `${err && err.message ? err.message : err} The clip went through a NotesGraph tab instead.`;
 }
 
 /** The app made the note: learn what it can be filed under. */
@@ -846,18 +967,25 @@ async function clipActiveTab({ tabId, again = false } = {}) {
     return { started: false, clipId: running.id };
   }
   const appBase = await getAppBase();
+  const destination = await clipDestination(appBase);
   // Opened behind the current tab, so reading the page isn't interrupted.
-  const appTab = await chrome.tabs.create({
-    url: `${appBase}/clipper/import`,
-    active: false,
-  });
+  const appTab = destination.workspace
+    ? null
+    : await chrome.tabs.create({
+        url: `${appBase}/clipper/import`,
+        active: false,
+      });
   void chrome.action.setBadgeText({ text: '' });
   const clip = {
     id: crypto.randomUUID(),
     tabId: tab.id,
     url: tab.url,
     appBase,
-    appTabId: appTab.id,
+    // 'api': written through the server; 'tab': through the app in a tab,
+    // `tabReason` saying why when that wasn't chosen.
+    mode: destination.workspace ? 'api' : 'tab',
+    tabReason: destination.tabReason || '',
+    appTabId: appTab ? appTab.id : null,
     // starting → reading (the note is made) → done, or failed with `error`,
     // or existing: the page was clipped before and `docId` is that note.
     phase: 'starting',
@@ -878,7 +1006,7 @@ async function clipActiveTab({ tabId, again = false } = {}) {
   };
   await chrome.storage.session.set({ clip });
   runningClips.add(clip.id);
-  void finishClip(tab, appTab.id, clip.id, again)
+  void finishClip(tab, clip, destination.workspace, again)
     .then(
       outcome =>
         outcome === 'existing' || updateClip(clip.id, { phase: 'done' }),
@@ -908,12 +1036,86 @@ function reportClipFailure(err, clipId) {
  * Resolves 'existing' when the page had been clipped before and that note is
  * kept, 'clipped' when the page went to NotesGraph.
  */
-function finishClip(tab, appTabId, clipId, again) {
+function finishClip(tab, clip, workspace, again) {
   // The browser stops this worker after 30 seconds without an extension
   // call, and a slow video download or a page slow to answer is one long
   // wait. A stopped worker never sends the page's content: the note stays on
   // "Clipping the page…" with nothing to say why.
-  return whileAwake(() => finishClipWhileAwake(tab, appTabId, clipId, again));
+  return whileAwake(() =>
+    workspace
+      ? finishClipViaApi(tab, clip, workspace, again)
+      : finishClipWhileAwake(tab, clip.appTabId, clip.id, again)
+  );
+}
+
+/** The note a clip starts as, before the page is read. */
+function pendingMarkdown(title, url) {
+  return `# ${title}\n\n[Original](${url})\n\n_Clipping the page…_`;
+}
+
+/** A clip whose page couldn't be read: the reason, in the note. */
+function unreadClip(tab, title, err) {
+  return {
+    title,
+    contentMarkdown: `# ${title}\n\n[Original](${tab.url})\n\nCouldn't clip the page: ${
+      err && err.message ? err.message : err
+    }`,
+    sourceUrl: tab.url,
+    workspace: 'last-open-workspace',
+  };
+}
+
+/**
+ * A clip written through the server's API. Not signed in, or no server to
+ * reach when the note is made: the clip goes through a NotesGraph tab, as
+ * before the API.
+ */
+async function finishClipViaApi(tab, clip, workspace, again) {
+  const title = tab.title || 'Clipped page';
+  const created = createClipNote(apiIo, clip.appBase, workspace.id, {
+    title,
+    markdown: pendingMarkdown(title, tab.url),
+    sourceUrl: tab.url,
+    reuseExisting: !again,
+  }).then(
+    made => ({ made }),
+    err => ({ err })
+  );
+  // The page is read meanwhile; a video, which can take minutes, only once
+  // it's known the page wasn't clipped before.
+  const wanted = created.then(({ made }) => !!made && !made.existing);
+  const content = readClip(tab, wanted).catch(err =>
+    unreadClip(tab, title, err)
+  );
+  const { made, err } = await created;
+  if (err) {
+    if (err.kind !== 'signed-out' && err.kind !== 'unreachable') throw err;
+    const appTab = await chrome.tabs.create({
+      url: `${clip.appBase}/clipper/import`,
+      active: false,
+    });
+    await updateClip(clip.id, {
+      mode: 'tab',
+      appTabId: appTab.id,
+      tabReason: tabReasonFor(err),
+    });
+    // The page is read again there, video and all.
+    void content.catch(() => {});
+    return finishClipWhileAwake(tab, appTab.id, clip.id, again);
+  }
+  const noteWorkspace = { id: workspace.id, flavour: 'notesgraph-cloud' };
+  if (made.existing) {
+    await updateClip(clip.id, {
+      phase: 'existing',
+      workspace: noteWorkspace,
+      docId: made.docId,
+    });
+    return 'existing';
+  }
+  await noteCreated(clip.id, { workspace: noteWorkspace, docId: made.docId });
+  const page = await content;
+  await sendClipContent(apiIo, clip.appBase, workspace.id, made.docId, page);
+  return 'clipped';
 }
 
 async function finishClipWhileAwake(tab, appTabId, clipId, again) {
@@ -926,7 +1128,7 @@ async function finishClipWhileAwake(tab, appTabId, clipId, again) {
         pending: true,
         reuseExisting: !again,
         title,
-        contentMarkdown: `# ${title}\n\n[Original](${tab.url})\n\n_Clipping the page…_`,
+        contentMarkdown: pendingMarkdown(title, tab.url),
         sourceUrl: tab.url,
         workspace: 'last-open-workspace',
       })
@@ -957,14 +1159,9 @@ async function finishClipWhileAwake(tab, appTabId, clipId, again) {
   // The page is read meanwhile; a video, which can take minutes, only once
   // it's known the page wasn't clipped before.
   const wanted = noteMade.then(made => made !== 'existing');
-  const content = readClip(tab, wanted).catch(err => ({
-    title,
-    contentMarkdown: `# ${title}\n\n[Original](${tab.url})\n\nCouldn't clip the page: ${
-      err && err.message ? err.message : err
-    }`,
-    sourceUrl: tab.url,
-    workspace: 'last-open-workspace',
-  }));
+  const content = readClip(tab, wanted).catch(err =>
+    unreadClip(tab, title, err)
+  );
   const made = await noteMade;
   if (made === 'existing') {
     chrome.tabs.remove(appTabId).catch(() => {});
@@ -1000,12 +1197,18 @@ async function readClip(tab, wanted) {
 
   const attachmentsData = {};
   const imageKeys = [];
+  const keyByUrl = {};
   clip.imageData.forEach((img, i) => {
     const ext = (img.mime.split('/')[1] || 'jpg').split('+')[0];
     const key = `image-${i}.${ext}`;
     attachmentsData[key] = img.dataUrl;
     imageKeys.push(key);
+    keyByUrl[img.url] = key;
   });
+  // A thread's photos go after their posts' text; the rest stay on top.
+  const placed = placeClipImages(clip.text, keyByUrl);
+  clip.text = placed.text;
+  const topImageKeys = imageKeys.filter(key => !placed.used.includes(key));
   if (!(await wanted)) return null;
 
   // The page's own video file when it has one (the whole video, with audio);
@@ -1013,19 +1216,22 @@ async function readClip(tab, wanted) {
   // element was recorded via captureStream; webm (recorder) or mp4 (segment
   // fallback).
   // A YouTube page has no file of its own: the server downloads that one.
-  let videoKey = null;
   let videoProblem = null;
-  let video = await downloadPageVideo(tab.id);
-  if (!video && youtubeVideoId(tab.url || '')) {
+  let videos = await downloadPageVideos(tab.id);
+  if (!videos.length && youtubeVideoId(tab.url || '')) {
     const fromServer = await downloadYoutubeVideo(tab.url);
-    video = fromServer.video || null;
+    if (fromServer.video) videos = [fromServer.video];
     videoProblem = fromServer.reason || null;
   }
-  if (!video) video = await assembleCapturedVideo(tab.id);
-  if (video && video.dataUrl) {
-    videoKey = `video-0.${video.ext || 'webm'}`;
-    attachmentsData[videoKey] = video.dataUrl;
+  if (!videos.length) {
+    const captured = await assembleCapturedVideo(tab.id);
+    if (captured) videos = [captured];
   }
+  videos = videos.filter(video => video && video.dataUrl);
+  // In the post's order: the app adds a player for each, in turn.
+  videos.forEach((video, i) => {
+    attachmentsData[`video-${i}.${video.ext || 'webm'}`] = video.dataUrl;
+  });
 
   // A YouTube video's captions, when the popup's "Add the video's
   // transcript" box is ticked. Asked now, not at the start: the box may be
@@ -1044,9 +1250,8 @@ async function readClip(tab, wanted) {
     title: clip.title || clip.siteName || 'Clipped page',
     contentMarkdown: buildMarkdown(
       clip,
-      imageKeys,
-      videoKey,
-      video,
+      topImageKeys,
+      videos,
       videoProblem,
       transcript
     ),

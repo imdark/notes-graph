@@ -71,14 +71,37 @@ export const ParentPickerContent = ({
 
   return (
     <div className={styles.pickerRoot}>
-      <SearchInput
-        className={styles.pickerInput}
-        value={query}
-        onInput={setQuery}
-        placeholder="Search notes…"
-        autoFocus
-        debounce={200}
-      />
+      {/* On desktop this sits in a dropdown menu, whose typeahead takes
+          every character key and focuses the matching item: once results
+          showed, typing left the box. Characters stay with the box, and
+          Down moves into the results. */}
+      <div
+        onKeyDown={e => {
+          if (e.key === 'ArrowDown') {
+            const first =
+              e.currentTarget.parentElement?.querySelector<HTMLElement>(
+                '[role="menuitem"]'
+              );
+            if (first) {
+              e.preventDefault();
+              first.focus();
+            }
+            return;
+          }
+          if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+            e.stopPropagation();
+          }
+        }}
+      >
+        <SearchInput
+          className={styles.pickerInput}
+          value={query}
+          onInput={setQuery}
+          placeholder="Search notes…"
+          autoFocus
+          debounce={200}
+        />
+      </div>
       <div className={styles.pickerList}>
         {results.map(r => (
           <MenuItem key={r.docId} onSelect={() => onSelect(r.docId, r.title)}>

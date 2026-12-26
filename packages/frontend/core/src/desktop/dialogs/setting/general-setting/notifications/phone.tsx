@@ -14,6 +14,8 @@ const PATH = '/api/registry/push-policy';
 export interface PushPolicy {
   quietHours?: { start: string; end: string; timeZone: string } | null;
   dailyLimit?: number | null;
+  /** Pushes about `wf ai` sessions; each is on unless false. */
+  agentSessions?: { needsInput?: boolean; done?: boolean } | null;
 }
 
 /** The browser's zone, which quiet hours are read in. */
@@ -122,6 +124,14 @@ export const PhoneNotificationSettings = () => {
     }).catch(console.error);
   };
 
+  const sessions = policy.agentSessions ?? {};
+  const setSessions = (field: 'needsInput' | 'done', on: boolean) => {
+    save({
+      ...policy,
+      agentSessions: { ...sessions, [field]: on },
+    }).catch(console.error);
+  };
+
   const saveLimit = () => {
     const value = parseLimit(limitText);
     if (value === null) {
@@ -178,6 +188,28 @@ export const PhoneNotificationSettings = () => {
           </div>
         </SettingRow>
       )}
+      <SettingRow
+        name="Agent session needs you"
+        desc="When an agent in a session you started with wf ai asks your permission or asks you a question. Comes straight through, like questions from agent runs."
+      >
+        <Switch
+          data-testid="notification-session-needs-input-trigger"
+          checked={sessions.needsInput !== false}
+          disabled={disabled}
+          onChange={on => setSessions('needsInput', on)}
+        />
+      </SettingRow>
+      <SettingRow
+        name="Agent session is done"
+        desc="When an agent in a session you started with wf ai finishes its turn and waits for what you say next."
+      >
+        <Switch
+          data-testid="notification-session-done-trigger"
+          checked={sessions.done !== false}
+          disabled={disabled}
+          onChange={on => setSessions('done', on)}
+        />
+      </SettingRow>
       <SettingRow
         name="Daily limit"
         desc="At most this many pushes in 24 hours, not counting questions. The rest wait and arrive together. 0 means no limit."

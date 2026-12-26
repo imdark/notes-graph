@@ -11,6 +11,8 @@ import {
   findFixAgent,
   FIX_AGENT_INSTRUCTIONS,
   FIX_AGENT_NAME,
+  FIX_AGENT_SKILLS,
+  FIX_AGENT_TEMPLATE,
   FIX_UPS_DOC_TITLE,
   fixKey,
   FixTaskService,
@@ -25,7 +27,7 @@ const fixAgent = {
 } as Agent;
 
 /** A Fix-ups note that records the blocks written to it. */
-const setup = (existingDocId?: string) => {
+const setup = (existingDocId?: string, agent: Agent = fixAgent) => {
   const blocks: { flavour: string; props: any; parent: string }[] = [];
   const store = {
     getBlocksByFlavour: () => [{ id: 'note' }],
@@ -56,7 +58,7 @@ const setup = (existingDocId?: string) => {
     }),
   };
   const agentsService = {
-    agents$: new LiveData([fixAgent]),
+    agents$: new LiveData([agent]),
     create: vi.fn(),
   };
   // A run that gets its record at once and then keeps going: fix() must
@@ -136,6 +138,31 @@ describe('fix tasks', () => {
     expect(start).toHaveBeenCalledWith(
       expect.objectContaining({ deviceKey: 'cloud' }),
       expect.objectContaining({ docId: 'fix-ups' })
+    );
+  });
+
+  test('gives the agent loop-design-check beside the Claude Code defaults', () => {
+    expect(FIX_AGENT_SKILLS).toContain('antislop');
+    expect(FIX_AGENT_SKILLS).toContain('loop-design-check');
+    expect(FIX_AGENT_TEMPLATE.draft.skills).toEqual(FIX_AGENT_SKILLS);
+  });
+
+  test('runs an agent made before the template had skills with them', async () => {
+    const { service, start } = setup('fix-ups');
+    await service.fix({ title: 'Monitor failing', details: [] });
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'a1', skills: FIX_AGENT_SKILLS }),
+      expect.anything()
+    );
+  });
+
+  test('keeps the skills a person chose on the agent', async () => {
+    const chosen = { ...fixAgent, skills: ['ponytail'] } as Agent;
+    const { service, start } = setup('fix-ups', chosen);
+    await service.fix({ title: 'Monitor failing', details: [] });
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ skills: ['ponytail'] }),
+      expect.anything()
     );
   });
 

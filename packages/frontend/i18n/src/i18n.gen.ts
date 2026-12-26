@@ -7330,6 +7330,14 @@ export function useNotesGraphI18N(): {
       */
     ["com.notesgraph.settings.workspace.indexer-embedding.embedding.progress.loading-sync-status"](): string;
     /**
+      * `Paused`
+      */
+    ["com.notesgraph.settings.workspace.indexer-embedding.embedding.progress.paused"](): string;
+    /**
+      * `Embedding is paused: the server's embedding model isn't working. It resumes by itself once the model works again.`
+      */
+    ["com.notesgraph.settings.workspace.indexer-embedding.embedding.progress.paused-description"](): string;
+    /**
       * `Ignore Docs`
       */
     ["com.notesgraph.settings.workspace.indexer-embedding.embedding.ignore-docs.title"](): string;
@@ -9841,6 +9849,50 @@ export function useNotesGraphI18N(): {
       */
     ["com.notesgraph.import.orgzly.tooltip"](): string;
     /**
+      * `WhatsApp chat export`
+      */
+    ["com.notesgraph.import.whatsapp"](): string;
+    /**
+      * `Pick the .txt or .zip that WhatsApp's Export chat made. Each chat becomes one note with a heading per day. Importing a newer export of the same chat adds only its new messages.`
+      */
+    ["com.notesgraph.import.whatsapp.tooltip"](): string;
+    /**
+      * `Importing the WhatsApp chat`
+      */
+    ["com.notesgraph.import.whatsapp.importing"](): string;
+    /**
+      * `Imported {{count}} message`
+      */
+    ["com.notesgraph.import.whatsapp.imported_one"](options: {
+        readonly count: (string | number | bigint) & (string | number | bigint);
+    }): string;
+    /**
+      * `Imported {{count}} messages`
+      */
+    ["com.notesgraph.import.whatsapp.imported_other"](options: {
+        readonly count: string | number | bigint;
+    }): string;
+    /**
+      * `Added {{count}} new message`
+      */
+    ["com.notesgraph.import.whatsapp.added_one"](options: {
+        readonly count: (string | number | bigint) & (string | number | bigint);
+    }): string;
+    /**
+      * `Added {{count}} new messages`
+      */
+    ["com.notesgraph.import.whatsapp.added_other"](options: {
+        readonly count: string | number | bigint;
+    }): string;
+    /**
+      * `No new messages since the last import`
+      */
+    ["com.notesgraph.import.whatsapp.up-to-date"](): string;
+    /**
+      * `Couldn't import the WhatsApp chat`
+      */
+    ["com.notesgraph.import.whatsapp.failed"](): string;
+    /**
       * `Inbox`
       */
     ["com.notesgraph.schedule.todo.inbox"](): string;
@@ -10212,6 +10264,42 @@ export function useNotesGraphI18N(): {
       * `No other projects`
       */
     ["com.notesgraph.projects.move-into-project.empty"](): string;
+    /**
+      * `WhatsApp (from a Mac)`
+      */
+    ["com.notesgraph.virtualViews.add-whatsapp"](): string;
+    /**
+      * `Add WhatsApp`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.title"](): string;
+    /**
+      * `Reads WhatsApp for Mac on the device you pick, read-only. The chat list syncs with this workspace; a chat's messages are read when you open it and aren't stored. The Mac needs WhatsApp linked to your phone, and Full Disk Access for the program running wf.`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.description"](): string;
+    /**
+      * `Mac with WhatsApp`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.device"](): string;
+    /**
+      * `No device is connected. Run wf agent serve on the Mac that has WhatsApp.`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.no-devices"](): string;
+    /**
+      * `Add`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.add"](): string;
+    /**
+      * `Reading this chat from the Mac…`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.loading"](): string;
+    /**
+      * `No messages in this chat on the Mac.`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.empty"](): string;
+    /**
+      * `Read again`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.read-again"](): string;
     /**
       * `An internal error occurred.`
       */
@@ -10943,6 +11031,22 @@ export function useNotesGraphI18N(): {
       * `You have exceeded the comment attachment size quota.`
       */
     ["error.COMMENT_ATTACHMENT_QUOTA_EXCEEDED"](): string;
+    /**
+      * - com.notesgraph.import.whatsapp.imported_one: `Imported {{count}} message`
+    
+      * - com.notesgraph.import.whatsapp.imported_other: `Imported {{count}} messages`
+      */
+    ["com.notesgraph.import.whatsapp.imported"](options: {
+        readonly count: string | number | bigint;
+    }): string;
+    /**
+      * - com.notesgraph.import.whatsapp.added_one: `Added {{count}} new message`
+    
+      * - com.notesgraph.import.whatsapp.added_other: `Added {{count}} new messages`
+      */
+    ["com.notesgraph.import.whatsapp.added"](options: {
+        readonly count: string | number | bigint;
+    }): string;
 } { const { t } = useTranslation(); return useMemo(() => createProxy((key) => t.bind(null, key)), [t]); }
 function createComponent(i18nKey: string) {
     return (props) => createElement(Trans, { i18nKey, shouldUnescape: true, ...props });

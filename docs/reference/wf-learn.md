@@ -35,6 +35,17 @@ finding no longer seen is dropped. A finding whose runs read web content
 says "review closely". Pause, reschedule, run now and read its log like any
 automation.
 
+Each finding also carries what ECC's growth-log and continuous-learning
+skills ask of a lesson (PERSONAL-580), still without a model:
+
+- a confidence from the runs it was seen in: 0.3 for one run, 0.15 more per
+  run, at most 0.9 (five or more);
+- a "next time" line, fixed per kind: stop after the second identical failure
+  (stuck), fix it where it starts (recurring error), write the answer into
+  Agent memory (repeated question), read it once (reread);
+- "in N repos (…)" when its runs worked in two or more repos: a rule for
+  every repo rather than one repo's own.
+
 Proposals only: it never edits Agent rules, skills or Agent memory, and no
 model is called; the local `wf learn` can still turn the findings into worded
 deltas. The Harness²-style baseline-vs-edited comparison stays a `wf bench`

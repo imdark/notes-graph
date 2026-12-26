@@ -170,6 +170,32 @@ test('output is relayed at the offset the device numbered it', async t => {
   ]);
 });
 
+test('output is taken in the order it was sent, however long each check takes', async t => {
+  const { gateway, sent, sessions, session, ref } = setup();
+  // The check for the first piece takes longer than the one for the second.
+  const delays = [30, 0];
+  (gateway as any).ac = {
+    user: () => ({
+      workspace: () => ({
+        assert: () =>
+          new Promise(resolve => setTimeout(resolve, delays.shift() ?? 0)),
+      }),
+    }),
+  };
+  await Promise.all([
+    gateway.deviceOutput(user, { ...ref, data: '\x07\r\n', offset: 0 }),
+    gateway.deviceOutput(user, { ...ref, data: 'bin/ lib/', offset: 3 }),
+  ]);
+  const out = sent
+    .filter(m => m.event === 'terminal:output')
+    .map(m => [m.body.offset, m.body.data]);
+  t.deepEqual(out, [
+    [0, '\x07\r\n'],
+    [3, 'bin/ lib/'],
+  ]);
+  t.is(sessions.snapshot('w', session.id)?.data, '\x07\r\nbin/ lib/');
+});
+
 // ── sessions people started on a device themselves (`wf ai`) ───────────────
 
 const own = (aiSessions: AiSessionService, deviceKey = 'box') => {

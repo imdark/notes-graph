@@ -27,6 +27,8 @@ class AgentAnswerReceiver : BroadcastReceiver() {
             }
             REPLY -> {
                 if (reply.isEmpty()) return
+                // "Deny with note", which a notification posted before the app
+                // was updated may still show.
                 if (question.isPermission) {
                     JSONObject().put("allowed", false).put("answer", reply) to "Denied with your note"
                 } else {

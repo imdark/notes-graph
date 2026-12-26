@@ -1,6 +1,8 @@
 import { DefaultServerService } from '@notesgraph/core/modules/cloud';
+import { isDemoMode } from '@notesgraph/core/modules/demo-mode';
 import { DesktopApiService } from '@notesgraph/core/modules/desktop-api';
 import { WorkspacesService } from '@notesgraph/core/modules/workspace';
+import { openDemoWorkspace } from '@notesgraph/core/utils/demo-workspace';
 import {
   buildShowcaseWorkspace,
   createFirstAppData,
@@ -30,6 +32,8 @@ import { AppContainer } from '../../components/app-container';
  *
  * query string:
  * - initCloud: boolean, if true, when user is logged in, create a cloud workspace
+ * - demo: '1' opens the local "Demo" workspace (made and seeded on first use)
+ *   in demo mode, for recording the app
  */
 export const Component = ({
   defaultIndexRoute = 'all',
@@ -64,6 +68,8 @@ export const Component = ({
 
   const { openPage, jumpToPage, jumpToSignIn } = useNavigateHelper();
   const [searchParams] = useSearchParams();
+  // isDemoMode is off when the feature flag is
+  const demoRequested = searchParams.get('demo') === '1' && isDemoMode();
 
   const createOnceRef = useRef(false);
 
@@ -86,12 +92,31 @@ export const Component = ({
       .catch(err => console.error('Failed to create cloud workspace', err));
   }, [defaultIndexRoute, jumpToPage, openPage, workspacesService]);
 
+  const openDemoOnceRef = useRef(false);
+
+  const openDemo = useCallback(() => {
+    if (openDemoOnceRef.current) return;
+    openDemoOnceRef.current = true;
+    openDemoWorkspace(workspacesService)
+      .then(({ meta, defaultDocId }) => jumpToPage(meta.id, defaultDocId))
+      .catch(err => {
+        console.error('Failed to open the demo workspace', err);
+        setNavigating(false);
+      });
+  }, [jumpToPage, workspacesService]);
+
   useLayoutEffect(() => {
     if (!navigating) {
       return;
     }
 
     if (listIsLoading) {
+      return;
+    }
+
+    // a local workspace, so it needs no sign-in
+    if (demoRequested) {
+      openDemo();
       return;
     }
 
@@ -141,6 +166,8 @@ export const Component = ({
   }, [
     enableLocalWorkspace,
     createCloudWorkspace,
+    demoRequested,
+    openDemo,
     list,
     openPage,
     searchParams,
@@ -158,7 +185,13 @@ export const Component = ({
   }, [desktopApi]);
 
   useEffect(() => {
-    if (listIsLoading || list.length > 0 || !enableLocalWorkspace) {
+    if (
+      listIsLoading ||
+      list.length > 0 ||
+      !enableLocalWorkspace ||
+      // the demo workspace stands in for the first one
+      demoRequested
+    ) {
       return;
     }
 
@@ -190,6 +223,7 @@ export const Component = ({
     listIsLoading,
     list,
     enableLocalWorkspace,
+    demoRequested,
   ]);
 
   if (navigating || creating) {

@@ -15,7 +15,10 @@ import { MenuItem, MenuSeparator, toast } from '@notesgraph/component';
 import { RenameModal } from '@notesgraph/component/rename-modal';
 import { NavigationPanelService } from '@notesgraph/core/modules/navigation-panel';
 import { UrlService } from '@notesgraph/core/modules/url';
-import { VirtualViewsService } from '@notesgraph/core/modules/virtual-views';
+import {
+  VirtualViewsService,
+  WHATSAPP_VIEW_TYPE,
+} from '@notesgraph/core/modules/virtual-views';
 import { useI18n } from '@notesgraph/i18n';
 import {
   LiveData,
@@ -37,6 +40,7 @@ const typeIcon: Record<string, typeof YoutubeIcon> = {
   imap: EmailIcon,
   gmail: GoogleIcon,
   gdrive: FolderIcon,
+  [WHATSAPP_VIEW_TYPE]: ChatPanelIcon,
 };
 
 const itemIcon: Record<string, typeof PlayIcon> = {
@@ -47,6 +51,7 @@ const itemIcon: Record<string, typeof PlayIcon> = {
   imap: EmailIcon,
   gmail: EmailIcon,
   gdrive: LinkIcon,
+  [WHATSAPP_VIEW_TYPE]: ChatPanelIcon,
 };
 
 export const NavigationPanelVirtualViewNode = ({
@@ -149,6 +154,7 @@ export const NavigationPanelVirtualViewNode = ({
   const ItemIcon = itemIcon[view.type] ?? LinkIcon;
 
   const isTracker = view.type === 'tracker';
+  const isWhatsApp = view.type === WHATSAPP_VIEW_TYPE;
   const unit = typeof view.config.unit === 'string' ? view.config.unit : '';
   const sourceUrl = typeof view.config.url === 'string' ? view.config.url : '';
   const latest = dataPoints.at(-1);
@@ -175,6 +181,14 @@ export const NavigationPanelVirtualViewNode = ({
         isCrawling ? (
           <span style={{ fontSize: 11, opacity: 0.6 }}>
             {t['com.notesgraph.virtualViews.crawling']()}
+          </span>
+        ) : isWhatsApp && view.lastError ? (
+          <span
+            style={{ fontSize: 11, opacity: 0.7 }}
+            title={view.lastError}
+            data-testid="virtual-view-error"
+          >
+            ⚠
           </span>
         ) : isTracker && latest ? (
           <span style={{ fontSize: 11, opacity: 0.7 }}>
@@ -224,7 +238,10 @@ export const NavigationPanelVirtualViewNode = ({
               setCollapsed={() => {}}
               collapsible={false}
               reorderable={false}
-              onClick={() => item.url && urlService.openPopupWindow(item.url)}
+              onClick={() =>
+                virtualViewsService.openItem(item) ||
+                (item.url && urlService.openPopupWindow(item.url))
+              }
               data-testid={`virtual-item-${item.id}`}
             />
           ))}

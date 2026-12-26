@@ -4,6 +4,7 @@ import {
   DeleteIcon,
   EdgelessIcon,
   FolderIcon,
+  HeadphonePanelIcon,
   InformationIcon,
   MicrophoneIcon,
   MoreHorizontalIcon,
@@ -31,6 +32,7 @@ import {
   DocInfoSheet,
   SetParentMenuSection,
 } from '@notesgraph/core/mobile/components';
+import { useReadAloud } from '@notesgraph/core/mobile/components/read-aloud';
 import { MobileTocMenu } from '@notesgraph/core/mobile/components/toc-menu';
 import { WorkspaceDialogService } from '@notesgraph/core/modules/dialogs';
 import { DocService } from '@notesgraph/core/modules/doc';
@@ -122,6 +124,8 @@ export const PageHeaderMenuButton = ({
     voiceTasks.open({ docId, anchorBlockId });
   }, [docId, editorContainer, voiceTasks]);
 
+  const handleReadAloud = useReadAloud();
+
   const workspaceDialogService = useService(WorkspaceDialogService);
   const handleConvertToProject = useCallback(() => {
     if (!docId) return;
@@ -170,6 +174,15 @@ export const PageHeaderMenuButton = ({
           onSelect={handleDictateTasks}
         >
           {t['com.notesgraph.mobile.voice-tasks.title']()}
+        </MobileMenuItem>
+      )}
+      {handleReadAloud && mode === 'page' && (
+        <MobileMenuItem
+          prefixIcon={<HeadphonePanelIcon />}
+          data-testid="editor-option-menu-read-aloud"
+          onSelect={handleReadAloud}
+        >
+          Read aloud
         </MobileMenuItem>
       )}
       {docModes.length > 1 && (

@@ -39,14 +39,37 @@ export interface AgentRun {
   reviewPending?: boolean;
   /** Queued on the server, waiting for a free job slot on its device. */
   waitingForSlot?: boolean;
-  /** 'ask': a chat about the run `parentRunId`, not a run of its own. */
-  kind?: 'ask';
+  /**
+   * 'ask': a chat about the run `parentRunId`, not a run of its own.
+   * 'automation': one started on a line, run by the server and followed
+   * from it (see LinkedRunsService), not by an agent here.
+   */
+  kind?: 'ask' | 'automation';
   parentRunId?: string;
+  /**
+   * On a run taken on from a plan step's job: the plan run, kept on the
+   * server, that it is a step of.
+   */
+  planRunId?: string;
+  /** An 'automation' run's automation, and its run of it. */
+  automationId?: string;
+  automationRunId?: string;
   /** Recorded from a device job this browser didn't start; see adopt. */
   adopted?: boolean;
 }
 
 export const isAskRun = (run: AgentRun) => run.kind === 'ask';
+
+/** An automation's run: the server runs it, no agent here. */
+export const isLinkedRun = (run: AgentRun) => run.kind === 'automation';
+
+/** What an automation run started on a line is, to record it. */
+export interface LinkedRunStart {
+  kind: 'automation';
+  name: string;
+  automationId: string;
+  automationRunId: string;
+}
 
 /**
  * Rows that repeat another row's device job, each with the row kept in its
@@ -211,6 +234,34 @@ export class AgentRunsStore extends Store {
   }
 
   /**
+   * Record an automation run started on `target`, as the server answered
+   * its start. It is running until LinkedRunsService settles it.
+   */
+  startLinked(
+    start: LinkedRunStart,
+    target: AgentTarget,
+    title?: string
+  ): string {
+    const row = this.table.create({
+      agentId: `automation:${start.automationId}`,
+      agentName: start.name,
+      targetKind: target.kind,
+      docId: target.docId,
+      blockId: target.kind === 'block' ? target.blockId : undefined,
+      blockIds: target.kind === 'selection' ? target.blockIds : undefined,
+      title:
+        title?.replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS) || undefined,
+      status: 'running',
+      startedAt: Date.now(),
+      kind: start.kind,
+      automationId: start.automationId,
+      automationRunId: start.automationRunId,
+    });
+    this.prune();
+    return row.id;
+  }
+
+  /**
    * Record a chat about `parent` as it is first asked. It keeps the parent's
    * agent and note, but no blocks: it is about the run, not on them.
    */
@@ -297,6 +348,8 @@ export class AgentRunsStore extends Store {
     docId: string;
     blockId?: string | null;
     createdAt: number;
+    /** For a plan's step: its plan run. */
+    planRunId?: string | null;
   }): string {
     const row = this.table.create({
       agentId: job.agentId,
@@ -311,6 +364,7 @@ export class AgentRunsStore extends Store {
       remoteJobId: job.id,
       deviceKey: job.deviceKey,
       adopted: true,
+      planRunId: job.planRunId || undefined,
     });
     this.prune();
     return row.id;
@@ -405,9 +459,11 @@ export class AgentRunsStore extends Store {
           : undefined,
       error: outcome.status === 'error' ? outcome.error : undefined,
       // A run settled again after the fact keeps the review it had. A chat
-      // changed nothing, so there is nothing to review.
+      // changed nothing, so there is nothing to review; a plan's steps are
+      // reviewed at its gates, and an automation is not an agent's work.
       reviewPending:
-        row.kind !== 'ask' &&
+        !row.kind &&
+        !row.planRunId &&
         outcome.status === 'done' &&
         (row.status === 'running' || row.reviewPending),
     });

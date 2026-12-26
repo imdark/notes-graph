@@ -5,6 +5,7 @@ import { FetchService, type WorkspaceServerService } from '../../cloud';
 import type { AgentAccess } from '../stores/agents';
 import type { ChecksState, MergeReadiness } from './deployments';
 import type { RunChanges } from './run-changes';
+import type { SkillText } from './skills-prompt';
 
 /**
  * Runs an agent on a registered device instead of in this browser.
@@ -33,6 +34,10 @@ export const AGENT_SKILLS: { name: string; desc: string }[] = [
   { name: 'ponytail-review', desc: 'Plain-English review of a change' },
   { name: 'ponytail-audit', desc: 'Ranked quality audit of a whole repo' },
   { name: 'ponytail-debt', desc: 'Ledger of deferred shortcut: comments' },
+  {
+    name: 'loop-design-check',
+    desc: 'Goals and guards for an agent loop, so it cannot run away',
+  },
   { name: 'omniseek-investigate', desc: 'Deep multi-source research method' },
   {
     name: 'video-use',
@@ -311,6 +316,9 @@ export interface RemoteJob {
   agentId: string;
   agentName: string;
   model: string | null;
+  /** The agent's instructions, and the item it was started on, as text. */
+  instructions?: string;
+  context?: string;
   /**
    * 'held' while the workspace's prestart automations check it; 'moved'
    * once it goes on as another job (`movedTo`) on another device.
@@ -389,6 +397,11 @@ export interface RemoteJob {
   /** What the starter sent the run while it worked. Single-job reads only. */
   steers?: RemoteSteer[];
   /**
+   * The run's decision log, oldest first. Single-job reads only; absent
+   * from older servers.
+   */
+  decisions?: RemoteDecision[];
+  /**
    * Files the run uploaded (previews, renders). Single-job reads only;
    * absent from older servers.
    */
@@ -420,6 +433,20 @@ export interface RemoteSteer {
   createdAt: number;
   /** When the runner took it; null while it waits. */
   deliveredAt: number | null;
+}
+
+/**
+ * A row of a run's decision log (mcp__run__log_decision): what it picked,
+ * why, what that rests on and what came of it.
+ */
+export interface RemoteDecision {
+  id: string;
+  decision: string;
+  why: string;
+  evidence: string | null;
+  result: string | null;
+  /** Epoch seconds. */
+  at: number;
 }
 
 /** A workspace's agent spend this month, against its budget if it has one. */
@@ -635,6 +662,11 @@ export interface EnqueueRemoteJob {
   deviceKey: string;
   /** The ended job on this device whose session this one carries on. */
   continues?: string;
+  /**
+   * The run this job is a side conversation about. The server gives it that
+   * run's permissions (level, Allow all, skills) in place of any sent here.
+   */
+  forkOf?: string;
   agentId: string;
   agentName: string;
   instructions: string;
@@ -1026,6 +1058,19 @@ export class RemoteAgentRunnerService extends Service {
     } catch {
       return [];
     }
+  }
+
+  /**
+   * The text of an agent's skills (catalog names, `note:` and `library:`
+   * refs), for a run in the tab to put in its prompt. Throws when the
+   * server can't give them, so the run can say why it went without.
+   */
+  async skillTexts(workspaceId: string, refs: string[]): Promise<SkillText[]> {
+    const data = await this.json<{ skills?: SkillText[] }>(
+      `${this.base(workspaceId)}/skills/text`,
+      { method: 'POST', body: JSON.stringify({ refs }) }
+    );
+    return data.skills ?? [];
   }
 
   /** The workspace's skill library; none for a local workspace. */

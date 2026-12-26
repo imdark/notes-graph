@@ -25,6 +25,10 @@ export class FakeNotesGraph {
   titles: string[] = [];
   /** Rows of the run's decision log, as sent. */
   decisions: Record<string, unknown>[] = [];
+  /** Rows of the skill-usage ledger, as sent, with the job they came for. */
+  skillUses: Array<{ jobId: string } & Record<string, unknown>> = [];
+  /** Fail every skill-usage write, as a server without the ledger would. */
+  refuseSkillUses = false;
   /** Instructions sent to the run and not yet taken. */
   steers: Array<{ id: string; text: string; createdAt: number }> = [];
   devices: Record<string, any>[] = [];
@@ -101,6 +105,14 @@ export class FakeNotesGraph {
           return reply({
             decision: { id: `d${this.decisions.length}`, ...data },
           });
+        }
+        if (
+          req.method === 'POST' &&
+          (m = path.match(/\/jobs\/([^/]+)\/skill-uses$/))
+        ) {
+          if (this.refuseSkillUses) return reply({ message: 'boom' }, 500);
+          this.skillUses.push({ jobId: m[1], ...data });
+          return reply({ skillUse: { id: `u${this.skillUses.length}` } });
         }
         if (req.method === 'POST' && path.endsWith('/steer/take')) {
           return reply({

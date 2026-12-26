@@ -31,6 +31,7 @@ import { fromPromise } from '../../utils/from-promise';
 import { takeUntilAbort } from '../../utils/take-until-abort';
 import { MANUALLY_STOP, throwIfAborted } from '../../utils/throw-if-aborted';
 import type { PeerStorageOptions } from '../types';
+import { planBlockWrites } from './block-diff';
 import { crawlingDocData } from './crawler';
 
 export type IndexerPreferOptions = 'local' | 'remote';
@@ -119,6 +120,12 @@ export class IndexerSyncImpl implements IndexerSync {
     { docId: string; timestamp: Date; indexerVersion: number }
   >();
 
+  /**
+   * Each block's fingerprint as last written to the index this session, by
+   * doc, so re-crawling a doc writes only the blocks that changed.
+   */
+  private readonly blockFingerprints = new Map<string, Map<string, string>>();
+
   private lastRefreshed = Date.now();
 
   state$ = this.status.state$.pipe(
@@ -173,6 +180,10 @@ export class IndexerSyncImpl implements IndexerSync {
     this.status.disableBatterySaveMode();
   }
 
+  setAppVisible(visible: boolean) {
+    this.status.setAppVisible(visible);
+  }
+
   pauseSync() {
     this.status.pauseSync();
   }
@@ -211,6 +222,7 @@ export class IndexerSyncImpl implements IndexerSync {
       ...this.status.docsInRootDoc.keys(),
       ...this.status.docsInIndexer.keys(),
     ]);
+    this.blockFingerprints.clear();
     for (const docId of docIds) {
       this.pendingIndexedClocks.delete(docId);
       await this.indexerSync.clearDocIndexedClock(docId);
@@ -286,6 +298,8 @@ export class IndexerSyncImpl implements IndexerSync {
 
     const indexVersion = await this.indexer.indexVersion();
     console.log('indexer sync start, version: ', indexVersion);
+    // A restart may follow a failed write: start each doc from a full rewrite.
+    this.blockFingerprints.clear();
 
     const unsubscribe = this.doc.subscribeDocUpdate(update => {
       if (!this.status.rootDocReady) {
@@ -395,6 +409,7 @@ export class IndexerSyncImpl implements IndexerSync {
                 match: docId,
               });
               this.pendingIndexedClocks.delete(docId);
+              this.blockFingerprints.delete(docId);
               await this.indexerSync.clearDocIndexedClock(docId);
               this.status.docsInIndexer.delete(docId);
               this.status.statusUpdatedSubject$.next(docId);
@@ -476,15 +491,38 @@ export class IndexerSyncImpl implements IndexerSync {
             }
           }
 
-          await this.indexer.deleteByQuery('block', {
-            type: 'match',
-            field: 'docId',
-            match: docId,
-          });
-
-          for (const block of blocks) {
-            await this.indexer.insert('block', block);
+          // Rewrite only the blocks that changed since this doc was last
+          // written. Every field of every block is its own native call on
+          // the phone, so rewriting a 775-block journal after each edit took
+          // ~25k calls. After an index version change, or with nothing to
+          // compare against, the doc is rewritten whole.
+          const previous =
+            docIndexedClock?.indexerVersion === indexVersion
+              ? (this.blockFingerprints.get(docId) ??
+                (await this.storedFingerprints(docId)))
+              : undefined;
+          // Until the writes finish, what the index holds for it is unknown.
+          this.blockFingerprints.delete(docId);
+          const plan = planBlockWrites(previous ?? new Map(), blocks);
+          if (previous) {
+            for (const id of plan.remove) {
+              await this.indexer.delete('block', id);
+            }
+            for (const block of plan.write) {
+              await this.indexer.delete('block', block.id);
+              await this.indexer.insert('block', block);
+            }
+          } else {
+            await this.indexer.deleteByQuery('block', {
+              type: 'match',
+              field: 'docId',
+              match: docId,
+            });
+            for (const block of plan.all) {
+              await this.indexer.insert('block', block);
+            }
           }
+          this.blockFingerprints.set(docId, plan.fingerprints);
 
           if (preview) {
             await this.indexer.update(
@@ -576,6 +614,29 @@ export class IndexerSyncImpl implements IndexerSync {
       console.warn('[indexer] native crawlDocData failed', docId, error);
       return null;
     }
+  }
+
+  /**
+   * The fingerprint the index holds for each of a doc's blocks, by block id
+   * ('' for a block written before fingerprints, so it is rewritten once).
+   * One stored field per block: batched reads on the phone.
+   */
+  private async storedFingerprints(docId: string) {
+    const blocks = await this.indexer.search(
+      'block',
+      { type: 'match', field: 'docId', match: docId },
+      { fields: ['docId', 'fingerprint'], pagination: { limit: Infinity } }
+    );
+    // The phone's index gives stored fields back as arrays.
+    const first = (value: unknown) =>
+      (Array.isArray(value) ? value[0] : value) as string | undefined;
+    return new Map(
+      blocks.nodes
+        // A full-text match can take in another doc's blocks: whatever is
+        // listed here may be deleted as gone, so keep only this doc's.
+        .filter(node => first(node.fields.docId) === docId)
+        .map(node => [node.id, first(node.fields.fingerprint) ?? ''])
+    );
   }
 
   private async getAllDocsFromIndexer() {
@@ -716,6 +777,13 @@ export class IndexerSyncImpl implements IndexerSync {
   }
 }
 
+/** Battery-save mode: how long nothing wanted must come up before the backlog runs. */
+export const IDLE_BEFORE_BACKGROUND_MS = 10_000;
+/** ...and the pause between two backlog jobs, so wanted work never waits long. */
+export const BACKGROUND_GAP_MS = 250;
+/** Longest single wait; a push or a visibility change ends it sooner. */
+const LONG_WAIT_MS = 60_000;
+
 class IndexerSyncStatus {
   isReadonly = false;
   prioritySettings = new Map<string, number>();
@@ -732,6 +800,10 @@ class IndexerSyncStatus {
     resolve: () => void;
   } | null = null;
   batterySaveMode: boolean = false;
+  /** Whether the app is in view; battery-save mode works the backlog only then. */
+  appVisible = true;
+  private lastWantedAt = Date.now();
+  private lastBackgroundAt = 0;
 
   state$ = new Observable<IndexerSyncState>(subscribe => {
     const next = () => {
@@ -817,14 +889,61 @@ class IndexerSyncStatus {
     if (this.paused) {
       await this.paused.promise;
     }
-    const job = await this.jobs.asyncPop(
-      // if battery save mode is enabled, only accept jobs with priority > 1; otherwise accept all jobs
-      this.batterySaveMode ? 1 : undefined,
-      abort
-    );
+    const job = this.batterySaveMode
+      ? await this.acceptJobSavingBattery(abort)
+      : await this.jobs.asyncPop(undefined, abort);
     this.currentJob = job;
     this.statusUpdatedSubject$.next(job);
     return job;
+  }
+
+  /**
+   * Battery-save mode takes the jobs someone is waiting on first (the root
+   * doc, an open note: priority 1 and up). The rest (notes synced from
+   * elsewhere, a parent whose new link the notes tree needs) used to wait
+   * until the note was opened, so on the phone new notes were missing from
+   * search and the tree. They now run one at a time, a little apart, once
+   * the app is in view and nothing wanted has come up for a while.
+   */
+  private async acceptJobSavingBattery(abort?: AbortSignal): Promise<string> {
+    while (true) {
+      throwIfAborted(abort);
+      const wanted = this.jobs.pop(1);
+      if (wanted) {
+        this.lastWantedAt = Date.now();
+        return wanted;
+      }
+      const now = Date.now();
+      const quietFor = now - this.lastWantedAt;
+      const sinceBackground = now - this.lastBackgroundAt;
+      let wait = LONG_WAIT_MS;
+      if (this.appVisible && this.jobs.length() > 0) {
+        if (
+          quietFor >= IDLE_BEFORE_BACKGROUND_MS &&
+          sinceBackground >= BACKGROUND_GAP_MS
+        ) {
+          const job = this.jobs.pop();
+          if (job) {
+            this.lastBackgroundAt = now;
+            return job;
+          }
+        }
+        wait = Math.max(
+          IDLE_BEFORE_BACKGROUND_MS - quietFor,
+          BACKGROUND_GAP_MS - sinceBackground,
+          1
+        );
+      }
+      await this.jobs.waitForPush(wait, abort);
+    }
+  }
+
+  setAppVisible(visible: boolean) {
+    if (this.appVisible === visible) return;
+    this.appVisible = visible;
+    // Coming back counts as activity: give the user a moment first.
+    if (visible) this.lastWantedAt = Date.now();
+    this.jobs.notify();
   }
 
   completeJob() {

@@ -464,7 +464,7 @@ export class LibraryService {
     );
     if (refused.length) {
       throw new BadRequest(
-        `These can't be approved ahead of time: ${refused.join(', ')}. Only the permissions the analysis found can be, and never a whole shell or a command that deploys, spends or deletes.`
+        `These can't be approved ahead of time: ${refused.join(', ')}. Only the permissions the analysis found can be, and never a whole shell or a command that deploys, spends, deletes or sends a message.`
       );
     }
     return toLibraryDto(

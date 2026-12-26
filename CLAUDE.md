@@ -101,6 +101,9 @@ generated edgeless templates, and copies the Android `local.properties` and
 - `scripts/verify-app.sh` — this checkout's own app on its own port and Chrome,
   checked against `/__checkout` before each step; the `verify-notes-graph`
   skill says how to prove a UI change with it. Use it from a worktree.
+- `scripts/break-app.sh`: on top of `verify-app.sh`, a second tab, the
+  network offline or slow, and guarantee checks counted "held N of M"; the
+  `break-notes-graph` skill says how to attack a change with it.
 - `scripts/debug-local-server.sh` — local backend on :3010 (`up`/`token`/
   `workspace`/`stop`): Postgres + Redis in Docker, migrations, the server.
   Use it, not `yarn notesgraph server init`, which hangs at a prompt.

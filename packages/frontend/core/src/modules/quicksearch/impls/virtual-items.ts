@@ -7,6 +7,9 @@ import type { QuickSearchItem } from '../types/item';
 
 type VirtualItemPayload = {
   url: string;
+  viewId: string;
+  externalId: string;
+  title: string;
 };
 
 /**
@@ -45,7 +48,12 @@ export class VirtualItemsQuickSearchSession
               title: item.title,
               subTitle: item.snippet ?? undefined,
             },
-            payload: { url: item.url },
+            payload: {
+              url: item.url,
+              viewId: item.viewId,
+              externalId: item.externalId,
+              title: item.title,
+            },
             timestamp: item.publishedAt ?? undefined,
           }) as QuickSearchItem<'virtual-item', VirtualItemPayload>
       );

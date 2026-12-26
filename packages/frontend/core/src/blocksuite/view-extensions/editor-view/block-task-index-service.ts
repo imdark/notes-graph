@@ -109,7 +109,16 @@ export function patchBlockTaskIndexService(
         ],
       } satisfies Query<'block'>;
       const searchOptions = {
-        fields: ['docId', 'blockId', 'tags', 'props', 'content', 'todoTrail'],
+        fields: [
+          'docId',
+          'blockId',
+          'tags',
+          'props',
+          'content',
+          'todoTrail',
+          'todoStatus',
+          'orgStatus',
+        ],
         pagination: { limit: 1000 },
       } satisfies SearchOptions<'block'>;
 
@@ -164,6 +173,9 @@ export function patchBlockTaskIndexService(
               blockId,
               text: firstString(node.fields.content),
               trail,
+              done:
+                (firstString(node.fields.orgStatus) ||
+                  firstString(node.fields.todoStatus)) === 'done',
             });
           }
         }

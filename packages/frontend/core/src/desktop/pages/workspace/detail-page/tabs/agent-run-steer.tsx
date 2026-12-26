@@ -1,37 +1,43 @@
-import { Button } from '@notesgraph/component';
+import { Button, notify } from '@notesgraph/component';
 import {
-  RemoteAgentRunnerService,
+  type AgentRun,
   type RemoteSteer,
+  RunContinueService,
 } from '@notesgraph/core/modules/agents';
-import { WorkspaceService } from '@notesgraph/core/modules/workspace';
 import { useService } from '@notesgraph/infra';
-import { type KeyboardEvent, useCallback, useEffect, useState } from 'react';
+import { type KeyboardEvent, useCallback, useState } from 'react';
 
 import * as styles from './agents.css';
 
 /**
- * "Send to run": tell a running device job something mid-way. The server
- * queues it, the runner takes it on its next step, and the server writes it
- * into the transcript then, so a delivered message shows in the log itself.
- * Until then it is listed here as waiting.
+ * "Send to run": tell a device job something. While it runs, the server
+ * queues the message, the runner takes it on its next step, and the server
+ * writes it into the transcript then, so a delivered message shows in the
+ * log itself. Until then it is listed here as waiting.
+ *
+ * Once the run has ended the message starts a new run that goes on from it,
+ * opened through `onContinued`. That is also what happens when the run turns
+ * out to have ended by the time the message is sent.
  */
 export const AgentRunSteer = ({
-  jobId,
+  run,
   steers,
+  onContinued,
 }: {
-  jobId: string;
+  run: AgentRun;
   /** Every message the job has been sent, from its last poll. */
   steers: RemoteSteer[];
+  /** Show the run that goes on from this one. */
+  onContinued: (runId: string) => void;
 }) => {
-  const remoteRunner = useService(RemoteAgentRunnerService);
-  const workspaceService = useService(WorkspaceService);
+  const runContinue = useService(RunContinueService);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Sent from here but not yet in a poll; a poll then reports it either way.
   const [sent, setSent] = useState<RemoteSteer[]>([]);
-  useEffect(() => setSent([]), [jobId]);
 
+  const ended = run.status !== 'running';
   const known = new Set(steers.map(s => s.id));
   const waiting = [
     ...steers.filter(s => !s.deliveredAt),
@@ -44,15 +50,23 @@ export const AgentRunSteer = ({
     if (!message) return;
     setSending(true);
     setError(null);
-    remoteRunner
-      .steer(workspaceService.workspace.id, jobId, message)
-      .then(steer => {
-        setSent(prev => [...prev, steer]);
+    runContinue
+      .send(run, message)
+      .then(result => {
         setText('');
+        if (result.kind === 'sent') {
+          setSent(prev => [...prev, result.steer]);
+          return;
+        }
+        notify.success({
+          title: 'Started a new run',
+          message: `The run had ended, so a new run of ${run.agentName} goes on from it with your message.`,
+        });
+        if (result.runId) onContinued(result.runId);
       })
       .catch(err => setError(err instanceof Error ? err.message : String(err)))
       .finally(() => setSending(false));
-  }, [jobId, remoteRunner, text, workspaceService]);
+  }, [onContinued, run, runContinue, text]);
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -73,15 +87,26 @@ export const AgentRunSteer = ({
           className={styles.hint}
           data-testid="agent-run-steer-waiting"
         >
-          Waiting for the agent’s next step: {steer.text}
+          {ended
+            ? 'Not delivered, the run ended first: '
+            : 'Waiting for the agent’s next step: '}
+          {steer.text}
         </span>
       ))}
+      {ended ? (
+        <span className={styles.hint}>
+          This run has ended. A message starts a new run that goes on from it.
+        </span>
+      ) : null}
       <textarea
         className={styles.questionInput}
         value={text}
         onChange={e => setText(e.target.value)}
         onKeyDown={onKeyDown}
-        placeholder="Tell the agent something…"
+        placeholder={
+          ended ? 'What should the new run do?' : 'Tell the agent something…'
+        }
+        aria-label={ended ? 'Message for a new run' : 'Message to the agent'}
         rows={1}
         disabled={sending}
         data-testid="agent-run-steer-input"
@@ -93,7 +118,7 @@ export const AgentRunSteer = ({
           onClick={send}
           data-testid="agent-run-steer-send"
         >
-          Send
+          {ended ? 'Start a new run' : 'Send'}
         </Button>
       </div>
       {error ? <p className={styles.error}>{error}</p> : null}

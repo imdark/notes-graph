@@ -5,7 +5,34 @@ readable text and images — into NotesGraph. It runs in **your own logged-in
 browser session**, so it captures content on sites a server crawler can't reach
 (LinkedIn, Facebook, paywalled pages).
 
-## How it works
+## Where a clip goes: the server, or a NotesGraph tab
+
+**Settings → Clip into** picks the workspace.
+
+- **A cloud workspace:** the clip goes straight to the server's clipper API
+  (`clip-api.js` → `/api/clipper/…`, in
+  `packages/backend/server/src/core/clipper-api`), sent with this browser's
+  NotesGraph cookies, and no tab opens. The note is made from the tab's
+  title and link at once; the page is read meanwhile; its images and videos
+  are uploaded as workspace blobs (keyed by SHA-256, as the app keys them, so
+  a file already there isn't sent again) and the note is filled: images as
+  `blob://` references, each video as a player below the Original link,
+  YouTube players, and the `clipSource` property. Filing under a parent
+  note and its project goes through the same API.
+- **A local workspace:** it lives only in the app's own storage in this
+  browser, which an extension can't open (Chrome keeps each site's storage to
+  that site). Each clip opens a NotesGraph tab as below, which saves it to
+  the workspace last open there. Settings says so when it's picked.
+- **Automatic** (the default): your only cloud workspace; with several, the
+  tab, and the popup asks you to pick one in Settings.
+
+A cloud clip still uses the tab when the server can't take it at the start:
+not signed in (the tab lets you sign in) or the server unreachable (the app
+writes the note offline and syncs it later). The popup says why. A file the
+server refuses (over 100 MB, or over the storage quota) is left out, and the
+note says so.
+
+## How it works (the tab)
 
 1. `background.js` opens the app's **`/clipper/import`** page in a background
    tab and posts it a pending `ClipperInput` (`pending: true`, the tab's title
@@ -118,7 +145,7 @@ for the app (`CLIP_E2E_SHOTS=<dir>` saves pictures of the popup):
 node tools/clipper-extension/e2e-popup.mjs
 ```
 
-## Video download (LinkedIn / Facebook / any plain `<video>` file)
+## Video download (LinkedIn / Facebook / X / any plain `<video>` file)
 
 Clipping a video page first looks for the **page's own video file**
 (`video-source.js`) and downloads the whole thing, with audio, whether or not
@@ -130,13 +157,22 @@ you played it:
 - **Facebook:** the `playable_url_quality_hd` / `playable_url` /
   `browser_native_*_url` fields, taking the ones next to the video id in the
   address bar (`/videos/<id>`, `/reel/<id>`, `?v=<id>`) over suggested videos.
+- **X:** the player streams (`blob:`), but the post data X's API answers
+  with lists each video as whole MP4 files on `video.twimg.com`.
+  `mse-hook.js` keeps those links as the page loads; each player's poster
+  names its media id. Every video in the post's own article is downloaded
+  (not the replies' further down the thread), largest file up to 1080p
+  first. A tab opened before the extension was loaded or updated has no
+  links kept: reload it before clipping.
 - **Any site:** a `<video src>` / `<source>` that is a plain file (not
   `blob:`, `.m3u8` or `.mpd`).
 
 The background worker fetches the file (falling back to a fetch inside the
-page, with its cookies), capped at 150 MB, and sends it to the app tab in
-16 MB pieces. The note says "Video downloaded". When no file comes through,
-the clip falls back to the playback capture below.
+page, with its cookies), capped at 150 MB for all of a clip's videos
+together, and sends it to the app tab in 16 MB pieces. Each video becomes a
+player in the note, in the post's order. The note says "Video downloaded"
+(or "2 videos downloaded"). When no file comes through, the clip falls back
+to the playback capture below.
 
 ## YouTube video (downloaded by the server, signed in as you)
 
@@ -203,12 +239,13 @@ puts the video right below the note's **Original** link:
 A YouTube player streams from YouTube, so it stops working if the video is
 taken down; a downloaded file doesn't.
 
-## Video capture fallback (LinkedIn / Facebook)
+## Video capture fallback (LinkedIn / Facebook / X)
 
 LinkedIn/Facebook stream video via **MSE** (a `<video>` playing a `blob:` URL fed
 JS-fetched HLS/DASH segments) — there's no file URL to download, and DASH streams
 audio in a _separate_ buffer from video. `mse-hook.js` (MAIN world,
-`document_start`, scoped to linkedin.com / facebook.com / fb.watch) captures it
+`document_start`, scoped to linkedin.com / facebook.com / fb.watch / x.com /
+twitter.com) captures it
 two ways:
 
 1. **Preferred — with audio.** When a `<video>` starts playing, it records that
