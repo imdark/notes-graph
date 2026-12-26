@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { pick } from 'lodash-es';
 import z from 'zod/v3';
@@ -7,6 +7,7 @@ import { URLHelper } from '../../../base';
 import { publishCommentChanged } from '../../../core/comment/realtime';
 import { readDeployInfo } from '../../../core/config';
 import { DocReader, DocWriter } from '../../../core/doc';
+import { docRevision } from '../../../core/doc/revision';
 import { PermissionAccess } from '../../../core/permission';
 import { RealtimePublisher } from '../../../core/realtime';
 import { clearEmbeddingChunk, Models } from '../../../models';
@@ -190,6 +191,26 @@ function toolError(message: string): WorkspaceMcpToolResult {
   };
 }
 
+/**
+ * Markdown read from a doc, followed by the doc's revision for
+ * update_document's baseRevision. The revision is its own text so that
+ * markdown copied back into a write doesn't carry it.
+ */
+function toolMarkdown(
+  markdown: string,
+  revision: string
+): WorkspaceMcpToolResult {
+  return {
+    content: [
+      { type: 'text', text: markdown },
+      {
+        type: 'text',
+        text: `revision: ${revision}\nPass it as baseRevision to update_document, so a change made to the note after this read is not overwritten.`,
+      },
+    ],
+  };
+}
+
 function toInputError(error: z.ZodError) {
   const details = error.issues
     .map(issue => {
@@ -284,6 +305,8 @@ function defineTool<T extends z.ZodTypeAny>(
 
 @Injectable()
 export class WorkspaceMcpProvider {
+  private readonly logger = new Logger(WorkspaceMcpProvider.name);
+
   constructor(
     private readonly ac: PermissionAccess,
     private readonly reader: DocReader,
@@ -664,7 +687,8 @@ export class WorkspaceMcpProvider {
     const readDocument = defineTool({
       name: 'read_document',
       title: 'Read Document',
-      description: 'Read a document with given ID',
+      description:
+        "Read a document with given ID, as markdown followed by the document's revision. Pass that revision as baseRevision when you update_document, so the write is refused if the note changed after you read it.",
       parser: z.object({ docId: z.string() }),
       inputSchema: {
         type: 'object',
@@ -687,6 +711,12 @@ export class WorkspaceMcpProvider {
         const abortedAfterPermission = abortIfNeeded(options.signal);
         if (abortedAfterPermission) return abortedAfterPermission;
 
+        // The revision comes from a read before the markdown's: a write in
+        // between makes it older than the markdown, so the agent's next
+        // write is refused rather than let through over that write.
+        const doc = await this.reader.getDoc(workspaceId, docId);
+        if (!doc?.bin?.length) return notFoundError;
+        const revision = docRevision(doc.bin);
         const content = await this.reader.getDocMarkdown(
           workspaceId,
           docId,
@@ -697,7 +727,7 @@ export class WorkspaceMcpProvider {
         const abortedAfterRead = abortIfNeeded(options.signal);
         if (abortedAfterRead) return abortedAfterRead;
 
-        return toolText(content.markdown);
+        return toolMarkdown(content.markdown, revision);
       },
     });
 
@@ -1563,7 +1593,7 @@ export class WorkspaceMcpProvider {
       name: 'read_section',
       title: 'Read Document Section',
       description:
-        "Read one section of a document as markdown: the heading at blockId (from doc_outline) with its text and sub-sections, up to the next heading of the same or a higher level. Pass the outline's intro blockId to read the content before the first heading. Each block is preceded by a `<!-- block_id=… flavour=… -->` comment, so you can target a block with update_block / update_task.",
+        "Read one section of a document as markdown: the heading at blockId (from doc_outline) with its text and sub-sections, up to the next heading of the same or a higher level. Pass the outline's intro blockId to read the content before the first heading. Each block is preceded by a `<!-- block_id=… flavour=… -->` comment, so you can target a block with update_block / update_task. The section is followed by the whole document's revision, for update_document's baseRevision.",
       parser: z.object({ docId: z.string(), blockId: z.string() }),
       inputSchema: {
         type: 'object',
@@ -1587,7 +1617,7 @@ export class WorkspaceMcpProvider {
             `Doc ${docId} has no top-level block ${blockId}; get heading blockIds from doc_outline.`
           );
         }
-        return toolText(section.markdown);
+        return toolMarkdown(section.markdown, docRevision(loaded.bin));
       },
     });
 
@@ -2326,11 +2356,13 @@ export class WorkspaceMcpProvider {
           "Task workflow: task lists use org-mode annotations at the start of each list item — `[ ]` todo, `[-]` in progress, `[X]` done, or an UPPERCASE keyword — which kanban boards mirroring the list group by, plus planning annotations like `SCHEDULED: <date>`, `DEADLINE: <date>`, `STARTED: [date]`, `CLOSED: [date]` at the end of the line. To pick up a task, rewrite its annotation to `[-]` and append ` @<your-agent-name>` to the task line to claim it; mark it `[X]` when finished. A task that ships code only becomes `[X]` once it is deployed and verified live — until then it climbs `COMMITTED` → `MERGED` → `DEPLOYED`. Keep working memory and documentation in the task's own linked note (see link_document). " +
           'This does NOT update the document title. This tool not support insert or update database block and image yet. ' +
           'A database block reads as a `### <title>` heading followed by a table: write that heading and table back unchanged where they were. The database is kept; changes to its rows are ignored. ' +
-          'To file a task in a journal use file_task, not this. To change one line of a long note, prefer update_block on that line over rewriting the whole note.' +
+          'To file a task in a journal use file_task, not this. To change one line of a long note, prefer update_block on that line over rewriting the whole note. ' +
+          'Always pass baseRevision, the revision read_document (or read_section) gave you. The content replaces the note as it is now, so a block a person added after your read is deleted unless the update knows your read was stale: with baseRevision it is refused with "Note changed since you read it", and you read the note again and redo your edit. The answer carries the revision of the note as written, to pass to your next update.' +
           firstPersonGuidance,
         parser: z.object({
           docId: z.string(),
           content: z.string(),
+          baseRevision: z.string().optional(),
           agent: z.string().optional(),
         }),
         inputSchema: {
@@ -2345,12 +2377,17 @@ export class WorkspaceMcpProvider {
               description:
                 'The complete new markdown content for the document body (do NOT include a title H1)',
             },
+            baseRevision: {
+              type: 'string',
+              description:
+                'The revision read_document or read_section returned with the content you edited (or the revision of your last update). The update is refused if the note has changed since.',
+            },
             agent: agentInputSchema,
           },
           required: ['docId', 'content'],
           additionalProperties: false,
         },
-        execute: async ({ docId, content, agent }, options) => {
+        execute: async ({ docId, content, baseRevision, agent }, options) => {
           const notFoundError = toolError(`Doc with id ${docId} not found.`);
 
           const accessible = await this.ac
@@ -2378,18 +2415,30 @@ export class WorkspaceMcpProvider {
           const abortedBeforeWrite = abortIfNeeded(options.signal);
           if (abortedBeforeWrite) return abortedBeforeWrite;
 
+          if (baseRevision === undefined) {
+            this.logger.warn(
+              `update_document of ${workspaceId}/${docId} without baseRevision (agent ${(agent ?? 'unnamed').replace(/\s+/g, ' ')}): changes made since the agent's read can be lost`
+            );
+          }
+
           try {
-            await this.writer.updateDoc(
+            const { revision } = await this.writer.updateDoc(
               workspaceId,
               docId,
               stampAttribution(content, agent),
-              userId
+              userId,
+              { baseRevision }
             );
             return toolText(
               JSON.stringify({
                 success: true,
                 docId,
                 message: 'Document updated successfully',
+                revision,
+                ...(baseRevision === undefined && {
+                  warning:
+                    'No baseRevision was passed, so anything added to the note since you read it may have been deleted. Pass the revision from read_document as baseRevision.',
+                }),
               })
             );
           } catch (error) {

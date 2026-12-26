@@ -44,6 +44,7 @@ import {
   findNoteByTitle,
 } from './clip-notes';
 import { fileDocInFolders, foldersDocId } from './folders';
+import { revisionOf } from './revision';
 
 export interface CreateDocResult {
   docId: string;
@@ -205,17 +206,25 @@ export class DocWriter {
    * merging with concurrent edits.
    * Note: this does not update the document title.
    *
+   * The diff is against the doc as stored now, so a block someone added
+   * after the caller read the doc is missing from `markdown` and gets
+   * deleted. Pass the revision the caller read (see docRevision) as
+   * `baseRevision` and the write is refused when the doc has changed since.
+   *
    * @param workspaceId - The workspace ID
    * @param docId - The document ID to update
    * @param markdown - The new markdown content
    * @param editorId - Optional editor ID for tracking
+   * @returns The revision of the doc as written, to pass as the next
+   *   write's `baseRevision`
    */
   async updateDoc(
     workspaceId: string,
     docId: string,
     markdown: string,
-    editorId?: string
-  ): Promise<UpdateDocResult> {
+    editorId?: string,
+    { baseRevision }: { baseRevision?: string } = {}
+  ): Promise<UpdateDocResult & { revision: string }> {
     this.logger.debug(
       `Updating doc ${docId} in workspace ${workspaceId} from markdown`
     );
@@ -235,6 +244,16 @@ export class DocWriter {
           existingDoc.bin.byteOffset,
           existingDoc.bin.byteLength
         );
+    const ydoc = new Y.Doc();
+    Y.applyUpdate(ydoc, existingBinary);
+    if (baseRevision !== undefined) {
+      const current = revisionOf(ydoc);
+      if (current !== baseRevision) {
+        throw new BadRequest(
+          `Note changed since you read it (revision ${baseRevision}, now ${current}); read it again and redo your edit on what is there now.`
+        );
+      }
+    }
     const delta = asClientError(() =>
       updateDocWithMarkdown(existingBinary, markdown, docId)
     );
@@ -261,7 +280,11 @@ export class DocWriter {
       editorId
     );
 
-    return { success: true };
+    // The doc this write made, not a fresh read: an edit that landed in
+    // between gives the stored doc another revision, and the next write
+    // based on this one is refused instead of deleting it.
+    Y.applyUpdate(ydoc, delta);
+    return { success: true, revision: revisionOf(ydoc) };
   }
 
   /** The doc's binary, as a zero-copy Buffer view when possible. */
