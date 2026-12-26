@@ -10,6 +10,8 @@ import type { LocalAttachmentFile } from '../types';
 interface Progress {
   embedded: number;
   total: number;
+  /** Why the server's embedding job is paused, while it is. */
+  pausedReason?: string;
 }
 
 export class EmbeddingProgress extends Entity {

@@ -942,6 +942,8 @@ model AiContextEmbedding {
   chunk     Int                         @db.Integer
   content   String                      @db.VarChar
   embedding Unsupported("vector(1024)")
+  // the model that made `embedding`; null on rows from before it was recorded
+  model     String?                     @db.VarChar
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -960,6 +962,9 @@ model AiWorkspaceEmbedding {
   chunk       Int                         @db.Integer
   content     String                      @db.VarChar
   embedding   Unsupported("vector(1024)")
+  // the model that made `embedding`; rows from another model (or from before
+  // it was recorded, null) are stale and get embedded again
+  model       String?                     @db.VarChar
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1010,6 +1015,8 @@ model AiWorkspaceFileEmbedding {
   chunk       Int                         @db.Integer
   content     String                      @db.VarChar
   embedding   Unsupported("vector(1024)")
+  // the model that made `embedding`; null on rows from before it was recorded
+  model       String?                     @db.VarChar
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -1027,6 +1034,8 @@ model AiWorkspaceBlobEmbedding {
   chunk       Int                         @db.Integer
   content     String                      @db.VarChar
   embedding   Unsupported("vector(1024)")
+  // the model that made `embedding`; null on rows from before it was recorded
+  model       String?                     @db.VarChar
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 

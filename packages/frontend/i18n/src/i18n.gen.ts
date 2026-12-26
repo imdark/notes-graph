@@ -7330,6 +7330,14 @@ export function useNotesGraphI18N(): {
       */
     ["com.notesgraph.settings.workspace.indexer-embedding.embedding.progress.loading-sync-status"](): string;
     /**
+      * `Paused`
+      */
+    ["com.notesgraph.settings.workspace.indexer-embedding.embedding.progress.paused"](): string;
+    /**
+      * `Embedding is paused: the server's embedding model isn't working. It resumes by itself once the model works again.`
+      */
+    ["com.notesgraph.settings.workspace.indexer-embedding.embedding.progress.paused-description"](): string;
+    /**
       * `Ignore Docs`
       */
     ["com.notesgraph.settings.workspace.indexer-embedding.embedding.ignore-docs.title"](): string;
@@ -10242,6 +10250,42 @@ export function useNotesGraphI18N(): {
       * `No other projects`
       */
     ["com.notesgraph.projects.move-into-project.empty"](): string;
+    /**
+      * `WhatsApp (from a Mac)`
+      */
+    ["com.notesgraph.virtualViews.add-whatsapp"](): string;
+    /**
+      * `Add WhatsApp`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.title"](): string;
+    /**
+      * `Reads WhatsApp for Mac on the device you pick, read-only. The chat list syncs with this workspace; a chat's messages are read when you open it and aren't stored. The Mac needs WhatsApp linked to your phone, and Full Disk Access for the program running wf.`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.description"](): string;
+    /**
+      * `Mac with WhatsApp`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.device"](): string;
+    /**
+      * `No device is connected. Run wf agent serve on the Mac that has WhatsApp.`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.no-devices"](): string;
+    /**
+      * `Add`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.add"](): string;
+    /**
+      * `Reading this chat from the Mac…`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.loading"](): string;
+    /**
+      * `No messages in this chat on the Mac.`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.empty"](): string;
+    /**
+      * `Read again`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.read-again"](): string;
     /**
       * `An internal error occurred.`
       */

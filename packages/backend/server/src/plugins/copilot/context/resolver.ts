@@ -424,9 +424,13 @@ export class CopilotContextRootResolver {
       .allowLocal()
       .assert('Workspace.Copilot');
 
-    if (this.context.canEmbedding) {
+    const model = this.context.embeddingClient?.modelId;
+    if (this.context.canEmbedding && model) {
       const { total, embedded } =
-        await this.models.copilotWorkspace.getEmbeddingStatus(workspaceId);
+        await this.models.copilotWorkspace.getEmbeddingStatus(
+          workspaceId,
+          model
+        );
       return { total, embedded };
     }
 

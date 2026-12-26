@@ -147,3 +147,21 @@ export const embeddingProgressTitle = css({
   justifyContent: 'space-between',
   fontSize: '12px',
 });
+
+// The error tint marks a pause as a failure to see; the text stays primary,
+// as red 12px text is under 4.5:1 in both themes. The reason is server text
+// (model names, sizes), so let it wrap.
+export const embeddingProgressPaused = css({
+  width: '100%',
+  marginTop: '8px',
+  padding: '8px',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '4px',
+  textAlign: 'left',
+  fontSize: '12px',
+  color: cssVarV2('text/primary'),
+  backgroundColor: cssVarV2('layer/background/error'),
+  borderRadius: '4px',
+  overflowWrap: 'anywhere',
+});

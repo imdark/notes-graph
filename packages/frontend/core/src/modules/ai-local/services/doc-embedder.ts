@@ -5,8 +5,8 @@ import { extractMarkdownFromDoc } from '../../../blocksuite/ai/utils/extract';
 import type { DocsService } from '../../doc';
 import type { WorkspaceService } from '../../workspace';
 import { chunkText } from './chunk';
-import type { LocalEmbeddingService } from './local-embedding';
-import { type VectorSearchResult, VectorStore } from './vector-store';
+import { EMBEDDING_MODEL, type LocalEmbeddingService } from './local-embedding';
+import { dot, type VectorSearchResult, VectorStore } from './vector-store';
 
 export type DocEmbedderStatus =
   | { state: 'idle' }
@@ -76,7 +76,7 @@ export class DocEmbedder extends Service {
     }
   }
 
-  /** Embed a single doc if its content changed since last time. */
+  /** Embed a single doc if its content or the embedding model changed. */
   async embedDoc(docId: string): Promise<void> {
     const meta = this.docsService.list.docsMap$.value.get(docId)?.meta$.value;
     if (!meta || meta.trash) {
@@ -84,7 +84,7 @@ export class DocEmbedder extends Service {
       return;
     }
     const version = meta.updatedDate ?? meta.createDate ?? 0;
-    if ((await this.store.getDocVersion(docId)) === version) return;
+    if (await this.store.isUpToDate(docId, version, EMBEDDING_MODEL)) return;
 
     const body = await this.docText(docId);
     const full = meta.title ? `# ${meta.title}\n\n${body}` : body;
@@ -97,6 +97,7 @@ export class DocEmbedder extends Service {
     await this.store.upsertDoc(
       docId,
       version,
+      EMBEDDING_MODEL,
       chunks.map((text, i) => ({ text, embedding: embeddings[i] }))
     );
   }
@@ -276,19 +277,14 @@ export function combineTitleBodyScore(
   a: DocSignals,
   b: DocSignals
 ): number | null {
-  const cosine = (x: number[], y: number[]) => {
-    let sum = 0;
-    for (let i = 0; i < x.length; i++) sum += x[i] * y[i];
-    return sum;
-  };
   const titleScore =
     a.title && b.title
-      ? cosine(a.title, b.title)
+      ? dot(a.title, b.title)
       : !a.title && !b.title
         ? null
         : 0;
   const bodyScore =
-    a.body && b.body ? cosine(a.body, b.body) : !a.body && !b.body ? null : 0;
+    a.body && b.body ? dot(a.body, b.body) : !a.body && !b.body ? null : 0;
   if (titleScore === null && bodyScore === null) return null;
   if (bodyScore === null) return titleScore;
   if (titleScore === null) return bodyScore;
