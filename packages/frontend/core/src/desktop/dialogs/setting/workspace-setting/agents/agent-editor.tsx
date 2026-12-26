@@ -769,14 +769,16 @@ export const AgentEditor = ({
                                   : model === VIDEO_EDITOR_MODEL
                                     ? 'Claude Code with the video-use skill on the device: it ' +
                                       'transcribes the footage, proposes a cut, and sends each ' +
-                                      'preview to you here to approve or revise. Needs ffmpeg ' +
-                                      'and Python on that device; the run sets up the rest.'
+                                      'preview to you here to approve or revise. The run ' +
+                                      'installs ffmpeg and Python if they are missing ' +
+                                      '(Homebrew on a Mac) and sets up the rest.'
                                     : model === VIDEO_MAKER_MODEL
                                       ? 'Claude Code with HyperFrames on the device: it records ' +
                                         'the web app in demo mode and wf in a terminal, builds ' +
                                         'the video from the note’s script, and sends each preview ' +
-                                        'to you here to approve or revise. Needs Node 22.19+ and ' +
-                                        'ffmpeg on that device (VHS for terminal clips).'
+                                        'to you here to approve or revise. The run installs ' +
+                                        'Node 22.19+, ffmpeg and VHS if they are missing ' +
+                                        '(Homebrew on a Mac).'
                                       : "Default runs the device's configured AI provider."
                             : harness === 'research'
                               ? 'The server’s model researches with OmniSeek: searches across ' +

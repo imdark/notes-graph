@@ -13,6 +13,12 @@
  */
 import type { AgentSkill, Automation } from './agent-profiles';
 import {
+  BREW_PATH,
+  FFMPEG,
+  type ToolRequirement,
+  withRequires,
+} from './profile-requires';
+import {
   HF_SCRIPT,
   RECORD_WEB_SCRIPT,
   recordTerminalScript,
@@ -45,7 +51,7 @@ const PLAYWRIGHT_VERSION = '1.58.2';
 
 /** Where every tool starts: the CLI pinned, telemetry off, the run's video/. */
 const ENV =
-  `export HF_SKILLS="${HF_DIR}/skills" HF_VERSION="${HYPERFRAMES_VERSION}" ` +
+  `${BREW_PATH}; export HF_SKILLS="${HF_DIR}/skills" HF_VERSION="${HYPERFRAMES_VERSION}" ` +
   `HYPERFRAMES_NO_TELEMETRY=1 PLAYWRIGHT_BROWSERS_PATH="${TOOLS_DIR}/browsers"; ` +
   'mkdir -p {job_dir}/video && cd {job_dir}/video &&';
 
@@ -116,23 +122,32 @@ Finish with one line: what was delivered and where.
 `;
 
 /** The read-only wf commands record_terminal may type (agent-profiles.ts). */
+/** What the video maker needs on the device; the run installs what is missing. */
+export const VIDEO_MAKER_REQUIRES: ToolRequirement[] = [
+  {
+    command: 'node',
+    also: ['npm', 'npx'],
+    minVersion: '22.19',
+    apt: 'nodejs',
+    for: 'HyperFrames and the recorders',
+  },
+  FFMPEG,
+  {
+    command: 'vhs',
+    for: 'recording wf in a terminal',
+    // Only record_terminal needs it.
+    optional: true,
+  },
+];
+
 export function videoMakerAutomation(readCommands: string[]): Automation {
-  return {
+  return withRequires(VIDEO_MAKER_REQUIRES, {
     setup: [
-      {
-        name: 'node and ffmpeg',
-        run:
-          'node -e \'const [a,b]=process.versions.node.split(".").map(Number);' +
-          'if(a<22||(a===22&&b<19)){console.error("HyperFrames needs Node.js 22.19 or newer; this machine has "+process.version);process.exit(1)}\' && ' +
-          'command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || ' +
-          '{ echo "ffmpeg is not installed on this device (brew install ffmpeg)"; exit 1; }',
-        timeout: 30,
-      },
       {
         name: 'hyperframes',
         // Only the skills folder: the CLI itself comes from npm, pinned.
         run:
-          `d="${HF_DIR}"; if [ "$(git -C "$d" describe --tags 2>/dev/null)" != "${HYPERFRAMES_TAG}" ]; then ` +
+          `${BREW_PATH}; d="${HF_DIR}"; if [ "$(git -C "$d" describe --tags 2>/dev/null)" != "${HYPERFRAMES_TAG}" ]; then ` +
           'rm -rf "$d" && mkdir -p "$(dirname "$d")" && ' +
           `git clone -q --depth 1 --filter=blob:none --sparse --branch ${HYPERFRAMES_TAG} ${HYPERFRAMES_REPO} "$d" && ` +
           'git -C "$d" sparse-checkout set skills; fi && ' +
@@ -147,7 +162,7 @@ export function videoMakerAutomation(readCommands: string[]): Automation {
       {
         name: 'recorders',
         run:
-          `d="${TOOLS_DIR}"; mkdir -p "$d" && cd "$d" && ` +
+          `${BREW_PATH}; d="${TOOLS_DIR}"; mkdir -p "$d" && cd "$d" && ` +
           `if [ "$(node -p 'try{require("playwright/package.json").version}catch{""}' 2>/dev/null)" != "${PLAYWRIGHT_VERSION}" ]; then ` +
           `printf '{"private":true,"type":"module"}' > package.json && npm install -s --no-audit --no-fund playwright@${PLAYWRIGHT_VERSION}; fi && ` +
           `PLAYWRIGHT_BROWSERS_PATH="$d/browsers" npx -y playwright@${PLAYWRIGHT_VERSION} install chromium >/dev/null && ` +
@@ -155,7 +170,7 @@ export function videoMakerAutomation(readCommands: string[]): Automation {
           `${writeFile('record-terminal.mjs', recordTerminalScript(readCommands))} && ` +
           `${writeFile('hf.mjs', HF_SCRIPT)} && ` +
           'mkdir -p {job_dir}/video/footage && ' +
-          '(command -v vhs >/dev/null && echo "recorders ready" || echo "recorders ready; VHS is not installed, so record_terminal will ask for brew install vhs")',
+          'echo "recorders ready"',
         timeout: 900,
       },
     ],
@@ -287,5 +302,5 @@ export function videoMakerAutomation(readCommands: string[]): Automation {
     ],
     teardown: [],
     cwd: '{job_dir}/video',
-  };
+  });
 }
