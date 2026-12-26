@@ -229,9 +229,12 @@ function blockText(block: Y.Map<unknown> | undefined): string {
   return text instanceof Y.Text ? text.toString() : '';
 }
 
-/** A heading name compared ignoring case, spaces and punctuation. */
+/**
+ * A heading name compared ignoring case, spaces and punctuation, in any
+ * script. A name with no letters or digits (an emoji) is compared whole.
+ */
 function nameKey(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') || value.trim();
 }
 
 function isEmptyTodo(block: Y.Map<unknown> | undefined): boolean {

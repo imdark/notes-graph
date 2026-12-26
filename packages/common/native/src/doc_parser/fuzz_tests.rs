@@ -258,7 +258,7 @@ fn fuzz_markdown_roundtrip() {
 #[test]
 #[ignore = "known: a list item whose text is only a list marker (`- 1.`) reads as an empty item holding a nested list; \
             the writer puts that empty nested item right after its parent's text, where an empty item can't start a \
-            list, so the next read folds it into the parent's text (seed 1592598797)"]
+            list, so the next read folds it into the parent's text (seed 1592598566)"]
 fn fuzz_markdown_roundtrip_list_marker_text() {
   run(
     "fuzz_markdown_roundtrip_list_marker_text",

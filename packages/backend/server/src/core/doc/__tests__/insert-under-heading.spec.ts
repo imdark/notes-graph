@@ -140,6 +140,55 @@ test('adds a missing heading at the end when there is no Inbox', t => {
   );
 });
 
+test('tells apart headings written in other scripts', t => {
+  // Both used to reduce to the same empty name, so this went under 中文.
+  const original = createDocWithMarkdown(
+    '2026-11-26',
+    '## 中文\n\n- [ ] \n\n## Inbox',
+    docId
+  );
+
+  const delta = insertUnderHeading(original, docId, 'Привет', ['A task']);
+
+  t.deepEqual(
+    outline(original, delta).map(b => b.line),
+    [
+      'paragraph/h2: 中文',
+      'list/todo: ',
+      'paragraph/h2: Привет',
+      'list/todo: A task',
+      'paragraph/h2: Inbox',
+    ]
+  );
+});
+
+test('matches a heading in another script loosely, and an emoji one whole', t => {
+  const original = createDocWithMarkdown(
+    '2026-11-26',
+    '## 🚀\n\n- [ ] \n\n## Привет мир\n\n- [ ] ',
+    docId
+  );
+
+  const cyrillic = insertUnderHeading(original, docId, 'привет-мир', ['A']);
+  t.deepEqual(
+    outline(original, cyrillic).map(b => b.line),
+    ['paragraph/h2: 🚀', 'list/todo: ', 'paragraph/h2: Привет мир', 'list/todo: A']
+  );
+
+  const emoji = insertUnderHeading(original, docId, '🎉', ['B']);
+  t.deepEqual(
+    outline(original, emoji).map(b => b.line),
+    [
+      'paragraph/h2: 🚀',
+      'list/todo: ',
+      'paragraph/h2: Привет мир',
+      'list/todo: ',
+      'paragraph/h2: 🎉',
+      'list/todo: B',
+    ]
+  );
+});
+
 test('a markdown link becomes linked text', t => {
   const original = journal();
 
