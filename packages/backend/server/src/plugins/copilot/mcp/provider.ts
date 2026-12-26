@@ -7,7 +7,13 @@ import { URLHelper } from '../../../base';
 import { publishCommentChanged } from '../../../core/comment/realtime';
 import { readDeployInfo } from '../../../core/config';
 import { DocReader, DocWriter } from '../../../core/doc';
+import {
+  type BlockEffect,
+  describeEffect,
+  isNoChange,
+} from '../../../core/doc/effect';
 import { docRevision } from '../../../core/doc/revision';
+import { anchorComment } from '../../../core/doc/text-edit';
 import { PermissionAccess } from '../../../core/permission';
 import { RealtimePublisher } from '../../../core/realtime';
 import { clearEmbeddingChunk, Models } from '../../../models';
@@ -182,6 +188,19 @@ type ToolExecutorInput<T extends z.ZodTypeAny> = {
 function toolText(text: string): WorkspaceMcpToolResult {
   return {
     content: [{ type: 'text', text }],
+  };
+}
+
+/**
+ * An edit's effect for its answer: `changes` ("1 added, 2 changed" or "no
+ * change") and the ids of the blocks in each list that has any.
+ */
+function effectAnswer(effect: BlockEffect) {
+  return {
+    changes: describeEffect(effect),
+    ...Object.fromEntries(
+      Object.entries(effect).filter(([, ids]) => ids.length > 0)
+    ),
   };
 }
 
@@ -2361,7 +2380,7 @@ export class WorkspaceMcpProvider {
           'This does NOT update the document title. This tool not support insert or update database block and image yet. ' +
           'A database block reads as a `### <title>` heading followed by a table: write that heading and table back unchanged where they were. The database is kept; changes to its rows are ignored. ' +
           'To file a task in a journal use file_task, not this. To change one line of a long note, prefer update_block on that line over rewriting the whole note. ' +
-          'Always pass baseRevision, the revision read_document (or read_section) gave you. The content replaces the note as it is now, so a block a person added after your read is deleted unless the update knows your read was stale: with baseRevision it is refused with "Note changed since you read it", and you read the note again and redo your edit. The answer carries the revision of the note as written, to pass to your next update.' +
+          'Always pass baseRevision, the revision read_document (or read_section) gave you. The content replaces the note as it is now, so a block a person added after your read is deleted unless the update knows your read was stale: with baseRevision it is refused with "Note changed since you read it", and you read the note again and redo your edit. The answer carries the revision of the note as written, to pass to your next update, and the ids of the blocks added, removed and changed (or "no change"): check them against the edit you meant.' +
           firstPersonGuidance,
         parser: z.object({
           docId: z.string(),
@@ -2426,7 +2445,7 @@ export class WorkspaceMcpProvider {
           }
 
           try {
-            const { revision } = await this.writer.updateDoc(
+            const { revision, effect } = await this.writer.updateDoc(
               workspaceId,
               docId,
               stampAttribution(content, agent),
@@ -2437,7 +2456,10 @@ export class WorkspaceMcpProvider {
               JSON.stringify({
                 success: true,
                 docId,
-                message: 'Document updated successfully',
+                message: isNoChange(effect)
+                  ? 'No change: the note already holds this content, so nothing was written.'
+                  : 'Document updated successfully',
+                ...effectAnswer(effect),
                 revision,
                 ...(baseRevision === undefined && {
                   warning:
@@ -2665,7 +2687,7 @@ export class WorkspaceMcpProvider {
         name: 'update_block',
         title: 'Update Block',
         description:
-          'Replace the text of one specific block (paragraph, heading, list item — found via search_blocks / list_blocks / read_document) without rewriting the whole document. The new text is plain (that block\'s inline formatting is dropped; the rest of the doc is untouched); the edit is a surgical CRDT delta, safe alongside concurrent editors, and the document gets the standard "Edited via MCP" attribution stamp. For task status changes or progress notes prefer update_task, which handles org annotations and planning stamps.' +
+          'Replace the text of one specific block (paragraph, heading, list item — found via search_blocks / list_blocks / read_document) without rewriting the whole document. The new text is plain (that block\'s inline formatting is dropped; the rest of the doc is untouched); the edit is a surgical CRDT delta, safe alongside concurrent editors, and the document gets the standard "Edited via MCP" attribution stamp. To change a few words and keep the formatting, use replace_text. The answer says which blocks changed, or "no change". For task status changes or progress notes prefer update_task, which handles org annotations and planning stamps.' +
           firstPersonGuidance,
         parser: z.object({
           docId: z.string(),
@@ -2710,7 +2732,7 @@ export class WorkspaceMcpProvider {
           if (aborted) return aborted;
 
           try {
-            await this.writer.updateBlock(
+            const { effect } = await this.writer.updateBlock(
               workspaceId,
               docId,
               blockId,
@@ -2719,10 +2741,95 @@ export class WorkspaceMcpProvider {
               userId,
               stampLinks
             );
-            return toolText(JSON.stringify({ success: true, docId, blockId }));
+            return toolText(
+              JSON.stringify({
+                success: true,
+                docId,
+                blockId,
+                ...effectAnswer(effect),
+              })
+            );
           } catch (error) {
             return toolError(
               `Failed to update block: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+          }
+        },
+      });
+
+      const replaceText = defineTool({
+        name: 'replace_text',
+        title: 'Replace Text',
+        description:
+          "Replace words inside one block, keeping its bold, links and mentions (update_block drops them). Fails, changing nothing, when find isn't in the block, or appears more than once and no occurrence is given. Returns the block's new text." +
+          firstPersonGuidance,
+        parser: z.object({
+          docId: z.string(),
+          blockId: z.string(),
+          find: z.string().min(1),
+          replace: z.string(),
+          occurrence: z.number().int().min(1).optional(),
+          agent: z.string().optional(),
+        }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            docId: { type: 'string' },
+            blockId: {
+              type: 'string',
+              description: 'The block id (from read_document/search_blocks)',
+            },
+            find: {
+              type: 'string',
+              description: 'The exact text to replace, as the block reads',
+            },
+            replace: { type: 'string', description: 'The text to put in' },
+            occurrence: {
+              type: 'number',
+              description: 'Which match to replace, from 1, when find repeats',
+            },
+            agent: agentInputSchema,
+          },
+          required: ['docId', 'blockId', 'find', 'replace'],
+          additionalProperties: false,
+        },
+        execute: async (
+          { docId, blockId, find, replace, occurrence, agent },
+          options
+        ) => {
+          const secret = guardSecrets(replace, agent);
+          if (secret) return toolError(secret);
+
+          const accessible = await this.ac
+            .user(userId)
+            .workspace(workspaceId)
+            .doc(docId)
+            .can('Doc.Update');
+          if (!accessible) return toolError(`Doc with id ${docId} not found.`);
+
+          const aborted = abortIfNeeded(options.signal);
+          if (aborted) return aborted;
+
+          try {
+            const { text, effect } = await this.writer.replaceText(
+              workspaceId,
+              docId,
+              { blockId, find, replace, occurrence },
+              { agent, links: stampLinks },
+              userId
+            );
+            return toolText(
+              JSON.stringify({
+                success: true,
+                docId,
+                blockId,
+                text,
+                ...effectAnswer(effect),
+              })
+            );
+          } catch (error) {
+            return toolError(
+              `Failed to replace text: ${error instanceof Error ? error.message : 'Unknown error'}`
             );
           }
         },
@@ -3142,6 +3249,103 @@ export class WorkspaceMcpProvider {
           } catch (error) {
             return toolError(
               `Failed to reply to comment: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+          }
+        },
+      });
+
+      const commentOnText = defineTool({
+        name: 'comment_on_text',
+        title: 'Comment on Text',
+        description:
+          'Start a comment thread on a quoted span of a note, as a person selecting text and commenting does, to remark on it without rewriting it. The quote must be exact and inside one block; one found more than once needs occurrence (counted from the top). Returns the commentId.' +
+          firstPersonGuidance,
+        parser: z.object({
+          docId: z.string(),
+          quote: z.string().min(1),
+          text: z.string().min(1),
+          occurrence: z.number().int().min(1).optional(),
+          agent: z.string().optional(),
+        }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            docId: { type: 'string' },
+            quote: {
+              type: 'string',
+              description: 'The exact text the comment is about',
+            },
+            text: {
+              type: 'string',
+              description: 'The comment, plain text; one paragraph per line.',
+            },
+            occurrence: {
+              type: 'number',
+              description: 'Which match, from 1, when the quote repeats',
+            },
+            agent: agentInputSchema,
+          },
+          required: ['docId', 'quote', 'text'],
+          additionalProperties: false,
+        },
+        execute: async ({ docId, quote, text, occurrence, agent }, options) => {
+          const secret = guardSecrets(text, agent);
+          if (secret) return toolError(secret);
+
+          const docAccess = this.ac
+            .user(userId)
+            .workspace(workspaceId)
+            .doc(docId);
+          if (!(await docAccess.can('Doc.Comments.Create'))) {
+            return toolError(`Doc with id ${docId} not found.`);
+          }
+          const aborted = abortIfNeeded(options.signal);
+          if (aborted) return aborted;
+
+          try {
+            // Find the quote before there is a comment to undo.
+            const binary = await this.writer.readDocBinary(workspaceId, docId);
+            if (!binary) return toolError(`Doc with id ${docId} not found.`);
+            anchorComment(binary, docId, quote, occurrence, 'probe');
+
+            const name =
+              (agent ?? '').replace(/[\r\n]+/g, ' ').trim() || 'AI agent';
+            const comment = await this.models.comment.create({
+              workspaceId,
+              docId,
+              userId,
+              content: {
+                ...replyContent(`${text.trim()}\n— ${name}, via MCP`),
+                preview: quote,
+                mode: 'page',
+              },
+            });
+            let blockId: string;
+            try {
+              ({ blockId } = await this.writer.editDoc(
+                workspaceId,
+                docId,
+                binary =>
+                  anchorComment(binary, docId, quote, occurrence, comment.id),
+                userId
+              ));
+            } catch (error) {
+              // The note changed under us: no thread without its anchor.
+              await this.models.comment.delete(comment.id);
+              throw error;
+            }
+            publishCommentChanged(this.realtime, workspaceId, docId);
+            return toolText(
+              JSON.stringify({
+                success: true,
+                docId,
+                commentId: comment.id,
+                blockId,
+              })
+            );
+          } catch (error) {
+            return toolError(
+              `Failed to comment: ${error instanceof Error ? error.message : 'Unknown error'}`
             );
           }
         },
@@ -3977,6 +4181,7 @@ export class WorkspaceMcpProvider {
 
       tools.push(
         replyToComment,
+        commentOnText,
         createWidget,
         attachFile,
         createPlugin,
@@ -3991,6 +4196,7 @@ export class WorkspaceMcpProvider {
         linkDocument,
         updateTask,
         updateBlock,
+        replaceText,
         appendToSection,
         reportMonitorValue,
         createDiagram,
