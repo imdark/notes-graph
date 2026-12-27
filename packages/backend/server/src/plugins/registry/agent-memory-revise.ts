@@ -208,18 +208,55 @@ export function parseVerdicts(
   return verdicts;
 }
 
-/** Earlier values newest first, no more than three. */
-function keepEarlier(values: Stated[]): Stated[] {
-  return [...values]
+/**
+ * The values of `entry` before its current one: newest first, each wording
+ * once with its latest date, no more than three.
+ */
+function keepEarlier(entry: NoteEntry, subject: string): Stated[] {
+  const seen = new Set([factKey(entry.text, subject)]);
+  return [...entry.earlier]
     .sort((a, b) => b.date.localeCompare(a.date))
+    .filter(value => {
+      const key = factKey(value.text, subject);
+      return !seen.has(key) && !!seen.add(key);
+    })
     .slice(0, MAX_EARLIER);
+}
+
+/**
+ * The deletes that may still go ahead once `incoming` has been judged. The
+ * extraction words an update as a delete of the old fact and a create of the
+ * new, without looking at dates, so a delete is dropped when its fact:
+ * - was revised and is in `kept`: it is the current value, counted or with
+ *   an older value recorded under it;
+ * - was stated later than everything in `incoming`: an older statement is no
+ *   reason to delete a newer one, whether or not a judge saw them.
+ */
+export function allowedDeletes(
+  deletes: string[],
+  subject: string,
+  markdown: string,
+  incoming: string[],
+  kept: string[]
+): string[] {
+  const keep = new Set(kept.map(text => factKey(text, subject)));
+  if (incoming.length) {
+    const newest = incoming
+      .map(raw => stated(raw).date)
+      .reduce((a, b) => (b > a ? b : a));
+    for (const entry of noteEntries(markdown)) {
+      if (entry.date > newest) keep.add(factKey(entry.text, subject));
+    }
+  }
+  return deletes.filter(fact => !keep.has(factKey(fact, subject)));
 }
 
 /**
  * A subject note with `incoming` (dated fact lines) judged against its
  * facts: repeats counted, changes and ends applied by date, and in `add`
  * the facts still to append. With no verdicts (no judge, or it failed),
- * only word-for-word repeats are counted and the rest are added.
+ * only word-for-word repeats are counted and the rest are added. `kept` is
+ * the text each revised fact now has.
  *
  * Ends that would rewrite more than half of a note (and more than two
  * facts) are refused, like a mass delete, and their fact is added instead.
@@ -229,7 +266,7 @@ export function reviseFacts(
   subject: string,
   incoming: string[],
   verdicts: FactVerdict[] | null
-): { markdown: string; add: string[]; revised: number } {
+): { markdown: string; add: string[]; kept: string[]; revised: number } {
   const entries = noteEntries(markdown);
   const byFact = new Map((verdicts ?? []).map(v => [v.fact, v]));
   const ending = new Set(
@@ -255,7 +292,8 @@ export function reviseFacts(
     touched.add(entry);
   };
   const earlier = (entry: NoteEntry, fact: Stated) => {
-    entry.earlier = keepEarlier([fact, ...entry.earlier]);
+    entry.earlier.push(fact);
+    entry.earlier = keepEarlier(entry, subject);
     touched.add(entry);
   };
 
@@ -306,7 +344,7 @@ export function reviseFacts(
     if (!absorbed && !(ended && verdict?.adds === false)) add.push(fact.raw);
   }
 
-  if (!touched.size) return { markdown, add, revised: 0 };
+  if (!touched.size) return { markdown, add, kept: [], revised: 0 };
   const lines = markdown.split('\n');
   const at = new Map(entries.map(entry => [entry.line, entry]));
   const ownedBy = new Map(
@@ -328,5 +366,10 @@ export function reviseFacts(
     if (owner && touched.has(owner)) return;
     out.push(line);
   });
-  return { markdown: out.join('\n'), add, revised: touched.size };
+  return {
+    markdown: out.join('\n'),
+    add,
+    kept: [...touched].map(entry => entry.text),
+    revised: touched.size,
+  };
 }

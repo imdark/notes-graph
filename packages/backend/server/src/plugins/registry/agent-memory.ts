@@ -38,6 +38,7 @@ import {
   recallSection,
 } from './agent-memory-facts';
 import {
+  allowedDeletes,
   type FactVerdict,
   judgeContent,
   needsJudging,
@@ -525,7 +526,16 @@ export class AgentMemoryService {
         const applied = applyMemoryOps(
           revised.markdown,
           note.subject,
-          { create: revised.add, delete: group.delete },
+          {
+            create: revised.add,
+            delete: allowedDeletes(
+              group.delete,
+              note.subject,
+              note.markdown,
+              group.create,
+              revised.kept
+            ),
+          },
           today
         );
         // Repeats merged as the note is written, so it doesn't fill up

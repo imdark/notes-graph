@@ -278,11 +278,18 @@ export function groupBySubject(
   return groups;
 }
 
-/** A new fact as written: dated today, with where it came from when known. */
+/**
+ * A new fact as written: with where it came from when known, dated the
+ * earlier day the extraction gave for it, or today. A day to come (or no real
+ * day) is today's: it would outrank whatever is learned next.
+ */
 export function datedFact(op: MemoryOp, today: string): string {
-  if (AS_OF.test(op.fact)) return op.fact;
-  const text = op.fact.replace(/[\s.]+$/, '');
-  return `${text} (as of ${today}${op.source ? `, ${op.source}` : ''})`;
+  const [suffix = '', given] = AS_OF.exec(op.fact) ?? [];
+  const date =
+    given && given <= today && !Number.isNaN(Date.parse(given)) ? given : today;
+  const source = op.source ?? /\b(?:said|inferred)\b/i.exec(suffix)?.[0];
+  const text = op.fact.replace(AS_OF, '').replace(/[\s.]+$/, '');
+  return `${text} (as of ${date}${source ? `, ${source.toLowerCase()}` : ''})`;
 }
 
 /**

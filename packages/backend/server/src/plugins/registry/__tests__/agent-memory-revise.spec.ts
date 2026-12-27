@@ -1,5 +1,7 @@
 import test from 'ava';
 
+import { parseDocToMarkdownFromDocSnapshot } from '../../../core/utils/blocksuite';
+import { createDocWithMarkdown } from '../../../native';
 import { AgentMemoryService } from '../agent-memory';
 import {
   applyMemoryOps,
@@ -133,6 +135,144 @@ test('a newer change becomes current and the old value an earlier one, even when
     '- Likes trains (as of 2026-10-02)',
     '',
   ]);
+});
+
+/** The judge saying F1 does `effect` to O1 and nothing else. */
+const oneVerdict = (effect: string) => ({
+  facts: [
+    {
+      fact_id: 'F1',
+      existing: [{ observation_id: 'O1', effect, text: '' }],
+      adds: 'no',
+    },
+  ],
+});
+
+const cosmoIsSeven =
+  '- Cosmo is 7 (as of 2026-10-02)\n- Likes trains (as of 2026-10-02)\n';
+
+test('a backfilled value never deletes the newer one, even when the extraction asks to', async t => {
+  const { apply, writes } = setup(cosmoIsSeven, oneVerdict('changes'));
+  await apply(
+    ['Cosmo is 6 (as of 2025-09-01)'],
+    ['Cosmo is 7 (as of 2026-10-02)']
+  );
+  t.deepEqual(writes[0].split('\n'), [
+    '- Cosmo is 7 (as of 2026-10-02)',
+    '  - earlier: Cosmo is 6 (as of 2025-09-01)',
+    '- Likes trains (as of 2026-10-02)',
+    '',
+  ]);
+});
+
+test('with no judge, an older statement still does not delete a newer fact', async t => {
+  const { apply, writes } = setup(cosmoIsSeven, null);
+  await apply(
+    ['Cosmo is 6 (as of 2025-09-01)'],
+    ['Cosmo is 7 (as of 2026-10-02)']
+  );
+  t.true(writes[0].includes('- Cosmo is 7 (as of 2026-10-02)'));
+});
+
+test('a repeat in other words keeps the fact the extraction asked to delete', async t => {
+  const { apply, writes } = setup(
+    "- Cosmo is the user's son (as of 2026-01-01)\n- Likes trains (as of 2026-10-02)\n",
+    oneVerdict('repeats')
+  );
+  await apply(
+    ["Cosmo is the user's child (as of 2026-12-26, said)"],
+    ["Cosmo is the user's son (as of 2026-01-01)"]
+  );
+  t.true(
+    writes[0].includes(
+      "- Cosmo is the user's son (as of 2026-12-26, said, seen 2 times)"
+    )
+  );
+});
+
+test('the same earlier value told twice is kept once, and one that is current again is not earlier', t => {
+  const verdict = [
+    {
+      fact: 0,
+      adds: false,
+      existing: [{ observation: 0, effect: 'changes' as const }],
+    },
+  ];
+  const once = reviseFacts(
+    cosmoIsSeven,
+    'Cosmo',
+    ['Cosmo is 6 (as of 2025-09-01)'],
+    verdict
+  );
+  const twice = reviseFacts(
+    once.markdown,
+    'Cosmo',
+    ['Cosmo is 6 (as of 2025-11-01)'],
+    verdict
+  );
+  t.deepEqual(twice.markdown.split('\n'), [
+    '- Cosmo is 7 (as of 2026-10-02)',
+    '  - earlier: Cosmo is 6 (as of 2025-11-01)',
+    '- Likes trains (as of 2026-10-02)',
+    '',
+  ]);
+  const back = reviseFacts(
+    '- Lives in Victoria (as of 2026-01-01)\n  - earlier: Lives in Vancouver (as of 2025-01-01)\n',
+    'The user',
+    ['Lives in Vancouver (as of 2026-12-01)'],
+    verdict
+  );
+  t.is(
+    back.markdown,
+    '- Lives in Vancouver (as of 2026-12-01)\n  - earlier: Lives in Victoria (as of 2026-01-01)\n'
+  );
+});
+
+test('earlier values survive being written to a note and read back', t => {
+  const markdown = [
+    '- Cosmo is 7 (as of 2026-10-02, said, seen 2 times)',
+    '  - earlier: Cosmo is 6 (as of 2025-09-01)',
+    '- Likes trains (as of 2026-10-02)',
+    '',
+  ].join('\n');
+  const read = (bin: Buffer) =>
+    parseDocToMarkdownFromDocSnapshot('ws', 'cosmo', bin, false).markdown;
+  const created = read(createDocWithMarkdown('Cosmo', markdown, 'cosmo'));
+  const [seven, trains] = noteEntries(created);
+  t.is(seven.seen, 2);
+  t.deepEqual(
+    seven.earlier.map(value => [value.text, value.date]),
+    [['Cosmo is 6', '2025-09-01']]
+  );
+  t.is(trains.text, 'Likes trains');
+  t.deepEqual(
+    parseFacts('Cosmo', created).map(fact => fact.text),
+    [
+      'Cosmo is 7 (as of 2026-10-02, said, seen 2 times)',
+      'Likes trains (as of 2026-10-02)',
+    ]
+  );
+  // Revised again from what was read, then written once more.
+  const next = reviseFacts(
+    created,
+    'Cosmo',
+    ['Cosmo is 8 (as of 2026-12-26)'],
+    [
+      {
+        fact: 0,
+        adds: false,
+        existing: [{ observation: 0, effect: 'changes' }],
+      },
+    ]
+  );
+  const [eight] = noteEntries(
+    read(createDocWithMarkdown('Cosmo', next.markdown, 'cosmo'))
+  );
+  t.is(eight.text, 'Cosmo is 8');
+  t.deepEqual(
+    eight.earlier.map(value => value.text),
+    ['Cosmo is 7', 'Cosmo is 6']
+  );
 });
 
 test('an end rewrites the fact and what depended on it in the past tense, dated', async t => {
