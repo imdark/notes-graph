@@ -19,6 +19,7 @@ import {
   type Trend,
   WEEK_MINUTES,
 } from '@notesgraph/core/modules/agents';
+import { isDemoMode } from '@notesgraph/core/modules/demo-mode';
 import { WorkspaceDialogService } from '@notesgraph/core/modules/dialogs';
 import { DocsService } from '@notesgraph/core/modules/doc';
 import { WorkbenchService } from '@notesgraph/core/modules/workbench';
@@ -358,7 +359,7 @@ export const MonitorsSection = ({ now }: { now: number }) => {
       <div className={styles.sectionTitle}>
         Monitors
         <span className={styles.sectionCount}>{monitors.length}</span>
-        {!error && !monitors.some(isNotesHealthMonitor) ? (
+        {!error && !isDemoMode() && !monitors.some(isNotesHealthMonitor) ? (
           <span className={styles.sectionActions}>
             <NotesHealthSetup />
           </span>
