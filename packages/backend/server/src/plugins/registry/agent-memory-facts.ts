@@ -110,7 +110,9 @@ export function factFromLine(line: string): string | null {
 
 /** Whether `line` is an earlier value: indented, "earlier: …". */
 export function isEarlier(line: string): boolean {
-  return /^\s/.test(line) && EARLIER_LINE.test(line.trim().replace(LIST_MARKER, ''));
+  return (
+    /^\s/.test(line) && EARLIER_LINE.test(line.trim().replace(LIST_MARKER, ''))
+  );
 }
 
 /** Whether the line after `index` is an earlier value of that line's fact. */

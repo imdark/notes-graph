@@ -21,7 +21,10 @@ function setup(markdown: string, verdicts: unknown) {
   const writes: string[] = [];
   const asked: string[] = [];
   const runtime = {
-    runStructured: async (_prompt: string, { content }: { content: string }) => {
+    runStructured: async (
+      _prompt: string,
+      { content }: { content: string }
+    ) => {
       asked.push(content);
       return { value: verdicts };
     },
@@ -240,7 +243,13 @@ test('no more than three earlier values are kept, the oldest going', t => {
     markdown,
     'The user',
     ['Lives in Victoria (as of 2026-12-01)'],
-    [{ fact: 0, adds: false, existing: [{ observation: 0, effect: 'changes' }] }]
+    [
+      {
+        fact: 0,
+        adds: false,
+        existing: [{ observation: 0, effect: 'changes' }],
+      },
+    ]
   );
   t.deepEqual(result.markdown.split('\n'), [
     '- Lives in Victoria (as of 2026-12-01)',
@@ -256,10 +265,21 @@ test('two new facts about one value are taken in the order they were stated', t 
     '- Lives in Vancouver (as of 2025-01-01)\n',
     'The user',
     // Handed over newest first; the older one must not end up current.
-    ['Lives in Victoria (as of 2026-12-01)', 'Lives in Burnaby (as of 2026-03-01)'],
     [
-      { fact: 0, adds: false, existing: [{ observation: 0, effect: 'changes' }] },
-      { fact: 1, adds: false, existing: [{ observation: 0, effect: 'changes' }] },
+      'Lives in Victoria (as of 2026-12-01)',
+      'Lives in Burnaby (as of 2026-03-01)',
+    ],
+    [
+      {
+        fact: 0,
+        adds: false,
+        existing: [{ observation: 0, effect: 'changes' }],
+      },
+      {
+        fact: 1,
+        adds: false,
+        existing: [{ observation: 0, effect: 'changes' }],
+      },
     ]
   );
   t.deepEqual(result.markdown.split('\n'), [
@@ -319,7 +339,11 @@ test("the judge's answer is read by id, unknown ids and effects left out", t => 
           {
             fact_id: 'F1',
             existing: [
-              { observation_id: 'O1', effect: 'ends', text: 'Was 6 (as of 2025-01-01).' },
+              {
+                observation_id: 'O1',
+                effect: 'ends',
+                text: 'Was 6 (as of 2025-01-01).',
+              },
               { observation_id: 'O9', effect: 'changes' },
               { observation_id: 'O1', effect: 'deletes' },
             ],

@@ -34,7 +34,7 @@ const MAX_EARLIER = 3;
 const MAX_TEXT = 300;
 
 export type Effect = 'unrelated' | 'repeats' | 'changes' | 'ends';
-const EFFECTS: Effect[] = ['unrelated', 'repeats', 'changes', 'ends'];
+const EFFECTS = new Set<Effect>(['unrelated', 'repeats', 'changes', 'ends']);
 
 /** What the judge said of one new fact, by position in the lists it read. */
 export interface FactVerdict {
@@ -129,7 +129,8 @@ export function judgeContent(
   incoming: string[],
   entries: NoteEntry[]
 ): string {
-  const when = (fact: Stated) => `(stated ${fact.date || 'at an unknown date'})`;
+  const when = (fact: Stated) =>
+    `(stated ${fact.date || 'at an unknown date'})`;
   const fresh = incoming
     .map((raw, index) => ({ index, ...stated(raw) }))
     .filter(fact => !exactRepeat(entries, subject, fact.text))
@@ -183,7 +184,7 @@ export function parseVerdicts(
     for (const entry of Array.isArray(item?.existing) ? item.existing : []) {
       const observation = id(entry?.observation_id, 'O', existing);
       const effect = entry?.effect as Effect;
-      if (observation === null || !EFFECTS.includes(effect)) continue;
+      if (observation === null || !EFFECTS.has(effect)) continue;
       if (seen.has(observation)) continue;
       seen.add(observation);
       const text = String(entry?.text ?? '')
@@ -281,7 +282,11 @@ export function reviseFacts(
         // One fact gives one value; a second "changes" is a misjudgment.
         changed = absorbed = true;
         if (fact.date >= entry.date) {
-          const old = { text: entry.text, date: entry.date, source: entry.source };
+          const old = {
+            text: entry.text,
+            date: entry.date,
+            source: entry.source,
+          };
           replace(entry, fact);
           earlier(entry, old);
         } else {
