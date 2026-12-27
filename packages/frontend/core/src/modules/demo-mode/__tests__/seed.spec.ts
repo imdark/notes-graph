@@ -1,3 +1,7 @@
+import {
+  findOrgTimestampIn,
+  taskTimeline,
+} from '@blocksuite/notesgraph/shared/utils';
 import type { BlockModel, Store } from '@blocksuite/notesgraph/store';
 import { TestWorkspace } from '@blocksuite/notesgraph/store/test';
 import { getStoreManager } from '@notesgraph/core/blocksuite/manager/store';
@@ -215,6 +219,60 @@ describe('seedDemoContent', () => {
     ]);
     for (const run of agentRuns.rows.values()) {
       expect(agents.rows.get(run.agentId as string)?.name).toBe(run.agentName);
+    }
+  });
+
+  test('plans the project: work in progress, and a date range for each planned task', async () => {
+    const { target, docCollection } = setup();
+    await seed(target);
+    const tasks = docCollection.meta.docMetas
+      .flatMap(meta => allBlocks(storeOf(docCollection, meta.id)))
+      .filter(
+        block =>
+          block.flavour === 'notesgraph:list' &&
+          (block.props as { type?: string }).type === 'todo' &&
+          block.text
+      )
+      .map(block => {
+        const yText = block.text!.yText;
+        const stamp = (
+          keyword: 'SCHEDULED' | 'DEADLINE' | 'STARTED' | 'CLOSED'
+        ) => findOrgTimestampIn(yText, keyword)?.epochMs;
+        const first = block.text!.toDelta()[0] as {
+          attributes?: { orgStatus?: string };
+        };
+        const checked = !!(block.props as { checked?: boolean }).checked;
+        return {
+          title: block.text!.toString().trim(),
+          statusText: first?.attributes?.orgStatus ?? (checked ? '[X]' : '[ ]'),
+          scheduled: stamp('SCHEDULED'),
+          deadline: stamp('DEADLINE'),
+          started: stamp('STARTED'),
+          closed: stamp('CLOSED'),
+        };
+      });
+
+    // The board's In Progress lane has cards, and each began before today.
+    const underWay = tasks.filter(task => task.statusText === '[-]');
+    expect(underWay.length).toBeGreaterThanOrEqual(3);
+    for (const task of underWay) {
+      expect(task.started, task.title).toBeLessThan(NOW);
+      expect(task.deadline, task.title).toBeGreaterThan(NOW);
+    }
+
+    // A planned task's Gantt bar spans more than a day, start before end.
+    const planned = tasks.filter(task => task.scheduled !== undefined);
+    expect(planned.length).toBeGreaterThanOrEqual(12);
+    for (const task of planned) {
+      const { start, end } = taskTimeline(task, NOW);
+      expect(end! - start!, task.title).toBeGreaterThanOrEqual(
+        24 * 60 * 60 * 1000
+      );
+      // Only finished work is closed, and it closed in the past.
+      expect(task.closed !== undefined, task.title).toBe(
+        task.statusText === '[X]'
+      );
+      if (task.closed !== undefined) expect(task.closed).toBeLessThan(NOW);
     }
   });
 
