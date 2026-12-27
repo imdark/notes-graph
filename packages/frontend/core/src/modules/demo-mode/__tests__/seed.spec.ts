@@ -27,6 +27,7 @@ const setup = () => {
   docCollection.meta.initialize();
   const docProperties = table();
   const projects = table();
+  const agents = table();
   const agentRuns = table();
   const logs = new Map<string, string>();
   const target: DemoSeedTarget = {
@@ -34,12 +35,21 @@ const setup = () => {
     extensions,
     docProperties,
     projects,
+    agents,
     agentRuns,
     saveRunLog: async (runId, text) => {
       logs.set(runId, text);
     },
   };
-  return { target, docCollection, docProperties, projects, agentRuns, logs };
+  return {
+    target,
+    docCollection,
+    docProperties,
+    projects,
+    agents,
+    agentRuns,
+    logs,
+  };
 };
 
 const seed = (target: DemoSeedTarget) =>
@@ -90,8 +100,18 @@ describe('seedDemoContent', () => {
 
     expect(docCollection.meta.docMetas.map(meta => meta.title).sort()).toEqual([
       '2026-12-25',
+      'App Store preview video',
       'Atlas launch',
+      'Beta invite plan',
+      'Crash reporting',
+      'Map tile providers',
+      'Maya Ortiz',
+      'Offline maps',
       'Onboarding patterns research (2026-12-25)',
+      'Sam Patel',
+      'Trail data sources',
+      'Week in review',
+      'Weekly sync: Atlas',
     ]);
 
     // The journal day is a journal, with to-dos under the project's heading.
@@ -112,10 +132,11 @@ describe('seedDemoContent', () => {
     ).toBe(true);
 
     // The project groups its note and the research note.
-    expect(projects.rows.get(DEMO_IDS.project)).toMatchObject({
-      name: 'Atlas launch',
-      docIds: [DEMO_IDS.projectDoc, DEMO_IDS.researchDoc],
-    });
+    const projectRow = projects.rows.get(DEMO_IDS.project);
+    expect(projectRow).toMatchObject({ name: 'Atlas launch' });
+    expect(projectRow?.docIds).toEqual(
+      expect.arrayContaining([DEMO_IDS.projectDoc, DEMO_IDS.researchDoc])
+    );
     const project = storeOf(docCollection, DEMO_IDS.projectDoc);
     expect(todos(project).length).toBeGreaterThanOrEqual(3);
     expect(docCollection.meta.getDocMeta(DEMO_IDS.projectDoc)?.tags).toEqual([
@@ -147,14 +168,56 @@ describe('seedDemoContent', () => {
     expect(logs.get(DEMO_IDS.run)?.match(/^Decision:/gm)).toHaveLength(2);
   });
 
+  test('links the notes into one cluster, with no note left alone', async () => {
+    const { target, docCollection } = setup();
+    await seed(target);
+    const ids = docCollection.meta.docMetas.map(meta => meta.id);
+    const edges = new Map<string, Set<string>>(ids.map(id => [id, new Set()]));
+    for (const id of ids) {
+      for (const link of links(storeOf(docCollection, id))) {
+        if (!link.startsWith('doc:')) continue;
+        const other = link.slice(4);
+        expect(ids).toContain(other);
+        edges.get(id)!.add(other);
+        edges.get(other)!.add(id);
+      }
+    }
+    // Every note is reachable from the project note.
+    const seen = new Set([DEMO_IDS.projectDoc as string]);
+    const queue = [DEMO_IDS.projectDoc as string];
+    while (queue.length) {
+      for (const next of edges.get(queue.pop()!)!) {
+        if (!seen.has(next)) {
+          seen.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    expect([...seen].sort()).toEqual([...ids].sort());
+    const linkCount =
+      [...edges.values()].reduce((n, set) => n + set.size, 0) / 2;
+    expect(linkCount).toBeGreaterThanOrEqual(20);
+  });
+
+  test('saves four agents, and each run belongs to one of them', async () => {
+    const { target, agents, agentRuns } = setup();
+    await seed(target);
+    expect([...agents.rows.values()].map(agent => agent.name)).toEqual([
+      'Research',
+      'Weekly review',
+      'Tidy to-dos',
+      'Explain this',
+    ]);
+    for (const run of agentRuns.rows.values()) {
+      expect(agents.rows.get(run.agentId as string)?.name).toBe(run.agentName);
+    }
+  });
+
   test('uses invented content only', async () => {
     const { target, docCollection } = setup();
     await seed(target);
-    const text = [
-      DEMO_IDS.projectDoc,
-      DEMO_IDS.journalDoc,
-      DEMO_IDS.researchDoc,
-    ]
+    const text = docCollection.meta.docMetas
+      .map(meta => meta.id)
       .flatMap(id => allBlocks(storeOf(docCollection, id)))
       .map(block => block.text?.toString() ?? '')
       .join('\n');
@@ -163,8 +226,15 @@ describe('seedDemoContent', () => {
   });
 
   test('running it again adds nothing', async () => {
-    const { target, docCollection, docProperties, projects, agentRuns, logs } =
-      setup();
+    const {
+      target,
+      docCollection,
+      docProperties,
+      projects,
+      agents,
+      agentRuns,
+      logs,
+    } = setup();
     const snapshot = () => ({
       docs: docCollection.meta.docMetas.map(meta => meta.id).sort(),
       blocks: Object.fromEntries(
@@ -176,6 +246,7 @@ describe('seedDemoContent', () => {
       tags: docCollection.meta.properties.tags?.options.map(tag => tag.id),
       docProperties: [...docProperties.rows.keys()],
       projects: [...projects.rows.values()],
+      agents: [...agents.rows.values()],
       runs: [...agentRuns.rows.values()],
       logs: [...logs.entries()],
     });
