@@ -2,6 +2,10 @@
 import { NoteDisplayMode } from '@blocksuite/notesgraph/model';
 import type { NotesGraphTextAttributes } from '@blocksuite/notesgraph/shared/types';
 import {
+  formatOrgTimestamp,
+  type OrgPlanningKeyword,
+} from '@blocksuite/notesgraph/shared/utils';
+import {
   type DeltaInsert,
   type ExtensionType,
   type Store,
@@ -127,6 +131,16 @@ const text = (...parts: (string | Inline)[]) =>
     parts.map(part => (typeof part === 'string' ? { insert: part } : part))
   );
 
+/** Midnight, `days` from today (negative is the past). */
+const dayFrom = (now: number, days: number) => {
+  const date = new Date(now);
+  date.setHours(0, 0, 0, 0);
+  date.setDate(date.getDate() + days);
+  return date.getTime();
+};
+
+type TaskStamps = Partial<Record<OrgPlanningKeyword, number>>;
+
 class NoteWriter {
   constructor(
     private readonly store: Store,
@@ -154,6 +168,36 @@ class NoteWriter {
       'notesgraph:list' as never,
       { type: 'todo', text: text(title), checked },
       parent
+    );
+  }
+
+  /**
+   * A to-do with a plan, written the way the editor writes one: a status chip
+   * in front for work under way, and a date chip per stamp at the end. The
+   * project's board and Gantt chart read both.
+   */
+  task(title: string, status: 'todo' | 'doing' | 'done', stamps: TaskStamps) {
+    const lead: Inline[] =
+      status === 'doing'
+        ? [{ insert: ' ', attributes: { orgStatus: '[-]' } }]
+        : [];
+    const chips = Object.entries(stamps).flatMap(([keyword, at]): Inline[] => [
+      { insert: ' ' },
+      {
+        insert: ' ',
+        attributes: {
+          orgTimestamp: formatOrgTimestamp(keyword as OrgPlanningKeyword, at),
+        },
+      },
+    ]);
+    return this.store.addBlock(
+      'notesgraph:list' as never,
+      {
+        type: 'todo',
+        text: text(...lead, title, ...chips),
+        checked: status === 'done',
+      },
+      this.noteId
     );
   }
 
@@ -261,10 +305,23 @@ export async function seedDemoContent(
       note.bullet(['Offline maps for the 20 busiest trail areas']);
       note.bullet(['A crash-free rate above 99.5%']);
       note.heading('Milestones');
-      note.todo('Finish the three-screen onboarding', true);
-      note.todo('Pick the map tile provider', true);
-      note.todo('Record the App Store preview video', false);
-      note.todo('Send the beta invites', false);
+      note.task('Finish the three-screen onboarding', 'done', {
+        SCHEDULED: dayFrom(now, -16),
+        CLOSED: dayFrom(now, -12),
+      });
+      note.task('Pick the map tile provider', 'done', {
+        SCHEDULED: dayFrom(now, -14),
+        CLOSED: dayFrom(now, -10),
+      });
+      note.task('Record the App Store preview video', 'doing', {
+        SCHEDULED: dayFrom(now, -3),
+        STARTED: dayFrom(now, -2),
+        DEADLINE: dayFrom(now, 4),
+      });
+      note.task('Send the beta invites', 'todo', {
+        SCHEDULED: dayFrom(now, 5),
+        DEADLINE: dayFrom(now, 7),
+      });
       note.heading('Related');
       note.paragraph(['Research: ', docLink(DEMO_IDS.researchDoc)]);
       note.paragraph(['Today: ', docLink(DEMO_IDS.journalDoc)]);
@@ -310,8 +367,14 @@ export async function seedDemoContent(
         ', on when tutorials help and when they get skipped',
       ]);
       note.heading('Worth taking');
-      note.todo('Move the location prompt to the first map view', false);
-      note.todo('Let people save one trail before they sign up', false);
+      note.task('Move the location prompt to the first map view', 'todo', {
+        SCHEDULED: dayFrom(now, 1),
+        DEADLINE: dayFrom(now, 4),
+      });
+      note.task('Let people save one trail before they sign up', 'todo', {
+        SCHEDULED: dayFrom(now, 3),
+        DEADLINE: dayFrom(now, 8),
+      });
       note.paragraph(['Project: ', docLink(DEMO_IDS.projectDoc)]);
     }
   );
@@ -476,8 +539,15 @@ function writeTeamNotes(target: DemoSeedTarget, now: number) {
         docLink(DEMO_IDS.invitesDoc),
       ]);
       note.heading('Open');
-      note.todo('Find the crash on the trail detail screen', false);
-      note.todo('Script the store preview video', false);
+      note.task('Find the crash on the trail detail screen', 'doing', {
+        SCHEDULED: dayFrom(now, -1),
+        STARTED: dayFrom(now, -1),
+        DEADLINE: dayFrom(now, 1),
+      });
+      note.task('Script the store preview video', 'todo', {
+        SCHEDULED: dayFrom(now, 2),
+        DEADLINE: dayFrom(now, 5),
+      });
       see(note, DEMO_IDS.projectDoc, DEMO_IDS.crashDoc, DEMO_IDS.previewDoc);
     }
   );
@@ -508,8 +578,15 @@ function writeTeamNotes(target: DemoSeedTarget, now: number) {
       note.paragraph([
         'Download a trail area before a hike, so the map works with no signal.',
       ]);
-      note.todo('Pack the 20 busiest trail areas', false);
-      note.todo('Show the pack size before downloading', true);
+      note.task('Pack the 20 busiest trail areas', 'doing', {
+        SCHEDULED: dayFrom(now, -5),
+        STARTED: dayFrom(now, -4),
+        DEADLINE: dayFrom(now, 3),
+      });
+      note.task('Show the pack size before downloading', 'done', {
+        SCHEDULED: dayFrom(now, -8),
+        CLOSED: dayFrom(now, -5),
+      });
       see(note, DEMO_IDS.tilesDoc, DEMO_IDS.trailDataDoc, DEMO_IDS.projectDoc);
     }
   );
@@ -538,8 +615,15 @@ function writeTeamNotes(target: DemoSeedTarget, now: number) {
       note.paragraph([
         '500 invites in two waves: 100 on March 14, then 400 a week later if the crash-free rate holds.',
       ]);
-      note.todo('Draft the invite email', false);
-      note.todo('Set up the waitlist export', true);
+      note.task('Draft the invite email', 'doing', {
+        SCHEDULED: dayFrom(now, -2),
+        STARTED: dayFrom(now, -1),
+        DEADLINE: dayFrom(now, 2),
+      });
+      note.task('Set up the waitlist export', 'done', {
+        SCHEDULED: dayFrom(now, -6),
+        CLOSED: dayFrom(now, -3),
+      });
       see(
         note,
         DEMO_IDS.projectDoc,
@@ -558,8 +642,14 @@ function writeTeamNotes(target: DemoSeedTarget, now: number) {
       note.paragraph([
         '30 seconds: open the app, find a trail, download it, start the hike.',
       ]);
-      note.todo('Write the shot list', false);
-      note.todo('Record on a real phone, not the simulator', false);
+      note.task('Write the shot list', 'todo', {
+        SCHEDULED: dayFrom(now, 1),
+        DEADLINE: dayFrom(now, 3),
+      });
+      note.task('Record on a real phone, not the simulator', 'todo', {
+        SCHEDULED: dayFrom(now, 4),
+        DEADLINE: dayFrom(now, 6),
+      });
       see(note, DEMO_IDS.mayaDoc, DEMO_IDS.invitesDoc, DEMO_IDS.projectDoc);
     }
   );
