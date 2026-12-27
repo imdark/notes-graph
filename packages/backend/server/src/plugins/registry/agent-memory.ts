@@ -37,6 +37,14 @@ import {
   recallLessons,
   recallSection,
 } from './agent-memory-facts';
+import {
+  type FactVerdict,
+  judgeContent,
+  needsJudging,
+  noteEntries,
+  parseVerdicts,
+  reviseFacts,
+} from './agent-memory-revise';
 import { type AgentProfile, profileFor } from './agent-profiles';
 import {
   type Goal,
@@ -103,6 +111,59 @@ const EXTRACTION_SCHEMA = {
 
 /** Subject notes read per run; a memory larger than this is read in part. */
 const MAX_NOTES = 60;
+
+const JUDGE_PROMPT = 'Judge user memory facts';
+
+/** What each new fact does to each existing fact of its note. */
+const JUDGE_SCHEMA = {
+  type: 'object',
+  properties: {
+    facts: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          fact_id: { type: 'string' },
+          existing: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                observation_id: { type: 'string' },
+                effect: {
+                  type: 'string',
+                  enum: ['unrelated', 'repeats', 'changes', 'ends'],
+                },
+                text: { type: 'string' },
+              },
+              required: ['observation_id', 'effect', 'text'],
+              additionalProperties: false,
+            },
+          },
+          adds: { type: 'string', enum: ['yes', 'no'] },
+        },
+        required: ['fact_id', 'existing', 'adds'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['facts'],
+  additionalProperties: false,
+};
+
+let judgeContract: RequiredStructuredOutputContract | undefined;
+
+function judgeResponseContract(): RequiredStructuredOutputContract {
+  if (!judgeContract) {
+    const { responseSchemaJson, schemaHash } =
+      buildStructuredResponseFromSchemaJson(JUDGE_SCHEMA);
+    if (!responseSchemaJson || !schemaHash) {
+      throw new Error('Agent memory judge contract is required');
+    }
+    judgeContract = { responseSchemaJson, schemaHash };
+  }
+  return judgeContract;
+}
 
 const ROOT_BODY =
   'What agents have learned about you, one note per subject, each linked ' +
@@ -231,6 +292,57 @@ export class AgentMemoryService {
       );
       return profile;
     }
+  }
+
+  /**
+   * `group`'s new facts judged against `note`'s (agent-memory-revise.ts).
+   * Without copilot, or when the judge fails, word-for-word repeats are
+   * still counted and every other fact is added as it is.
+   */
+  private async revise(
+    workspaceId: string,
+    userId: string,
+    note: { subject: string; markdown: string },
+    group: { create: string[] }
+  ) {
+    const entries = noteEntries(note.markdown);
+    let verdicts: FactVerdict[] | null = null;
+    const runtime = needsJudging(note.subject, group.create, entries)
+      ? this.promptRuntime()
+      : null;
+    if (runtime) {
+      try {
+        const output = await runtime.runStructured(
+          JUDGE_PROMPT,
+          { content: judgeContent(note.subject, group.create, entries) },
+          {
+            responseContract: judgeResponseContract(),
+            providerOptions: { user: userId, workspace: workspaceId },
+          }
+        );
+        verdicts = parseVerdicts(
+          output.value,
+          group.create.length,
+          entries.length
+        );
+      } catch (err) {
+        this.logger.warn(
+          `agent memory: couldn't judge new facts for "${note.subject}": ${(err as Error).message}`
+        );
+      }
+    }
+    const revised = reviseFacts(
+      note.markdown,
+      note.subject,
+      group.create,
+      verdicts
+    );
+    if (revised.revised) {
+      this.logger.log(
+        `agent memory: revised ${revised.revised} fact(s) in "${note.subject}"`
+      );
+    }
+    return revised;
   }
 
   private async remember(workspaceId: string, jobId: string) {
@@ -406,16 +518,26 @@ export class AgentMemoryService {
           );
           group.delete = [];
         }
+        // New facts judged against the note's first: a repeat is counted,
+        // a change or an end revises the fact it is about, and only the
+        // rest are appended.
+        const revised = await this.revise(workspaceId, userId, note, group);
         const applied = applyMemoryOps(
-          note.markdown,
+          revised.markdown,
           note.subject,
-          group,
+          { create: revised.add, delete: group.delete },
           today
         );
         // Repeats merged as the note is written, so it doesn't fill up
         // with the same fact under different dates.
         const merged = consolidateFacts(applied.markdown, note.subject);
-        if (!applied.created && !applied.deleted && !merged.merged) continue;
+        if (
+          !revised.revised &&
+          !applied.created &&
+          !applied.deleted &&
+          !merged.merged
+        )
+          continue;
         await this.writer.updateDoc(
           workspaceId,
           note.docId,
