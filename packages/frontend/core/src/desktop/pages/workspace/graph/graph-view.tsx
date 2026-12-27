@@ -5,6 +5,7 @@ import { useLiveData, useService } from '@notesgraph/infra';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import * as styles from './graph.css';
+import { buildBreadthFirstTree, type TreeNode } from './radial-tree';
 import type { GraphData, GraphLinkData, GraphNodeData } from './use-graph-data';
 
 interface LayoutNode extends GraphNodeData {
@@ -106,12 +107,6 @@ function focusPeekTitle(attempt = 0) {
   }
 }
 
-interface TreeNode {
-  id: string;
-  children: TreeNode[];
-  leaves: number;
-}
-
 /**
  * Concentric radial-tree layout, in the spirit of mind-link's
  * `drawConcentricCircleTreeSimulationInOrder`: pick the most-connected doc as a
@@ -182,27 +177,15 @@ function computeRadialTreeLayout(
 
   const visited = new Set<string>();
   const buildTree = (rootId: string): TreeNode => {
-    visited.add(rootId);
-    const root: TreeNode = { id: rootId, children: [], leaves: 0 };
-    const fill = (node: TreeNode) => {
-      for (const nb of neighbours(node.id)) {
-        if (visited.has(nb)) continue;
-        visited.add(nb);
-        const child: TreeNode = { id: nb, children: [], leaves: 0 };
-        node.children.push(child);
-        fill(child);
-      }
+    const { root, order } = buildBreadthFirstTree(rootId, neighbours, visited);
+    for (const node of order) {
       childrenByParent.set(
         node.id,
         node.children.map(c => c.id)
       );
       const self = byId.get(node.id);
       if (self) self.childCount = node.children.length;
-      node.leaves = node.children.length
-        ? node.children.reduce((sum, c) => sum + c.leaves, 0)
-        : 1;
-    };
-    fill(root);
+    }
     return root;
   };
 
@@ -372,6 +355,7 @@ export const GraphView = ({
   /** Once the user pans/zooms (or a saved viewport is restored), stop auto-fitting. */
   const userAdjustedRef = useRef(initialViewport != null);
   const prevNodeCountRef = useRef(-1);
+  const prevLinkCountRef = useRef(-1);
 
   // Debounced persistence of the current pan/zoom.
   const onViewportChangeRef = useRef(onViewportChange);
@@ -853,13 +837,19 @@ export const GraphView = ({
     nodeByIdRef.current = byId;
     adjacencyRef.current = adjacency;
 
-    // Re-fit when the set of nodes changes (added/removed), but keep the user's
-    // current pan/zoom across unrelated updates — and never override a viewport
-    // the user has explicitly set (or that was restored from the DB).
-    if (nodes.length !== prevNodeCountRef.current && !userAdjustedRef.current) {
+    // Re-fit when nodes or links are added or removed, but never override a
+    // viewport the user has explicitly set (or that was restored from the DB).
+    // Links count too: they arrive after the docs, and each one can move the
+    // layout's rings outwards, past a fit made for the docs alone.
+    if (
+      (nodes.length !== prevNodeCountRef.current ||
+        data.links.length !== prevLinkCountRef.current) &&
+      !userAdjustedRef.current
+    ) {
       needsFitRef.current = true;
     }
     prevNodeCountRef.current = nodes.length;
+    prevLinkCountRef.current = data.links.length;
     hoveredRef.current = null;
     // Drop any selected ids whose node is no longer present.
     for (const id of selectedRef.current) {

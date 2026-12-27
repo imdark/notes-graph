@@ -11,6 +11,7 @@ import {
   RUN_REVIEW_DAYS,
   RunReviewService,
 } from '@notesgraph/core/modules/agents';
+import { isDemoMode } from '@notesgraph/core/modules/demo-mode';
 import { WorkspaceDialogService } from '@notesgraph/core/modules/dialogs';
 import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import {
@@ -508,23 +509,26 @@ const AgentsPage = () => {
 
             <SpendByProject refreshKey={endedRuns} />
 
-            <MonitorsSection now={now} />
+            {/* The Demo workspace is local, where both only say they can't run. */}
+            {isDemoMode() ? null : <MonitorsSection now={now} />}
 
-            <section className={styles.section} data-testid="agents-terminal">
-              <div className={styles.sectionTitle}>
-                {selectedAgent?.harness === 'remote'
-                  ? `Terminal on ${selectedAgent.deviceKey ?? 'its device'}`
-                  : 'Terminal'}
-              </div>
-              <RemoteTerminal
-                key={selectedAgent?.deviceKey ?? ''}
-                deviceKey={
-                  selectedAgent?.harness === 'remote'
-                    ? (selectedAgent.deviceKey ?? undefined)
-                    : undefined
-                }
-              />
-            </section>
+            {isDemoMode() ? null : (
+              <section className={styles.section} data-testid="agents-terminal">
+                <div className={styles.sectionTitle}>
+                  {selectedAgent?.harness === 'remote'
+                    ? `Terminal on ${selectedAgent.deviceKey ?? 'its device'}`
+                    : 'Terminal'}
+                </div>
+                <RemoteTerminal
+                  key={selectedAgent?.deviceKey ?? ''}
+                  deviceKey={
+                    selectedAgent?.harness === 'remote'
+                      ? (selectedAgent.deviceKey ?? undefined)
+                      : undefined
+                  }
+                />
+              </section>
+            )}
 
             <section className={styles.section}>
               <div className={styles.sectionTitle}>

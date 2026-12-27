@@ -1,3 +1,4 @@
+// Type only: the package's index loads DOM components.
 import { NoteDisplayMode } from '@blocksuite/notesgraph/model';
 import type { NotesGraphTextAttributes } from '@blocksuite/notesgraph/shared/types';
 import {
@@ -7,6 +8,7 @@ import {
   Text,
   type Workspace,
 } from '@blocksuite/notesgraph/store';
+import type { IconData } from '@notesgraph/component';
 import { cssVar } from '@toeverything/theme';
 
 import {
@@ -25,6 +27,23 @@ export const DEMO_IDS = {
   project: 'demo-project-atlas',
   workTag: 'demo-tag-work',
   run: 'demo-run-onboarding-research',
+  // The team's notes around the launch, so the graph has a shape to show.
+  mayaDoc: 'demo-person-maya',
+  samDoc: 'demo-person-sam',
+  syncDoc: 'demo-weekly-sync',
+  tilesDoc: 'demo-map-tiles',
+  offlineDoc: 'demo-offline-maps',
+  trailDataDoc: 'demo-trail-data',
+  invitesDoc: 'demo-beta-invites',
+  previewDoc: 'demo-store-preview',
+  crashDoc: 'demo-crash-reporting',
+  reviewDoc: 'demo-week-in-review',
+  // Saved agents, for the Agents page. The research run is the first one's.
+  researchAgent: 'demo-research-agent',
+  reviewAgent: 'demo-weekly-review-agent',
+  tidyAgent: 'demo-tidy-todos-agent',
+  explainAgent: 'demo-explain-agent',
+  reviewRun: 'demo-run-week-in-review',
 } as const;
 
 const PROJECT_NAME = 'Atlas launch';
@@ -65,6 +84,21 @@ export interface DemoSeedTarget {
     harness: string;
     model: string;
     input: string;
+  }>;
+  agents: SeedTable<{
+    id: string;
+    name: string;
+    icon: IconData;
+    instructions: string;
+    kind: string;
+    harness: string;
+    model: string;
+    tools: string[];
+    targets: string[];
+    output: string;
+    maxSteps: number;
+    enabled: boolean;
+    createdAt: number;
   }>;
   /** Keeps the run's transcript where the run page reads it. */
   saveRunLog: (runId: string, text: string) => Promise<void>;
@@ -295,6 +329,9 @@ export async function seedDemoContent(
       );
     }
   );
+  writeTeamNotes(target, now);
+  seedAgents(target, now);
+
   if (!target.docProperties.get(DEMO_IDS.journalDoc)) {
     target.docProperties.create({ id: DEMO_IDS.journalDoc, journal: today });
   }
@@ -303,7 +340,18 @@ export async function seedDemoContent(
     target.projects.create({
       id: DEMO_IDS.project,
       name: PROJECT_NAME,
-      docIds: [DEMO_IDS.projectDoc, DEMO_IDS.researchDoc],
+      docIds: [
+        DEMO_IDS.projectDoc,
+        DEMO_IDS.researchDoc,
+        DEMO_IDS.syncDoc,
+        DEMO_IDS.tilesDoc,
+        DEMO_IDS.offlineDoc,
+        DEMO_IDS.trailDataDoc,
+        DEMO_IDS.invitesDoc,
+        DEMO_IDS.previewDoc,
+        DEMO_IDS.crashDoc,
+        DEMO_IDS.reviewDoc,
+      ],
       createdAt: new Date(now - 14 * 24 * HOUR).toISOString(),
     });
   }
@@ -313,7 +361,7 @@ export async function seedDemoContent(
     const title = researchTitle(today);
     target.agentRuns.create({
       id: DEMO_IDS.run,
-      agentId: 'demo-research-agent',
+      agentId: DEMO_IDS.researchAgent,
       agentName: 'Research',
       targetKind: 'block',
       docId: DEMO_IDS.journalDoc,
@@ -332,7 +380,298 @@ export async function seedDemoContent(
     });
     await target.saveRunLog(DEMO_IDS.run, runLog(title));
   }
+
+  if (!target.agentRuns.get(DEMO_IDS.reviewRun)) {
+    target.agentRuns.create({
+      id: DEMO_IDS.reviewRun,
+      agentId: DEMO_IDS.reviewAgent,
+      agentName: 'Weekly review',
+      targetKind: 'doc',
+      docId: DEMO_IDS.reviewDoc,
+      title: 'Week in review',
+      status: 'done',
+      startedAt: now - 3 * HOUR,
+      durationMs: (3 * 60 + 40) * 1000,
+      steps: 9,
+      costUsd: 0.21,
+      tokens: 23_800,
+      summary:
+        'Wrote "Week in review": two milestones done, the tile provider picked, crash-free rate at 99.2%.',
+      harness: 'cloud',
+      model: 'claude-code',
+      input: 'Review this week on the Atlas launch',
+    });
+    await target.saveRunLog(DEMO_IDS.reviewRun, REVIEW_RUN_LOG);
+  }
 }
+
+/**
+ * Ten notes the Atlas team wrote around the launch: two people, a weekly
+ * sync, the decisions and plans it talks about, and the week's review. Each
+ * links two or more of the others, so the graph shows a cluster rather than a
+ * line.
+ */
+function writeTeamNotes(target: DemoSeedTarget, now: number) {
+  const day = 24 * HOUR;
+  const work = [DEMO_IDS.workTag];
+  const see = (note: NoteWriter, ...ids: string[]) =>
+    note.paragraph([
+      'See also: ',
+      ...ids.flatMap((id, i) => (i ? [', ', docLink(id)] : [docLink(id)])),
+    ]);
+
+  writeDoc(
+    target,
+    DEMO_IDS.mayaDoc,
+    { title: 'Maya Ortiz', createDate: now - 20 * day },
+    note => {
+      note.paragraph([
+        'Design lead on Atlas. Owns onboarding and the store page.',
+      ]);
+      note.bullet(['Prefers sketches over specs for first drafts']);
+      note.bullet(['Out the week of March 3']);
+      see(note, DEMO_IDS.projectDoc, DEMO_IDS.researchDoc, DEMO_IDS.previewDoc);
+    }
+  );
+
+  writeDoc(
+    target,
+    DEMO_IDS.samDoc,
+    { title: 'Sam Patel', createDate: now - 20 * day },
+    note => {
+      note.paragraph([
+        'Backend and maps on Atlas. Owns tiles, sync and crash reports.',
+      ]);
+      note.bullet(['Wants a decision on tiles before the beta freeze']);
+      see(note, DEMO_IDS.tilesDoc, DEMO_IDS.offlineDoc, DEMO_IDS.crashDoc);
+    }
+  );
+
+  writeDoc(
+    target,
+    DEMO_IDS.syncDoc,
+    { title: 'Weekly sync: Atlas', createDate: now - 2 * day, tags: work },
+    note => {
+      note.paragraph([
+        'With ',
+        docLink(DEMO_IDS.mayaDoc),
+        ' and ',
+        docLink(DEMO_IDS.samDoc),
+        '.',
+      ]);
+      note.heading('Decided');
+      note.bullet([
+        'Tiles: go with the self-hosted vector tiles ',
+        docLink(DEMO_IDS.tilesDoc),
+      ]);
+      note.bullet([
+        'Invites go out in two waves ',
+        docLink(DEMO_IDS.invitesDoc),
+      ]);
+      note.heading('Open');
+      note.todo('Find the crash on the trail detail screen', false);
+      note.todo('Script the store preview video', false);
+      see(note, DEMO_IDS.projectDoc, DEMO_IDS.crashDoc, DEMO_IDS.previewDoc);
+    }
+  );
+
+  writeDoc(
+    target,
+    DEMO_IDS.tilesDoc,
+    { title: 'Map tile providers', createDate: now - 9 * day, tags: work },
+    note => {
+      note.paragraph([
+        'Three options for the map tiles, compared on cost at 500 users and offline support.',
+      ]);
+      note.bullet(['Hosted raster tiles: quickest to start, no offline packs']);
+      note.bullet(['Hosted vector tiles: offline packs, priced per download']);
+      note.bullet([
+        'Self-hosted vector tiles: offline packs, one server to run',
+      ]);
+      note.paragraph(['Picked self-hosted vector tiles at the weekly sync.']);
+      see(note, DEMO_IDS.offlineDoc, DEMO_IDS.samDoc, DEMO_IDS.projectDoc);
+    }
+  );
+
+  writeDoc(
+    target,
+    DEMO_IDS.offlineDoc,
+    { title: 'Offline maps', createDate: now - 8 * day, tags: work },
+    note => {
+      note.paragraph([
+        'Download a trail area before a hike, so the map works with no signal.',
+      ]);
+      note.todo('Pack the 20 busiest trail areas', false);
+      note.todo('Show the pack size before downloading', true);
+      see(note, DEMO_IDS.tilesDoc, DEMO_IDS.trailDataDoc, DEMO_IDS.projectDoc);
+    }
+  );
+
+  writeDoc(
+    target,
+    DEMO_IDS.trailDataDoc,
+    { title: 'Trail data sources', createDate: now - 11 * day },
+    note => {
+      note.paragraph([
+        'Where the trail lines, distances and elevation come from, and the licence each one needs.',
+      ]);
+      note.bullet([
+        'Open map data for trail lines, with attribution on the map',
+      ]);
+      note.bullet(['Elevation from public terrain data']);
+      see(note, DEMO_IDS.offlineDoc, DEMO_IDS.researchDoc);
+    }
+  );
+
+  writeDoc(
+    target,
+    DEMO_IDS.invitesDoc,
+    { title: 'Beta invite plan', createDate: now - 5 * day, tags: work },
+    note => {
+      note.paragraph([
+        '500 invites in two waves: 100 on March 14, then 400 a week later if the crash-free rate holds.',
+      ]);
+      note.todo('Draft the invite email', false);
+      note.todo('Set up the waitlist export', true);
+      see(
+        note,
+        DEMO_IDS.projectDoc,
+        DEMO_IDS.researchDoc,
+        DEMO_IDS.previewDoc,
+        DEMO_IDS.mayaDoc
+      );
+    }
+  );
+
+  writeDoc(
+    target,
+    DEMO_IDS.previewDoc,
+    { title: 'App Store preview video', createDate: now - 4 * day, tags: work },
+    note => {
+      note.paragraph([
+        '30 seconds: open the app, find a trail, download it, start the hike.',
+      ]);
+      note.todo('Write the shot list', false);
+      note.todo('Record on a real phone, not the simulator', false);
+      see(note, DEMO_IDS.mayaDoc, DEMO_IDS.invitesDoc, DEMO_IDS.projectDoc);
+    }
+  );
+
+  writeDoc(
+    target,
+    DEMO_IDS.crashDoc,
+    { title: 'Crash reporting', createDate: now - 6 * day, tags: work },
+    note => {
+      note.paragraph([
+        'The crash-free rate was 99.2% this week. The goal for the beta is 99.5%.',
+      ]);
+      note.bullet([
+        'Most crashes: the trail detail screen, when a trail has no photos',
+      ]);
+      see(note, DEMO_IDS.samDoc, DEMO_IDS.syncDoc, DEMO_IDS.projectDoc);
+    }
+  );
+
+  writeDoc(
+    target,
+    DEMO_IDS.reviewDoc,
+    { title: 'Week in review', createDate: now - 3 * HOUR, tags: work },
+    note => {
+      note.paragraph([
+        "Written by the Weekly review agent from this week's notes.",
+      ]);
+      note.heading('Done');
+      note.bullet([
+        'Three-screen onboarding finished ',
+        docLink(DEMO_IDS.researchDoc),
+      ]);
+      note.bullet(['Tile provider picked ', docLink(DEMO_IDS.tilesDoc)]);
+      note.heading('Needs attention');
+      note.bullet([
+        'Crash-free rate is 99.2%, under the 99.5% goal ',
+        docLink(DEMO_IDS.crashDoc),
+      ]);
+      note.bullet([
+        'The invite email has no draft yet ',
+        docLink(DEMO_IDS.invitesDoc),
+      ]);
+      see(note, DEMO_IDS.syncDoc, DEMO_IDS.projectDoc);
+    }
+  );
+}
+
+/** An emoji icon, as IconType.Emoji stores it. */
+const emoji = (unicode: string) => ({ type: 'emoji', unicode }) as IconData;
+
+/** Four saved agents, so the Agents page shows what agents are for. */
+function seedAgents(target: DemoSeedTarget, now: number) {
+  const base = {
+    tools: ['read_document', 'list_blocks', 'keyword_search', 'search_blocks'],
+    output: 'panel',
+    maxSteps: 8,
+    enabled: true,
+    createdAt: now - 10 * 24 * HOUR,
+  };
+  const agents = [
+    {
+      id: DEMO_IDS.researchAgent,
+      name: 'Research',
+      icon: emoji('🔎'),
+      instructions:
+        'Research the to-do it runs on. Write a note with a short answer, the sources, and to-dos worth taking, and link it from the journal.',
+      kind: 'worker',
+      harness: 'cloud',
+      model: 'claude-code',
+      targets: ['block'],
+    },
+    {
+      id: DEMO_IDS.reviewAgent,
+      name: 'Weekly review',
+      icon: emoji('🗓️'),
+      instructions:
+        "Read this week's notes on the project. Write what got done, what needs attention, and link each point to its note.",
+      kind: 'worker',
+      harness: 'cloud',
+      model: 'claude-code',
+      targets: ['doc'],
+    },
+    {
+      id: DEMO_IDS.tidyAgent,
+      name: 'Tidy to-dos',
+      icon: emoji('🧹'),
+      instructions:
+        'Find to-dos that are done, duplicated or stale in this note, and tick, merge or move them. Say what changed.',
+      kind: 'worker',
+      harness: 'cloud',
+      model: 'claude-code',
+      targets: ['block', 'doc'],
+    },
+    {
+      id: DEMO_IDS.explainAgent,
+      name: 'Explain this',
+      icon: emoji('💬'),
+      instructions:
+        'Explain the selected text in plain words, using the rest of the note for context.',
+      kind: 'answer',
+      harness: 'cloud',
+      model: 'claude-sonnet-5-5',
+      targets: ['selection', 'block'],
+    },
+  ];
+  for (const agent of agents) {
+    if (!target.agents.get(agent.id))
+      target.agents.create({ ...base, ...agent });
+  }
+}
+
+const REVIEW_RUN_LOG = [
+  'Task: Review this week on the Atlas launch.',
+  'Read the Atlas launch note, the weekly sync and the notes it links.',
+  'Decision: List the crash-free rate under "Needs attention".',
+  '  Why: 99.2% is under the 99.5% goal in the project note.',
+  '  Evidence: Crash reporting; Atlas launch, Goals.',
+  'Wrote "Week in review" and linked each point to its note.',
+].join('\n');
 
 /** The run's to-do in a journal day an earlier seeding wrote. */
 function findRunTodo(target: DemoSeedTarget) {

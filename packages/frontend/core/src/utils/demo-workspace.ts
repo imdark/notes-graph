@@ -38,12 +38,12 @@ export async function openDemoWorkspace(workspacesService: WorkspacesService) {
   try {
     await workspace.engine.doc.waitForDocReady(workspace.id);
     const dbService = workspace.scope.get(WorkspaceDBService);
-    const { docProperties, projects } = dbService.db;
+    const { docProperties, projects, agents } = dbService.db;
     const { agentRuns } = dbService.userdataDB$.value;
     // Seeding writes only what is missing, so it has to see what is stored.
     // Loaded, not ready: an empty table (a new workspace) is never ready.
     await Promise.all(
-      [docProperties, projects, agentRuns].map(table =>
+      [docProperties, projects, agents, agentRuns].map(table =>
         table.isLoading$.waitFor(loading => !loading)
       )
     );
@@ -65,6 +65,7 @@ export async function openDemoWorkspace(workspacesService: WorkspacesService) {
           extensions: [],
           docProperties,
           projects,
+          agents,
           agentRuns,
           saveRunLog: (runId, text) => logs.put(runId, text),
         },
