@@ -2,6 +2,11 @@ import { LiveData, Service } from '@notesgraph/infra';
 
 import { FetchService, type WorkspaceServerService } from '../../cloud';
 import type { FetchInit } from '../../cloud/services/fetch';
+import { isDemoMode } from '../../demo-mode/demo-mode';
+import {
+  DEMO_PLAN_TEMPLATE,
+  demoPlanRuns,
+} from '../../demo-mode/demo-server-data';
 import type { WorkspaceService } from '../../workspace';
 import type { RegistryDevice } from './fleet';
 
@@ -338,6 +343,15 @@ export class PlansService extends Service {
   }
 
   async revalidate(): Promise<PlanRun[]> {
+    // The demo workspace is local: it shows made-up plan runs instead.
+    if (isDemoMode()) {
+      const runs = demoPlanRuns(Date.now());
+      this.runs$.setValue(runs);
+      this.waiting$.setValue([]);
+      this.error$.setValue(null);
+      this.loaded$.setValue(true);
+      return runs;
+    }
     try {
       const [{ runs }, waiting] = await Promise.all([
         this.json<{ runs: PlanRun[] }>('/runs?limit=30'),
@@ -372,6 +386,10 @@ export class PlansService extends Service {
 
   /** The plans the server ships. Kept, so a menu can list them at once. */
   async loadTemplates(): Promise<PlanTemplate[]> {
+    if (isDemoMode()) {
+      this.templates$.setValue([DEMO_PLAN_TEMPLATE]);
+      return [DEMO_PLAN_TEMPLATE];
+    }
     const { templates } = await this.json<{ templates: PlanTemplate[] }>(
       '/templates'
     );

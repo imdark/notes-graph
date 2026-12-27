@@ -509,9 +509,10 @@ const AgentsPage = () => {
 
             <SpendByProject refreshKey={endedRuns} />
 
-            {/* The Demo workspace is local, where both only say they can't run. */}
-            {isDemoMode() ? null : <MonitorsSection now={now} />}
+            {/* The Demo workspace shows made-up monitors (demo-server-data). */}
+            <MonitorsSection now={now} />
 
+            {/* It is local, where the terminal only says it can't run. */}
             {isDemoMode() ? null : (
               <section className={styles.section} data-testid="agents-terminal">
                 <div className={styles.sectionTitle}>

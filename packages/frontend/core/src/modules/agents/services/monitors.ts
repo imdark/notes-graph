@@ -2,6 +2,11 @@ import { LiveData, Service } from '@notesgraph/infra';
 
 import { FetchService, type WorkspaceServerService } from '../../cloud';
 import type { FetchInit } from '../../cloud/services/fetch';
+import { isDemoMode } from '../../demo-mode/demo-mode';
+import {
+  demoMonitorReadings,
+  demoMonitors,
+} from '../../demo-mode/demo-server-data';
 import type { WorkspaceService } from '../../workspace';
 import { monitorTrend, type Trend } from './monitor-trend';
 import type { RemoteJob } from './remote-runner';
@@ -173,6 +178,13 @@ export class MonitorsService extends Service {
   }
 
   async revalidate(): Promise<Monitor[]> {
+    // The demo workspace is local: it shows made-up monitors instead.
+    if (isDemoMode()) {
+      const monitors = demoMonitors(Date.now());
+      this.monitors$.setValue(monitors);
+      this.error$.setValue(null);
+      return monitors;
+    }
     try {
       const { monitors } = await this.json<{ monitors: Monitor[] }>('/');
       this.monitors$.setValue(monitors);
@@ -222,6 +234,8 @@ export class MonitorsService extends Service {
   }
 
   async readings(id: string): Promise<MonitorReading[]> {
+    const demo = isDemoMode() ? demoMonitorReadings(id, Date.now()) : null;
+    if (demo) return demo;
     const { readings } = await this.json<{ readings: MonitorReading[] }>(
       `/${id}/readings`
     );

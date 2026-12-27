@@ -44,6 +44,12 @@ export const DEMO_IDS = {
   tidyAgent: 'demo-tidy-todos-agent',
   explainAgent: 'demo-explain-agent',
   reviewRun: 'demo-run-week-in-review',
+  // What agents remember and learn, as the server keeps it in notes.
+  memoryDoc: 'demo-agent-memory',
+  memoryAtlasDoc: 'demo-agent-memory-atlas',
+  lessonsDoc: 'demo-agent-lessons',
+  lessonsResearchDoc: 'demo-agent-lessons-research',
+  proposalsDoc: 'demo-proposed-harness-changes',
 } as const;
 
 const PROJECT_NAME = 'Atlas launch';
@@ -330,6 +336,7 @@ export async function seedDemoContent(
     }
   );
   writeTeamNotes(target, now);
+  writeAgentMemory(target, now);
   seedAgents(target, now);
 
   if (!target.docProperties.get(DEMO_IDS.journalDoc)) {
@@ -601,6 +608,92 @@ function writeTeamNotes(target: DemoSeedTarget, now: number) {
 }
 
 /** An emoji icon, as IconType.Emoji stores it. */
+/**
+ * The notes agents keep about what they learned, laid out as the server
+ * writes them: "Agent memory" and "Agent lessons" roots linking one note per
+ * subject or kind of task, and the nightly "Proposed harness changes" (the
+ * self-improvement pass, which only proposes).
+ */
+function writeAgentMemory(target: DemoSeedTarget, now: number) {
+  const day = 24 * HOUR;
+  writeDoc(
+    target,
+    DEMO_IDS.memoryDoc,
+    { title: 'Agent memory', createDate: now - 14 * day },
+    note => {
+      note.paragraph([
+        'What agents have learned about me, one note per subject. Each run reads the facts that bear on it. Edit or delete any of them.',
+      ]);
+      note.bullet([docLink(DEMO_IDS.memoryAtlasDoc)]);
+    }
+  );
+  writeDoc(
+    target,
+    DEMO_IDS.memoryAtlasDoc,
+    { title: 'Atlas launch facts', createDate: now - 14 * day },
+    note => {
+      note.paragraph([
+        'Facts from agent runs about ',
+        docLink(DEMO_IDS.projectDoc),
+        '.',
+      ]);
+      note.bullet(['Beta opens to 500 people; invites go out in two waves']);
+      note.bullet([
+        'Maya owns the store copy, Sam owns tiles and crash reports',
+      ]);
+      note.bullet([
+        'Self-hosted vector tiles were picked over the hosted plan',
+      ]);
+      note.bullet(['Wants research answers short, with sources at the end']);
+    }
+  );
+  writeDoc(
+    target,
+    DEMO_IDS.lessonsDoc,
+    { title: 'Agent lessons', createDate: now - 14 * day },
+    note => {
+      note.paragraph([
+        'How I want each kind of task done. A run of that kind gets every lesson in its note.',
+      ]);
+      note.bullet([docLink(DEMO_IDS.lessonsResearchDoc)]);
+    }
+  );
+  writeDoc(
+    target,
+    DEMO_IDS.lessonsResearchDoc,
+    { title: 'Research tasks', createDate: now - 10 * day },
+    note => {
+      note.bullet(['Compare at most three options, in a table']);
+      note.bullet(['Say which one to pick and why, before the details']);
+      note.bullet(['Link every claim to its source']);
+      note.paragraph(['Learned from ', docLink(DEMO_IDS.researchDoc)]);
+    }
+  );
+  writeDoc(
+    target,
+    DEMO_IDS.proposalsDoc,
+    { title: 'Proposed harness changes', createDate: now - day },
+    note => {
+      note.paragraph([
+        "From last night's look at 14 days of agent runs. Proposals only: nothing changes until one is ticked and made.",
+      ]);
+      note.todo(
+        'Research agent: stop after the second identical failed search and say so (seen in 4 runs)',
+        false
+      );
+      note.todo(
+        'Weekly review: read the crash-free monitor instead of asking for the number (seen in 3 runs)',
+        false
+      );
+      note.todo(
+        'Tidy to-dos: leave to-dos with a date alone (seen in 2 runs)',
+        true
+      );
+      note.paragraph(['Lessons already kept: ', docLink(DEMO_IDS.lessonsDoc)]);
+    }
+  );
+}
+
 const emoji = (unicode: string) => ({ type: 'emoji', unicode }) as IconData;
 
 /** Four saved agents, so the Agents page shows what agents are for. */
