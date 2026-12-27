@@ -68,7 +68,12 @@ const APPLIES_TO = /^applies\s+(?:to|when)\s*:\s*(.*)$/i;
 const MAX_LESSON_OPS = 10;
 
 const AS_OF =
-  /\s*\(as of (\d{4}-\d{2}-\d{2})(?:,\s*(?:said|inferred))?\)\s*\.?\s*$/i;
+  /\s*\(as of (\d{4}-\d{2}-\d{2})(?:,\s*(?:said|inferred))?(?:,\s*seen \d+ times?)?\)\s*\.?\s*$/i;
+/**
+ * A fact's earlier value, on a line under it (agent-memory-revise.ts): not a
+ * fact itself, so it is neither recalled nor merged.
+ */
+const EARLIER_LINE = /^earlier:/i;
 const LIST_MARKER = /^(?:[-*+]|\d+[.)])\s+(?:\[[ xX-]\]\s+)?/;
 const STAMP = /^>\s*Edited via MCP by /;
 const ONLY_LINK = /^\[[^\]]*\]\([^)]*\)$/;
@@ -99,8 +104,18 @@ export function factFromLine(line: string): string | null {
   }
   const text = trimmed.replace(LIST_MARKER, '').trim();
   // A line that is only a link files another note; it says nothing itself.
-  if (!text || ONLY_LINK.test(text)) return null;
+  if (!text || ONLY_LINK.test(text) || isEarlier(line)) return null;
   return text;
+}
+
+/** Whether `line` is an earlier value: indented, "earlier: …". */
+export function isEarlier(line: string): boolean {
+  return /^\s/.test(line) && EARLIER_LINE.test(line.trim().replace(LIST_MARKER, ''));
+}
+
+/** Whether the line after `index` is an earlier value of that line's fact. */
+function hasEarlier(lines: string[], index: number): boolean {
+  return isEarlier(lines[index + 1] ?? '');
 }
 
 export function parseFacts(subject: string, markdown: string): MemoryFact[] {
@@ -328,6 +343,8 @@ export function consolidateFacts(
   // Drops judged by overlap rather than by equal wording: the risky kind.
   let overlaps = 0;
   for (const fact of facts) {
+    // A fact with earlier values is a value's history: never merged away.
+    if (hasEarlier(lines, fact.index)) continue;
     for (const other of facts) {
       if (other === fact || drop.has(other.index)) continue;
       if (!coveredBy(fact.text, other.text, subject)) continue;
@@ -370,13 +387,14 @@ export function applyMemoryOps(
     ops.delete.map(fact => factKey(fact, subject)).filter(Boolean)
   );
   let deleted = 0;
+  // A deleted fact's earlier values go with it.
+  let dropping = false;
   const kept = markdown.split('\n').filter(line => {
+    if (dropping && isEarlier(line)) return false;
     const fact = factFromLine(line);
-    if (fact && drop.has(factKey(fact, subject))) {
-      deleted++;
-      return false;
-    }
-    return true;
+    dropping = !!fact && drop.has(factKey(fact, subject));
+    if (dropping) deleted++;
+    return !dropping;
   });
 
   const present = new Set(
