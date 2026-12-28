@@ -287,6 +287,68 @@ test('lesson recall stays within its character budget', t => {
   t.true(lessonsSection([picked]).length < 900);
 });
 
+test('a note too large for the budget does not drop the notes after it', t => {
+  const notes = [
+    parseLessons('Trip planning', '- Bring games for the kids\n'),
+    {
+      ...parseLessons(
+        'Trip packing',
+        `Applies to: trip\n\n- ${'x'.repeat(2500)}\n- ${'x'.repeat(2400)}\n`
+      ),
+      docId: 'doc-packing',
+    },
+    parseLessons('Trip budget', 'Applies to: trip\n\n- Keep it under $2,000\n'),
+  ];
+  const picked = recallLessons(notes, 'Plan a trip to Kyoto');
+  const budget = picked.find(n => n.domain === 'Trip budget');
+  t.deepEqual(
+    budget?.lessons.map(l => l.text),
+    ['Keep it under $2,000']
+  );
+  const section = lessonsSection(picked);
+  t.true(section.includes('- Keep it under $2,000'));
+  t.true(
+    section.includes(
+      '2 more lessons in "Trip packing" (docId doc-packing): read it before starting.'
+    )
+  );
+  t.false(section.includes('xxxx'));
+});
+
+test('a truncated note says how many lessons were left out', t => {
+  const long = {
+    ...parseLessons(
+      'Trip planning',
+      Array.from(
+        { length: 50 },
+        (_, i) => `- lesson ${i} ${'x'.repeat(60)}`
+      ).join('\n')
+    ),
+    docId: 'doc-trip',
+  };
+  const [picked] = recallLessons([long], 'trip planning', { maxChars: 500 });
+  t.is(picked.omitted, 50 - picked.lessons.length);
+  t.true(
+    lessonsSection([picked]).includes(
+      `${picked.omitted} more lessons in "Trip planning" (docId doc-trip): read it before starting.`
+    )
+  );
+});
+
+test('pointers to left-out notes stay within a fixed budget', t => {
+  const notes = Array.from({ length: 12 }, (_, i) => ({
+    ...parseLessons(
+      `Trip note ${i}`,
+      `Applies to: trip\n\n- ${String(i).repeat(2500)}\n`
+    ),
+    docId: `doc-${i}`,
+  }));
+  const section = lessonsSection(recallLessons(notes, 'trip'));
+  t.is(section.match(/read it before starting/g)?.length, 5);
+  t.true(section.includes('7 more lesson notes matched this task'));
+  t.true(section.length < 1500);
+});
+
 test('the lessons section lists each domain with its lessons', t => {
   t.is(lessonsSection([]), '');
   const section = lessonsSection(recallLessons(lessonNotes, 'vacation ideas'));
