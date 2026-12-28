@@ -310,27 +310,64 @@ export interface ExtractionInput {
 
 const MAX_INSTRUCTIONS = 4_000;
 const MAX_RESULT = 4_000;
+/** What the gate reads of the task, and of the final answer. */
+const MAX_GATE = 2_000;
 const MAX_LOG = 12_000;
+
+type RunInput = Omit<ExtractionInput, 'today' | 'facts' | 'lessons'>;
+
+/** A message the person sent mid-run, as the server writes it in the log. */
+const SENT = /^✉ You sent: /m;
+
+/**
+ * Whether a run is read without asking the gate, since it plainly may change
+ * memory: the person answered a question or sent a message, or the final
+ * answer reports on the lessons the run was given.
+ */
+export function surelyRead(run: RunInput): boolean {
+  return (
+    run.questions.length > 0 ||
+    SENT.test(run.log) ||
+    /\blessons?\b/i.test(run.result ?? '')
+  );
+}
+
+function askedSection(run: RunInput, max = MAX_INSTRUCTIONS): string {
+  return `## What the user asked the agent to do\n${
+    run.title ? `${run.title}\n\n` : ''
+  }${run.instructions.slice(0, max)}`;
+}
+
+function answerSection(run: RunInput, max = MAX_RESULT): string {
+  return `## The agent's final answer\n${(run.result ?? '').slice(0, max) || '(none)'}`;
+}
+
+/**
+ * What the gate reads of a run: the start of the task and of the final
+ * answer. The transcript is left out, or the gate would cost nearly as
+ * much as the extraction it is there to save.
+ */
+export function gateContent(run: RunInput): string {
+  return maskSecrets(
+    `${askedSection(run, MAX_GATE)}\n\n${answerSection(run, MAX_GATE)}`
+  ).text;
+}
 
 /**
  * What a run left to learn from, bounded, with any secret in it blanked: the
- * model has no use for a token, and can't copy one it never saw. The gate and
- * the extraction read it, and a quote used as evidence has to be in it.
+ * model has no use for a token, and can't copy one it never saw. The
+ * extraction reads it, and a quote used as evidence has to be in it.
  */
-export function runRecord(
-  input: Omit<ExtractionInput, 'today' | 'facts' | 'lessons'>
-): string {
+export function runRecord(input: RunInput): string {
   const { log } = input;
   const sections = [
-    `## What the user asked the agent to do\n${
-      input.title ? `${input.title}\n\n` : ''
-    }${input.instructions.slice(0, MAX_INSTRUCTIONS)}`,
+    askedSection(input),
     `## The agent's questions and the user's answers\n${
       input.questions.length
         ? input.questions.map(q => `Q: ${q.text}\nA: ${q.answer}`).join('\n\n')
         : '(none)'
     }`,
-    `## The agent's final answer\n${(input.result ?? '').slice(0, MAX_RESULT) || '(none)'}`,
+    answerSection(input),
     `## End of the run's transcript\n${
       (log.length > MAX_LOG ? `…${log.slice(-MAX_LOG)}` : log) || '(empty)'
     }`,

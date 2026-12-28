@@ -44,11 +44,13 @@ import {
 } from './agent-memory-facts';
 import {
   extractionContent,
+  gateContent,
   gateSaysNo,
   knownMemory,
   type MemoryEdits,
   parseReply,
   runRecord,
+  surelyRead,
 } from './agent-memory-ops';
 import {
   allowedDeletes,
@@ -419,11 +421,15 @@ export class AgentMemoryService {
       result: job.result,
       log: job.log,
     };
-    const record = runRecord(run);
-    // What the user answered is what memory is for: no need to ask then.
     if (
-      !questions.length &&
-      !(await this.couldChange(runtime, record, workspaceId, userId, jobId))
+      !surelyRead(run) &&
+      !(await this.couldChange(
+        runtime,
+        gateContent(run),
+        workspaceId,
+        userId,
+        jobId
+      ))
     ) {
       this.logger.log(`job ${jobId}: nothing in it for agent memory`);
       return;
@@ -451,6 +457,7 @@ export class AgentMemoryService {
     const kept = (lessons?.notes ?? []).map(note =>
       parseLessons(note.subject, note.markdown)
     );
+    const record = runRecord(run);
     const content = extractionContent({ ...run, today, facts, lessons: kept });
     const output = await runtime.runStructured(
       EXTRACT_PROMPT,
@@ -529,7 +536,7 @@ export class AgentMemoryService {
    */
   private async couldChange(
     runtime: PromptRuntime,
-    record: string,
+    content: string,
     workspaceId: string,
     userId: string,
     jobId: string
@@ -537,7 +544,7 @@ export class AgentMemoryService {
     try {
       const output = await runtime.runStructured(
         GATE_PROMPT,
-        { content: record },
+        { content },
         {
           responseContract: this.contractFor(GATE_SCHEMA),
           providerOptions: { user: userId, workspace: workspaceId },

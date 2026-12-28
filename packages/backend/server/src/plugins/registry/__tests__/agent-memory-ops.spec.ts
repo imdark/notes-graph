@@ -1,5 +1,8 @@
 import test from 'ava';
+import * as Y from 'yjs';
 
+import { parseDocToMarkdownFromDocSnapshot } from '../../../core/utils/blocksuite';
+import { createDocWithMarkdown, updateDocWithMarkdown } from '../../../native';
 import {
   applyMemoryOps,
   groupByDomain,
@@ -259,6 +262,47 @@ test('a replaced lesson is written where the old one was; every other line stays
   const changed = after.flatMap((line, i) => (line === before[i] ? [] : [i]));
   t.deepEqual(changed, [5]);
   t.is(after[5], `* [ ] Charge the kids' tablets (as of ${today})`);
+});
+
+/** A doc's blocks as JSON by id. */
+function blocksOf(bin: Uint8Array) {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, bin);
+  return doc.getMap('blocks').toJSON() as Record<string, unknown>;
+}
+
+test('written to a real doc, a replacement changes its own block and no other', t => {
+  const created = createDocWithMarkdown('Trip planning', tripNote, 'trip');
+  const { markdown } = parseDocToMarkdownFromDocSnapshot(
+    'ws',
+    'trip',
+    created,
+    false
+  );
+  const next = applyMemoryOps(
+    markdown,
+    'Trip planning',
+    {
+      create: [],
+      delete: [],
+      replace: [{ old: 'Book seats together', text: 'Book aisle seats' }],
+    },
+    today
+  );
+  const delta = updateDocWithMarkdown(created, next.markdown, 'trip');
+  const before = blocksOf(created);
+  const after = blocksOf(Y.mergeUpdates([created, delta]));
+  t.deepEqual(Object.keys(after).sort(), Object.keys(before).sort());
+  const touched = Object.keys(before).filter(
+    id => JSON.stringify(before[id]) !== JSON.stringify(after[id])
+  );
+  t.is(touched.length, 1);
+  t.true(JSON.stringify(before[touched[0]]).includes('Book seats together'));
+  t.true(
+    JSON.stringify(after[touched[0]]).includes(
+      `Book aisle seats (as of ${today})`
+    )
+  );
 });
 
 test('a replacement another line already says takes the old line out', t => {

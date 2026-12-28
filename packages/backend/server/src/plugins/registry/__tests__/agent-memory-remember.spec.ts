@@ -33,7 +33,9 @@ function setup({
   lessons = [],
   answers,
   questions = [],
+  result = 'Done.',
 }: {
+  result?: string;
   log: string;
   questions?: { kind: string; text: string; answer: string }[];
   memory?: Note[];
@@ -89,7 +91,7 @@ function setup({
           model: 'claude-code',
           title: 'Plan the trip',
           instructions: 'Plan our trip to Lisbon',
-          result: 'Done.',
+          result,
           log,
         }),
         listQuestions: async () => questions,
@@ -598,9 +600,9 @@ test('a gate that says no skips the extraction; one that fails or wavers does no
   const memory = [
     { docId: 'me', title: 'The user', markdown: '- Lives in Porto' },
   ];
-  const asked = async (gate: unknown, questions?: any[]) => {
+  const asked = async (gate: unknown, questions?: any[], log = 'a run') => {
     const { remember, prompts } = setup({
-      log: 'a run',
+      log,
       memory,
       questions,
       answers: { ...answers, [GATE]: gate },
@@ -617,11 +619,40 @@ test('a gate that says no skips the extraction; one that fails or wavers does no
     }),
     [GATE, EXTRACT]
   );
-  // The user answered a question: that is read without asking the gate.
+  // The user answered a question or sent a message: read without asking.
   t.deepEqual(
     await asked({ answer: 'no' }, [
       { kind: 'question', text: 'Any pets?', answer: 'A cat' },
     ]),
     [EXTRACT]
   );
+  t.deepEqual(
+    await asked({ answer: 'no' }, [], '→ Bash\n✉ You sent: we have a cat\n'),
+    [EXTRACT]
+  );
+});
+
+test('a run that reports on its lessons is read without asking the gate', async t => {
+  const { remember, prompts } = setup({
+    log: 'a run',
+    result: 'Trip planned. None of the saved lessons fit this time.',
+    answers: { [GATE]: { answer: 'no' }, [EXTRACT]: reply([]) },
+  });
+  await remember();
+  t.deepEqual(
+    prompts.map(p => p.name),
+    [EXTRACT]
+  );
+});
+
+test('the gate reads the task and the answer, not the transcript', async t => {
+  const { remember, prompts } = setup({
+    log: 'a long transcript',
+    answers: { [GATE]: { answer: 'no' }, [EXTRACT]: reply([]) },
+  });
+  await remember();
+  t.is(prompts.length, 1);
+  t.true(prompts[0].content.includes('Plan our trip to Lisbon'));
+  t.true(prompts[0].content.includes('Done.'));
+  t.false(prompts[0].content.includes('a long transcript'));
 });
