@@ -159,9 +159,10 @@ export function needsJudging(
 }
 
 /**
- * The judge's answer made safe to apply: entries for ids that exist, known
- * effects, an ended fact's text as one undated line. Null when the answer
- * isn't one, so the caller can fall back to adding the facts as they are.
+ * The judge's answer by position, an ended fact's text as one undated line.
+ * Null when any of it is invalid (an id that wasn't listed, an unknown
+ * effect, an end with no text, one fact judged twice): then no existing fact
+ * is touched on its word.
  */
 export function parseVerdicts(
   value: unknown,
@@ -175,17 +176,19 @@ export function parseVerdicts(
     const n = match ? Number(match[1]) - 1 : -1;
     return n >= 0 && n < count ? n : null;
   };
-  const verdicts: FactVerdict[] = [];
+  const verdicts = new Map<number, FactVerdict>();
   for (const item of facts) {
     const fact = id(item?.fact_id, 'F', incoming);
-    if (fact === null) continue;
+    if (fact === null || verdicts.has(fact)) return null;
+    if (!Array.isArray(item.existing)) return null;
+    if (item.adds !== 'yes' && item.adds !== 'no') return null;
     const seen = new Set<number>();
     const list: FactVerdict['existing'] = [];
-    for (const entry of Array.isArray(item?.existing) ? item.existing : []) {
+    for (const entry of item.existing) {
       const observation = id(entry?.observation_id, 'O', existing);
       const effect = entry?.effect as Effect;
-      if (observation === null || !EFFECTS.has(effect)) continue;
-      if (seen.has(observation)) continue;
+      if (observation === null || !EFFECTS.has(effect)) return null;
+      if (seen.has(observation)) return null;
       seen.add(observation);
       const text = String(entry?.text ?? '')
         .replace(/\s+/g, ' ')
@@ -193,19 +196,51 @@ export function parseVerdicts(
         .slice(0, MAX_TEXT)
         .replace(SUFFIX, '')
         .replace(/[\s.]+$/, '');
+      if (effect === 'ends' && !text) return null;
       list.push({
         observation,
         effect,
-        ...(effect === 'ends' && text ? { text } : {}),
+        ...(effect === 'ends' ? { text } : {}),
       });
     }
-    verdicts.push({
-      fact,
-      adds: item?.adds === true || item?.adds === 'yes',
-      existing: list,
+    verdicts.set(fact, { fact, adds: item.adds === 'yes', existing: list });
+  }
+  return [...verdicts.values()];
+}
+
+/**
+ * The verdicts with the extraction's own replacements filled in: a new fact
+ * that quoted the run against a line changes that line, unless the judge
+ * said what it does to it, or that it changes another. With no judge the
+ * replacements are all there is.
+ */
+export function withReplacements(
+  verdicts: FactVerdict[] | null,
+  replaces: Map<number, string>,
+  entries: NoteEntry[],
+  subject: string
+): FactVerdict[] | null {
+  if (!replaces.size) return verdicts;
+  const byFact = new Map((verdicts ?? []).map(v => [v.fact, v]));
+  for (const [fact, old] of replaces) {
+    const key = factKey(old, subject);
+    const observation = entries.findIndex(
+      entry => factKey(entry.text, subject) === key
+    );
+    if (observation < 0) continue;
+    const verdict = byFact.get(fact) ?? { fact, adds: false, existing: [] };
+    if (
+      verdict.existing.some(
+        e => e.observation === observation || e.effect === 'changes'
+      )
+    )
+      continue;
+    byFact.set(fact, {
+      ...verdict,
+      existing: [{ observation, effect: 'changes' }, ...verdict.existing],
     });
   }
-  return verdicts;
+  return [...byFact.values()];
 }
 
 /**

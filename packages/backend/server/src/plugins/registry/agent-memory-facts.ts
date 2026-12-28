@@ -10,8 +10,6 @@
  * a person adds to the note is a fact too: the note is theirs to edit.
  */
 
-import { findSecret, maskSecrets } from '../copilot/mcp/secret-guard';
-
 export const MEMORY_ROOT_TITLE = 'Agent memory';
 
 export interface MemoryFact {
@@ -31,6 +29,8 @@ export interface MemoryOp {
   subject: string;
   fact: string;
   source?: FactSource;
+  /** The fact in the note this one takes the place of. */
+  replaces?: string;
 }
 
 export interface MemoryOps {
@@ -68,6 +68,8 @@ export interface LessonOp {
   lesson: string;
   /** Comma-separated words for the "Applies to:" line of a new note. */
   appliesTo: string;
+  /** The lesson in the note this one takes the place of. */
+  replaces?: string;
 }
 
 /**
@@ -83,8 +85,6 @@ export interface LessonFeedback {
 }
 
 const APPLIES_TO = /^applies\s+(?:to|when)\s*:\s*(.*)$/i;
-const MAX_LESSON_OPS = 10;
-const MAX_FEEDBACK = 20;
 
 /**
  * A lesson note's "## Retired" heading. Lessons below it are kept but not
@@ -116,7 +116,7 @@ const COUNT_LABELS: [LessonOutcome, string][] = [
 ];
 
 /** A lesson line's text without its feedback counts. */
-function withoutCounts(text: string): string {
+export function withoutCounts(text: string): string {
   return text.replace(FEEDBACK, '');
 }
 const LIST_MARKER = /^(?:[-*+]|\d+[.)])\s+(?:\[[ xX-]\]\s+)?/;
@@ -124,8 +124,6 @@ const STAMP = /^>\s*Edited via MCP by /;
 const ONLY_LINK = /^\[[^\]]*\]\([^)]*\)$/;
 const RULE = /^(?:-{3,}|\*{3,}|_{3,})$/;
 
-const MAX_OPS = 20;
-const MAX_SUBJECT = 80;
 const MAX_FACT = 300;
 
 function oneLine(value: unknown, max: number): string {
@@ -203,68 +201,6 @@ export function linkedDocIds(markdown: string, selfId?: string): string[] {
 }
 
 /**
- * An extraction's output, made safe to write: trimmed one-line strings,
- * capped, nothing empty, nothing filed under the memory note itself, and
- * nothing that carries a secret (a model can copy a token out of the
- * transcript however the prompt tells it not to).
- */
-export function parseExtraction(
-  value: unknown
-): MemoryOps & { lessons: LessonOp[]; feedback: LessonFeedback[] } {
-  const ops = (list: unknown): MemoryOp[] =>
-    (Array.isArray(list) ? list : [])
-      .map(item => ({
-        subject: oneLine(item?.subject, MAX_SUBJECT),
-        fact: oneLine(item?.fact, MAX_FACT),
-        ...(item?.source === 'said' || item?.source === 'inferred'
-          ? { source: item.source as FactSource }
-          : {}),
-      }))
-      .filter(
-        op =>
-          op.subject &&
-          op.fact &&
-          op.subject.toLowerCase() !== MEMORY_ROOT_TITLE.toLowerCase() &&
-          !findSecret(`${op.subject}\n${op.fact}`)
-      )
-      .slice(0, MAX_OPS);
-  const record = (value ?? {}) as Record<string, unknown>;
-  const lessons = (Array.isArray(record.lessons) ? record.lessons : [])
-    .map(item => ({
-      domain: oneLine(item?.domain, MAX_SUBJECT),
-      lesson: oneLine(item?.lesson, MAX_FACT),
-      appliesTo: oneLine(item?.appliesTo, MAX_FACT),
-    }))
-    .filter(
-      op =>
-        op.domain &&
-        op.lesson &&
-        op.domain.toLowerCase() !== LESSONS_ROOT_TITLE.toLowerCase() &&
-        !findSecret(`${op.domain}\n${op.lesson}\n${op.appliesTo}`)
-    )
-    .slice(0, MAX_LESSON_OPS);
-  const feedback = (Array.isArray(record.feedback) ? record.feedback : [])
-    .map(item => ({
-      domain: oneLine(item?.domain, MAX_SUBJECT),
-      lesson: oneLine(item?.lesson, MAX_FACT),
-      outcome: item?.outcome as LessonOutcome,
-    }))
-    .filter(
-      item =>
-        item.domain &&
-        item.lesson &&
-        COUNT_LABELS.some(([outcome]) => outcome === item.outcome)
-    )
-    .slice(0, MAX_FEEDBACK);
-  return {
-    create: ops(record.create),
-    delete: ops(record.delete),
-    lessons,
-    feedback,
-  };
-}
-
-/**
  * A lesson note's "Applies to:" phrases, its title first, and its lessons:
  * those above its "Retired" heading, if it has one.
  */
@@ -303,48 +239,74 @@ export function newLessonNote(appliesTo: string): string {
   return phrases.length ? `Applies to: ${phrases.join(', ')}\n` : '';
 }
 
-/** Lesson ops by domain, case-insensitively; the first spelling names it. */
+export interface LessonGroup {
+  domain: string;
+  appliesTo: string;
+  create: string[];
+  replace: LineReplace[];
+  delete: string[];
+}
+
+/**
+ * Lesson edits by domain, case-insensitively; the first spelling names it.
+ */
 export function groupByDomain(
-  ops: LessonOp[]
-): Map<string, { domain: string; appliesTo: string; lessons: string[] }> {
-  const groups = new Map<
-    string,
-    { domain: string; appliesTo: string; lessons: string[] }
-  >();
-  for (const op of ops) {
-    const key = op.domain.toLowerCase();
+  ops: LessonOp[],
+  removals: { domain: string; lesson: string }[] = []
+): Map<string, LessonGroup> {
+  const groups = new Map<string, LessonGroup>();
+  const groupOf = (domain: string) => {
+    const key = domain.toLowerCase();
     const group = groups.get(key) ?? {
-      domain: op.domain,
-      appliesTo: op.appliesTo,
-      lessons: [],
+      domain,
+      appliesTo: '',
+      create: [],
+      replace: [],
+      delete: [],
     };
-    group.lessons.push(op.lesson);
-    if (!group.appliesTo) group.appliesTo = op.appliesTo;
     groups.set(key, group);
+    return group;
+  };
+  for (const op of ops) {
+    const group = groupOf(op.domain);
+    if (op.replaces) group.replace.push({ old: op.replaces, text: op.lesson });
+    else group.create.push(op.lesson);
+    if (!group.appliesTo) group.appliesTo = op.appliesTo;
+  }
+  for (const { domain, lesson } of removals) {
+    groupOf(domain).delete.push(lesson);
   }
   return groups;
 }
 
+export interface FactGroup {
+  subject: string;
+  create: string[];
+  /** The note's fact each of `create` takes the place of, by its position. */
+  replaces: Map<number, string>;
+  delete: string[];
+}
+
 /** Ops by subject, case-insensitively; the first spelling names the note. */
-export function groupBySubject(
-  ops: MemoryOps
-): Map<string, { subject: string; create: string[]; delete: string[] }> {
-  const groups = new Map<
-    string,
-    { subject: string; create: string[]; delete: string[] }
-  >();
-  const add = (op: MemoryOp, kind: 'create' | 'delete') => {
-    const key = op.subject.toLowerCase();
+export function groupBySubject(ops: MemoryOps): Map<string, FactGroup> {
+  const groups = new Map<string, FactGroup>();
+  const groupOf = (subject: string) => {
+    const key = subject.toLowerCase();
     const group = groups.get(key) ?? {
-      subject: op.subject,
+      subject,
       create: [],
+      replaces: new Map<number, string>(),
       delete: [],
     };
-    group[kind].push(op.fact);
     groups.set(key, group);
+    return group;
   };
-  ops.delete.forEach(op => add(op, 'delete'));
-  ops.create.forEach(op => add(op, 'create'));
+  for (const op of ops.delete) groupOf(op.subject).delete.push(op.fact);
+  for (const op of ops.create) {
+    const group = groupOf(op.subject);
+    if (op.replaces) group.replaces.set(group.create.length, op.replaces);
+    group.create.push(op.fact);
+  }
   return groups;
 }
 
@@ -488,10 +450,71 @@ function consolidate(
   };
 }
 
+/** One line's new text, its old one naming the line. */
+export interface LineReplace {
+  old: string;
+  text: string;
+}
+
+function datedLine(raw: string, today: string): string {
+  const text = oneLine(raw, MAX_FACT);
+  return AS_OF.test(text)
+    ? text
+    : `${text.replace(/[\s.]+$/, '')} (as of ${today})`;
+}
+
 /**
- * A subject note's markdown with `remove` taken out and `add` appended, each
- * dated `today`. A fact already there is not added twice, so an update is a
- * delete of the old wording and a create of the new. New lines go below the
+ * `lines` with each replacement written where its old line is, marker and
+ * indent kept. One whose new text another line already says only takes the
+ * old line out; one whose old line isn't there is returned in `missing`.
+ */
+function replaceLines(
+  lines: string[],
+  subject: string,
+  replace: LineReplace[],
+  today: string
+): { lines: string[]; replaced: number; missing: string[] } {
+  const out: (string | null)[] = [...lines];
+  const end = retiredAt(lines);
+  const missing: string[] = [];
+  let replaced = 0;
+  const at = (key: string) =>
+    out.flatMap((line, index) => {
+      const text = line === null ? null : factFromLine(line);
+      return text && factKey(text, subject) === key ? [index] : [];
+    });
+  for (const { old, text } of replace) {
+    const oldKey = factKey(old, subject);
+    const newKey = factKey(text, subject);
+    if (!newKey || newKey === oldKey) continue;
+    const found = at(oldKey);
+    // A retired lesson worded the same is not the one meant.
+    const active = found.filter(index => index < end);
+    const [first, ...repeats] = active.length ? active : found;
+    if (first === undefined) {
+      missing.push(text);
+      continue;
+    }
+    const line = lines[first];
+    const indent = /^\s*/.exec(line)?.[0] ?? '';
+    const marker = LIST_MARKER.exec(line.trim())?.[0] ?? '';
+    out[first] = at(newKey).length
+      ? null
+      : `${indent}${marker}${datedLine(text, today)}`;
+    for (const index of repeats) out[index] = null;
+    replaced++;
+  }
+  return {
+    lines: out.filter((line): line is string => line !== null),
+    replaced,
+    missing,
+  };
+}
+
+/**
+ * A subject note's markdown with `delete` taken out, `replace` written over
+ * the lines it names and `create` appended, each dated `today`; every other
+ * line is kept as it is. A fact already there is not added twice. New lines go below the
  * facts and above a trailing "Edited via MCP" stamp, or a lesson note's
  * "Retired" section. A lesson that is retired counts as there already: it
  * stays retired until the person moves it back.
@@ -499,16 +522,22 @@ function consolidate(
 export function applyMemoryOps(
   markdown: string,
   subject: string,
-  ops: { create: string[]; delete: string[] },
+  ops: { create: string[]; delete: string[]; replace?: LineReplace[] },
   today: string
-): { markdown: string; created: number; deleted: number } {
+): { markdown: string; created: number; deleted: number; replaced: number } {
+  const edited = replaceLines(
+    markdown.split('\n'),
+    subject,
+    ops.replace ?? [],
+    today
+  );
   const drop = new Set(
     ops.delete.map(fact => factKey(fact, subject)).filter(Boolean)
   );
   let deleted = 0;
   // A deleted fact's earlier values go with it.
   let dropping = false;
-  const kept = markdown.split('\n').filter(line => {
+  const kept = edited.lines.filter(line => {
     if (dropping && isEarlier(line)) return false;
     const fact = factFromLine(line);
     dropping = !!fact && drop.has(factKey(fact, subject));
@@ -523,16 +552,22 @@ export function applyMemoryOps(
       .map(fact => factKey(fact, subject))
   );
   const added: string[] = [];
-  for (const raw of ops.create) {
+  for (const raw of [...edited.missing, ...ops.create]) {
     const fact = oneLine(raw, MAX_FACT);
     const key = factKey(fact, subject);
     if (!key || present.has(key)) continue;
     present.add(key);
-    added.push(
-      `- ${AS_OF.test(fact) ? fact : `${fact.replace(/[\s.]+$/, '')} (as of ${today})`}`
-    );
+    added.push(`- ${datedLine(fact, today)}`);
   }
-  if (!added.length && !deleted) return { markdown, created: 0, deleted: 0 };
+  const { replaced } = edited;
+  if (!added.length && !deleted) {
+    return {
+      markdown: replaced ? kept.join('\n') : markdown,
+      created: 0,
+      deleted: 0,
+      replaced,
+    };
+  }
 
   while (kept.length && !kept[kept.length - 1].trim()) kept.pop();
   let at = kept.length;
@@ -557,7 +592,12 @@ export function applyMemoryOps(
     ...added,
     ...(tail.length ? ['', ...tail] : []),
   ];
-  return { markdown: `${lines.join('\n')}\n`, created: added.length, deleted };
+  return {
+    markdown: `${lines.join('\n')}\n`,
+    created: added.length,
+    deleted,
+    replaced,
+  };
 }
 
 /** The lesson line whose key `key` is, or starts (20 characters or more). */
@@ -720,7 +760,7 @@ export function recallFacts(
   return picked;
 }
 
-function recallLine(fact: MemoryFact): string {
+export function recallLine(fact: MemoryFact): string {
   const text = fact.text;
   return text.toLowerCase().startsWith(fact.subject.toLowerCase())
     ? `- ${text}`
@@ -918,58 +958,4 @@ export function privacyCleared(
     cleared[at] = (cleared[at] ?? true) && answers.every(answer => !answer);
   }
   return cleared.every(c => c !== undefined) ? (cleared as boolean[]) : null;
-}
-
-export interface ExtractionInput {
-  today: string;
-  instructions: string;
-  title: string | null;
-  questions: { text: string; answer: string }[];
-  result: string | null;
-  log: string;
-  facts: MemoryFact[];
-  lessons?: LessonNote[];
-}
-
-const MAX_INSTRUCTIONS = 4_000;
-const MAX_RESULT = 4_000;
-const MAX_LOG = 12_000;
-const MAX_KNOWN = 6_000;
-
-/**
- * What the extraction prompt reads about one run, bounded, with any secret
- * in it blanked: the model has no use for a token, and can't copy one it
- * never saw.
- */
-export function extractionContent(input: ExtractionInput): string {
-  const tail = (text: string, max: number) =>
-    text.length > max ? `…${text.slice(text.length - max)}` : text;
-  const known = input.facts.map(recallLine).join('\n');
-  const sections = [
-    `Today: ${input.today}`,
-    `## What the user asked the agent to do\n${
-      input.title ? `${input.title}\n\n` : ''
-    }${input.instructions.slice(0, MAX_INSTRUCTIONS)}`,
-    `## The agent's questions and the user's answers\n${
-      input.questions.length
-        ? input.questions.map(q => `Q: ${q.text}\nA: ${q.answer}`).join('\n\n')
-        : '(none)'
-    }`,
-    `## The agent's final answer\n${(input.result ?? '').slice(0, MAX_RESULT) || '(none)'}`,
-    `## End of the run's transcript\n${tail(input.log, MAX_LOG) || '(empty)'}`,
-    `## Facts already in memory\n${tail(known, MAX_KNOWN) || '(none yet)'}`,
-    `## Lessons already kept\n${
-      tail(
-        (input.lessons ?? [])
-          .map(
-            note =>
-              `${note.domain} (applies to: ${note.triggers.join(', ')}):\n` +
-              note.lessons.map(l => `- ${withoutCounts(l.text)}`).join('\n')
-          )
-          .join('\n'),
-        MAX_KNOWN
-      ) || '(none yet)'
-    }`,
-  ];
-  return maskSecrets(sections.join('\n\n')).text;
 }

@@ -6,8 +6,8 @@ import {
   profileFor,
   RISKY_COMMAND_EXAMPLES,
 } from '../agent-profiles';
-import { shellCommands } from '../shell-commands';
 import { monthStart } from '../jobs';
+import { shellCommands } from '../shell-commands';
 
 const bash = (command: string) => JSON.stringify({ command });
 

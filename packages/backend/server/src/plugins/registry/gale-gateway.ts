@@ -93,7 +93,8 @@ export class GaleGateway {
   async hello(
     @CurrentUser() user: CurrentUser,
     @ConnectedSocket() client: Socket,
-    @MessageBody() body: { workspaceId: string; name?: unknown; platform?: unknown }
+    @MessageBody()
+    body: { workspaceId: string; name?: unknown; platform?: unknown }
   ) {
     await this.assertAllowed(user, body?.workspaceId);
     const text = (value: unknown, fallback: string) =>

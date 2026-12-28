@@ -6,7 +6,6 @@ import {
   datedFact,
   erodes,
   factKey,
-  parseExtraction,
   parseFacts,
 } from '../agent-memory-facts';
 
@@ -59,19 +58,6 @@ test('a tagged date still reads as the date, and keys the same as untagged', t =
     factKey('Cosmo is 7 (as of 2026-11-28, said)'),
     factKey('Cosmo is 7 (as of 2026-10-01)')
   );
-});
-
-test('the extraction keeps a said/inferred source and drops anything else', t => {
-  const ops = parseExtraction({
-    create: [
-      { subject: 'Cosmo', fact: 'Is 7', source: 'said' },
-      { subject: 'Cosmo', fact: 'Likes trains', source: 'guessed' },
-    ],
-    delete: [],
-    lessons: [],
-  });
-  t.is(ops.create[0].source, 'said');
-  t.false('source' in ops.create[1]);
 });
 
 test('applying a tagged fact writes the tag and skips a repeat of it', t => {

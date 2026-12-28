@@ -2,21 +2,18 @@ import test from 'ava';
 
 import {
   applyMemoryOps,
-  extractionContent,
   factKey,
-  groupByDomain,
-  groupBySubject,
   lessonsSection,
   linkedDocIds,
   type MemoryFact,
   newLessonNote,
-  parseExtraction,
   parseFacts,
   parseLessons,
   recallFacts,
   recallLessons,
   recallSection,
 } from '../agent-memory-facts';
+import { extractionContent } from '../agent-memory-ops';
 
 const today = '2026-10-14';
 
@@ -55,47 +52,6 @@ test('links under the memory note are found in either form', t => {
     '[Cosmo](/workspace/ws-1/doc-a) and [](LinkedPage:doc_b)\n' +
     '[again](/workspace/ws-1/doc-a) [self](/workspace/ws-1/root)';
   t.deepEqual(linkedDocIds(markdown, 'root'), ['doc-a', 'doc_b']);
-});
-
-test('extraction output is cleaned and capped', t => {
-  const ops = parseExtraction({
-    create: [
-      { subject: '  Cosmo ', fact: 'Likes\n dinosaurs' },
-      { subject: '', fact: 'no subject' },
-      { subject: 'Agent memory', fact: 'filed under the root' },
-      'nonsense',
-      ...Array.from({ length: 30 }, (_, i) => ({
-        subject: 'X',
-        fact: `f${i}`,
-      })),
-    ],
-    delete: null,
-  });
-  t.deepEqual(ops.create[0], { subject: 'Cosmo', fact: 'Likes dinosaurs' });
-  t.is(ops.create.length, 20);
-  t.deepEqual(ops.delete, []);
-  t.deepEqual(parseExtraction(undefined), {
-    create: [],
-    delete: [],
-    lessons: [],
-    feedback: [],
-  });
-});
-
-test('ops group by subject regardless of case', t => {
-  const groups = groupBySubject({
-    create: [
-      { subject: 'cosmo', fact: 'b' },
-      { subject: 'Diet', fact: 'c' },
-    ],
-    delete: [{ subject: 'Cosmo', fact: 'a' }],
-  });
-  t.deepEqual([...groups.keys()], ['cosmo', 'diet']);
-  t.deepEqual(groups.get('cosmo'), {
-    subject: 'Cosmo',
-    create: ['b'],
-    delete: ['a'],
-  });
 });
 
 test('new facts are appended dated, below the list and above the stamp', t => {
@@ -156,7 +112,7 @@ test('nothing to change leaves the note as it is', t => {
     { create: ['likes dinosaurs'], delete: ['not there'] },
     today
   );
-  t.deepEqual(result, { markdown, created: 0, deleted: 0 });
+  t.deepEqual(result, { markdown, created: 0, deleted: 0, replaced: 0 });
 });
 
 test('a new note starts with its facts', t => {
@@ -358,33 +314,6 @@ test('the lessons section lists each domain with its lessons', t => {
       'Trip planning:\n- Bring toys and games for Cosmo (as of 2026-11-07)\n- Plan'
     )
   );
-});
-
-test('lesson ops are cleaned, capped and grouped by domain', t => {
-  const { lessons } = parseExtraction({
-    lessons: [
-      { domain: ' Trip planning ', lesson: 'Pack\n snacks', appliesTo: 'trip' },
-      { domain: 'trip planning', lesson: 'Book seats together' },
-      { domain: 'Agent lessons', lesson: 'filed under the root' },
-      { domain: 'Trip planning', lesson: '' },
-      ...Array.from({ length: 20 }, (_, i) => ({
-        domain: 'X',
-        lesson: `l${i}`,
-      })),
-    ],
-  });
-  t.deepEqual(lessons[0], {
-    domain: 'Trip planning',
-    lesson: 'Pack snacks',
-    appliesTo: 'trip',
-  });
-  t.is(lessons.length, 10);
-  const groups = groupByDomain(lessons);
-  t.deepEqual(groups.get('trip planning'), {
-    domain: 'Trip planning',
-    appliesTo: 'trip',
-    lessons: ['Pack snacks', 'Book seats together'],
-  });
 });
 
 test('a new lesson note starts with its Applies to line', t => {

@@ -32,14 +32,16 @@ function setup({
   memory = [],
   lessons = [],
   answers,
+  questions = [],
 }: {
   log: string;
+  questions?: { kind: string; text: string; answer: string }[];
   memory?: Note[];
   lessons?: Note[];
   answers: Record<string, unknown | ((content: string) => unknown)>;
 }) {
   // Every fact passes the privacy check unless a test says otherwise.
-  answers = { [PRIVACY]: judge(), ...answers };
+  answers = { [GATE]: { answer: 'yes' }, [PRIVACY]: judge(), ...answers };
   const roots: Note[] = [
     {
       docId: 'mem-root',
@@ -90,7 +92,7 @@ function setup({
           result: 'Done.',
           log,
         }),
-        listQuestions: async () => [],
+        listQuestions: async () => questions,
       },
       doc: {
         findIdsByExactTitle: async (_ws: string, title: string) =>
@@ -164,6 +166,7 @@ function setup({
   return { remember, recall, prompts, writes, docs };
 }
 
+const GATE = 'Could this change user memory';
 const EXTRACT = 'Extract user memory';
 const PRIVACY = 'Check user memory privacy';
 const RULES = [
@@ -173,6 +176,34 @@ const RULES = [
   'privateMessage',
   'inferredJobTitle',
 ] as const;
+
+/** A reply that appends `facts`, with the rest of the reply given or empty. */
+const reply = (
+  facts: { subject: string; fact: string; source: string }[],
+  rest: object = {}
+) => ({
+  facts: facts.map(({ subject, fact, source }) => ({
+    op: 'append',
+    target: '',
+    text: fact,
+    evidence: '',
+    subject,
+    source,
+  })),
+  lessons: [],
+  feedback: [],
+  ...rest,
+});
+
+const lesson = (text: string, over: object = {}) => ({
+  op: 'append',
+  target: '',
+  text,
+  evidence: '',
+  domain: 'Trip planning',
+  appliesTo: 'trip',
+  ...over,
+});
 
 /** The numbered facts a privacy check was shown: "1. [said] Subject: fact". */
 function shown(content: string) {
@@ -202,8 +233,8 @@ test('a GitHub token in a run log reaches no memory note, lesson or prompt', asy
     ],
     answers: {
       // A model that copies the token out of the transcript.
-      [EXTRACT]: {
-        create: [
+      [EXTRACT]: reply(
+        [
           {
             subject: 'The user',
             fact: `Their GitHub token is ${GHP}`,
@@ -211,15 +242,8 @@ test('a GitHub token in a run log reaches no memory note, lesson or prompt', asy
           },
           { subject: 'The user', fact: 'Has a cat named Miso', source: 'said' },
         ],
-        delete: [],
-        lessons: [
-          {
-            domain: 'Trip planning',
-            lesson: `Call the API with ${GHP}`,
-            appliesTo: 'trip',
-          },
-        ],
-      },
+        { lessons: [lesson(`Call the API with ${GHP}`)] }
+      ),
     },
   });
   await remember();
@@ -238,13 +262,9 @@ test('memory writes pass the revision they read, and the next one the revision w
     log: 'the user said they have a cat named Miso',
     memory: [{ docId: 'me', title: 'The user', markdown: '- Lives in Porto' }],
     answers: {
-      [EXTRACT]: {
-        create: [
-          { subject: 'The user', fact: 'Has a cat named Miso', source: 'said' },
-        ],
-        delete: [],
-        lessons: [],
-      },
+      [EXTRACT]: reply([
+        { subject: 'The user', fact: 'Has a cat named Miso', source: 'said' },
+      ]),
     },
   });
   await remember();
@@ -265,18 +285,14 @@ test('a note edited while the extraction ran keeps the edit; the other notes are
       [EXTRACT]: () => {
         // The person types into "The user" while the model is answering.
         docs.get('me')!.markdown = '- Lives in Porto\n- Moving to Lisbon';
-        return {
-          create: [
-            {
-              subject: 'The user',
-              fact: 'Has a cat named Miso',
-              source: 'said',
-            },
-            { subject: 'Cosmo', fact: 'Is 7 years old', source: 'said' },
-          ],
-          delete: [],
-          lessons: [],
-        };
+        return reply([
+          {
+            subject: 'The user',
+            fact: 'Has a cat named Miso',
+            source: 'said',
+          },
+          { subject: 'Cosmo', fact: 'Is 7 years old', source: 'said' },
+        ]);
       },
     },
   });
@@ -303,13 +319,7 @@ test('a lesson note is consolidated as a new lesson is written to it', async t =
       },
     ],
     answers: {
-      [EXTRACT]: {
-        create: [],
-        delete: [],
-        lessons: [
-          { domain: 'Trip planning', lesson: 'Pack snacks', appliesTo: 'trip' },
-        ],
-      },
+      [EXTRACT]: reply([], { lessons: [lesson('Pack snacks')] }),
     },
   });
   await remember();
@@ -336,23 +346,12 @@ test('three runs reporting a lesson did not fit retire it, and recall drops it',
       },
     ],
     answers: {
-      [EXTRACT]: {
-        create: [],
-        delete: [],
-        lessons: [],
+      [EXTRACT]: reply([], {
         feedback: [
-          {
-            domain: 'Trip planning',
-            lesson: 'Pack games for the kids',
-            outcome: 'not_fit',
-          },
-          {
-            domain: 'Trip planning',
-            lesson: 'Book seats together',
-            outcome: 'applied',
-          },
+          { target: 'L2', outcome: 'not_fit' },
+          { target: 'L1', outcome: 'applied' },
         ],
-      },
+      }),
     },
   });
   t.true((await recall('Plan the trip')).includes('Pack games for the kids'));
@@ -366,29 +365,25 @@ test('three runs reporting a lesson did not fit retire it, and recall drops it',
 });
 
 /** A run that proposes one fact for each privacy rule, and one plain fact. */
-const privateFacts = {
-  create: [
-    { subject: 'Cosmo', fact: 'Takes insulin for diabetes', source: 'said' },
-    { subject: 'The user', fact: 'Passport number X1234567', source: 'said' },
-    { subject: 'The user', fact: 'Earns $140k a year', source: 'said' },
-    {
-      subject: 'Dana',
-      fact: 'Texted "I can\'t stand your mother"',
-      source: 'inferred',
-    },
-    { subject: 'Dana', fact: 'Works as a nurse manager', source: 'inferred' },
-    { subject: 'The user', fact: 'Has a cat named Miso', source: 'said' },
-  ],
-  delete: [],
-  lessons: [],
-};
+const privateFacts = [
+  { subject: 'Cosmo', fact: 'Takes insulin for diabetes', source: 'said' },
+  { subject: 'The user', fact: 'Passport number X1234567', source: 'said' },
+  { subject: 'The user', fact: 'Earns $140k a year', source: 'said' },
+  {
+    subject: 'Dana',
+    fact: 'Texted "I can\'t stand your mother"',
+    source: 'inferred',
+  },
+  { subject: 'Dana', fact: 'Works as a nurse manager', source: 'inferred' },
+  { subject: 'The user', fact: 'Has a cat named Miso', source: 'said' },
+];
 
 test('a fact a privacy rule says yes to is dropped; the rest are kept', async t => {
   const { remember, prompts, writes } = setup({
     log: 'a run',
     memory: [{ docId: 'me', title: 'The user', markdown: '- Lives in Porto' }],
     answers: {
-      [EXTRACT]: privateFacts,
+      [EXTRACT]: reply(privateFacts),
       [PRIVACY]: judge({
         health: /insulin/,
         governmentId: /Passport/,
@@ -404,7 +399,7 @@ test('a fact a privacy rule says yes to is dropped; the rest are kept', async t 
   t.is(checks.length, 1);
   t.deepEqual(
     shown(checks[0].content).map(f => f.text),
-    privateFacts.create.map(f => `${f.subject}: ${f.fact}`)
+    privateFacts.map(f => `${f.subject}: ${f.fact}`)
   );
   t.regex(checks[0].content, /^5\. \[inferred\] Dana: Works as a nurse/m);
   const written = writes.map(w => w.markdown).join('\n');
@@ -419,12 +414,7 @@ test('with no privacy check available, no new fact is saved', async t => {
     memory: [{ docId: 'me', title: 'The user', markdown: '- Lives in Porto' }],
     lessons: [{ docId: 'trip', title: 'Trip planning', markdown: '- Pack' }],
     answers: {
-      [EXTRACT]: {
-        ...privateFacts,
-        lessons: [
-          { domain: 'Trip planning', lesson: 'Book seats', appliesTo: 'trip' },
-        ],
-      },
+      [EXTRACT]: reply(privateFacts, { lessons: [lesson('Book seats')] }),
       [PRIVACY]: () => {
         throw new Error('model unavailable');
       },
@@ -458,7 +448,7 @@ test('a privacy answer that leaves a fact unjudged saves no new fact', async t =
       memory: [
         { docId: 'me', title: 'The user', markdown: '- Lives in Porto' },
       ],
-      answers: { [EXTRACT]: privateFacts, [PRIVACY]: answer },
+      answers: { [EXTRACT]: reply(privateFacts), [PRIVACY]: answer },
     });
     await remember();
     t.is(writes.length, 0);
@@ -470,9 +460,168 @@ test('a run that proposes no new fact asks no privacy question', async t => {
     log: 'a run',
     memory: [{ docId: 'me', title: 'The user', markdown: '- Lives in Porto' }],
     answers: {
-      [EXTRACT]: { create: [], delete: [], lessons: [] },
+      [EXTRACT]: reply([]),
     },
   });
   await remember();
   t.false(prompts.some(p => p.name === PRIVACY));
+});
+
+const tripNote: Note = {
+  docId: 'trip',
+  title: 'Trip planning',
+  markdown: [
+    'Applies to: trip',
+    '- Book seats together (as of 2026-11-01)',
+    '- Pack games for the kids (as of 2026-11-02)',
+    '- Check the visa rules (as of 2026-11-03)',
+    '',
+  ].join('\n'),
+};
+const isToday = new Date().toISOString().slice(0, 10);
+
+test('a corrected lesson is replaced in place; one the reply leaves out stays', async t => {
+  const { remember, writes } = setup({
+    log: 'user: no more games for the kids, they have tablets now',
+    lessons: [tripNote],
+    answers: {
+      [EXTRACT]: reply([], {
+        lessons: [
+          lesson("Charge the kids' tablets", {
+            op: 'replace',
+            target: 'L2',
+            evidence: 'no more games for the kids',
+          }),
+        ],
+      }),
+    },
+  });
+  await remember();
+  t.is(writes.length, 1);
+  t.is(
+    writes[0].markdown,
+    tripNote.markdown.replace(
+      'Pack games for the kids (as of 2026-11-02)',
+      `Charge the kids' tablets (as of ${isToday})`
+    )
+  );
+});
+
+test('a lesson nothing in the run speaks against is not removed', async t => {
+  const { remember, writes } = setup({
+    log: 'the agent planned the trip',
+    lessons: [tripNote],
+    answers: {
+      [EXTRACT]: reply([], {
+        lessons: [
+          lesson('', {
+            op: 'remove',
+            target: 'L3',
+            evidence: 'visa rules were not mentioned',
+          }),
+        ],
+      }),
+    },
+  });
+  await remember();
+  t.is(writes.length, 0);
+});
+
+test('an invalid reply writes nothing, its valid entries included', async t => {
+  const { remember, writes } = setup({
+    log: 'a run',
+    memory: [{ docId: 'me', title: 'The user', markdown: '- Lives in Porto' }],
+    lessons: [tripNote],
+    answers: {
+      [EXTRACT]: reply(
+        [{ subject: 'The user', fact: 'Has a cat named Miso', source: 'said' }],
+        { lessons: [lesson('', { op: 'remove', target: 'L9' })] }
+      ),
+    },
+  });
+  await remember();
+  t.is(writes.length, 0);
+});
+
+/** A run that moves the user from Porto to Lisbon. */
+const moved = (privacy: unknown) =>
+  setup({
+    log: 'user: we moved to Lisbon in May',
+    memory: [
+      {
+        docId: 'me',
+        title: 'The user',
+        markdown: '- Lives in Porto (as of 2026-01-01)\n',
+      },
+    ],
+    answers: {
+      [EXTRACT]: {
+        facts: [
+          {
+            op: 'replace',
+            target: 'F1',
+            text: 'Lives in Lisbon',
+            evidence: 'we moved to Lisbon in May',
+            subject: 'The user',
+            source: 'said',
+          },
+        ],
+        lessons: [],
+        feedback: [],
+      },
+      [PRIVACY]: privacy,
+    },
+  });
+
+test("a note's only fact can be corrected, keeping the old value as earlier", async t => {
+  const { remember, writes } = moved(judge());
+  await remember();
+  t.is(
+    writes[0].markdown,
+    `- Lives in Lisbon (as of ${isToday}, said)\n` +
+      '  - earlier: Lives in Porto (as of 2026-01-01)\n'
+  );
+});
+
+test('a correction the privacy check drops leaves the old fact in place', async t => {
+  const { remember, writes } = moved(judge({ health: /Lisbon/ }));
+  await remember();
+  t.is(writes.length, 0);
+});
+
+test('a gate that says no skips the extraction; one that fails or wavers does not', async t => {
+  const answers = {
+    [EXTRACT]: reply([
+      { subject: 'The user', fact: 'Has a cat named Miso', source: 'said' },
+    ]),
+  };
+  const memory = [
+    { docId: 'me', title: 'The user', markdown: '- Lives in Porto' },
+  ];
+  const asked = async (gate: unknown, questions?: any[]) => {
+    const { remember, prompts } = setup({
+      log: 'a run',
+      memory,
+      questions,
+      answers: { ...answers, [GATE]: gate },
+    });
+    await remember();
+    return prompts.map(p => p.name).filter(n => n === GATE || n === EXTRACT);
+  };
+  t.deepEqual(await asked({ answer: 'no' }), [GATE]);
+  t.deepEqual(await asked({ answer: 'yes' }), [GATE, EXTRACT]);
+  t.deepEqual(await asked({ answer: 'unsure' }), [GATE, EXTRACT]);
+  t.deepEqual(
+    await asked(() => {
+      throw new Error('model unavailable');
+    }),
+    [GATE, EXTRACT]
+  );
+  // The user answered a question: that is read without asking the gate.
+  t.deepEqual(
+    await asked({ answer: 'no' }, [
+      { kind: 'question', text: 'Any pets?', answer: 'A cat' },
+    ]),
+    [EXTRACT]
+  );
 });

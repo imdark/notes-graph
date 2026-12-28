@@ -38,6 +38,7 @@ function setup(markdown: string, verdicts: unknown) {
     {
       updateDoc: async (_ws: string, _docId: string, markdown: string) => {
         writes.push(markdown);
+        return { success: true, revision: 'r' };
       },
     } as any,
     {
@@ -469,40 +470,55 @@ test('with no judge, a new fact is only added, and an exact repeat counted', t =
   t.deepEqual(result.add, ['Likes trains (as of 2026-12-26)']);
 });
 
-test("the judge's answer is read by id, unknown ids and effects left out", t => {
-  t.is(parseVerdicts(null, 1, 1), null);
-  t.is(parseVerdicts({ nope: [] }, 1, 1), null);
-  t.deepEqual(
-    parseVerdicts(
+test("the judge's answer is read by id; one invalid entry and none of it is used", t => {
+  const existing = [
+    {
+      observation_id: 'O1',
+      effect: 'ends',
+      text: 'Was 6 (as of 2025-01-01).',
+    },
+  ];
+  const good = { fact_id: 'F1', existing, adds: 'yes' };
+  t.deepEqual(parseVerdicts({ facts: [good] }, 1, 1), [
+    {
+      fact: 0,
+      adds: true,
+      existing: [{ observation: 0, effect: 'ends', text: 'Was 6' }],
+    },
+  ]);
+  const withEntry = (entry: object) => ({
+    ...good,
+    existing: [{ observation_id: 'O1', effect: 'changes', text: '', ...entry }],
+  });
+  for (const value of [
+    null,
+    { nope: [] },
+    { facts: [good, { ...good, fact_id: 'F7' }] },
+    { facts: [good, good] },
+    { facts: [{ ...good, adds: 'maybe' }] },
+    { facts: [withEntry({ observation_id: 'O9' })] },
+    { facts: [withEntry({ effect: 'deletes' })] },
+    { facts: [withEntry({ effect: 'ends' })] },
+    { facts: [{ ...good, existing: [...existing, ...existing] }] },
+  ])
+    t.is(parseVerdicts(value, 1, 1), null);
+});
+
+test('an invalid judgment touches no existing fact', async t => {
+  const { apply, writes } = setup(cosmoIsSeven, {
+    facts: [
       {
-        facts: [
-          {
-            fact_id: 'F1',
-            existing: [
-              {
-                observation_id: 'O1',
-                effect: 'ends',
-                text: 'Was 6 (as of 2025-01-01).',
-              },
-              { observation_id: 'O9', effect: 'changes' },
-              { observation_id: 'O1', effect: 'deletes' },
-            ],
-            adds: 'yes',
-          },
-          { fact_id: 'F7', existing: [], adds: 'yes' },
+        fact_id: 'F1',
+        existing: [
+          { observation_id: 'O2', effect: 'ends', text: 'Liked trains.' },
+          { observation_id: 'O7', effect: 'changes', text: '' },
         ],
+        adds: 'no',
       },
-      1,
-      1
-    ),
-    [
-      {
-        fact: 0,
-        adds: true,
-        existing: [{ observation: 0, effect: 'ends', text: 'Was 6' }],
-      },
-    ]
-  );
+    ],
+  });
+  await apply(['Prefers buses (as of 2026-12-26, said)']);
+  t.is(writes[0], `${cosmoIsSeven}- Prefers buses (as of 2026-12-26, said)\n`);
 });
 
 test('a fact with earlier values is never merged away, and a deleted one takes them along', t => {

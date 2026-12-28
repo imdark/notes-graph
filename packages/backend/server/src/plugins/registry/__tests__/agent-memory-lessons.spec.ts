@@ -4,13 +4,12 @@ import {
   applyLessonFeedback,
   applyMemoryOps,
   consolidateLessons,
-  extractionContent,
   factKey,
   lessonsSection,
-  parseExtraction,
   parseLessons,
   recallLessons,
 } from '../agent-memory-facts';
+import { extractionContent } from '../agent-memory-ops';
 
 /** A lesson note of about `chars` characters, oldest lesson first. */
 function longNote(chars: number) {
@@ -107,32 +106,6 @@ const tripNote = [
 ].join('\n');
 
 const notFit = (lesson: string) => ({ lesson, outcome: 'not_fit' as const });
-
-test('lesson feedback is cleaned and capped', t => {
-  const { feedback } = parseExtraction({
-    feedback: [
-      {
-        domain: ' Trip planning ',
-        lesson: 'Book seats\n together',
-        outcome: 'applied',
-      },
-      { domain: 'Trip planning', lesson: 'Pack games', outcome: 'loved it' },
-      { domain: '', lesson: 'x', outcome: 'applied' },
-      ...Array.from({ length: 30 }, (_, i) => ({
-        domain: 'X',
-        lesson: `l${i}`,
-        outcome: 'not_fit',
-      })),
-    ],
-  });
-  t.deepEqual(feedback[0], {
-    domain: 'Trip planning',
-    lesson: 'Book seats together',
-    outcome: 'applied',
-  });
-  t.false(feedback.some(f => f.lesson === 'Pack games'));
-  t.is(feedback.length, 20);
-});
 
 test('feedback counts are kept on the lesson line and leave its key alone', t => {
   const once = applyLessonFeedback(tripNote, 'Trip planning', [
@@ -286,6 +259,6 @@ test('recall and the extraction see a lesson without its counts', t => {
     facts: [],
     lessons: [note],
   });
-  t.true(content.includes('- Book seats together (as of 2026-11-01)'));
+  t.true(content.includes('[L1] Book seats together (as of 2026-11-01)'));
   t.false(content.includes('applied 2'));
 });
