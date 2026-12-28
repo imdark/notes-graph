@@ -1,8 +1,8 @@
 // Every reference to one symbol, resolved by the repo's own TypeScript server,
 // so another class's method of the same name is left out.
 //
-//   node scripts/code-refs.mjs DebugLogger
 //   node scripts/code-refs.mjs DocsService/createDoc
+//   node scripts/code-refs.mjs DebugLogger packages/common/debug/src/index.ts
 //   node scripts/code-refs.mjs createDoc packages/backend/server/src/core/doc/writer.ts
 //   node scripts/code-refs.mjs createDoc packages/backend/server/src/core/doc/writer.ts:42
 //
