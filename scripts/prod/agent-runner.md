@@ -115,6 +115,8 @@ NOTESGRAPH_NO_DEV_SERVER=the cloud runner shares the production host
 # The Headroom proxy Claude Code goes through when the server's Headroom
 # plugin has agentRuns on (see "Headroom" below). Default http://127.0.0.1:8787.
 # RUNNER_HEADROOM_URL=http://headroom:8787
+# A policy file turns on the credential proxy (see "Credential proxy" below).
+# RUNNER_CREDENTIAL_PROXY=/etc/notesgraph/credential-policy.json
 ```
 
 ## Headroom (optional)
@@ -138,6 +140,69 @@ Run the proxy with telemetry off. Its own response steering
 uv tool install --python 3.13 "headroom-ai[proxy]"
 HEADROOM_TELEMETRY=off headroom proxy --port 8787
 ```
+
+## Credential proxy (optional, off by default)
+
+With `RUNNER_CREDENTIAL_PROXY=<policy.json>` set, the runner starts a local
+HTTPS proxy and Claude Code goes out through it with placeholders where the
+API keys were. The proxy reads the real key from the macOS Keychain and puts
+it in the request's header, replacing any value the run sent. It is a first
+version, for a Mac runner: on Linux there is no Keychain, so every request
+that needs a key gets 503.
+
+```json
+{
+  "rules": [
+    {
+      "host": "api.anthropic.com",
+      "header": "x-api-key",
+      "keychain": "notesgraph-agent-anthropic",
+      "placeholderEnv": "ANTHROPIC_API_KEY"
+    },
+    {
+      "host": "api.github.com",
+      "header": "authorization",
+      "prefix": "Bearer ",
+      "keychain": "notesgraph-agent-github",
+      "placeholderEnv": "GH_TOKEN"
+    },
+    { "host": "*.githubusercontent.com" }
+  ]
+}
+```
+
+- Each rule names a host (`*.example.com` matches subdomains, not
+  `example.com`). An exact host beats a wildcard, and among wildcards the
+  longest wins. A host no rule names is refused with 403. NotesGraph's and
+  OmniSeek's hosts are added on their own, without a key.
+- A rule with `header` and `keychain` intercepts TLS and injects the generic
+  password whose service is `keychain` (`account` narrows it). A rule without
+  them only tunnels the connection.
+- `placeholderEnv` vars get `credential-proxy-placeholder` in the run's env,
+  in place of the real key.
+- Store a key with `security add-generic-password -s notesgraph-agent-anthropic
+-a agent -w`. The runner reads it with `security find-generic-password`.
+- Each run signs in to the proxy with its own credentials, set in its
+  `HTTPS_PROXY`. They stop working when the run ends: 407.
+- The proxy's CA is in `$RUNNER_WORK_ROOT/credential-proxy/` and goes to
+  Claude Code as `NODE_EXTRA_CA_CERTS`. Clients that don't read that variable
+  (curl, git, Python) reject intercepted hosts. Tunnelled hosts work for them.
+- Other answers: 503 when the key can't be read, 502 when the host can't be
+  reached.
+
+Limits of this first version:
+
+- **A process can still bypass the proxy.** Nothing forces traffic through
+  it: anything that ignores `HTTPS_PROXY` goes straight out. The follow-up is
+  to enforce it with pf rules that allow only the proxy's user to reach the
+  network, with the agent running as a separate user.
+- The agent runs as the same user as the runner, so it can read the same
+  Keychain items with `security` itself. Running the proxy as another user,
+  or as a helper the item's access list names, closes that gap.
+- Plain HTTP doesn't go through the proxy (no `HTTP_PROXY`).
+- Claude Code's own extras (npm update checks, telemetry hosts) are refused
+  unless the policy names them. With them refused, Claude Code still made
+  its API call through the proxy in testing.
 
 ## Interactive terminals
 
