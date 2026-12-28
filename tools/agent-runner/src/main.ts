@@ -2,12 +2,19 @@
  * The cloud agent runner: runs NotesGraph agent jobs on the server the way
  * `wf agent serve` runs them on a Mac. See scripts/prod/agent-runner.md.
  */
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
+import { join } from 'node:path';
 
 import { getSessionInfo, query } from '@anthropic-ai/claude-agent-sdk';
 
 import { NotesGraphApi } from './api';
+import { allowHosts, parsePolicy } from './credential-policy';
+import {
+  cachedReader,
+  CredentialProxy,
+  keychainReader,
+} from './credential-proxy';
 import { canStartWorkflows, ghCli, repoFromUrl } from './github';
 import { serve } from './serve';
 
@@ -88,6 +95,41 @@ if (ghToken && runnerRepo) {
   }
 }
 
+const workRoot = process.env.RUNNER_WORK_ROOT?.trim() || '/work';
+const omniseekUrl = process.env.OMNISEEK_URL?.trim() || undefined;
+
+/**
+ * The credential proxy, off unless RUNNER_CREDENTIAL_PROXY names a policy
+ * file (credential-policy.ts). NotesGraph's and OmniSeek's hosts are allowed
+ * through untouched: Claude Code reaches their MCP endpoints through it too.
+ */
+async function credentialProxy(): Promise<CredentialProxy | undefined> {
+  const file = process.env.RUNNER_CREDENTIAL_PROXY?.trim();
+  if (!file) return undefined;
+  const policy = allowHosts(
+    parsePolicy(JSON.parse(await readFile(file, 'utf8'))),
+    [api.url, omniseekUrl]
+  );
+  if (process.platform !== 'darwin') {
+    log(
+      'warning: the credential proxy reads keys from the macOS Keychain; on this host every injected request will get 503'
+    );
+  }
+  const proxy = new CredentialProxy({
+    policy,
+    dir: join(workRoot, 'credential-proxy'),
+    readSecret: cachedReader(keychainReader),
+    log,
+  });
+  await proxy.start();
+  log(
+    `credential proxy on ${proxy.url}: ${policy.rules.length} host rule(s); ` +
+      'runs that ignore HTTPS_PROXY are not stopped'
+  );
+  return proxy;
+}
+const proxy = await credentialProxy();
+
 log(`serving ${deviceKey} for ${workspaces.length} workspace(s)`);
 await serve({
   api,
@@ -104,16 +146,18 @@ await serve({
   // Beside the agent run, in their own lane: they are short and light.
   automationJobs: Number(process.env.RUNNER_AUTOMATION_JOBS ?? 1),
   settings: {
-    workRoot: process.env.RUNNER_WORK_ROOT?.trim() || '/work',
+    workRoot,
     repo: process.env.RUNNER_REPO?.trim() || undefined,
     repoBranch: process.env.RUNNER_REPO_BRANCH?.trim() || 'main',
-    omniseekUrl: process.env.OMNISEEK_URL?.trim() || undefined,
+    omniseekUrl,
     omniseekToken: process.env.OMNISEEK_TOKEN?.trim() || undefined,
     ...claudeLogin(),
     ghToken,
     headroomUrl: process.env.RUNNER_HEADROOM_URL?.trim() || undefined,
   },
+  credentialProxy: proxy,
   log,
   signal: stop.signal,
 });
+await proxy?.close();
 log('stopped');

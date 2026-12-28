@@ -11,6 +11,7 @@ import {
   NotesGraphError,
 } from './api';
 import { CodeCancelled, CodeFailed, runCode } from './code-runner';
+import type { CredentialProxy } from './credential-proxy';
 import { RunFailed, runJob, type RunnerSettings } from './run-job';
 import { JobCancelled } from './run-tools';
 
@@ -40,6 +41,8 @@ export interface ServeOptions {
   signal?: AbortSignal;
   /** The SDK's session lookup, to check a moved run's restored conversation. */
   findSession?: (sessionId: string, cwd: string) => Promise<boolean>;
+  /** The credential proxy agent runs go out through, when it is on. */
+  credentialProxy?: CredentialProxy;
 }
 
 /**
@@ -192,6 +195,7 @@ export async function runClaimed(
       say: line => reporter.append(line.endsWith('\n') ? line : `${line}\n`),
       signal: stop.signal,
       findSession: opts.findSession,
+      credentialProxy: opts.credentialProxy,
     });
     clearInterval(ticker);
     const logAppend = await reporter.drain();
