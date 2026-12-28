@@ -16,6 +16,10 @@ import type { Response } from 'express';
 
 import { NotFound } from '../../base';
 import { Models } from '../../models';
+import {
+  findSecret,
+  maskSecrets,
+} from '../../plugins/copilot/mcp/secret-guard';
 import type { CurrentUser as CurrentUserType } from '../auth';
 import { CurrentUser } from '../auth';
 import {
@@ -404,10 +408,12 @@ export class NotesApiController {
       .workspace(workspaceId)
       .assert('Workspace.CreateDoc');
     const folder = folderPath(body.folder);
+    const title = maskSecrets(body.title ?? 'Untitled');
+    const markdown = maskSecrets(body.markdown ?? '');
     const { docId } = await this.docWriter.createDoc(
       workspaceId,
-      body.title ?? 'Untitled',
-      body.markdown ?? '',
+      title.text,
+      markdown.text,
       user.id
     );
     if (body.capture === true) {
@@ -420,10 +426,27 @@ export class NotesApiController {
       );
     }
     this.logger.log(`created doc ${docId} in ${workspaceId} by ${user.id}`);
+    const redacted = this.logRedacted(workspaceId, docId, [
+      ...title.labels,
+      ...markdown.labels,
+    ]);
     const folderId = folder
       ? await this.fileInFolder(workspaceId, docId, folder, user.id)
       : undefined;
-    return { docId, folderId, captured: body.capture === true };
+    return { docId, folderId, captured: body.capture === true, redacted };
+  }
+
+  /**
+   * The kinds of secret blanked out of a write, logged without the values
+   * and handed back so the caller knows; undefined for none.
+   */
+  private logRedacted(workspaceId: string, docId: string, labels: string[]) {
+    const kinds = [...new Set(labels)];
+    if (!kinds.length) return undefined;
+    this.logger.warn(
+      `blanked ${kinds.join(', ')} in a write to ${workspaceId}/${docId}`
+    );
+    return kinds;
   }
 
   /**
@@ -616,33 +639,46 @@ export class NotesApiController {
     @Body() body: { markdown?: string; title?: string; capture?: boolean }
   ) {
     await this.ac.user(user.id).doc(workspaceId, docId).assert('Doc.Update');
-    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const title = maskSecrets(
+      typeof body.title === 'string' ? body.title.trim() : ''
+    );
     const uncapture = body.capture === false;
-    if (typeof body.markdown !== 'string' && !title && !uncapture) {
+    if (typeof body.markdown !== 'string' && !title.text && !uncapture) {
       throw new BadRequestException('markdown, title or capture is required');
     }
     if (uncapture) {
       // A captured idea kept as a note of its own.
       await this.docWriter.setCaptured(workspaceId, docId, null, user.id);
     }
+    let markdown: ReturnType<typeof maskSecrets> | undefined;
     if (typeof body.markdown === 'string') {
+      // The whole body comes back on every update: a secret the note
+      // already holds is the owner's, and stays.
+      const current = findSecret(body.markdown)
+        ? await this.docReader.getDocMarkdown(workspaceId, docId, false)
+        : null;
+      markdown = maskSecrets(body.markdown, current?.markdown ?? '');
       await this.docWriter.updateDoc(
         workspaceId,
         docId,
-        body.markdown,
+        markdown.text,
         user.id
       );
     }
-    if (title) {
+    if (title.text) {
       await this.docWriter.updateDocMeta(
         workspaceId,
         docId,
-        { title },
+        { title: title.text },
         user.id
       );
     }
     this.logger.log(`edited doc ${workspaceId}/${docId} by ${user.id}`);
-    return { ok: true };
+    const redacted = this.logRedacted(workspaceId, docId, [
+      ...title.labels,
+      ...(markdown?.labels ?? []),
+    ]);
+    return { ok: true, redacted };
   }
 
   /** Moves a doc to the trash; it can be restored from there. */

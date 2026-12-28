@@ -12,6 +12,7 @@ function setup(markdown: string) {
     {
       updateDoc: async (_ws: string, docId: string, markdown: string) => {
         writes.push({ docId, markdown });
+        return { success: true, revision: 'r' };
       },
     } as any,
     {
