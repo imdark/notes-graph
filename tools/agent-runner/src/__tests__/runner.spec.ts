@@ -13,6 +13,7 @@ import {
   runSteps,
   runTool,
 } from '../automation';
+import type { CredentialProxy } from '../credential-proxy';
 import { Narrator } from '../narrate';
 import { RunFailed, runJob, turnLimit, WRAP_UP_TURNS } from '../run-job';
 import {
@@ -1237,6 +1238,57 @@ describe('signing in to Claude', () => {
     expect(seen.options!.env!.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
     // Billed to the key, as asked: not a billing surprise.
     expect(lines.filter(l => l.includes('Billing'))).toEqual([]);
+  });
+});
+
+describe('credential proxy', () => {
+  test('off by default: the run gets no proxy', async () => {
+    const seen: { options?: Options } = {};
+    await runJob(job(), {
+      api: api(),
+      workspaceId: 'ws-1',
+      settings: settings(),
+      query: fakeQuery([success('done')], seen),
+      say: () => {},
+      signal: new AbortController().signal,
+    });
+    expect(seen.options!.env!.HTTPS_PROXY).toBeUndefined();
+    expect(seen.options!.env!.ANTHROPIC_API_KEY).toBe('sk-test');
+  });
+
+  test('on, the run holds a placeholder and signs out when it ends', async () => {
+    const seen: { options?: Options } = {};
+    const registered: string[] = [];
+    let disposed = 0;
+    const credentialProxy = {
+      register: (runId: string) => {
+        registered.push(runId);
+        return {
+          env: {
+            HTTPS_PROXY: 'http://run:tok@127.0.0.1:9',
+            NODE_EXTRA_CA_CERTS: '/ca.pem',
+            ANTHROPIC_API_KEY: 'credential-proxy-placeholder',
+          },
+          dispose: () => disposed++,
+        };
+      },
+    } as unknown as CredentialProxy;
+    await runJob(job(), {
+      api: api(),
+      workspaceId: 'ws-1',
+      settings: settings(),
+      query: fakeQuery([success('done')], seen),
+      say: () => {},
+      signal: new AbortController().signal,
+      credentialProxy,
+    });
+    expect(registered).toEqual(['job-1234abcd-ffff']);
+    const env = seen.options!.env!;
+    expect(env.HTTPS_PROXY).toBe('http://run:tok@127.0.0.1:9');
+    expect(env.NODE_EXTRA_CA_CERTS).toBe('/ca.pem');
+    expect(env.ANTHROPIC_API_KEY).toBe('credential-proxy-placeholder');
+    expect(Object.values(env)).not.toContain('sk-test');
+    expect(disposed).toBe(1);
   });
 });
 
