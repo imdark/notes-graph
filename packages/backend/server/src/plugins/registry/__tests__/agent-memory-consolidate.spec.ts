@@ -28,6 +28,27 @@ test('a new fact is dated and says whether the user said it', t => {
   );
 });
 
+test('a dated new fact keeps its day and gains its source; a day to come is today', t => {
+  t.is(
+    datedFact(
+      {
+        subject: 'Cosmo',
+        fact: 'Cosmo is 6. (as of 2025-09-01)',
+        source: 'said',
+      },
+      today
+    ),
+    'Cosmo is 6 (as of 2025-09-01, said)'
+  );
+  // Dated after today, or on no real day, it would outrank every later fact.
+  for (const day of ['2027-09-01', '2025-13-45']) {
+    t.is(
+      datedFact({ subject: 'Cosmo', fact: `Cosmo is 8 (as of ${day})` }, today),
+      'Cosmo is 8 (as of 2026-11-28)'
+    );
+  }
+});
+
 test('a tagged date still reads as the date, and keys the same as untagged', t => {
   const [fact] = parseFacts(
     'Cosmo',
