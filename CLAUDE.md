@@ -45,6 +45,11 @@ build output by default), and has cleaner multiline/glob support.
 command's output (`… | grep foo | head`); just don't use it as the _recursive
 codebase search_ tool — that's `rg`'s job.
 
+Start with `rg`. For the callers of a commonly named method, where `rg` mixes
+in other classes' methods, use `node scripts/code-refs.mjs DocsService/createDoc`:
+it prints the exact references as `file:line`. It takes about 20 s and up to
+5 GB of memory, so run it on a local computer only, one at a time.
+
 ## Typechecking
 
 **Always typecheck with `scripts/typecheck.sh <dir-or-tsconfig>`** — e.g.
