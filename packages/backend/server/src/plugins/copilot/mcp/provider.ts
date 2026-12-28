@@ -26,6 +26,12 @@ import {
   SearchQueryOccur,
   SearchQueryType,
 } from '../../indexer/types';
+import {
+  LESSONS_ROOT_TITLE,
+  linkedDocIds,
+  MEMORY_ROOT_TITLE,
+} from '../../registry/agent-memory-facts';
+import { parseAccess } from '../../registry/agent-profiles';
 import { RegistryJobService } from '../../registry/jobs';
 import { LibraryService } from '../../registry/library/service';
 import { runKind } from '../../registry/run-progress';
@@ -98,6 +104,14 @@ import {
   type SubtaskKind,
 } from './subtask-runs';
 import { unknownArgumentsError } from './unknown-arguments';
+import {
+  createdBlock,
+  memoryWritable,
+  ownTarget,
+  type WriteKind,
+  writeRefusal,
+  type WriteScope,
+} from './write-targets';
 
 function first(value: unknown): string {
   const item = Array.isArray(value) ? value[0] : value;
@@ -360,6 +374,85 @@ export class WorkspaceMcpProvider {
     const job = await this.models.registryJob.get(workspaceId, runId);
     if (!job) return [];
     return runStampLinks(workspaceId, job, path => url.link(path));
+  }
+
+  /**
+   * The before-write target check for agent run `runId` (write-targets.ts):
+   * `check` answers the refusal for a write the run may not make, null for
+   * one it may; `record` adds what the run made to what it may change. Null
+   * when there is nothing to check: no run of this workspace's is calling,
+   * or the run is at full access or was given "Allow all".
+   */
+  private async writeGuard(workspaceId: string, runId: string | undefined) {
+    if (!runId) return null;
+    const job = await this.models.registryJob.get(workspaceId, runId);
+    if (!job || job.kind !== 'agent') return null;
+    if (parseAccess(job.access) === 'full' || job.allowAllTools) return null;
+    const scope: WriteScope & { created: string[] } = {
+      docId: job.docId,
+      blockId: job.blockId,
+      taskIds: job.taskIds ?? [],
+      created: [...(job.createdTargets ?? [])],
+    };
+    let memory: Promise<Set<string>> | null = null;
+    return {
+      check: async (
+        tool: string,
+        kind: WriteKind,
+        docId: string,
+        blockId?: string
+      ): Promise<WorkspaceMcpToolResult | null> => {
+        if (ownTarget(scope, kind, docId, blockId)) return null;
+        if (memoryWritable(kind)) {
+          memory ??= this.memoryDocIds(workspaceId);
+          if ((await memory).has(docId)) return null;
+        }
+        return toolError(writeRefusal(tool, scope, docId, blockId));
+      },
+      record: async (targets: string[]) => {
+        scope.created.push(...targets);
+        try {
+          await this.models.registryJob.addCreatedTargets(job.id, targets);
+        } catch (error) {
+          // The write itself went through; the run just can't edit it again.
+          this.logger.warn(
+            `Couldn't record what run ${job.id} created: ${error instanceof Error ? error.message : String(error)}`
+          );
+        }
+      },
+    };
+  }
+
+  /**
+   * The "Agent memory" and "Agent lessons" notes and the notes linked from
+   * them, which every run is told to keep. Empty when they can't be read.
+   */
+  private async memoryDocIds(workspaceId: string): Promise<Set<string>> {
+    const ids = new Set<string>();
+    try {
+      for (const title of [MEMORY_ROOT_TITLE, LESSONS_ROOT_TITLE]) {
+        const roots = await this.models.doc.findIdsByExactTitle(
+          workspaceId,
+          title
+        );
+        for (const rootId of roots) {
+          ids.add(rootId);
+          const root = await this.reader.getDocMarkdown(
+            workspaceId,
+            rootId,
+            false
+          );
+          for (const id of linkedDocIds(root?.markdown ?? '', rootId)) {
+            ids.add(id);
+          }
+        }
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Couldn't read the memory notes of ${workspaceId}: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+    return ids;
   }
 
   /**
@@ -706,6 +799,7 @@ export class WorkspaceMcpProvider {
   ): Promise<WorkspaceMcpServer> {
     await this.ac.user(userId).workspace(workspaceId).assert('Workspace.Read');
     const stampLinks = await this.runLinks(workspaceId, run);
+    const guard = await this.writeGuard(workspaceId, run);
 
     const readDocument = defineTool({
       name: 'read_document',
@@ -2192,6 +2286,7 @@ export class WorkspaceMcpProvider {
               stampAttribution(strippedContent, agent),
               userId
             );
+            await guard?.record([result.docId]);
 
             return toolText(
               JSON.stringify({
@@ -2353,6 +2448,7 @@ export class WorkspaceMcpProvider {
               binary => fileTaskInJournal(binary, journal.docId, section, text),
               userId
             );
+            await guard?.record([createdBlock(journal.docId, filed.blockId)]);
             return toolText(
               JSON.stringify({
                 success: true,
@@ -2419,6 +2515,8 @@ export class WorkspaceMcpProvider {
             .doc(docId)
             .can('Doc.Update');
           if (!accessible) return notFoundError;
+          const refused = await guard?.check('update_document', 'doc', docId);
+          if (refused) return refused;
 
           // The whole body comes back on every update, so a secret the user
           // wrote into the note themselves isn't the agent's to answer for.
@@ -2507,6 +2605,12 @@ export class WorkspaceMcpProvider {
             .doc(docId)
             .can('Doc.Trash');
           if (!allowed) return toolError(`Can't delete ${docId}.`);
+          const refused = await guard?.check(
+            'delete_document',
+            'delete',
+            docId
+          );
+          if (refused) return refused;
           const aborted = abortIfNeeded(options.signal);
           if (aborted) return aborted;
           try {
@@ -2567,6 +2671,12 @@ export class WorkspaceMcpProvider {
             .doc(docId)
             .can('Doc.Update');
           if (!accessible) return notFoundError;
+          const refused = await guard?.check(
+            'update_document_meta',
+            'rename',
+            docId
+          );
+          if (refused) return refused;
 
           const abortedAfterPermission = abortIfNeeded(options.signal);
           if (abortedAfterPermission) return abortedAfterPermission;
@@ -2654,6 +2764,13 @@ export class WorkspaceMcpProvider {
             .doc(docId)
             .can('Doc.Update');
           if (!accessible) return toolError(`Doc with id ${docId} not found.`);
+          const refused = await guard?.check(
+            'update_task',
+            'block',
+            docId,
+            blockId
+          );
+          if (refused) return refused;
 
           const aborted = abortIfNeeded(options.signal);
           if (aborted) return aborted;
@@ -2727,6 +2844,13 @@ export class WorkspaceMcpProvider {
             .doc(docId)
             .can('Doc.Update');
           if (!accessible) return toolError(`Doc with id ${docId} not found.`);
+          const refused = await guard?.check(
+            'update_block',
+            'block',
+            docId,
+            blockId
+          );
+          if (refused) return refused;
 
           const aborted = abortIfNeeded(options.signal);
           if (aborted) return aborted;
@@ -2806,6 +2930,13 @@ export class WorkspaceMcpProvider {
             .doc(docId)
             .can('Doc.Update');
           if (!accessible) return toolError(`Doc with id ${docId} not found.`);
+          const refused = await guard?.check(
+            'replace_text',
+            'block',
+            docId,
+            blockId
+          );
+          if (refused) return refused;
 
           const aborted = abortIfNeeded(options.signal);
           if (aborted) return aborted;
@@ -2893,6 +3024,7 @@ export class WorkspaceMcpProvider {
               lines,
               userId
             );
+            await guard?.record(blockIds.map(id => createdBlock(docId, id)));
             return toolText(
               JSON.stringify({
                 success: true,

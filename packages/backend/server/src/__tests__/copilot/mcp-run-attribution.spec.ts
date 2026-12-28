@@ -8,8 +8,11 @@ type Job = {
   kind: string;
   docId: string | null;
   blockId: string | null;
+  access?: string;
 };
 
+// At full access, so the write-target check (mcp-write-targets.spec.ts)
+// lets these runs edit 'd1'.
 const JOBS: Job[] = [
   {
     id: 'job-1',
@@ -17,6 +20,7 @@ const JOBS: Job[] = [
     kind: 'agent',
     docId: 'journal',
     blockId: 'task-block',
+    access: 'full',
   },
   {
     id: 'job-2',
@@ -24,6 +28,7 @@ const JOBS: Job[] = [
     kind: 'agent',
     docId: null,
     blockId: null,
+    access: 'full',
   },
   {
     id: 'job-other',
