@@ -173,13 +173,16 @@ export function shortestPath(
 
 function unwind(graph: LinkGraph, parent: Map<string, string>, to: string) {
   const hops: PathHop[] = [];
-  for (let at = to; parent.get(at) !== at; at = parent.get(at)!) {
-    const prev = parent.get(at)!;
+  let at = to;
+  let prev = parent.get(at);
+  while (prev !== undefined && prev !== at) {
     hops.push({
       from: prev,
       to: at,
       direction: graph.hasEdge(prev, at) ? 'out' : 'in',
     });
+    at = prev;
+    prev = parent.get(at);
   }
   return hops.reverse();
 }

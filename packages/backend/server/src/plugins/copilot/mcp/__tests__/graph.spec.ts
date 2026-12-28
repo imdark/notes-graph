@@ -121,7 +121,8 @@ test('the hub threshold rises to the 99th percentile in a dense graph', t => {
   // 200 notes each linked to the next 60: every degree is far above 50.
   const links: GraphLink[] = [];
   for (let i = 0; i < 200; i++) {
-    for (let j = 1; j <= 60; j++) links.push(link(`n${i}`, `n${(i + j) % 200}`));
+    for (let j = 1; j <= 60; j++)
+      links.push(link(`n${i}`, `n${(i + j) % 200}`));
   }
   t.is(new LinkGraph(links, all).hubDegree(), 120);
 });

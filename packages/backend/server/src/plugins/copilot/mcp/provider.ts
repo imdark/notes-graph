@@ -69,6 +69,14 @@ import {
 } from './canvas';
 import { commentText, replyContent } from './comments';
 import { deployInfoAnswer } from './deploy-info';
+import {
+  type GraphEdge,
+  LinkGraph,
+  neighborhood,
+  querySubgraph,
+  shortestPath,
+  subgraphText,
+} from './graph';
 import { JOURNAL_DATE_RE, journalScaffold, todayDate } from './journal';
 import {
   fileTaskInJournal,
@@ -110,6 +118,12 @@ const HYBRID_DEFAULT_ITEMS = 8;
 /** Runs list_agent_runs reads before keeping the last `days` of them. */
 const MAX_LISTED_RUNS = 300;
 const HYBRID_DEFAULT_CHARS = 6000;
+/** Notes get_neighbors lists before it says how many it left out. */
+const GRAPH_MAX_NOTES = 200;
+const PATH_DEFAULT_DEPTH = 6;
+const QUERY_GRAPH_SEEDS = 5;
+const QUERY_GRAPH_DEFAULT_DEPTH = 2;
+const QUERY_GRAPH_DEFAULT_TOKENS = 2000;
 /** A widget is stored in the doc and synced to every device. */
 const MAX_WIDGET_HTML = 100_000;
 const MAX_FLASHCARDS = 200;
@@ -1450,6 +1464,249 @@ export class WorkspaceMcpProvider {
       },
     });
 
+    /**
+     * Every link in the workspace as a graph over the notes the caller may
+     * read; `alsoCheck` are docIds to check access to even if nothing links
+     * them.
+     */
+    const loadLinkGraph = async (alsoCheck: string[]) => {
+      const linkNodes = await this.searchAll({
+        table: SearchTable.block,
+        query: {
+          type: SearchQueryType.boolean,
+          occur: SearchQueryOccur.must,
+          queries: [
+            {
+              type: SearchQueryType.match,
+              field: 'workspaceId',
+              match: workspaceId,
+            },
+            { type: SearchQueryType.exists, field: 'refDocId' },
+          ],
+        },
+        options: { fields: ['docId', 'refDocId'] },
+      });
+      const links = linkNodes.flatMap(node =>
+        tokenList(node.fields.refDocId).map(toDocId => ({
+          fromDocId: first(node.fields.docId),
+          toDocId,
+        }))
+      );
+      const ids = new Set(alsoCheck);
+      for (const { fromDocId, toDocId } of links) {
+        ids.add(fromDocId);
+        ids.add(toDocId);
+      }
+      const readable = new Set(
+        (
+          await this.ac
+            .user(userId)
+            .workspace(workspaceId)
+            .docs(
+              [...ids].map(docId => ({ docId })),
+              'Doc.Read'
+            )
+        ).map(doc => doc.docId)
+      );
+      return {
+        graph: new LinkGraph(links, docId => readable.has(docId)),
+        readable,
+      };
+    };
+
+    const titleMap = async (docIds: string[]) => {
+      const titles = new Map<string, string>();
+      for (let i = 0; i < docIds.length; i += 200) {
+        const titled = await this.titlesFor(
+          workspaceId,
+          docIds.slice(i, i + 200)
+        );
+        for (const doc of titled) titles.set(doc.docId, doc.title);
+      }
+      return titles;
+    };
+
+    const getNeighbors = defineTool({
+      name: 'get_neighbors',
+      title: 'Get Neighbors',
+      description: `List the notes within \`depth\` links of a document (1-3 hops), nearest first, with each one's hop distance and the links between them. direction "out" follows links the notes make (like get_links), "in" follows links to them (like get_backlinks), "both" either way. Returns at most ${GRAPH_MAX_NOTES} notes. Use shortest_path to see how two notes connect, query_graph to explore around a topic.`,
+      parser: z.object({
+        docId: z.string(),
+        depth: z.number().int().min(1).max(3).optional(),
+        direction: z.enum(['in', 'out', 'both']).optional(),
+      }),
+      inputSchema: {
+        type: 'object',
+        properties: {
+          docId: { type: 'string' },
+          depth: {
+            type: 'number',
+            description: 'Hops to go out, 1-3 (default 1).',
+          },
+          direction: {
+            type: 'string',
+            enum: ['in', 'out', 'both'],
+            description: 'Which links to follow (default both).',
+          },
+        },
+        required: ['docId'],
+        additionalProperties: false,
+      },
+      execute: async ({ docId, depth = 1, direction = 'both' }, options) => {
+        const { graph, readable } = await loadLinkGraph([docId]);
+        if (!readable.has(docId)) {
+          return toolError(`Doc with id ${docId} not found.`);
+        }
+        const aborted = abortIfNeeded(options.signal);
+        if (aborted) return aborted;
+
+        const reached = neighborhood(graph, docId, depth, direction);
+        const shown = reached.slice(0, GRAPH_MAX_NOTES);
+        const titles = await titleMap(shown.map(r => r.docId));
+        const listed = new Set([docId]);
+        const edges: GraphEdge[] = [];
+        for (const r of shown) {
+          edges.push(...graph.edgesTo(r.docId, listed));
+          listed.add(r.docId);
+        }
+        return toolText(
+          JSON.stringify({
+            docId,
+            neighbors: shown.map(r => ({
+              docId: r.docId,
+              title: titles.get(r.docId) || 'Untitled',
+              hop: r.hop,
+            })),
+            edges,
+            ...(reached.length > shown.length
+              ? { omitted: reached.length - shown.length }
+              : {}),
+          })
+        );
+      },
+    });
+
+    const shortestPathTool = defineTool({
+      name: 'shortest_path',
+      title: 'Shortest Path',
+      description:
+        'Find how two documents connect: the shortest chain of links between them, following links in either direction. Each hop has from, to, their titles and direction ("out": from links to to; "in": to links to from). path is null when no chain of at most maxDepth hops exists among the notes you can read.',
+      parser: z.object({
+        fromDocId: z.string(),
+        toDocId: z.string(),
+        maxDepth: z.number().int().min(1).max(10).optional(),
+      }),
+      inputSchema: {
+        type: 'object',
+        properties: {
+          fromDocId: { type: 'string' },
+          toDocId: { type: 'string' },
+          maxDepth: {
+            type: 'number',
+            description: `Most hops to try, 1-10 (default ${PATH_DEFAULT_DEPTH}).`,
+          },
+        },
+        required: ['fromDocId', 'toDocId'],
+        additionalProperties: false,
+      },
+      execute: async (
+        { fromDocId, toDocId, maxDepth = PATH_DEFAULT_DEPTH },
+        options
+      ) => {
+        const { graph, readable } = await loadLinkGraph([fromDocId, toDocId]);
+        for (const docId of [fromDocId, toDocId]) {
+          if (!readable.has(docId)) {
+            return toolError(`Doc with id ${docId} not found.`);
+          }
+        }
+        const aborted = abortIfNeeded(options.signal);
+        if (aborted) return aborted;
+
+        const hops = shortestPath(graph, fromDocId, toDocId, maxDepth);
+        if (!hops) return toolText(JSON.stringify({ path: null, maxDepth }));
+        const titles = await titleMap([fromDocId, ...hops.map(h => h.to)]);
+        return toolText(
+          JSON.stringify({
+            path: hops.map(hop => ({
+              ...hop,
+              fromTitle: titles.get(hop.from) || 'Untitled',
+              toTitle: titles.get(hop.to) || 'Untitled',
+            })),
+          })
+        );
+      },
+    });
+
+    const queryGraph = defineTool({
+      name: 'query_graph',
+      title: 'Query Graph',
+      description: `Explore the notes around a topic in one call. Seeds are the best matches of the hybrid search for query (or the docIds you pass as seeds); from them it follows links both ways for depth hops, but doesn't walk on through hub notes (the most-linked notes, like indexes and busy journal days) unless they are seeds. Returns text: the seeds, then notes by hop distance with titles and the links joining them, cut to about tokenBudget tokens. Read the notes that matter with read_document or doc_outline afterwards.`,
+      parser: z.object({
+        query: z.string(),
+        seeds: z.array(z.string()).max(20).optional(),
+        depth: z.number().int().min(1).max(3).optional(),
+        tokenBudget: z.number().int().min(100).max(10000).optional(),
+      }),
+      inputSchema: {
+        type: 'object',
+        properties: {
+          query: {
+            type: 'string',
+            description: 'What to explore; used to pick seeds.',
+          },
+          seeds: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'DocIds to start from instead of searching.',
+          },
+          depth: {
+            type: 'number',
+            description: `Hops out from the seeds, 1-3 (default ${QUERY_GRAPH_DEFAULT_DEPTH}).`,
+          },
+          tokenBudget: {
+            type: 'number',
+            description: `Rough size of the answer in tokens, 100-10000 (default ${QUERY_GRAPH_DEFAULT_TOKENS}).`,
+          },
+        },
+        required: ['query'],
+        additionalProperties: false,
+      },
+      execute: async (
+        {
+          query,
+          seeds,
+          depth = QUERY_GRAPH_DEFAULT_DEPTH,
+          tokenBudget = QUERY_GRAPH_DEFAULT_TOKENS,
+        },
+        options
+      ) => {
+        let seedIds = seeds?.length ? seeds : null;
+        if (!seedIds) {
+          const text = query.trim();
+          if (!text) return toolError('query_graph needs query text or seeds.');
+          const hits = await hybridDocs(text, options.signal);
+          if (!Array.isArray(hits)) return hits;
+          seedIds = hits.slice(0, QUERY_GRAPH_SEEDS).map(hit => hit.docId);
+        }
+        const { graph, readable } = await loadLinkGraph(seedIds);
+        seedIds = seedIds.filter(docId => readable.has(docId));
+        if (seedIds.length === 0) {
+          return toolText('No matching documents found.');
+        }
+        const aborted = abortIfNeeded(options.signal);
+        if (aborted) return aborted;
+
+        const maxChars = tokenBudget * 3;
+        const subgraph = querySubgraph(graph, seedIds, depth);
+        // A note's line is at least ~25 characters, so no more than this can show.
+        const titles = await titleMap(
+          subgraph.nodes.slice(0, Math.ceil(maxChars / 25)).map(n => n.docId)
+        );
+        const { text } = subgraphText(graph, subgraph, titles, maxChars);
+        return toolText(text);
+      },
+    });
+
     const notesHealthTool = defineTool({
       name: 'notes_health',
       title: 'Notes Health',
@@ -1644,6 +1901,47 @@ export class WorkspaceMcpProvider {
       },
     });
 
+    /** Keyword and semantic hits fused best-first, readable docs only. */
+    const hybridDocs = async (text: string, signal: AbortSignal) => {
+      const [keywordDocs, chunks] = await Promise.all([
+        this.indexer.searchDocsByKeyword(workspaceId, text, {
+          limit: KEYWORD_SEARCH_LIMIT,
+        }),
+        this.context.matchWorkspaceDocs(
+          workspaceId,
+          text,
+          SEMANTIC_SEARCH_TOP_K * 2,
+          signal
+        ),
+      ]);
+      const abortedAfterSearch = abortIfNeeded(signal);
+      if (abortedAfterSearch) return abortedAfterSearch;
+
+      const fused = fuseRanked([
+        {
+          source: 'keyword',
+          hits: keywordDocs.map(doc => ({
+            docId: doc.docId,
+            title: doc.title,
+          })),
+        },
+        {
+          source: 'semantic',
+          hits: chunks
+            .filter(chunk => 'docId' in chunk)
+            .map(chunk => ({
+              docId: chunk.docId as string,
+              text: clearEmbeddingChunk(chunk as any).content,
+            })),
+        },
+      ]);
+      const readable = await this.ac
+        .user(userId)
+        .workspace(workspaceId)
+        .docs(fused, 'Doc.Read');
+      return abortIfNeeded(signal) ?? readable ?? [];
+    };
+
     const hybridSearch = defineTool({
       name: 'search',
       title: 'Search',
@@ -1681,46 +1979,10 @@ export class WorkspaceMcpProvider {
         const text = query.trim();
         if (!text) return toolError('Search needs search text.');
 
-        const [keywordDocs, chunks] = await Promise.all([
-          this.indexer.searchDocsByKeyword(workspaceId, text, {
-            limit: KEYWORD_SEARCH_LIMIT,
-          }),
-          this.context.matchWorkspaceDocs(
-            workspaceId,
-            text,
-            SEMANTIC_SEARCH_TOP_K * 2,
-            options.signal
-          ),
-        ]);
-        const abortedAfterSearch = abortIfNeeded(options.signal);
-        if (abortedAfterSearch) return abortedAfterSearch;
+        const readable = await hybridDocs(text, options.signal);
+        if (!Array.isArray(readable)) return readable;
 
-        const fused = fuseRanked([
-          {
-            source: 'keyword',
-            hits: keywordDocs.map(doc => ({
-              docId: doc.docId,
-              title: doc.title,
-            })),
-          },
-          {
-            source: 'semantic',
-            hits: chunks
-              .filter(chunk => 'docId' in chunk)
-              .map(chunk => ({
-                docId: chunk.docId as string,
-                text: clearEmbeddingChunk(chunk as any).content,
-              })),
-          },
-        ]);
-        const readable = await this.ac
-          .user(userId)
-          .workspace(workspaceId)
-          .docs(fused, 'Doc.Read');
-        const abortedAfterDocs = abortIfNeeded(options.signal);
-        if (abortedAfterDocs) return abortedAfterDocs;
-
-        const hits = applyBudget(readable ?? [], maxItems, maxChars);
+        const hits = applyBudget(readable, maxItems, maxChars);
         if (hits.length === 0) return toolText('No matching documents found.');
         return {
           content: hits.map(hit => ({
@@ -2106,6 +2368,9 @@ export class WorkspaceMcpProvider {
       getBoard,
       getBacklinks,
       getLinks,
+      getNeighbors,
+      shortestPathTool,
+      queryGraph,
       notesHealthTool,
       deployInfoTool,
       listAgentRunsTool,
