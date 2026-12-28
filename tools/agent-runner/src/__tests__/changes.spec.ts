@@ -36,6 +36,13 @@ describe('recording what a run changed', () => {
     r.onToolResult('e2', text({ success: true }), false);
     r.onToolUse('e3', 'mcp__notesgraph__update_task', { blockId: 'b' });
     r.onToolResult('e3', text({ success: true, docId: 'd3' }), false);
+    r.onToolUse('e4', 'mcp__notesgraph__replace_text', {
+      docId: 'd4',
+      blockId: 'b',
+      find: 'a',
+      replace: 'b',
+    });
+    r.onToolResult('e4', text({ success: true }), false);
     r.onToolUse('l1', 'mcp__notesgraph__link_document', {
       parentDocId: 'd2',
       childDocId: 'd1',
@@ -53,7 +60,11 @@ describe('recording what a run changed', () => {
     expect(r.build()).toEqual({
       notes: {
         created: [{ docId: 'd1', title: 'Movie night' }],
-        edited: [{ docId: 'd2', title: 'Shows' }, { docId: 'd3' }],
+        edited: [
+          { docId: 'd2', title: 'Shows' },
+          { docId: 'd3' },
+          { docId: 'd4' },
+        ],
         linked: [{ parentDocId: 'd2', childDocId: 'd1' }],
       },
       files: [],

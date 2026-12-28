@@ -78,6 +78,7 @@ test('extraction output is cleaned and capped', t => {
     create: [],
     delete: [],
     lessons: [],
+    feedback: [],
   });
 });
 
@@ -292,7 +293,7 @@ test('a note too large for the budget does not drop the notes after it', t => {
     {
       ...parseLessons(
         'Trip packing',
-        `Applies to: trip\n\n- ${'x'.repeat(2500)}\n- Pack snacks\n`
+        `Applies to: trip\n\n- ${'x'.repeat(2500)}\n- ${'x'.repeat(2400)}\n`
       ),
       docId: 'doc-packing',
     },

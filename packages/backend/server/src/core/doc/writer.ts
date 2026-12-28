@@ -43,8 +43,16 @@ import {
   findClipNote,
   findNoteByTitle,
 } from './clip-notes';
+import {
+  type BlockEffect,
+  blockEffect,
+  docOf,
+  effectOf,
+  isNoChange,
+} from './effect';
 import { fileDocInFolders, foldersDocId } from './folders';
 import { revisionOf } from './revision';
+import { type EditStamp, replaceTextInBlock } from './text-edit';
 
 export interface CreateDocResult {
   docId: string;
@@ -224,7 +232,7 @@ export class DocWriter {
     markdown: string,
     editorId?: string,
     { baseRevision }: { baseRevision?: string } = {}
-  ): Promise<UpdateDocResult & { revision: string }> {
+  ): Promise<UpdateDocResult & { revision: string; effect: BlockEffect }> {
     this.logger.debug(
       `Updating doc ${docId} in workspace ${workspaceId} from markdown`
     );
@@ -257,6 +265,12 @@ export class DocWriter {
     const delta = asClientError(() =>
       updateDocWithMarkdown(existingBinary, markdown, docId)
     );
+    const after = docOf(existingBinary, delta);
+    const effect = blockEffect(ydoc, after);
+    // Only the stamp would change: leave the note as it is.
+    if (isNoChange(effect)) {
+      return { success: true, revision: revisionOf(ydoc), effect };
+    }
 
     // Push only the delta changes
     const timestamp = await this.storage.pushDocUpdates(
@@ -283,8 +297,7 @@ export class DocWriter {
     // The doc this write made, not a fresh read: an edit that landed in
     // between gives the stored doc another revision, and the next write
     // based on this one is refused instead of deleting it.
-    Y.applyUpdate(ydoc, delta);
-    return { success: true, revision: revisionOf(ydoc) };
+    return { success: true, revision: revisionOf(after), effect };
   }
 
   /** The doc's binary, as a zero-copy Buffer view when possible. */
@@ -428,7 +441,8 @@ export class DocWriter {
    * Replaces one block's text in place (plain text; the block's inline
    * formatting is dropped) as a surgical CRDT delta, with the standard
    * "Edited via MCP" attribution stamp appended/refreshed at the doc end,
-   * followed by `links` (the agent run that made the edit).
+   * followed by `links` (the agent run that made the edit). Text the block
+   * already has writes nothing.
    */
   async updateBlock(
     workspaceId: string,
@@ -438,7 +452,7 @@ export class DocWriter {
     agent?: string,
     editorId?: string,
     links: { label: string; url: string }[] = []
-  ): Promise<UpdateDocResult> {
+  ): Promise<UpdateDocResult & { effect: BlockEffect }> {
     const binary = await this.docBinary(workspaceId, docId);
     const nowNaiveIso = new Date().toISOString().slice(0, 16);
     const delta = updateBlockText(
@@ -450,6 +464,8 @@ export class DocWriter {
       agent ?? null,
       links
     );
+    const effect = effectOf(binary, delta);
+    if (isNoChange(effect)) return { success: true, effect };
 
     const timestamp = await this.storage.pushDocUpdates(
       workspaceId,
@@ -472,7 +488,44 @@ export class DocWriter {
       editorId
     );
 
-    return { success: true };
+    return { success: true, effect };
+  }
+
+  /**
+   * Replaces the `occurrence`th `find` in one block's text with `replace`,
+   * keeping its bold, links and mentions (see replaceTextInBlock), stamped
+   * like updateBlock. Returns the block's text after the edit.
+   */
+  async replaceText(
+    workspaceId: string,
+    docId: string,
+    edit: {
+      blockId: string;
+      find: string;
+      replace: string;
+      occurrence?: number;
+    },
+    stamp: Omit<EditStamp, 'now'>,
+    editorId?: string
+  ): Promise<{ text: string; effect: BlockEffect }> {
+    const { text, effect } = await this.editDoc(
+      workspaceId,
+      docId,
+      binary => {
+        const { update, text } = replaceTextInBlock(
+          binary,
+          edit.blockId,
+          edit.find,
+          edit.replace,
+          edit.occurrence,
+          { ...stamp, now: new Date().toISOString().slice(0, 16) }
+        );
+        const effect = effectOf(binary, update);
+        return { update: isNoChange(effect) ? null : update, text, effect };
+      },
+      editorId
+    );
+    return { text, effect };
   }
 
   /**

@@ -35,6 +35,7 @@ import {
   gitBase,
   type RunChanges,
 } from './changes';
+import type { CredentialProxy, ProxyRun } from './credential-proxy';
 import { fetchGuardHooks } from './fetch-guard';
 import {
   answerGitHubRequest,
@@ -102,6 +103,11 @@ export interface RunDeps {
    * getSessionInfo), to check a moved run's restored conversation.
    */
   findSession?: (sessionId: string, cwd: string) => Promise<boolean>;
+  /**
+   * The credential proxy, when RUNNER_CREDENTIAL_PROXY turns it on: Claude
+   * Code goes out through it and holds placeholders for the keys it injects.
+   */
+  credentialProxy?: CredentialProxy;
 }
 
 /** What a run spent, reported with its end whichever way it ended. */
@@ -405,6 +411,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
   const ledger = new SkillLedger(use =>
     api.recordSkillUse(workspaceId, job.id, use)
   );
+  let proxied: ProxyRun | null = null;
   try {
     await runSteps('setup', automation.setup, values, shell, say);
     const handed = await handedOver(workdir.path);
@@ -487,6 +494,12 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     deps.signal.addEventListener('abort', () => abortController.abort());
     const maxTurns = turnLimit(job);
     const gate = new VerifyGate(cwd);
+    if (deps.credentialProxy) {
+      proxied = deps.credentialProxy.register(job.id, say);
+      say(
+        '  Credential proxy: API keys are added on the way out; this run holds placeholders.'
+      );
+    }
     const options: Options = {
       cwd,
       ...(moved?.resume ? { resume: moved.resume } : {}),
@@ -532,6 +545,8 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
           : { CLAUDE_CODE_OAUTH_TOKEN: settings.claudeOauthToken }),
         ...(headroom ? { ANTHROPIC_BASE_URL: headroom } : {}),
         MCP_TOOL_TIMEOUT: String(profile.toolTimeoutMs),
+        // Last, so a placeholder replaces the real key it stands for.
+        ...proxied?.env,
       },
     };
 
@@ -602,6 +617,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       changes
     );
   } finally {
+    proxied?.dispose();
     await ledger.flush();
     await runSteps(
       'teardown',

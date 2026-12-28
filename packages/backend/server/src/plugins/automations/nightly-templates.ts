@@ -160,6 +160,26 @@ const short = (text, n = 160) => {
   const flat = String(text).split(/\s+/).filter(Boolean).join(' ');
   return flat.length <= n ? flat : flat.slice(0, n - 1) + '…';
 };
+// A failing command kept as an example can carry a credential (a curl with
+// an Authorization header, a password=...). Blanked before it is cut short,
+// so a token cut in half doesn't slip past.
+const SECRETS = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+  /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
+  /\bxox[baprs]-[A-Za-z0-9-]{10,}/g,
+  /\bAIza[0-9A-Za-z_-]{30,}/g,
+  /\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}/g,
+  /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/g,
+];
+const redact = text => {
+  let out = String(text);
+  for (const re of SECRETS) out = out.replace(re, '<secret>');
+  return out
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]{8,}/gi, '$1 <secret>')
+    .replace(/\b(password|passwd|pwd|secret|api[_-]?key|token|access[_-]?key)(\\?["']?\s*[:=]\s*\\?["']?)[^\s"'\\&,;]{4,}/gi, '$1$2<secret>');
+};
 // A string, number or boolean field of a tool input logged as JSON. Read's
 // offset and limit are numbers.
 const field = (input, name) => {
@@ -242,7 +262,7 @@ function scan(run) {
       const c = pending.shift();
       if (result[1] === '✗' && c) {
         const sig = signature(result[2]);
-        if (sig) errors.push({ tool: c.tool, sig, example: short(field(c.input, 'command') || c.input, 120) });
+        if (sig) errors.push({ tool: c.tool, sig, example: short(redact(field(c.input, 'command') || c.input), 120) });
       }
       continue;
     }
