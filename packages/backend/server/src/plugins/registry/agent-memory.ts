@@ -213,9 +213,10 @@ export class AgentMemoryService {
         recallSection(recallFacts(facts, query)) +
         lessonsSection(
           recallLessons(
-            (lessons?.notes ?? []).map(note =>
-              parseLessons(note.subject, note.markdown)
-            ),
+            (lessons?.notes ?? []).map(note => ({
+              ...parseLessons(note.subject, note.markdown),
+              docId: note.docId,
+            })),
             query
           )
         ) +

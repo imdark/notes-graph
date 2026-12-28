@@ -55,6 +55,10 @@ export interface LessonNote {
   /** Phrases naming tasks of this kind; the title is the first. */
   triggers: string[];
   lessons: MemoryFact[];
+  /** The note's doc, so a run can be pointed at the lessons it wasn't given. */
+  docId?: string;
+  /** Lessons left out of a recalled note for want of room. */
+  omitted?: number;
 }
 
 export interface LessonOp {
@@ -518,7 +522,9 @@ function stems(text: string): Set<string> {
  * The lesson notes for a run that is about `query`: those with a trigger
  * phrase all of whose words are in the task, most matching phrases first.
  * Each note comes with all its lessons, since the point is that none is
- * forgotten, up to `maxChars` of text in all.
+ * forgotten, up to `maxChars` of text in all. A note that doesn't fit, whole
+ * or in part, is still returned with `omitted` set, so the run can be told
+ * to read it.
  */
 export function recallLessons(
   notes: LessonNote[],
@@ -549,22 +555,48 @@ export function recallLessons(
       lessons.push(lesson);
       size += line;
     }
-    if (!lessons.length) break;
-    picked.push({ ...note, lessons });
-    chars += size;
+    // A smaller note further down may still fit.
+    const omitted = note.lessons.length - lessons.length;
+    picked.push({ ...note, lessons, ...(omitted ? { omitted } : {}) });
+    if (lessons.length) chars += size;
   }
   return picked;
+}
+
+/** Notes left out, whole or in part, that the lessons section names. */
+const MAX_LESSON_POINTERS = 5;
+
+function lessonPointer(note: LessonNote): string {
+  const title = note.domain.slice(0, 80);
+  const where = note.docId ? `"${title}" (docId ${note.docId})` : `"${title}"`;
+  const count =
+    note.omitted === 1 ? '1 more lesson' : `${note.omitted} more lessons`;
+  return `- ${count} in ${where}: read it before starting.`;
 }
 
 /** The system prompt's section for recalled lessons; empty for none. */
 export function lessonsSection(notes: LessonNote[]): string {
   if (!notes.length) return '';
-  const body = notes
+  const given = notes
+    .filter(note => note.lessons.length)
     .map(
       note =>
         `${note.domain}:\n${note.lessons.map(l => `- ${l.text}`).join('\n')}`
-    )
-    .join('\n');
+    );
+  const short = notes.filter(note => note.omitted);
+  const pointers = short.slice(0, MAX_LESSON_POINTERS).map(lessonPointer);
+  if (short.length > MAX_LESSON_POINTERS) {
+    pointers.push(
+      `- ${short.length - MAX_LESSON_POINTERS} more lesson notes matched ` +
+        `this task: find them under "${LESSONS_ROOT_TITLE}".`
+    );
+  }
+  const body = [
+    ...given,
+    ...(pointers.length
+      ? [`Not all lessons fit here:\n${pointers.join('\n')}`]
+      : []),
+  ].join('\n');
   return (
     `Lessons for this kind of task, from the user's "${LESSONS_ROOT_TITLE}" ` +
     `notes: how they want it done, learned on earlier runs. Work each one ` +
