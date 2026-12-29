@@ -1,6 +1,6 @@
 import test from 'ava';
 
-import { asOfDate, notesHealth, titleKey } from '../notes-health';
+import { asOfDate, notesHealth, titleKey, withCopies } from '../notes-health';
 
 /** What the notes_health tool works out from the search index. */
 
@@ -85,6 +85,46 @@ test('titles with the same words are grouped as possible duplicates', t => {
     report.duplicateTitles[0].docs.map(d => d.docId),
     ['1', '2']
   );
+});
+
+test('two dates with the same digits are different titles', t => {
+  t.not(titleKey('2026-10-12'), titleKey('2026-12-10'));
+  t.is(titleKey('Sync 2026-10-12'), titleKey('2026-10-12 sync'));
+});
+
+test('copies are told from different notes that share a title', t => {
+  const words = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => `w${from + i}`).join(' ');
+  const group = {
+    title: 'Clip',
+    docs: ['partial', 'full', 'again', 'other', 'short', 'short2'].map(
+      docId => ({ docId, title: 'Clip' })
+    ),
+  };
+  const result = withCopies(
+    group,
+    new Map([
+      ['partial', { text: words(0, 150), files: [] }],
+      ['full', { text: words(0, 200), files: ['image', 'video', 'image'] }],
+      // Clipped later: one word (a view count) changed.
+      ['again', { text: `${words(0, 199)} new`, files: ['image'] }],
+      // Shares most of its words, as two products of one shop do.
+      ['other', { text: words(28, 200), files: [] }],
+      // Too short to judge: two meetings can differ in the date alone.
+      ['short', { text: words(0, 50), files: [] }],
+      ['short2', { text: words(0, 50), files: [] }],
+    ])
+  );
+  t.deepEqual(
+    result.copies?.sort((a, b) => a.docId.localeCompare(b.docId)),
+    [
+      { docId: 'again', of: 'full' },
+      { docId: 'partial', of: 'full' },
+    ]
+  );
+  const full = result.docs.find(d => d.docId === 'full');
+  t.is(full?.words, 200);
+  t.is(full?.files, 2);
 });
 
 test('a note with almost no body is a stub', t => {

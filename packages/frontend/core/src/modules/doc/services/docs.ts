@@ -22,6 +22,7 @@ import {
   journalInboxParentId,
   scaffoldJournalSections,
 } from '../utils/journal-sections';
+import { blocksAlreadyIn } from '../utils/merge-content';
 import {
   sharedContentTitle,
   sharedTextSegments,
@@ -424,7 +425,8 @@ export class DocsService extends Service {
 
   /**
    * Merge `sourceDocId` into `targetDocId`: append the source's note blocks
-   * to the end of the target doc, union the tags, then move the source to
+   * to the end of the target doc (for another copy of the same note, just the
+   * blocks the target lacks), union the tags, then move the source to
    * trash (recoverable). Used by the mobile "combine with duplicate" action.
    */
   async mergeDocInto(sourceDocId: string, targetDocId: string) {
@@ -444,8 +446,17 @@ export class DocsService extends Service {
 
       // only note blocks: appending a second surface block would corrupt
       // the target's edgeless canvas
-      const noteBlocks = (sourceBsDoc.root?.children ?? []).filter(
-        child => child.flavour === 'notesgraph:note'
+      const isNote = (child: { flavour: string }) =>
+        child.flavour === 'notesgraph:note';
+      const allNoteBlocks = (sourceBsDoc.root?.children ?? []).filter(isNote);
+      const present = blocksAlreadyIn(
+        allNoteBlocks.flatMap(note => note.children),
+        (targetBsDoc.root?.children ?? [])
+          .filter(isNote)
+          .flatMap(note => note.children)
+      );
+      const noteBlocks = allNoteBlocks.filter(note =>
+        note.children.some(child => !present.has(child.id))
       );
       if (noteBlocks.length > 0) {
         const collection = this.store.getBlocksuiteCollection();
@@ -471,6 +482,9 @@ export class DocsService extends Service {
         const snapshot = transformer.sliceToSnapshot(slice);
         if (!snapshot) {
           throw new Error('Failed to create snapshot');
+        }
+        for (const note of snapshot.content) {
+          note.children = note.children.filter(child => !present.has(child.id));
         }
         await transformer.snapshotToSlice(
           snapshot,
