@@ -33,6 +33,8 @@ describe('notes health check', () => {
       'stale',
       'contradictions',
       'stubs',
+      'copies',
+      'clearer title',
       'typos',
       '- [ ]',
     ]) {

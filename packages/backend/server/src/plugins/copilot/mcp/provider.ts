@@ -94,7 +94,9 @@ import {
 import {
   DEFAULT_STALE_DAYS,
   DEFAULT_STUB_CHARS,
+  type HealthBody,
   notesHealth,
+  withCopies,
 } from './notes-health';
 import {
   buildOutline,
@@ -1805,7 +1807,7 @@ export class WorkspaceMcpProvider {
       name: 'notes_health',
       title: 'Notes Health',
       description:
-        'Check the whole workspace for the problems a person tidying their notes would look for, computed from the search index rather than guessed: orphans (notes no other note links to; journal days excluded), brokenLinks (links to notes that no longer exist), duplicateTitles (notes whose titles have the same words, candidates to merge on the Duplicates page at duplicatesPath), stubs (notes with almost no body), and staleFacts (blocks stamped "as of <date>" longer ago than staleDays). It only reads; nothing is changed. Contradictions between notes need reading, so they are not in here.',
+        'Check the whole workspace for the problems a person tidying their notes would look for, computed from the search index rather than guessed: orphans (notes no other note links to; journal days excluded), brokenLinks (links to notes that no longer exist), duplicateTitles (notes whose titles have the same words; copies lists the ones whose text the note named in of already has, to merge on the Duplicates page at duplicatesPath; words and files say how much each note holds; notes under 100 words are not compared, so read those), stubs (notes with almost no body), and staleFacts (blocks stamped "as of <date>" longer ago than staleDays). It only reads; nothing is changed. Contradictions between notes need reading, so they are not in here.',
       parser: z.object({
         staleDays: z.number().int().min(1).max(3650).optional(),
         stubChars: z.number().int().min(1).max(2000).optional(),
@@ -1902,15 +1904,25 @@ export class WorkspaceMcpProvider {
         );
         const canRead = (item: { docId: string }) => readable.has(item.docId);
 
+        const groups = report.duplicateTitles
+          .map(group => ({ ...group, docs: group.docs.filter(canRead) }))
+          .filter(group => group.docs.length > 1);
+        const bodies = await this.bodiesOf(
+          workspaceId,
+          groups.flatMap(group => group.docs.map(doc => doc.docId)),
+          options.signal
+        );
+        const abortedAfterBodies = abortIfNeeded(options.signal);
+        if (abortedAfterBodies) return abortedAfterBodies;
+        const duplicateTitles = groups.map(group => withCopies(group, bodies));
+
         return toolText(
           JSON.stringify({
             orphans: report.orphans.filter(canRead),
             brokenLinks: report.brokenLinks.filter(link =>
               readable.has(link.fromDocId)
             ),
-            duplicateTitles: report.duplicateTitles
-              .map(group => ({ ...group, docs: group.docs.filter(canRead) }))
-              .filter(group => group.docs.length > 1),
+            duplicateTitles,
             stubs: report.stubs.filter(canRead),
             staleFacts: report.staleFacts.filter(canRead),
             duplicatesPath: `/workspace/${workspaceId}/duplicates`,
@@ -4693,6 +4705,50 @@ export class WorkspaceMcpProvider {
       cursor = result.nextCursor;
     } while (cursor && nodes.length < max);
     return nodes;
+  }
+
+  /** The indexed text and file keys of each note, for comparing them. */
+  private async bodiesOf(
+    workspaceId: string,
+    docIds: string[],
+    signal: AbortSignal
+  ) {
+    const bodies = new Map<string, HealthBody>();
+    const batchSize = 50;
+    for (let at = 0; at < docIds.length && !signal.aborted; at += batchSize) {
+      const nodes = await this.searchAll({
+        table: SearchTable.block,
+        query: {
+          type: SearchQueryType.boolean,
+          occur: SearchQueryOccur.must,
+          queries: [
+            {
+              type: SearchQueryType.match,
+              field: 'workspaceId',
+              match: workspaceId,
+            },
+            {
+              type: SearchQueryType.boolean,
+              occur: SearchQueryOccur.should,
+              queries: docIds.slice(at, at + batchSize).map(docId => ({
+                type: SearchQueryType.match,
+                field: 'docId',
+                match: docId,
+              })),
+            },
+          ],
+        },
+        options: { fields: ['docId', 'content', 'blob'] },
+      });
+      for (const node of nodes) {
+        const docId = first(node.fields.docId);
+        const body = bodies.get(docId) ?? { text: '', files: [] };
+        body.text += `${first(node.fields.content)}\n`;
+        body.files.push(...tokenList(node.fields.blob));
+        bodies.set(docId, body);
+      }
+    }
+    return bodies;
   }
 
   /** Best-effort title lookup for a batch of docIds (used to annotate link results). */
