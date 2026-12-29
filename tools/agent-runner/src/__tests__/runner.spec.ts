@@ -16,7 +16,13 @@ import {
 import type { CredentialProxy } from '../credential-proxy';
 import { CREDIT_RETRY_MS, LoginRouter } from '../login-router';
 import { Narrator } from '../narrate';
-import { RunFailed, runJob, turnLimit, WRAP_UP_TURNS } from '../run-job';
+import {
+  RunFailed,
+  runJob,
+  turnLimit,
+  WITHOUT_OMNISEEK,
+  WRAP_UP_TURNS,
+} from '../run-job';
 import {
   ask,
   JobCancelled,
@@ -738,7 +744,7 @@ describe('running a job', () => {
     );
   });
 
-  test('refuses what only a Mac can run, and research without OmniSeek', async () => {
+  test('refuses what only a Mac can run', async () => {
     const deps = {
       api: api(),
       workspaceId: 'ws-1',
@@ -753,24 +759,19 @@ describe('running a job', () => {
     await expect(
       runJob(job({ model: 'command', profile: null }), deps)
     ).rejects.toThrow(/Mac device only/);
-    await expect(
-      runJob(
-        job({
-          model: 'research',
-          profile: profile({ mcpServers: ['notesgraph', 'run', 'omniseek'] }),
-        }),
-        deps
-      )
-    ).rejects.toThrow(/OmniSeek isn't set up/);
   });
 
-  test('a research run fails early when OmniSeek is healthy but its /mcp refuses the runner', async () => {
-    const fetchImpl = (async (url: string) =>
-      url.endsWith('/healthz')
-        ? new Response('{"ok":true}')
-        : new Response('no', { status: 401 })) as unknown as typeof fetch;
-    await expect(
-      runJob(
+  describe('a research run and OmniSeek', () => {
+    const research = async (
+      fetchImpl: typeof fetch,
+      omniseekSettings: object = {
+        omniseekUrl: 'http://omniseek:8765',
+        omniseekToken: 't',
+      }
+    ) => {
+      const seen: { options?: Options } = {};
+      const lines: string[] = [];
+      const outcome = await runJob(
         job({
           model: 'research',
           profile: profile({ mcpServers: ['notesgraph', 'run', 'omniseek'] }),
@@ -778,18 +779,64 @@ describe('running a job', () => {
         {
           api: api(),
           workspaceId: 'ws-1',
-          settings: {
-            ...settings(),
-            omniseekUrl: 'http://omniseek:8765',
-            omniseekToken: 't',
-          },
-          query: fakeQuery([success('x')]),
-          say: () => {},
+          settings: { ...settings(), ...omniseekSettings },
+          query: fakeQuery([success('found it')], seen),
+          say: line => lines.push(line),
           signal: new AbortController().signal,
           fetchImpl,
         }
-      )
-    ).rejects.toThrow(/MCP endpoint refused/);
+      );
+      return {
+        outcome,
+        lines,
+        servers: Object.keys(seen.options!.mcpServers ?? {}),
+        prompt: (seen.options!.systemPrompt as { append: string }).append,
+      };
+    };
+    const refusing = (async () => {
+      throw new Error('fetch must not be called');
+    }) as unknown as typeof fetch;
+
+    test('has OmniSeek when it answers', async () => {
+      const up = (async () =>
+        new Response('{"ok":true}')) as unknown as typeof fetch;
+      const run = await research(up);
+      expect(run.servers).toContain('omniseek');
+      expect(run.prompt).not.toContain(WITHOUT_OMNISEEK);
+      expect(run.lines.join('\n')).not.toMatch(/without it/);
+    });
+
+    test('starts without OmniSeek when it does not answer', async () => {
+      const down = (async () => {
+        throw new Error('The operation was aborted due to timeout');
+      }) as unknown as typeof fetch;
+      const run = await research(down);
+      expect(run.outcome.result).toBe('found it');
+      expect(run.servers).not.toContain('omniseek');
+      expect(run.servers).toContain('notesgraph');
+      expect(run.prompt).toContain(WITHOUT_OMNISEEK);
+      expect(run.lines.join('\n')).toMatch(
+        /OmniSeek isn't running for the cloud runner .*This run goes on without it/
+      );
+    });
+
+    test('starts without OmniSeek when its /mcp refuses the runner', async () => {
+      const refused = (async (url: string) =>
+        url.endsWith('/healthz')
+          ? new Response('{"ok":true}')
+          : new Response('no', { status: 401 })) as unknown as typeof fetch;
+      const run = await research(refused);
+      expect(run.servers).not.toContain('omniseek');
+      expect(run.prompt).toContain(WITHOUT_OMNISEEK);
+      expect(run.lines.join('\n')).toMatch(/MCP endpoint refused/);
+    });
+
+    test('starts without OmniSeek when the runner has no OmniSeek settings', async () => {
+      const run = await research(refusing, {});
+      expect(run.servers).not.toContain('omniseek');
+      expect(run.prompt).toContain(WITHOUT_OMNISEEK);
+      expect(run.lines.join('\n')).toMatch(/OmniSeek isn't set up/);
+    });
   });
 
   test('answers a health check itself and never runs the script it was sent', async () => {

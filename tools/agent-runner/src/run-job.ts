@@ -246,6 +246,14 @@ async function converse(
   }
 }
 
+/** What a research agent is told when its run starts without OmniSeek. */
+export const WITHOUT_OMNISEEK = `\
+OmniSeek is not available in this run: the mcp__omniseek__* tools are missing.
+Follow the same method with WebSearch, WebFetch and curl instead. Say at the
+top of the gap ledger that OmniSeek was unavailable, and list there what it
+would have reached that these tools could not (sources in other languages,
+papers and PDFs, audio and video, the citation graph).`;
+
 async function omniseek(settings: RunnerSettings, fetchImpl: typeof fetch) {
   const url = settings.omniseekUrl?.replace(/\/$/, '');
   if (!url || !settings.omniseekToken) {
@@ -372,9 +380,18 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
   }
   const automation = profile.automation ?? emptyAutomation;
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const seek = profile.mcpServers.includes('omniseek')
-    ? await omniseek(settings, fetchImpl)
-    : null;
+  // Research starts with or without OmniSeek: when the sidecar is down, not
+  // set up or refuses the runner, the run goes on with its other tools and
+  // says so, to the person and to the agent.
+  let seek: Awaited<ReturnType<typeof omniseek>> | null = null;
+  let seekMissing: string | null = null;
+  if (profile.mcpServers.includes('omniseek')) {
+    try {
+      seek = await omniseek(settings, fetchImpl);
+    } catch (err) {
+      seekMissing = err instanceof Error ? err.message : String(err);
+    }
+  }
   if (
     automation.setup.some(step => step.run.includes('{repo}')) &&
     !settings.repo
@@ -386,6 +403,11 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
   say(
     '  Claude can read and write your notes, and will ask you in NotesGraph when it needs something.'
   );
+  if (seekMissing) {
+    say(
+      `  ${seekMissing} This run goes on without it, on web search and page reads.`
+    );
+  }
 
   const workdir = await jobDir(settings.workRoot, job.id);
   const cache = join(settings.workRoot, 'cache');
@@ -553,7 +575,9 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       systemPrompt: {
         type: 'preset',
         preset: 'claude_code',
-        append: profile.systemPrompt,
+        append: seekMissing
+          ? `${profile.systemPrompt}\n\n${WITHOUT_OMNISEEK}`
+          : profile.systemPrompt,
       },
       allowedTools,
       canUseTool: permissionPrompt(ctx),
