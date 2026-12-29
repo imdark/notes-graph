@@ -79,6 +79,62 @@ docker compose -f /opt/notesgraph/compose.yml --env-file /opt/notesgraph/.env up
 Check from the app's side: `GET /api/workspaces/<ws>/research/tools` (signed
 in) lists the allowlisted `omniseek_*` tools.
 
+## Restarts: crash, reboot, hang
+
+`restart: unless-stopped` brings the container back after a crash or an OOM
+kill, and after a reboot (Docker itself is enabled at boot). It does nothing
+for a container that is up but hung: Docker marks it `unhealthy` and leaves it
+running, which is how OmniSeek stayed down on 2026-12-29.
+
+A systemd timer on the box covers that case. Every minute
+`notesgraph-restart-unhealthy.timer` runs
+`/opt/notesgraph/restart-unhealthy.sh notesgraph_omniseek`, which restarts the
+containers it is given when their health is `unhealthy` (three failed
+`/healthz` checks in a row, so about 3 minutes from hang to restart). To
+rebuild it on a new box:
+
+```sh
+# /opt/notesgraph/restart-unhealthy.sh (chmod 755)
+#!/bin/sh
+for c in "$@"; do
+  s=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$c" 2>/dev/null) || continue
+  if [ "$s" = unhealthy ]; then
+    logger -t notesgraph-watchdog "restarting $c: unhealthy"
+    docker restart -t 20 "$c" >/dev/null
+  fi
+done
+```
+
+```ini
+# /etc/systemd/system/notesgraph-restart-unhealthy.service
+[Unit]
+Description=Restart unhealthy NotesGraph sidecars
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/notesgraph/restart-unhealthy.sh notesgraph_omniseek
+
+# /etc/systemd/system/notesgraph-restart-unhealthy.timer
+[Unit]
+Description=Check NotesGraph sidecar health each minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+```
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now notesgraph-restart-unhealthy.timer
+sudo journalctl -t notesgraph-watchdog     # every restart it made
+```
+
 ## Two places hold the token
 
 The server and the cloud runner each have their own copy of OmniSeek's URL
