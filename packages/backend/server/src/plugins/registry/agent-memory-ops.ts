@@ -121,7 +121,7 @@ export interface MemoryEdits {
 }
 
 /** Words only, one space apart, so a quote matches across markup and case. */
-function plain(text: string): string {
+export function plain(text: string): string {
   return text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')

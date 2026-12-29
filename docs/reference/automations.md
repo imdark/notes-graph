@@ -294,6 +294,33 @@ candidate's CV and LinkedIn link from the Slack-synced notes. Set
 Events already handed over are listed in the "Interview events handed to the
 agent" note. Tested in `__tests__/interview-template.spec.ts`.
 
+The **Keep living answers current** template (`living-answers-template.ts`,
+every 15 minutes) re-answers living answer notes: notes whose first line is a
+question tagged `#living-answer`, such as "What are my open commitments to
+Flora? #living-answer". The work is the server's (`plugins/living-answers`);
+the code goes through `GET /api/notes/workspaces/:id/living-answers` and
+posts to `.../living-answers/:docId/refresh` for each. A refresh:
+
+- **Removes claims whose notes are gone.** A claim is a bullet under the
+  note's "Answer" heading that links the notes it comes from. When all of
+  those were deleted or are in the trash the claim goes, with no model
+  involved; when some were, only their links go.
+- **Asks the model only when something changed.** It reads the cited notes
+  and the ones the question finds (12 at most, the relevant lines of a long
+  one), hashes that with the question, and stops when the hash is the last
+  refresh's, kept in the doc's `livingAnswer` property. Notes the automation's
+  creator can't read, other living answers and wf's conversation notes are not
+  read.
+- **Edits one claim at a time.** The model replies with `append`, `replace`
+  and `remove` (`answer.ts`), each with a quote from a note. The code checks
+  the quote is in that note and leaves the edit out if it isn't. An invalid
+  reply changes nothing, and after three in a row the note waits for a change.
+
+The rest of the note, and lines under "Answer" that link no note, are left
+alone. A line deleted from a cited note that still exists does not remove the
+claim: absence is not contradiction. The template needs AI configured on the
+server.
+
 The **Turn YouTube links into transcript notes** template
 (`youtube-transcript-template.ts`) is a `shell` automation, so it runs on a
 wf device, not the cloud runner: YouTube refuses audio downloads from the
