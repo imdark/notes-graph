@@ -200,11 +200,10 @@ export class WebNewsController {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Exa news search failed: ${message}`);
       // Not a NetworkError: the app replaces the message of a 504.
-      throw new CopilotProviderSideError({
-        provider: 'exa',
-        kind: 'web_search',
-        message,
-      });
+      throw new CopilotProviderSideError(
+        { provider: 'exa', kind: 'web_search', message },
+        `Exa could not search: ${message}`
+      );
     }
     await this.cache.set(cacheKey, items, { ttl: CACHE_TTL_MS });
     return { items };

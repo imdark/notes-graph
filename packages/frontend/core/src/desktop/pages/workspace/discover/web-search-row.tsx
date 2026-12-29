@@ -72,6 +72,7 @@ export const WebSearchRow = ({
             count: String(topics.filter(viewOf).length),
             total: String(topics.length),
           })}
+          <span aria-hidden="true">{open ? ' ▾' : ' ▸'}</span>
         </Button>
         {searching ? (
           <span role="status">
