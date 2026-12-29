@@ -91,8 +91,10 @@ RUNNER_NG_TOKEN=<NotesGraph access token of the user agents run as>
 RUNNER_WORKSPACES=<workspace id>[,<workspace id>…]
 # Claude: an API key, billed per use. Task runs use it whenever it is set …
 ANTHROPIC_API_KEY=<key from console.anthropic.com>
-# … and only without one, your subscription (run `claude setup-token` on your
-# Mac; runs share its session limits):
+# … and without one, your subscription (run `claude setup-token` on your
+# Mac; runs share its session limits). Set both and a run whose key is out
+# of credit ("Credit balance is too low") goes on with the subscription; the
+# key is tried again 30 minutes later:
 # CLAUDE_CODE_OAUTH_TOKEN=<token from claude setup-token>
 RUNNER_REPO=https://github.com/imdark/notes-graph
 # Fine-grained token, that repo only. Read and write on Contents, Pull

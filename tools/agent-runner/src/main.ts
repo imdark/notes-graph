@@ -16,6 +16,7 @@ import {
   keychainReader,
 } from './credential-proxy';
 import { canStartWorkflows, ghCli, repoFromUrl } from './github';
+import { LoginRouter } from './login-router';
 import { serve } from './serve';
 
 function required(name: string): string {
@@ -29,13 +30,19 @@ function required(name: string): string {
 
 /**
  * An Anthropic API key, or else a Claude subscription token; one is
- * required. The key wins when both are set: task runs are billed to the API.
+ * required. The key wins when both are set: task runs are billed to the API,
+ * and go to the token while the key is out of credit (login-router.ts).
  */
 function claudeLogin() {
   const key = process.env.ANTHROPIC_API_KEY?.trim();
-  if (key) return { anthropicApiKey: key };
   const oauth = process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
-  if (oauth) return { claudeOauthToken: oauth };
+  if (key || oauth) {
+    const logins = {
+      ...(key ? { anthropicApiKey: key } : {}),
+      ...(oauth ? { claudeOauthToken: oauth } : {}),
+    };
+    return { ...logins, logins: new LoginRouter(logins) };
+  }
   console.error(
     'agent-runner: ANTHROPIC_API_KEY (or CLAUDE_CODE_OAUTH_TOKEN, from `claude setup-token`) is required'
   );

@@ -46,6 +46,7 @@ import {
   repoFromUrl,
 } from './github';
 import { healthReading, isHealthCheck } from './health';
+import { type ClaudeLogin, isOutOfCredit, LoginRouter } from './login-router';
 import { billingDrift, modelDrift } from './model-check';
 import { restoreMoved } from './moved';
 import { Narrator } from './narrate';
@@ -74,10 +75,16 @@ export interface RunnerSettings {
   /**
    * How Claude Code signs in, passed to it and nothing else: an Anthropic
    * API key or a Claude subscription token (`claude setup-token`,
-   * CLAUDE_CODE_OAUTH_TOKEN). One of them is set; the key wins over both.
+   * CLAUDE_CODE_OAUTH_TOKEN). One of them is set; the key wins when both
+   * are, until it is out of credit (see LoginRouter).
    */
   claudeOauthToken?: string;
   anthropicApiKey?: string;
+  /**
+   * Remembers across runs that the key is out of credit, so the next ones
+   * start on the token. Without it each run finds out for itself.
+   */
+  logins?: LoginRouter;
   ghToken?: string;
   /**
    * The Headroom proxy (`headroom proxy`) Claude Code goes through when the
@@ -186,6 +193,19 @@ const wrapUpPrompt = (limit: number) =>
   'few turns, finish with what you have: save the write-up the task asked ' +
   'for, if any, then give your final answer. Say plainly what you did not ' +
   'get to.';
+
+const OUT_OF_CREDIT_LINE =
+  '! Billing: the Anthropic API key is out of credit, so this run goes on ' +
+  'with the Claude subscription. Add credit in the Anthropic Console to ' +
+  'bill runs to the key again.';
+
+const SKIPPED_KEY_LINE =
+  '! Billing: the Anthropic API key was out of credit a short while ago, so ' +
+  'this run uses the Claude subscription.';
+
+const OUT_OF_CREDIT_RESUME_PROMPT =
+  'The run was cut off by a billing error, not by anything you did. It is ' +
+  'sorted out: go on with the task from where you stopped.';
 
 /**
  * Run one conversation with Claude Code to its end, every message to the
@@ -500,7 +520,24 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
         '  Credential proxy: API keys are added on the way out; this run holds placeholders.'
       );
     }
-    const options: Options = {
+    const logins = settings.logins ?? new LoginRouter(settings);
+    let login = logins.pick();
+    if (login === 'token' && logins.canFallBack) say(SKIPPED_KEY_LINE);
+    /** Claude Code's env on a sign-in: that one credential and no other. */
+    const envFor = (as: ClaudeLogin) => {
+      const env: Record<string, string | undefined> = {
+        ...shell.env,
+        ...logins.env(as),
+        ...(headroom ? { ANTHROPIC_BASE_URL: headroom } : {}),
+        MCP_TOOL_TIMEOUT: String(profile.toolTimeoutMs),
+        // Last, so a placeholder replaces the real key it stands for.
+        ...proxied?.env,
+      };
+      // Claude Code takes a key over a token, a placeholder for one too.
+      if (as === 'token') delete env.ANTHROPIC_API_KEY;
+      return env;
+    };
+    let options: Options = {
       cwd,
       ...(moved?.resume ? { resume: moved.resume } : {}),
       ...(maxTurns ? { maxTurns } : {}),
@@ -538,27 +575,44 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       ...(plugins.length
         ? { plugins: plugins.map(path => ({ type: 'local' as const, path })) }
         : {}),
-      env: {
-        ...shell.env,
-        ...(settings.anthropicApiKey
-          ? { ANTHROPIC_API_KEY: settings.anthropicApiKey }
-          : { CLAUDE_CODE_OAUTH_TOKEN: settings.claudeOauthToken }),
-        ...(headroom ? { ANTHROPIC_BASE_URL: headroom } : {}),
-        MCP_TOOL_TIMEOUT: String(profile.toolTimeoutMs),
-        // Last, so a placeholder replaces the real key it stands for.
-        ...proxied?.env,
-      },
+      env: envFor(login),
     };
 
     const recorder = new ChangeRecorder(cwd);
     const narrator = new Narrator(say, maxTurns, recorder);
-    await converse(
-      deps,
-      moved?.prompt ?? handed.prompt ?? jobPrompt(job),
-      options,
-      narrator,
-      ledger
-    );
+    const prompt = moved?.prompt ?? handed.prompt ?? jobPrompt(job);
+    await converse(deps, prompt, options, narrator, ledger);
+    // The key's balance is its own, and it can run out while the subscription
+    // beside it still works: the run goes on with the token, from where it
+    // stopped when it had got anywhere.
+    if (
+      login === 'key' &&
+      logins.canFallBack &&
+      isOutOfCredit(narrator.error) &&
+      !deps.signal.aborted
+    ) {
+      logins.keyOutOfCredit();
+      login = 'token';
+      say(OUT_OF_CREDIT_LINE);
+      const resume =
+        narrator.sessionId &&
+        (await deps.findSession?.(narrator.sessionId, cwd).catch(() => false))
+          ? narrator.sessionId
+          : undefined;
+      options = {
+        ...options,
+        env: envFor(login),
+        ...(resume ? { resume } : {}),
+      };
+      if (resume) narrator.wrapUp();
+      await converse(
+        deps,
+        resume ? OUT_OF_CREDIT_RESUME_PROMPT : prompt,
+        options,
+        narrator,
+        ledger
+      );
+    }
     // Stopped by the limit, a run has found things: rather than lose them,
     // it goes on in the same session for an answer from what it has.
     let cutShort = false;
