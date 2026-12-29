@@ -106,6 +106,32 @@ export const interestChip = style({
   whiteSpace: 'nowrap',
 });
 
+/** A topic that can be switched to web search and back. */
+export const webTopic = style({
+  minHeight: 28,
+  padding: '2px 10px',
+  borderRadius: 999,
+  border: `1px solid ${cssVarV2('layer/insideBorder/border')}`,
+  background: 'transparent',
+  color: cssVarV2('text/primary'),
+  fontSize: 13,
+  whiteSpace: 'nowrap',
+  cursor: 'pointer',
+  selectors: {
+    '&:hover': {
+      background: cssVarV2('layer/background/hoverOverlay'),
+    },
+    '&:focus-visible': {
+      outline: `2px solid ${cssVarV2('layer/insideBorder/primaryBorder')}`,
+    },
+    '&[aria-pressed=true]': {
+      borderColor: cssVarV2('button/primary'),
+      background: cssVarV2('layer/background/secondary'),
+      fontWeight: 600,
+    },
+  },
+});
+
 export const interestRemove = style({
   display: 'inline-flex',
   alignItems: 'center',

@@ -2,7 +2,11 @@ import type {
   VirtualItem,
   VirtualView,
 } from '../../../../modules/virtual-views';
-import type { DiscoverItem } from './feed';
+import {
+  WEB_SEARCH_VIEW_TYPE,
+  webSearchQuery,
+} from '../../../../modules/virtual-views/crawlers/web-search';
+import { type DiscoverItem, hostFromUrl } from './feed';
 
 /** The chip shown on a record's card, by virtual view type. */
 const TYPE_LABEL: Record<string, string> = {
@@ -23,7 +27,8 @@ export const NEWS_PER_RECORD = 2;
 /**
  * Turn crawled virtual-folder items (emails, Slack messages, videos…) into
  * feed cards. Trackers hold readings, not records, so they are left out, and
- * so are items whose folder no longer exists.
+ * so are items whose folder no longer exists. A web search's stories are news
+ * (`webSearchNews`).
  */
 export function virtualItemsToFeed(
   items: VirtualItem[],
@@ -34,6 +39,7 @@ export function virtualItemsToFeed(
   for (const item of items) {
     const view = viewsById.get(item.viewId);
     if (!view || view.type === 'tracker' || !item.title) continue;
+    if (view.type === WEB_SEARCH_VIEW_TYPE) continue;
     records.push({
       id: `virtual:${item.id}`,
       title: item.title,
@@ -49,6 +55,59 @@ export function virtualItemsToFeed(
   return records
     .sort((a, b) => (b.publishedAt ?? 0) - (a.publishedAt ?? 0))
     .slice(0, MAX_FEED_RECORDS);
+}
+
+/** The stories saved web searches found, as news on the topic searched for. */
+export function webSearchNews(
+  items: VirtualItem[],
+  views: VirtualView[]
+): DiscoverItem[] {
+  const queries = new Map(
+    views
+      .filter(view => view.type === WEB_SEARCH_VIEW_TYPE)
+      .map(view => [view.id, webSearchQuery(view.config)])
+  );
+  return items.flatMap(item => {
+    const topic = queries.get(item.viewId);
+    if (!topic || !item.title) return [];
+    return {
+      id: item.url,
+      title: item.title,
+      link: item.url,
+      source: hostFromUrl(item.url),
+      snippet: item.snippet ?? undefined,
+      publishedAt: item.publishedAt ?? undefined,
+      topic,
+      image: item.thumbnail ?? undefined,
+      via: 'web' as const,
+    };
+  });
+}
+
+/** A search that has not worked for this long no longer covers its topic. */
+export const WEB_SEARCH_LAPSE_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * The topics (lowercase) saved web searches cover, so Google News is not
+ * asked for them. One that has found nothing, or has stopped working, does
+ * not count: its topic keeps its Google News stories.
+ */
+export function coveredTopics(
+  items: VirtualItem[],
+  views: VirtualView[],
+  now = Date.now()
+): Set<string> {
+  const withItems = new Set(items.map(item => item.viewId));
+  return new Set(
+    views
+      .filter(
+        view =>
+          view.type === WEB_SEARCH_VIEW_TYPE &&
+          withItems.has(view.id) &&
+          now - (view.lastCrawledAt ?? 0) < WEB_SEARCH_LAPSE_MS
+      )
+      .map(view => webSearchQuery(view.config).toLowerCase())
+  );
 }
 
 /**

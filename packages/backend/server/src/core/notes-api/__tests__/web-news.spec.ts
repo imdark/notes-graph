@@ -87,7 +87,10 @@ test('a refusal such as a bad key is not tried again', async t => {
 });
 
 test('a request needs a query, and a time when it has one', t => {
-  t.deepEqual(parseRequest({ query: ' Rust ' }), { query: 'Rust', since: null });
+  t.deepEqual(parseRequest({ query: ' Rust ' }), {
+    query: 'Rust',
+    since: null,
+  });
   t.deepEqual(parseRequest({ query: 'Rust', since: 5 }), {
     query: 'Rust',
     since: 5,

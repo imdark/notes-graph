@@ -87,6 +87,16 @@ export class VirtualViewsStore extends Store {
       );
   }
 
+  listViews(): VirtualView[] {
+    return (this.viewsTable.find() as VirtualViewRow[]).map(row =>
+      this.toView(row)
+    );
+  }
+
+  listItems(viewId: string): VirtualItem[] {
+    return this.itemsTable.find({ viewId }) as VirtualItem[];
+  }
+
   watchItems(viewId: string): Observable<VirtualItem[]> {
     return this.itemsTable
       .find$({ viewId })

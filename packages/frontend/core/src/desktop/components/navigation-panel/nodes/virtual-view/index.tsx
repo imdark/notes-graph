@@ -9,6 +9,7 @@ import {
   PlayIcon,
   ResetIcon,
   TagsIcon,
+  WebIcon,
   YoutubeIcon,
 } from '@blocksuite/icons/rc';
 import { MenuItem, MenuSeparator, toast } from '@notesgraph/component';
@@ -17,6 +18,7 @@ import { NavigationPanelService } from '@notesgraph/core/modules/navigation-pane
 import { UrlService } from '@notesgraph/core/modules/url';
 import {
   VirtualViewsService,
+  WEB_SEARCH_VIEW_TYPE,
   WHATSAPP_VIEW_TYPE,
 } from '@notesgraph/core/modules/virtual-views';
 import { useI18n } from '@notesgraph/i18n';
@@ -40,6 +42,7 @@ const typeIcon: Record<string, typeof YoutubeIcon> = {
   imap: EmailIcon,
   gmail: GoogleIcon,
   gdrive: FolderIcon,
+  [WEB_SEARCH_VIEW_TYPE]: WebIcon,
   [WHATSAPP_VIEW_TYPE]: ChatPanelIcon,
 };
 
@@ -154,7 +157,8 @@ export const NavigationPanelVirtualViewNode = ({
   const ItemIcon = itemIcon[view.type] ?? LinkIcon;
 
   const isTracker = view.type === 'tracker';
-  const isWhatsApp = view.type === WHATSAPP_VIEW_TYPE;
+  const showsError =
+    view.type === WHATSAPP_VIEW_TYPE || view.type === WEB_SEARCH_VIEW_TYPE;
   const unit = typeof view.config.unit === 'string' ? view.config.unit : '';
   const sourceUrl = typeof view.config.url === 'string' ? view.config.url : '';
   const latest = dataPoints.at(-1);
@@ -182,7 +186,7 @@ export const NavigationPanelVirtualViewNode = ({
           <span style={{ fontSize: 11, opacity: 0.6 }}>
             {t['com.notesgraph.virtualViews.crawling']()}
           </span>
-        ) : isWhatsApp && view.lastError ? (
+        ) : showsError && view.lastError ? (
           <span
             style={{ fontSize: 11, opacity: 0.7 }}
             title={view.lastError}

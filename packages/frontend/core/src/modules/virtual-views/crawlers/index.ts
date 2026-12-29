@@ -5,6 +5,7 @@ import { imapCrawler } from './imap';
 import { rssCrawler } from './rss';
 import { slackCrawler } from './slack';
 import { trackerCrawler } from './tracker';
+import { webSearchCrawler } from './web-search';
 import { youtubeCrawler } from './youtube';
 
 export type { CrawledItem, Crawler, CrawlResult, CrawlSample } from './def';
@@ -17,6 +18,7 @@ const CRAWLERS: Crawler[] = [
   imapCrawler,
   gmailCrawler,
   gdriveCrawler,
+  webSearchCrawler,
 ];
 
 export const crawlersByType = new Map(

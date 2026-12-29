@@ -26,6 +26,8 @@ export interface DiscoverItem {
   thumbnail?: string;
   /** A news item's preview image, when the shared feed already resolved it. */
   image?: string;
+  /** Set for a story a saved web search found, not Google News. */
+  via?: 'web';
 }
 
 const TOPICS_KEY = 'notesgraph:discover:topics';
@@ -180,7 +182,7 @@ function googleNewsRssUrl(topic: string): string {
   return `https://news.google.com/rss/search?q=${q}&hl=en-US&gl=US&ceid=US:en`;
 }
 
-function hostFromUrl(url: string): string {
+export function hostFromUrl(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, '');
   } catch {
@@ -284,18 +286,27 @@ export async function fetchDiscoverFeed(
 ): Promise<DiscoverItem[]> {
   const settled = await Promise.allSettled(topics.map(fetchTopic));
 
+  return mergeNews(
+    ...settled.map(result =>
+      result.status === 'fulfilled' ? result.value : []
+    )
+  ).slice(0, MAX_FEED_ITEMS);
+}
+
+/**
+ * Lists of news as one, newest first: one item per headline (the first list
+ * that has it wins).
+ */
+export function mergeNews(...lists: DiscoverItem[][]): DiscoverItem[] {
   const byKey = new Map<string, DiscoverItem>();
-  for (const result of settled) {
-    if (result.status !== 'fulfilled') continue;
-    for (const item of result.value) {
-      const key = item.title.toLowerCase().replace(/\s+/g, ' ').trim();
-      if (!byKey.has(key)) byKey.set(key, item);
-    }
+  for (const item of lists.flat()) {
+    const key = item.title.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (!byKey.has(key)) byKey.set(key, item);
   }
 
-  return [...byKey.values()]
-    .sort((a, b) => (b.publishedAt ?? 0) - (a.publishedAt ?? 0))
-    .slice(0, MAX_FEED_ITEMS);
+  return [...byKey.values()].sort(
+    (a, b) => (b.publishedAt ?? 0) - (a.publishedAt ?? 0)
+  );
 }
 
 /** Cap the merged feed so a broad topic set doesn't render hundreds of cards. */

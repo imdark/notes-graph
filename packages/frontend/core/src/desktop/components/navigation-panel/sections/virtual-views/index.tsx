@@ -6,6 +6,7 @@ import {
   GoogleIcon,
   PlusIcon,
   TagsIcon,
+  WebIcon,
   YoutubeIcon,
 } from '@blocksuite/icons/rc';
 import { IconButton, Menu, MenuItem, notify } from '@notesgraph/component';
@@ -14,6 +15,7 @@ import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { NavigationPanelService } from '@notesgraph/core/modules/navigation-panel';
 import {
   VirtualViewsService,
+  WEB_SEARCH_VIEW_TYPE,
   WHATSAPP_REFRESH_MS,
   WHATSAPP_VIEW_TYPE,
 } from '@notesgraph/core/modules/virtual-views';
@@ -29,6 +31,9 @@ import { TrackerAddModal } from './tracker-add-modal';
 import { WhatsAppAddModal } from './whatsapp-add-modal';
 import { WhatsAppChatModal } from './whatsapp-chat-modal';
 
+/** How often an open app looks for saved web searches that are due. */
+const WEB_SEARCH_CHECK_MS = 30 * 60 * 1000;
+
 export const NavigationPanelVirtualViews = () => {
   const t = useI18n();
   const { virtualViewsService, navigationPanelService, featureFlagService } =
@@ -40,13 +45,16 @@ export const NavigationPanelVirtualViews = () => {
   const whatsAppEnabled = useLiveData(
     featureFlagService.flags.enable_whatsapp_view.$
   );
+  const webSearchEnabled = useLiveData(
+    featureFlagService.flags.enable_web_search_view.$
+  );
   const [whatsAppOpen, setWhatsAppOpen] = useState(false);
   const openChat = useLiveData(virtualViewsService.openChat$);
   const path = useMemo(() => ['virtual-views'], []);
   const collapsed = useLiveData(navigationPanelService.collapsed$(path));
   // Which source type we're adding, or null when not adding.
   const [addingType, setAddingType] = useState<
-    'youtube' | 'rss' | 'slack' | null
+    'youtube' | 'rss' | 'slack' | typeof WEB_SEARCH_VIEW_TYPE | null
   >(null);
   const [trackerOpen, setTrackerOpen] = useState(false);
   const [emailMode, setEmailMode] = useState<
@@ -85,6 +93,17 @@ export const NavigationPanelVirtualViews = () => {
   const hasWhatsApp = (views ?? []).some(
     view => view.type === WHATSAPP_VIEW_TYPE
   );
+  const hasWebSearch = (views ?? []).some(
+    view => view.type === WEB_SEARCH_VIEW_TYPE
+  );
+  useEffect(() => {
+    if (!hasWebSearch) return;
+    const timer = setInterval(() => {
+      virtualViewsService.refreshWebSearches().catch(console.error);
+    }, WEB_SEARCH_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [hasWebSearch, virtualViewsService]);
+
   useEffect(() => {
     if (!hasWhatsApp) return;
     const timer = setInterval(() => {
@@ -122,6 +141,15 @@ export const NavigationPanelVirtualViews = () => {
                 >
                   {t['com.notesgraph.virtualViews.add-slack']()}
                 </MenuItem>
+                {webSearchEnabled ? (
+                  <MenuItem
+                    prefixIcon={<WebIcon />}
+                    onClick={() => setAddingType(WEB_SEARCH_VIEW_TYPE)}
+                    data-testid="virtual-views-add-web-search"
+                  >
+                    {t['com.notesgraph.virtualViews.add-web-search']()}
+                  </MenuItem>
+                ) : null}
                 {whatsAppEnabled ? (
                   <MenuItem
                     prefixIcon={<ChatPanelIcon />}
