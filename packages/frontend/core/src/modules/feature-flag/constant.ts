@@ -782,7 +782,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_web_search_view: {
-    commit: '',
+    commit: '2e9f910afdbc7aa6a1f93aca08cc65e1486c347b',
     category: 'notesgraph',
     displayName: 'Web search view',
     description:
