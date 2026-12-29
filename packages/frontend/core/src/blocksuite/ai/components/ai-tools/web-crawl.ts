@@ -5,31 +5,25 @@ import type { Signal } from '@preact/signals-core';
 import { html, nothing } from 'lit';
 import { property } from 'lit/decorators.js';
 
-import type { ToolError } from './type';
+import {
+  webCrawlSites,
+  webToolPages,
+  type WebToolResult,
+} from './tool-result-utils';
 
 interface WebCrawlToolCall {
   type: 'tool-call';
   toolCallId: string;
   toolName: string;
-  args: { url: string };
+  args: { urls?: string[]; url?: string };
 }
 
 interface WebCrawlToolResult {
   type: 'tool-result';
   toolCallId: string;
   toolName: string;
-  args: { url: string };
-  result:
-    | Array<{
-        title: string;
-        url: string;
-        content: string;
-        favicon: string;
-        publishedDate: string;
-        author: string;
-      }>
-    | ToolError
-    | null;
+  args: { urls?: string[]; url?: string };
+  result: WebToolResult;
 }
 
 export class WebCrawlTool extends WithDisposable(ShadowlessElement) {
@@ -42,7 +36,7 @@ export class WebCrawlTool extends WithDisposable(ShadowlessElement) {
   renderToolCall() {
     return html`
       <tool-call-card
-        .name=${`Reading the website "${this.data.args.url}"`}
+        .name=${`Reading ${webCrawlSites(this.data.args)}`}
         .icon=${WebIcon()}
       ></tool-call-card>
     `;
@@ -53,21 +47,21 @@ export class WebCrawlTool extends WithDisposable(ShadowlessElement) {
       return nothing;
     }
 
-    const result = this.data.result;
-    if (result && Array.isArray(result) && result.length > 0) {
-      const { favicon, title, content } = result[0];
+    const pages = webToolPages(this.data.result);
+    if (pages?.length) {
       return html`
         <tool-result-card
-          .name=${'The reading is complete, and this webpage has been read'}
+          .name=${pages.length > 1
+            ? `The reading is complete, and these ${pages.length} webpages have been read`
+            : 'The reading is complete, and this webpage has been read'}
           .icon=${WebIcon()}
-          .footerIcons=${favicon ? [favicon] : []}
-          .results=${[
-            {
-              title: title,
-              icon: favicon,
-              content: content,
-            },
-          ]}
+          .footerIcons=${pages.map(page => page.favicon).filter(Boolean)}
+          .results=${pages.map(({ title, url, favicon, content }) => ({
+            title: title || url,
+            icon: favicon || WebIcon(),
+            content,
+            href: url,
+          }))}
           .width=${this.width}
         ></tool-result-card>
       `;

@@ -171,7 +171,7 @@ export class TextStreamParser {
             break;
           }
           case 'web_crawl_exa': {
-            result += `\nCrawling the web "${chunk.input.url}"\n`;
+            result += `\nCrawling the web "${[chunk.input.urls].flat().join(', ')}"\n`;
             break;
           }
           case 'doc_keyword_search': {
@@ -249,7 +249,8 @@ export class TextStreamParser {
             break;
           }
           case 'web_search_exa': {
-            const output = chunk.output;
+            // The results sit beside Exa's notices when there are any.
+            const output = asRecord(chunk.output)?.results ?? chunk.output;
             if (Array.isArray(output)) {
               result += `\n${this.getWebSearchLinks(output)}\n`;
             }

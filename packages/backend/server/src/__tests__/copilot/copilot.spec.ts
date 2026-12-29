@@ -1439,9 +1439,10 @@ test('TextStreamParser should format different types of chunks correctly', t => 
         type: 'tool-call' as const,
         toolName: 'web_crawl_exa' as const,
         toolCallId: 'test-id-2',
-        input: { url: 'https://example.com' },
+        input: { urls: ['https://example.com', 'https://test.com'] },
       },
-      expected: '\n> [!]\n> \n> Crawling the web "https://example.com"\n> ',
+      expected:
+        '\n> [!]\n> \n> Crawling the web "https://example.com, https://test.com"\n> ',
       description: 'should format web crawl tool call correctly',
     },
     toolResult: {
