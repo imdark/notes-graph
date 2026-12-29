@@ -1844,6 +1844,10 @@ model RegistryJob {
   taskIds        String[]  @default([]) @map("task_ids") @db.VarChar
   /// Of `taskIds`, those the claim moved to in progress (not the agent).
   startedTaskIds String[]  @default([]) @map("started_task_ids") @db.VarChar
+  /// What the run made through MCP: a note's id, or `docId#blockId` for a
+  /// task block it filed. Below full access a run may change only these and
+  /// its own task (copilot/mcp/write-targets.ts).
+  createdTargets String[]  @default([]) @map("created_targets") @db.VarChar
   status         String    @default("queued") @db.VarChar
   result         String?   @db.Text
   error          String?   @db.Text

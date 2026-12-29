@@ -1084,7 +1084,9 @@ export const WEB_READING_MODELS: ReadonlySet<string> = new Set(['research']);
  *   full    everything, as if "Allow all" were pressed when it started
  *
  * Whatever the level, a tool call that deploys, spends, deletes or sends to
- * other people still asks (alwaysAsks).
+ * other people still asks (alwaysAsks). Below full, the NotesGraph MCP server
+ * also refuses a note edit that isn't to the run's own task or note, a note
+ * or task it made, or the Agent memory and lessons notes (write-targets.ts).
  */
 export const ACCESS_LEVELS = ['read', 'write', 'manage', 'full'] as const;
 export type AccessLevel = (typeof ACCESS_LEVELS)[number];

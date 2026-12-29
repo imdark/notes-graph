@@ -601,6 +601,15 @@ export class RegistryJobModel extends BaseModel {
     });
   }
 
+  /** Record notes or task blocks the run made through MCP (write-targets.ts). */
+  async addCreatedTargets(id: string, targets: string[]): Promise<void> {
+    if (!targets.length) return;
+    await this.db.registryJob.update({
+      where: { id },
+      data: { createdTargets: { push: targets } },
+    });
+  }
+
   /**
    * Of `taskIds` in a doc, those another job still queued or running is on,
    * so a job that ends doesn't hand back tasks a newer run has claimed.
