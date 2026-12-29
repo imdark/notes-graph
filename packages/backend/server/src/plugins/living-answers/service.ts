@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 
-import { BadRequest, NotFound } from '../../base';
+import { BadRequest, NoCopilotProviderAvailable, NotFound } from '../../base';
 import { DocReader, DocWriter } from '../../core/doc';
 import {
   dropDeadCitations,
@@ -297,7 +297,14 @@ export class LivingAnswerService {
     const [chunks, ...byTerm] = await Promise.all([
       this.ref
         .get(CopilotContextService, { strict: false })
-        .matchWorkspaceDocs(workspaceId, question, SEARCH_LIMIT),
+        .matchWorkspaceDocs(workspaceId, question, SEARCH_LIMIT)
+        // With no embedding provider set up, keyword search has to do. Any
+        // other failure passes: the notes read would differ from last time
+        // and the model be asked for nothing.
+        .catch(err => {
+          if (err instanceof NoCopilotProviderAvailable) return [];
+          throw err;
+        }),
       ...questionTerms(question).map(term =>
         this.indexer.searchDocsByKeyword(workspaceId, term, {
           limit: SEARCH_LIMIT,

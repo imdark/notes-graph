@@ -1,6 +1,7 @@
 import test from 'ava';
 import * as Y from 'yjs';
 
+import { NoCopilotProviderAvailable } from '../../../base';
 import {
   editClaims,
   type LivingAnswerState,
@@ -164,6 +165,7 @@ function setup(notes: Record<string, string>, answers: unknown[]) {
   const trash = new Set<string>();
   const unreadable = new Set<string>();
   const tagged = ['living'];
+  const semantic: { error?: Error } = {};
   let living: Uint8Array = new Uint8Array(
     createDocWithMarkdown('Flora', QUESTION, 'living')
   );
@@ -231,7 +233,10 @@ function setup(notes: Record<string, string>, answers: unknown[]) {
     } as any,
     {
       get: () => ({
-        matchWorkspaceDocs: async () => [],
+        matchWorkspaceDocs: async () => {
+          if (semantic.error) throw semantic.error;
+          return [];
+        },
         runStructured: async (_name: string, params: { content: string }) => {
           prompts.push(params.content);
           if (!answers.length) throw new Error('the model was asked again');
@@ -257,6 +262,7 @@ function setup(notes: Record<string, string>, answers: unknown[]) {
     trash,
     unreadable,
     tagged,
+    semantic,
     prompts,
   };
 }
@@ -337,6 +343,21 @@ test('other living answers and agent conversations are not read', async t => {
   await s.refresh();
   t.regex(s.prompts[0], /Note \[N1\]: journal/);
   t.false(/another answer|agent talk/.test(s.prompts[0]));
+});
+
+test('a server with no embedding provider answers from keyword search', async t => {
+  const s = setup({ journal: 'Promised Flora the contract' }, [
+    reply(CONTRACT),
+  ]);
+  s.semantic.error = new NoCopilotProviderAvailable({ modelId: 'embedding' });
+  t.like(await s.refresh(), { status: 'answered', added: 1 });
+});
+
+test('a semantic search that fails for now leaves the answer for later', async t => {
+  const s = setup({ journal: 'Promised Flora the contract' }, []);
+  s.semantic.error = new Error('timed out');
+  await t.throwsAsync(s.refresh(), { message: 'timed out' });
+  t.deepEqual(s.claims(), []);
 });
 
 test('two refreshes of one note at once ask the model once', async t => {
