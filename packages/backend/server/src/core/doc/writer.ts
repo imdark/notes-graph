@@ -51,6 +51,11 @@ import {
   isNoChange,
 } from './effect';
 import { fileDocInFolders, foldersDocId } from './folders';
+import {
+  type LivingAnswerState,
+  livingAnswerState,
+  livingAnswerStateUpdate,
+} from './living-answer';
 import { revisionOf } from './revision';
 import { type EditStamp, replaceTextInBlock } from './text-edit';
 
@@ -1009,6 +1014,49 @@ export class DocWriter {
       at
     );
     if (!update) return;
+    const timestamp = await this.storage.pushDocUpdates(
+      workspaceId,
+      tableDocId,
+      [update],
+      editorId
+    );
+    this.emitDocUpdatesPushed({
+      spaceId: workspaceId,
+      docId: tableDocId,
+      updates: [update],
+      timestamp,
+      editor: editorId,
+    });
+  }
+
+  /** What a living answer's last refresh read (see ./living-answer), or null. */
+  async livingAnswerState(
+    workspaceId: string,
+    docId: string
+  ): Promise<LivingAnswerState | null> {
+    const table = await this.storage.getDoc(
+      workspaceId,
+      docPropertiesDocId(workspaceId)
+    );
+    return livingAnswerState(
+      table?.bin ? new Uint8Array(table.bin) : null,
+      docId
+    );
+  }
+
+  async setLivingAnswerState(
+    workspaceId: string,
+    docId: string,
+    state: LivingAnswerState,
+    editorId?: string
+  ) {
+    const tableDocId = docPropertiesDocId(workspaceId);
+    const table = await this.storage.getDoc(workspaceId, tableDocId);
+    const update = livingAnswerStateUpdate(
+      table?.bin ? new Uint8Array(table.bin) : null,
+      docId,
+      state
+    );
     const timestamp = await this.storage.pushDocUpdates(
       workspaceId,
       tableDocId,

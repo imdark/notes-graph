@@ -4,6 +4,7 @@ import { isTaskStatus } from '../registry/task-status';
 import { DISCOVER_TEMPLATES } from './discover-template';
 import { GO_BOARD_TEMPLATES } from './go-board-template';
 import { INTERVIEW_TEMPLATES } from './interview-template';
+import { LIVING_ANSWER_TEMPLATES } from './living-answers-template';
 import { NIGHTLY_TEMPLATES } from './nightly-templates';
 import { WHATSAPP_TEMPLATES } from './whatsapp-template';
 import { YOUTUBE_TRANSCRIPT_TEMPLATES } from './youtube-transcript-template';
@@ -132,6 +133,7 @@ if (input.job.instructions.trim().length < 20) {
 /** What the app offers to start an automation from. */
 export const AUTOMATION_TEMPLATES = [
   ...NIGHTLY_TEMPLATES,
+  ...LIVING_ANSWER_TEMPLATES,
   ...INTERVIEW_TEMPLATES,
   ...DISCOVER_TEMPLATES,
   ...YOUTUBE_TRANSCRIPT_TEMPLATES,

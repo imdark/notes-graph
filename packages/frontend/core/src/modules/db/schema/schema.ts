@@ -157,6 +157,10 @@ export const NotesGraph_WORKSPACE_DB_SCHEMA = {
         clippedAt: string;
       }>()
       .optional(),
+    // a living answer note (its first line a question tagged #living-answer):
+    // what its last refresh read, written by the server so the next one can
+    // tell whether anything changed.
+    livingAnswer: f.json<{ inputHash: string; failures: number }>().optional(),
   }),
   docCustomPropertyInfo: {
     id: f.string().primaryKey().optional().default(nanoid),
