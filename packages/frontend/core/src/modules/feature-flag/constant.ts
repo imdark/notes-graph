@@ -773,7 +773,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: false,
   },
   enable_note_timeline: {
-    commit: '',
+    commit: '591dda10f88330cfe192b9a779101eeda57ec80e',
     category: 'notesgraph',
     displayName: 'Timeline of a note',
     description:
