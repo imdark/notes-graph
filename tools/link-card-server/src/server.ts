@@ -16,6 +16,7 @@ import { renderScreenshot } from '@notesgraph/link-card/screenshot';
 import { ImapFlow } from 'imapflow';
 
 import { NewsFeedCache } from './news-feed';
+import { MAX_READ_URLS, readHtml, readPages } from './read-pages';
 import { fetchYoutubeCaptions } from './youtube-captions';
 import {
   DEFAULT_MAX_VIDEO_BYTES,
@@ -100,10 +101,22 @@ function imageUrl(url: string, mode: ClipMode) {
   return `${BASE_URL}/clip/image?url=${encodeURIComponent(url)}&mode=${mode}`;
 }
 
-function readBody(req: http.IncomingMessage): Promise<string> {
+class BodyTooLargeError extends Error {}
+
+function readBody(
+  req: http.IncomingMessage,
+  maxBytes = Infinity
+): Promise<string> {
   return new Promise((resolve, reject) => {
     let data = '';
-    req.on('data', chunk => (data += chunk));
+    let size = 0;
+    req.setEncoding('utf8');
+    req.on('data', (chunk: string) => {
+      size += Buffer.byteLength(chunk);
+      // Past the limit the rest is read and dropped, so the reply gets out.
+      if (size > maxBytes) reject(new BodyTooLargeError());
+      else data += chunk;
+    });
     req.on('end', () => resolve(data));
     req.on('error', reject);
   });
@@ -323,6 +336,17 @@ async function newsImage(
   return pending;
 }
 
+// A page the web clipper sends is the whole live DOM; the note needs less.
+const MAX_READ_BODY_BYTES = 8_000_000;
+
+/** The article behind a Google News link; any other link is itself. */
+async function articleUrl(url: string): Promise<string | null> {
+  if (!URL.canParse(url) || new URL(url).hostname !== 'news.google.com') {
+    return url;
+  }
+  return decodeGoogleNewsUrl(url).catch(() => null);
+}
+
 const newsFeeds = new NewsFeedCache({
   fetchText: async url => {
     const res = await fetch(url, { headers: { 'user-agent': UA } });
@@ -415,6 +439,67 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       } catch (err) {
         sendJson(res, 502, { error: (err as Error).message });
       }
+      return;
+    }
+
+    // Pages as markdown (read-pages.ts). GET ?url= (repeatable), or POST
+    // { urls } to have them fetched, or { url, html } for a page the caller
+    // has open. Both take maxCharacters and images.
+    if (path === '/clip/read') {
+      let body: {
+        urls?: unknown;
+        url?: unknown;
+        html?: unknown;
+        maxCharacters?: unknown;
+        images?: unknown;
+      };
+      if (req.method === 'POST') {
+        try {
+          body = JSON.parse((await readBody(req, MAX_READ_BODY_BYTES)) || '{}');
+        } catch (err) {
+          if (err instanceof BodyTooLargeError) {
+            sendJson(res, 413, { error: 'The page is too large' });
+          } else {
+            sendJson(res, 400, { error: 'Invalid JSON body' });
+          }
+          return;
+        }
+      } else {
+        body = {
+          urls: reqUrl.searchParams.getAll('url'),
+          maxCharacters: reqUrl.searchParams.get('maxCharacters'),
+          images: reqUrl.searchParams.get('images') === '1',
+        };
+      }
+      const options = {
+        maxCharacters: Number(body?.maxCharacters) || undefined,
+        images: body?.images === true,
+      };
+      if (typeof body?.html === 'string') {
+        if (typeof body.url !== 'string' || !isHttpUrl(body.url)) {
+          sendJson(res, 400, { error: 'Invalid or missing "url"' });
+          return;
+        }
+        sendJson(res, 200, {
+          results: [readHtml(body.url, body.html, options)],
+        });
+        return;
+      }
+      const urls = body?.urls;
+      if (
+        !Array.isArray(urls) ||
+        !urls.length ||
+        urls.length > MAX_READ_URLS ||
+        !urls.every(url => typeof url === 'string')
+      ) {
+        sendJson(res, 400, {
+          error: `"urls" must be 1 to ${MAX_READ_URLS} addresses`,
+        });
+        return;
+      }
+      sendJson(res, 200, {
+        results: await readPages(urls, options, { resolveUrl: articleUrl }),
+      });
       return;
     }
 
