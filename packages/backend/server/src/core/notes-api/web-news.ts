@@ -1,17 +1,14 @@
-import {
-  BadGatewayException,
-  BadRequestException,
-  Body,
-  Controller,
-  HttpCode,
-  HttpException,
-  Logger,
-  Post,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { Body, Controller, HttpCode, Logger, Post } from '@nestjs/common';
 import Exa from 'exa-js';
 
-import { Cache, Config, Throttle } from '../../base';
+import {
+  BadRequest,
+  Cache,
+  Config,
+  CopilotProviderSideError,
+  Throttle,
+  TooManyRequest,
+} from '../../base';
 import type { CurrentUser as CurrentUserType } from '../auth';
 import { CurrentUser } from '../auth';
 
@@ -156,13 +153,11 @@ export function parseRequest(body: { query?: unknown; since?: unknown }): {
 } {
   const query = typeof body?.query === 'string' ? body.query.trim() : '';
   if (!query || query.length > MAX_QUERY_CHARS) {
-    throw new BadRequestException(
-      `query must be 1-${MAX_QUERY_CHARS} characters`
-    );
+    throw new BadRequest(`query must be 1-${MAX_QUERY_CHARS} characters`);
   }
   const since = body.since ?? null;
   if (since !== null && (typeof since !== 'number' || !(since > 0))) {
-    throw new BadRequestException('since must be a time in epoch ms');
+    throw new BadRequest('since must be a time in epoch ms');
   }
   return { query, since };
 }
@@ -187,7 +182,7 @@ export class WebNewsController {
     const { query, since } = parseRequest(body);
     const { key } = this.config.copilot.exa;
     if (!key) {
-      throw new ServiceUnavailableException(
+      throw new BadRequest(
         'Web search is not set up on this server: it has no Exa key.'
       );
     }
@@ -204,7 +199,12 @@ export class WebNewsController {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Exa news search failed: ${message}`);
-      throw new BadGatewayException(`Web search failed: ${message}`);
+      // Not a NetworkError: the app replaces the message of a 504.
+      throw new CopilotProviderSideError({
+        provider: 'exa',
+        kind: 'web_search',
+        message,
+      });
     }
     await this.cache.set(cacheKey, items, { ttl: CACHE_TTL_MS });
     return { items };
@@ -227,9 +227,8 @@ export class WebNewsController {
     const count = await this.cache.increase(key);
     if (count === 1) await this.cache.expire(key, DAY_MS);
     if (count > DAILY_SEARCHES) {
-      throw new HttpException(
-        `You have used today's ${DAILY_SEARCHES} web searches.`,
-        429
+      throw new TooManyRequest(
+        `You have used today's ${DAILY_SEARCHES} web searches.`
       );
     }
   }

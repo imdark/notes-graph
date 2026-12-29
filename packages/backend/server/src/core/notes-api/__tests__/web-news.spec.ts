@@ -1,5 +1,6 @@
 import test from 'ava';
 
+import { mapAnyError } from '../../../base';
 import {
   DAILY_SEARCHES,
   parseRequest,
@@ -112,6 +113,35 @@ function controller(key: string, cached?: unknown, count = 1) {
   );
 }
 const user = { id: 'u1' } as any;
+
+/** What the app is sent: an error of another kind loses its message to a 500. */
+const reply = async (work: () => unknown) => {
+  try {
+    await work();
+  } catch (err) {
+    const { status, message } = mapAnyError(err);
+    return { status, message };
+  }
+  throw new Error('nothing was thrown');
+};
+
+test('the app is told why a search was refused', async t => {
+  t.deepEqual(await reply(() => parseRequest({ query: '' })), {
+    status: 400,
+    message: 'query must be 1-200 characters',
+  });
+  const noKey = await reply(() =>
+    controller('').webSearch(user, { query: 'Rust' })
+  );
+  t.regex(noKey.message, /no Exa key/);
+  const spent = await reply(() =>
+    controller('k', undefined, DAILY_SEARCHES + 1).webSearch(user, {
+      query: 'Rust',
+    })
+  );
+  t.is(spent.status, 429);
+  t.regex(spent.message, /200 web searches/);
+});
 
 test('with no Exa key it says so', async t => {
   await t.throwsAsync(controller('').webSearch(user, { query: 'Rust' }), {
