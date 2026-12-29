@@ -1217,6 +1217,11 @@ export const PackageList = [
     workspaceDependencies: [],
   },
   {
+    location: 'packages/common/safe-fetch',
+    name: '@notesgraph/safe-fetch',
+    workspaceDependencies: [],
+  },
+  {
     location: 'packages/common/theme',
     name: '@toeverything/theme',
     workspaceDependencies: [],
@@ -1465,7 +1470,7 @@ export const PackageList = [
   {
     location: 'tools/agent-runner',
     name: '@notesgraph/agent-runner',
-    workspaceDependencies: ['tools/cli'],
+    workspaceDependencies: ['tools/cli', 'packages/common/safe-fetch'],
   },
   {
     location: 'tools/changelog',
@@ -1495,7 +1500,11 @@ export const PackageList = [
   {
     location: 'tools/link-card-server',
     name: '@notesgraph/link-card-server',
-    workspaceDependencies: ['packages/common/link-card', 'tools/cli'],
+    workspaceDependencies: [
+      'packages/common/link-card',
+      'packages/common/safe-fetch',
+      'tools/cli',
+    ],
   },
   {
     location: 'tools/ngraph',
@@ -1618,6 +1627,7 @@ export type PackageName =
   | '@notesgraph/reader'
   | '@notesgraph/realtime'
   | '@notesgraph/s3-compat'
+  | '@notesgraph/safe-fetch'
   | '@toeverything/theme'
   | '@notesgraph/admin'
   | '@notesgraph/android'

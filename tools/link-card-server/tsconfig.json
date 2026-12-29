@@ -9,6 +9,7 @@
   },
   "references": [
     { "path": "../../packages/common/link-card" },
+    { "path": "../../packages/common/safe-fetch" },
     { "path": "../cli" }
   ]
 }

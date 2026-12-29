@@ -1,0 +1,13 @@
+{
+  "name": "@notesgraph/safe-fetch",
+  "type": "module",
+  "version": "0.26.3",
+  "private": true,
+  "description": "Server-side fetch of user-given URLs that refuses private, loopback and link-local addresses, rechecking every redirect.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.8"
+  }
+}

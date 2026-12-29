@@ -10402,6 +10402,7 @@ __metadata:
     "@anthropic-ai/sdk": "npm:^0.93.0"
     "@modelcontextprotocol/sdk": "npm:^1.29.0"
     "@notesgraph-tools/cli": "workspace:*"
+    "@notesgraph/safe-fetch": "workspace:*"
     vitest: "npm:^4.1.8"
     zod: "npm:^4.0.0"
   languageName: unknown
@@ -10918,6 +10919,7 @@ __metadata:
   dependencies:
     "@notesgraph-tools/cli": "workspace:*"
     "@notesgraph/link-card": "workspace:*"
+    "@notesgraph/safe-fetch": "workspace:*"
     imapflow: "npm:^1.0.191"
     playwright: "npm:^1.58.2"
     vitest: "npm:^4.1.8"
@@ -11205,6 +11207,14 @@ __metadata:
     aws4: "npm:^1.13.2"
     fast-xml-parser: "npm:^5.8.0"
     s3mini: "npm:^0.9.1"
+  languageName: unknown
+  linkType: soft
+
+"@notesgraph/safe-fetch@workspace:*, @notesgraph/safe-fetch@workspace:packages/common/safe-fetch":
+  version: 0.0.0-use.local
+  resolution: "@notesgraph/safe-fetch@workspace:packages/common/safe-fetch"
+  dependencies:
+    vitest: "npm:^4.1.8"
   languageName: unknown
   linkType: soft
 

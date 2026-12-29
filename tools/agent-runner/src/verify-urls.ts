@@ -7,10 +7,16 @@
  *
  * Adapted from LifeOS's VerifyUrls (danielmiessler/LifeOS
  * skills/Research/Tools/VerifyUrls.ts). This runner sits on the server, so
- * it fetches only public addresses and checks every redirect itself.
+ * it fetches only public addresses and checks every redirect, through
+ * @notesgraph/safe-fetch (shared with the link-card sidecar's proxies).
  */
-import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
+import { type Resolve, safeFetch } from '@notesgraph/safe-fetch';
+
+export {
+  isPrivateAddress,
+  refusal,
+  type Resolve,
+} from '@notesgraph/safe-fetch';
 
 export interface Claim {
   url: string;
@@ -40,8 +46,6 @@ export interface Page {
 
 const MAX_CLAIMS = 30;
 const MAX_BYTES = 3_000_000;
-const MAX_REDIRECTS = 5;
-const TIMEOUT_MS = 15_000;
 
 /**
  * The text a reader sees: no scripts, styles, tags or entities. `&amp;` is
@@ -132,110 +136,27 @@ export function judge(cited: string, page: Page, quote: string): ClaimCheck {
   };
 }
 
-/** Whether an address is one this runner must not fetch: loopback, private, link-local. */
-export function isPrivateAddress(address: string): boolean {
-  const ip = address.toLowerCase().replace(/^\[|\]$/g, '');
-  if (isIP(ip) === 4) {
-    const [a, b] = ip.split('.').map(Number);
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      a >= 224
-    );
-  }
-  if (isIP(ip) === 6) {
-    if (ip === '::' || ip === '::1') return true;
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
-    if (mapped) return isPrivateAddress(mapped[1]);
-    return /^(fc|fd|fe8|fe9|fea|feb|ff)/.test(ip);
-  }
-  return true;
-}
-
-export type Resolve = (host: string) => Promise<string[]>;
-
-const resolveHost: Resolve = async host =>
-  (await lookup(host, { all: true })).map(entry => entry.address);
-
-/** Why a URL may not be fetched, or null when it may. */
-export async function refusal(
-  url: string,
-  resolve: Resolve = resolveHost
-): Promise<string | null> {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return 'not a URL';
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return 'only http and https pages are checked';
-  }
-  const host = parsed.hostname.replace(/^\[|\]$/g, '');
-  if (host === 'localhost' || host.endsWith('.localhost')) {
-    return 'a private address';
-  }
-  let addresses: string[];
-  try {
-    addresses = isIP(host) ? [host] : await resolve(host);
-  } catch {
-    return 'the host does not resolve';
-  }
-  if (!addresses.length || addresses.some(isPrivateAddress)) {
-    return 'a private address';
-  }
-  return null;
-}
-
 /** Fetch a public page, following up to five redirects and checking each. */
 export async function fetchPage(
   url: string,
   fetchImpl: typeof fetch = fetch,
-  resolve: Resolve = resolveHost
+  resolve?: Resolve
 ): Promise<Page> {
-  let current = url;
-  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const refused = await refusal(current, resolve);
-    if (refused) throw new Error(refused);
-    const response = await fetchImpl(current, {
-      redirect: 'manual',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      headers: {
-        'user-agent': 'Mozilla/5.0 (compatible; NotesGraph source check)',
-        accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5',
-      },
-    });
-    const location = response.headers.get('location');
-    if (response.status >= 300 && response.status < 400 && location) {
-      current = new URL(location, current).toString();
-      continue;
-    }
-    const reader = response.body?.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    while (reader) {
-      const { done, value } = await reader.read();
-      if (done || !value) break;
-      chunks.push(value);
-      size += value.length;
-      if (size >= MAX_BYTES) {
-        await reader.cancel();
-        break;
-      }
-    }
-    return {
-      status: response.status,
-      finalUrl: current,
-      contentType: response.headers.get('content-type') ?? '',
-      body: Buffer.concat(chunks).toString('utf8'),
-    };
-  }
-  throw new Error(`more than ${MAX_REDIRECTS} redirects`);
+  const response = await safeFetch(url, {
+    headers: {
+      'user-agent': 'Mozilla/5.0 (compatible; NotesGraph source check)',
+      accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5',
+    },
+    maxBytes: MAX_BYTES,
+    fetchImpl,
+    resolve,
+  });
+  return {
+    status: response.status,
+    finalUrl: response.finalUrl,
+    contentType: response.headers.get('content-type') ?? '',
+    body: response.body.toString('utf8'),
+  };
 }
 
 /**
@@ -245,7 +166,7 @@ export async function fetchPage(
 export async function verifyClaims(
   claims: Claim[],
   fetchImpl: typeof fetch = fetch,
-  resolve: Resolve = resolveHost
+  resolve?: Resolve
 ): Promise<ClaimCheck[]> {
   const list = claims.slice(0, MAX_CLAIMS);
   const pages = new Map<string, Promise<Page>>();

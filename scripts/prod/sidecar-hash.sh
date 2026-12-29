@@ -18,9 +18,9 @@ export LC_ALL=C
 cd "$(dirname "$0")/../.."
 
 case "${1:-}" in
-  linkcard) dirs=(tools/link-card-server packages/common/link-card) ;;
+  linkcard) dirs=(tools/link-card-server packages/common/link-card packages/common/safe-fetch) ;;
   plugin-server) dirs=(tools/notesgraph-plugin-server packages/common/plugin-sdk tools/plugin-template) ;;
-  agent-runner) dirs=(tools/agent-runner) ;;
+  agent-runner) dirs=(tools/agent-runner packages/common/safe-fetch) ;;
   *)
     echo "usage: $0 linkcard|plugin-server|agent-runner" >&2
     exit 2
