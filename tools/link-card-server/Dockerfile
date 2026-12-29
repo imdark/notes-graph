@@ -32,8 +32,12 @@ RUN corepack enable \
       --outfile=/app/linkcard-server.mjs \
  && yarn cache clean
 
+# CLIP_AUTH_CHECK_URL: /clip/fetch serves only callers with an app session,
+# checked against the app container on the compose network (the same
+# /api/auth/check Caddy's forward_auth uses for /market writes).
 ENV PORT=8088 \
     LINK_CARD_BASE_URL=https://app.notesgraph.com \
+    CLIP_AUTH_CHECK_URL=http://notesgraph:3010/api/auth/check \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 EXPOSE 8088

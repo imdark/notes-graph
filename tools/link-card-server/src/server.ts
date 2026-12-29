@@ -15,7 +15,9 @@ import {
 import { renderScreenshot } from '@notesgraph/link-card/screenshot';
 import { ImapFlow } from 'imapflow';
 
+import { imageProxy, proxyFetch } from './clip-proxy';
 import { NewsFeedCache } from './news-feed';
+import { CORS, readBody, sendJson } from './respond';
 import { fetchYoutubeCaptions } from './youtube-captions';
 import {
   DEFAULT_MAX_VIDEO_BYTES,
@@ -31,18 +33,9 @@ const PORT = Number(process.env.PORT ?? 8088);
 const BASE_URL = process.env.LINK_CARD_BASE_URL ?? `http://localhost:${PORT}`;
 const RESULT_TTL_MS = Number(process.env.CLIP_RESULT_TTL ?? 3600) * 1000;
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  // `x-proxy-authorization` lets token-based crawlers (e.g. Slack) forward an
-  // auth header through the proxy without putting the token in the URL.
-  // `Authorization` must be allowed because the Android app's patched fetch
-  // attaches a Bearer token to every same-server request — without it the
-  // preflight fails and mobile link cards show "Failed to retrieve link
-  // information".
-  'Access-Control-Allow-Headers':
-    'Content-Type, Authorization, x-proxy-authorization',
-};
+// The app's session check, reachable from here (prod: the image's ENV). When
+// unset, /clip/fetch serves anyone, as local dev and desktop expect.
+const CLIP_AUTH_CHECK_URL = process.env.CLIP_AUTH_CHECK_URL || undefined;
 
 function isHttpUrl(value: string | null | undefined): value is string {
   if (!value) return false;
@@ -98,23 +91,6 @@ async function getImage(url: string, mode: ClipMode): Promise<Buffer> {
 
 function imageUrl(url: string, mode: ClipMode) {
   return `${BASE_URL}/clip/image?url=${encodeURIComponent(url)}&mode=${mode}`;
-}
-
-function readBody(req: http.IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let data = '';
-    req.on('data', chunk => (data += chunk));
-    req.on('end', () => resolve(data));
-    req.on('error', reject);
-  });
-}
-
-function sendJson(res: http.ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, {
-    'content-type': 'application/json;charset=UTF-8',
-    ...CORS,
-  });
-  res.end(JSON.stringify(body));
 }
 
 /** Streams a downloaded video back, then removes it. The title rides in a header. */
@@ -591,25 +567,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     // Generic image proxy (replaces NotesGraph's /api/worker/image-proxy locally),
     // so og:images / favicons / card images all load without the backend.
     if (path === '/clip/image-proxy') {
-      const target = reqUrl.searchParams.get('url');
-      if (!isHttpUrl(target)) {
-        sendJson(res, 400, { error: 'Invalid "url"' });
-        return;
-      }
-      const upstream = await fetch(target, { headers: { 'user-agent': UA } });
-      if (!upstream.ok) {
-        res.writeHead(upstream.status, CORS);
-        res.end();
-        return;
-      }
-      const buffer = Buffer.from(await upstream.arrayBuffer());
-      res.writeHead(200, {
-        'content-type':
-          upstream.headers.get('content-type') ?? 'application/octet-stream',
-        'cache-control': 'public, max-age=3600',
-        ...CORS,
-      });
-      res.end(buffer);
+      await imageProxy(req, res, reqUrl.searchParams.get('url'));
       return;
     }
 
@@ -617,35 +575,9 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     // server-side so the frontend can read cross-origin feeds — e.g. a
     // YouTube channel's RSS — that send no CORS headers.
     if (path === '/clip/fetch') {
-      const target = reqUrl.searchParams.get('url');
-      if (!isHttpUrl(target)) {
-        sendJson(res, 400, { error: 'Invalid "url"' });
-        return;
-      }
-      const headers: Record<string, string> = { 'user-agent': UA };
-      const forwardedAuth = req.headers['x-proxy-authorization'];
-      if (typeof forwardedAuth === 'string' && forwardedAuth) {
-        headers.authorization = forwardedAuth;
-      }
-      // Forward POST + body (e.g. an OAuth token-exchange for Gmail).
-      const method = req.method === 'POST' ? 'POST' : 'GET';
-      let body: string | undefined;
-      if (method === 'POST') {
-        body = await readBody(req);
-        const contentType = req.headers['content-type'];
-        if (typeof contentType === 'string') {
-          headers['content-type'] = contentType;
-        }
-      }
-      const upstream = await fetch(target, { method, headers, body });
-      const text = await upstream.text();
-      res.writeHead(upstream.ok ? 200 : upstream.status, {
-        'content-type':
-          upstream.headers.get('content-type') ?? 'text/plain;charset=UTF-8',
-        'cache-control': 'no-store',
-        ...CORS,
+      await proxyFetch(req, res, reqUrl.searchParams.get('url'), {
+        authCheckUrl: CLIP_AUTH_CHECK_URL,
       });
-      res.end(text);
       return;
     }
 
