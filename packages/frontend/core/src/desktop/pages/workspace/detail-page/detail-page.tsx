@@ -4,6 +4,7 @@ import {
   CommentIcon,
   ExportIcon,
   FrameIcon,
+  HistoryIcon,
   LinkedPageIcon,
   PropertyIcon,
   TocIcon,
@@ -96,6 +97,7 @@ import { EditorAnalyticsPanel } from './tabs/analytics';
 import { EditorFramePanel } from './tabs/frame';
 import { EditorJournalPanel } from './tabs/journal';
 import { EditorOutlinePanel } from './tabs/outline';
+import { EditorTimelinePanel } from './tabs/timeline';
 
 // The chat sidebar tab mounts the AI chat UI (~9MB blocksuite/ai). Load it only
 // when the tab is actually rendered, not with the doc detail page itself.
@@ -172,6 +174,9 @@ const DetailPageImpl = memo(function DetailPageImpl() {
   );
   const enableViewAnalyticsPanel = useLiveData(
     featureFlagService.flags.enable_view_analytics_panel.$
+  );
+  const enableTimeline = useLiveData(
+    featureFlagService.flags.enable_note_timeline.$
   );
 
   const serverService = useService(ServerService);
@@ -552,6 +557,17 @@ const DetailPageImpl = memo(function DetailPageImpl() {
           <Scrollable.Scrollbar />
         </Scrollable.Root>
       </ViewSidebarTab>
+
+      {enableTimeline && !isJournal && (
+        <ViewSidebarTab tabId="timeline" icon={<HistoryIcon />}>
+          <Scrollable.Root className={styles.sidebarScrollArea}>
+            <Scrollable.Viewport>
+              <EditorTimelinePanel key={doc.id} />
+            </Scrollable.Viewport>
+            <Scrollable.Scrollbar />
+          </Scrollable.Root>
+        </ViewSidebarTab>
+      )}
 
       <ViewSidebarTab tabId="outline" icon={<TocIcon />}>
         <Scrollable.Root className={styles.sidebarScrollArea}>
