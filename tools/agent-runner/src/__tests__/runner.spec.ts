@@ -14,6 +14,7 @@ import {
   runTool,
 } from '../automation';
 import type { CredentialProxy } from '../credential-proxy';
+import { CREDIT_RETRY_MS, LoginRouter } from '../login-router';
 import { Narrator } from '../narrate';
 import { RunFailed, runJob, turnLimit, WRAP_UP_TURNS } from '../run-job';
 import {
@@ -1238,6 +1239,116 @@ describe('signing in to Claude', () => {
     expect(seen.options!.env!.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
     // Billed to the key, as asked: not a billing surprise.
     expect(lines.filter(l => l.includes('Billing'))).toEqual([]);
+  });
+
+  /** The API's refusal when the key's prepaid balance is empty. */
+  const outOfCredit = {
+    type: 'result',
+    subtype: 'success',
+    is_error: true,
+    result: 'Credit balance is too low',
+    num_turns: 1,
+    total_cost_usd: 0,
+  } as unknown as SDKMessage;
+  const withSession = (message: SDKMessage) =>
+    ({ ...message, session_id: 'sess-credit' }) as unknown as SDKMessage;
+
+  /** A query that refuses the key for its balance and answers the token. */
+  function creditQuery(calls: Array<{ options: Options; prompt: string }>) {
+    return ((params: { prompt: any; options: Options }) =>
+      (async function* () {
+        calls.push({
+          options: params.options,
+          prompt: await promptText(params.prompt),
+        });
+        if (params.options.env?.ANTHROPIC_API_KEY) {
+          yield withSession(init);
+          yield withSession(outOfCredit);
+        } else {
+          yield init;
+          yield success('done');
+        }
+      })()) as any;
+  }
+  const both = () => ({
+    workRoot: root,
+    anthropicApiKey: 'sk-test',
+    claudeOauthToken: 'oauth-tok',
+  });
+
+  test('a key out of credit hands the run to the subscription token', async () => {
+    const calls: Array<{ options: Options; prompt: string }> = [];
+    const lines: string[] = [];
+    const outcome = await runJob(job(), {
+      api: api(),
+      workspaceId: 'ws-1',
+      settings: both(),
+      query: creditQuery(calls),
+      say: line => lines.push(line),
+      signal: new AbortController().signal,
+    });
+    expect(outcome.result).toBe('done');
+    expect(calls).toHaveLength(2);
+    expect(calls[1].options.env!.CLAUDE_CODE_OAUTH_TOKEN).toBe('oauth-tok');
+    expect(calls[1].options.env!.ANTHROPIC_API_KEY).toBeUndefined();
+    // Nothing to resume: the task is given again.
+    expect(calls[1].options.resume).toBeUndefined();
+    expect(calls[1].prompt).toBe(calls[0].prompt);
+    expect(lines.some(l => l.includes('out of credit'))).toBe(true);
+  });
+
+  test('a run cut off mid-way goes on in its session', async () => {
+    const calls: Array<{ options: Options; prompt: string }> = [];
+    await runJob(job(), {
+      api: api(),
+      workspaceId: 'ws-1',
+      settings: both(),
+      query: creditQuery(calls),
+      say: () => {},
+      signal: new AbortController().signal,
+      findSession: async id => id === 'sess-credit',
+    });
+    expect(calls[1].options.resume).toBe('sess-credit');
+    expect(calls[1].prompt).toContain('billing error');
+  });
+
+  test('the runs after it start on the token, then the key is tried again', async () => {
+    let now = 1_000_000;
+    const settings = both();
+    const logins = new LoginRouter(settings, () => now);
+    const run = async () => {
+      const calls: Array<{ options: Options; prompt: string }> = [];
+      await runJob(job(), {
+        api: api(),
+        workspaceId: 'ws-1',
+        settings: { ...settings, logins },
+        query: creditQuery(calls),
+        say: () => {},
+        signal: new AbortController().signal,
+      });
+      return calls.map(call =>
+        call.options.env!.ANTHROPIC_API_KEY ? 'key' : 'token'
+      );
+    };
+    expect(await run()).toEqual(['key', 'token']);
+    expect(await run()).toEqual(['token']);
+    now += CREDIT_RETRY_MS;
+    expect(await run()).toEqual(['key', 'token']);
+  });
+
+  test('with no token, a key out of credit fails the run as before', async () => {
+    const calls: Array<{ options: Options; prompt: string }> = [];
+    await expect(
+      runJob(job(), {
+        api: api(),
+        workspaceId: 'ws-1',
+        settings: settings(),
+        query: creditQuery(calls),
+        say: () => {},
+        signal: new AbortController().signal,
+      })
+    ).rejects.toThrow('Credit balance is too low');
+    expect(calls).toHaveLength(1);
   });
 });
 
