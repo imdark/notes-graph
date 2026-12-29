@@ -54,6 +54,20 @@ function hostFromUrl(url: string): string {
   }
 }
 
+/**
+ * The link itself when it is already the article's (a web search result),
+ * null when it is a Google News link that hides it.
+ */
+export function directArticleUrl(link: string): string | null {
+  try {
+    const url = new URL(link);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.hostname === 'news.google.com' ? null : url.href;
+  } catch {
+    return null;
+  }
+}
+
 /** The <item> entries of a Google News RSS document. */
 export function parseGoogleNewsRss(xml: string): NewsFeedItem[] {
   const items: NewsFeedItem[] = [];

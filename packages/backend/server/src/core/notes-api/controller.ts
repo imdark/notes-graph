@@ -226,21 +226,37 @@ export class NotesApiController {
    * The topics the caller picked on the Discover page, so every device and
    * the morning preseed automation see the same ones. `topics` is null until
    * a selection is saved; an empty list means the user turned them all off.
+   * `webTopics` are the ones a "Web search" view covers, so the preseed can
+   * leave their Google News feeds alone.
    */
   @Get('/discover/topics')
   async getDiscoverTopics(@CurrentUser() user: CurrentUserType) {
     const settings = await this.models.userSettings.get(user.id);
-    return { topics: settings.discoverTopics ?? null };
+    return {
+      topics: settings.discoverTopics ?? null,
+      webTopics: settings.discoverWebTopics ?? [],
+    };
   }
 
+  /** Saves whichever of the two lists the body has. */
   @Put('/discover/topics')
   async setDiscoverTopics(
     @CurrentUser() user: CurrentUserType,
-    @Body() body: { topics?: unknown }
+    @Body() body: { topics?: unknown; webTopics?: unknown }
   ) {
-    const topics = discoverTopics(body.topics);
-    await this.models.userSettings.set(user.id, { discoverTopics: topics });
-    return { topics };
+    if (body.webTopics === undefined) {
+      const topics = discoverTopics(body.topics);
+      await this.models.userSettings.set(user.id, { discoverTopics: topics });
+      return { topics };
+    }
+    const webTopics = discoverTopics(body.webTopics);
+    const topics =
+      body.topics === undefined ? undefined : discoverTopics(body.topics);
+    await this.models.userSettings.set(user.id, {
+      discoverWebTopics: webTopics,
+      ...(topics ? { discoverTopics: topics } : {}),
+    });
+    return { ...(topics ? { topics } : {}), webTopics };
   }
 
   /** The stories the caller marked "Not interesting" on Discover. */
