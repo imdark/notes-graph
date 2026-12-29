@@ -25,6 +25,22 @@ found it did not fit, or the user corrected it, as "(applied 1, did not fit
 2)" on the lesson's line. A lesson that reaches 3 not-fits with no apply
 moves under its note's "Retired" heading, where it is kept but not recalled.
 
+That extraction edits memory one line at a time (PERSONAL-606,
+`plugins/registry/agent-memory-ops.ts`): it lists each fact and lesson with an
+id and gets back `append`, `replace` and `remove` operations.
+
+- A line no operation names is left alone, so a lesson the reply leaves out
+  is never lost.
+- `replace` and `remove` need a quote from the run that contradicts the line.
+  Without one, a replace becomes an append and a remove is dropped.
+- One invalid entry (unknown id or operation, no text, one line edited twice)
+  and the whole reply changes nothing.
+- A yes/no gate ("Could this change user memory") reads the start of the task
+  and of the final answer first, and only a plain "no" skips the extraction.
+  Runs where the person answered a question or sent a message, or whose
+  answer mentions lessons, skip the gate instead. A fact that is only in the
+  transcript can be missed when the gate says no.
+
 ## Nightly, as an automation (CLOUD-92)
 
 The counting half of `wf learn` ships as an automation template, "Learn from

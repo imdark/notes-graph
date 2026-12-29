@@ -23,11 +23,9 @@ import {
   consolidateLessons,
   datedFact,
   erodes,
-  extractionContent,
   groupByDomain,
   groupBySubject,
   type LessonFeedback,
-  type LessonOp,
   LESSONS_ROOT_TITLE,
   lessonsSection,
   linkedDocIds,
@@ -35,7 +33,6 @@ import {
   type MemoryOp,
   type MemoryOps,
   newLessonNote,
-  parseExtraction,
   parseFacts,
   parseLessons,
   PRIVACY_RULES,
@@ -45,6 +42,26 @@ import {
   recallLessons,
   recallSection,
 } from './agent-memory-facts';
+import {
+  extractionContent,
+  gateContent,
+  gateSaysNo,
+  knownMemory,
+  type MemoryEdits,
+  parseReply,
+  runRecord,
+  surelyRead,
+} from './agent-memory-ops';
+import {
+  allowedDeletes,
+  type FactVerdict,
+  judgeContent,
+  needsJudging,
+  noteEntries,
+  parseVerdicts,
+  reviseFacts,
+  withReplacements,
+} from './agent-memory-revise';
 import { type AgentProfile, profileFor } from './agent-profiles';
 import {
   type Goal,
@@ -55,74 +72,57 @@ import {
   MAX_GOALS,
 } from './goals';
 
+const GATE_PROMPT = 'Could this change user memory';
 const EXTRACT_PROMPT = 'Extract user memory';
 const PRIVACY_PROMPT = 'Check user memory privacy';
 /** #goal to-dos read from the index per run, open or not. */
 const GOAL_SEARCH_LIMIT = 100;
 
-const OP_SCHEMA = {
-  type: 'array',
-  items: {
-    type: 'object',
-    properties: { subject: { type: 'string' }, fact: { type: 'string' } },
-    required: ['subject', 'fact'],
-    additionalProperties: false,
-  },
+const GATE_SCHEMA = {
+  type: 'object',
+  properties: { answer: { type: 'string', enum: ['yes', 'no'] } },
+  required: ['answer'],
+  additionalProperties: false,
 };
 
-/** A new fact also says whether the user said it or the agent worked it out. */
-const CREATE_SCHEMA = {
+const list = (properties: Record<string, unknown>) => ({
   type: 'array',
   items: {
     type: 'object',
-    properties: {
-      subject: { type: 'string' },
-      fact: { type: 'string' },
-      source: { type: 'string', enum: ['said', 'inferred'] },
-    },
-    required: ['subject', 'fact', 'source'],
+    properties,
+    required: Object.keys(properties),
     additionalProperties: false,
   },
-};
+});
 
-const LESSON_SCHEMA = {
-  type: 'array',
-  items: {
-    type: 'object',
-    properties: {
-      domain: { type: 'string' },
-      lesson: { type: 'string' },
-      appliesTo: { type: 'string' },
-    },
-    required: ['domain', 'lesson', 'appliesTo'],
-    additionalProperties: false,
-  },
-};
-
-/** What the run said of each lesson it was given. */
-const FEEDBACK_SCHEMA = {
-  type: 'array',
-  items: {
-    type: 'object',
-    properties: {
-      domain: { type: 'string' },
-      lesson: { type: 'string' },
-      outcome: { type: 'string', enum: ['applied', 'not_fit', 'corrected'] },
-    },
-    required: ['domain', 'lesson', 'outcome'],
-    additionalProperties: false,
-  },
+/** An edit of one line of memory; `target` is the line's id, "" to append. */
+const LINE_OP = {
+  op: { type: 'string', enum: ['append', 'replace', 'remove'] },
+  target: { type: 'string' },
+  text: { type: 'string' },
+  evidence: { type: 'string' },
 };
 
 const EXTRACTION_SCHEMA = {
   type: 'object',
   properties: {
-    create: CREATE_SCHEMA,
-    delete: OP_SCHEMA,
-    lessons: LESSON_SCHEMA,
-    feedback: FEEDBACK_SCHEMA,
+    facts: list({
+      ...LINE_OP,
+      subject: { type: 'string' },
+      source: { type: 'string', enum: ['said', 'inferred'] },
+    }),
+    lessons: list({
+      ...LINE_OP,
+      domain: { type: 'string' },
+      appliesTo: { type: 'string' },
+    }),
+    /** What the run said of each lesson it was given. */
+    feedback: list({
+      target: { type: 'string' },
+      outcome: { type: 'string', enum: ['applied', 'not_fit', 'corrected'] },
+    }),
   },
-  required: ['create', 'delete', 'lessons', 'feedback'],
+  required: ['facts', 'lessons', 'feedback'],
   additionalProperties: false,
 };
 
@@ -151,6 +151,59 @@ const PRIVACY_SCHEMA = {
 
 /** Subject notes read per run; a memory larger than this is read in part. */
 const MAX_NOTES = 60;
+
+const JUDGE_PROMPT = 'Judge user memory facts';
+
+/** What each new fact does to each existing fact of its note. */
+const JUDGE_SCHEMA = {
+  type: 'object',
+  properties: {
+    facts: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          fact_id: { type: 'string' },
+          existing: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                observation_id: { type: 'string' },
+                effect: {
+                  type: 'string',
+                  enum: ['unrelated', 'repeats', 'changes', 'ends'],
+                },
+                text: { type: 'string' },
+              },
+              required: ['observation_id', 'effect', 'text'],
+              additionalProperties: false,
+            },
+          },
+          adds: { type: 'string', enum: ['yes', 'no'] },
+        },
+        required: ['fact_id', 'existing', 'adds'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['facts'],
+  additionalProperties: false,
+};
+
+let judgeContract: RequiredStructuredOutputContract | undefined;
+
+function judgeResponseContract(): RequiredStructuredOutputContract {
+  if (!judgeContract) {
+    const { responseSchemaJson, schemaHash } =
+      buildStructuredResponseFromSchemaJson(JUDGE_SCHEMA);
+    if (!responseSchemaJson || !schemaHash) {
+      throw new Error('Agent memory judge contract is required');
+    }
+    judgeContract = { responseSchemaJson, schemaHash };
+  }
+  return judgeContract;
+}
 
 const ROOT_BODY =
   'What agents have learned about you, one note per subject, each linked ' +
@@ -294,6 +347,58 @@ export class AgentMemoryService {
     }
   }
 
+  /**
+   * `group`'s new facts judged against `note`'s (agent-memory-revise.ts).
+   * Without copilot, or when the judge fails or its answer is invalid,
+   * word-for-word repeats are still counted, a fact the extraction meant for
+   * one line changes that line, and every other fact is added as it is.
+   */
+  private async revise(
+    workspaceId: string,
+    userId: string,
+    note: { subject: string; markdown: string },
+    group: { create: string[]; replaces: Map<number, string> }
+  ) {
+    const entries = noteEntries(note.markdown);
+    let verdicts: FactVerdict[] | null = null;
+    const runtime = needsJudging(note.subject, group.create, entries)
+      ? this.promptRuntime()
+      : null;
+    if (runtime) {
+      try {
+        const output = await runtime.runStructured(
+          JUDGE_PROMPT,
+          { content: judgeContent(note.subject, group.create, entries) },
+          {
+            responseContract: judgeResponseContract(),
+            providerOptions: { user: userId, workspace: workspaceId },
+          }
+        );
+        verdicts = parseVerdicts(
+          output.value,
+          group.create.length,
+          entries.length
+        );
+      } catch (err) {
+        this.logger.warn(
+          `agent memory: couldn't judge new facts for "${note.subject}": ${(err as Error).message}`
+        );
+      }
+    }
+    const revised = reviseFacts(
+      note.markdown,
+      note.subject,
+      group.create,
+      withReplacements(verdicts, group.replaces, entries, note.subject)
+    );
+    if (revised.revised) {
+      this.logger.log(
+        `agent memory: revised ${revised.revised} fact(s) in "${note.subject}"`
+      );
+    }
+    return revised;
+  }
+
   private async remember(workspaceId: string, jobId: string) {
     const job = await this.models.registryJob.get(workspaceId, jobId);
     const userId = job?.createdBy;
@@ -309,6 +414,26 @@ export class AgentMemoryService {
 
     const runtime = this.promptRuntime();
     if (!runtime) return;
+    const run = {
+      instructions: job.instructions,
+      title: job.title,
+      questions,
+      result: job.result,
+      log: job.log,
+    };
+    if (
+      !surelyRead(run) &&
+      !(await this.couldChange(
+        runtime,
+        gateContent(run),
+        workspaceId,
+        userId,
+        jobId
+      ))
+    ) {
+      this.logger.log(`job ${jobId}: nothing in it for agent memory`);
+      return;
+    }
     const forWrite = { forWrite: true };
     const memory = await this.load(
       workspaceId,
@@ -326,20 +451,14 @@ export class AgentMemoryService {
     if (!memory && !lessons) return;
 
     const today = new Date().toISOString().slice(0, 10);
-    const content = extractionContent({
-      today,
-      instructions: job.instructions,
-      title: job.title,
-      questions,
-      result: job.result,
-      log: job.log,
-      facts: (memory?.notes ?? []).flatMap(note =>
-        parseFacts(note.subject, note.markdown)
-      ),
-      lessons: (lessons?.notes ?? []).map(note =>
-        parseLessons(note.subject, note.markdown)
-      ),
-    });
+    const facts = (memory?.notes ?? []).flatMap(note =>
+      parseFacts(note.subject, note.markdown)
+    );
+    const kept = (lessons?.notes ?? []).map(note =>
+      parseLessons(note.subject, note.markdown)
+    );
+    const record = runRecord(run);
+    const content = extractionContent({ ...run, today, facts, lessons: kept });
     const output = await runtime.runStructured(
       EXTRACT_PROMPT,
       { content },
@@ -348,16 +467,35 @@ export class AgentMemoryService {
         providerOptions: { user: userId, workspace: workspaceId },
       }
     );
-    const ops = parseExtraction(output.value);
-    ops.create = memory
-      ? await this.withoutPrivate(
-          runtime,
-          ops.create,
-          workspaceId,
-          userId,
-          jobId
-        )
-      : [];
+    const reply = parseReply(
+      output.value,
+      knownMemory(facts, kept).lines,
+      record
+    );
+    if ('invalid' in reply) {
+      this.logger.warn(
+        `job ${jobId}: invalid memory reply, nothing changed (${reply.invalid})`
+      );
+      return;
+    }
+    const { edits } = reply;
+    if (edits.unproven) {
+      this.logger.log(
+        `job ${jobId}: ${edits.unproven} memory edit(s) quoted nothing against their line; it was kept`
+      );
+    }
+    const ops: MemoryOps = {
+      create: memory
+        ? await this.withoutPrivate(
+            runtime,
+            edits.facts.create,
+            workspaceId,
+            userId,
+            jobId
+          )
+        : [],
+      delete: edits.facts.delete,
+    };
     if (memory && (ops.create.length || ops.delete.length)) {
       const { created, deleted } = await this.apply(
         workspaceId,
@@ -372,20 +510,52 @@ export class AgentMemoryService {
         );
       }
     }
-    if (lessons && (ops.lessons.length || ops.feedback.length)) {
-      const { created, counted, retired } = await this.applyLessons(
-        workspaceId,
-        userId,
-        lessons,
-        ops.lessons,
-        ops.feedback,
-        today
-      );
-      if (created || counted) {
+    const { create, remove } = edits.lessons;
+    if (lessons && (create.length || remove.length || edits.feedback.length)) {
+      const { created, replaced, deleted, counted, retired } =
+        await this.applyLessons(
+          workspaceId,
+          userId,
+          lessons,
+          edits.lessons,
+          edits.feedback,
+          today
+        );
+      if (created || replaced || deleted || counted) {
         this.logger.log(
-          `job ${jobId}: agent lessons +${created}, feedback on ${counted}, ${retired} retired`
+          `job ${jobId}: agent lessons +${created} -${deleted}, ${replaced} replaced, feedback on ${counted}, ${retired} retired`
         );
       }
+    }
+  }
+
+  /**
+   * Whether a run could change memory at all: one short yes/no before the
+   * extraction reads the run beside everything known. Only a plain "no"
+   * skips it; doubt, or a gate that fails, means yes.
+   */
+  private async couldChange(
+    runtime: PromptRuntime,
+    content: string,
+    workspaceId: string,
+    userId: string,
+    jobId: string
+  ): Promise<boolean> {
+    try {
+      const output = await runtime.runStructured(
+        GATE_PROMPT,
+        { content },
+        {
+          responseContract: this.contractFor(GATE_SCHEMA),
+          providerOptions: { user: userId, workspace: workspaceId },
+        }
+      );
+      return !gateSaysNo(output.value);
+    } catch (err) {
+      this.logger.warn(
+        `job ${jobId}: memory gate failed, extracting anyway: ${(err as Error).message}`
+      );
+      return true;
     }
   }
 
@@ -435,22 +605,25 @@ export class AgentMemoryService {
   }
 
   /**
-   * New lessons appended to their domain's note, or a new note for one, and
-   * the run's feedback counted on the lessons it was given, one write per
-   * note.
+   * New lessons appended to their domain's note, or a new note for one,
+   * corrected ones written over the line they correct, withdrawn ones taken
+   * out, and the run's feedback counted on the lessons it was given, one
+   * write per note.
    */
   private async applyLessons(
     workspaceId: string,
     userId: string,
     memory: Memory,
-    ops: LessonOp[],
+    ops: MemoryEdits['lessons'],
     feedback: LessonFeedback[],
     today: string
   ) {
     let created = 0;
+    let replaced = 0;
+    let deleted = 0;
     let counted = 0;
     let retired = 0;
-    const groups = groupByDomain(ops);
+    const groups = groupByDomain(ops.create, ops.remove);
     const feedbackFor = new Map<string, LessonFeedback[]>();
     for (const item of feedback) {
       const key = item.domain.toLowerCase();
@@ -461,7 +634,6 @@ export class AgentMemoryService {
       const note = memory.notes.find(
         n => n.subject.trim().toLowerCase() === key
       );
-      const add = { create: group?.lessons ?? [], delete: [] };
       if (note) {
         const can = await this.ac
           .user(userId)
@@ -469,19 +641,31 @@ export class AgentMemoryService {
           .doc(note.docId)
           .can('Doc.Update');
         if (!can) continue;
-        const next = applyMemoryOps(note.markdown, note.subject, add, today);
+        const edit = group ?? { create: [], replace: [], delete: [] };
+        const held = parseLessons(note.subject, note.markdown).lessons.length;
+        if (erodes(held, edit.delete.length, edit.create.length)) {
+          this.logger.warn(
+            `agent lessons: refused ${edit.delete.length} removal(s) from ` +
+              `"${note.subject}" (${held} lessons, ${edit.create.length} new)`
+          );
+          edit.delete = [];
+        }
+        const next = applyMemoryOps(note.markdown, note.subject, edit, today);
         const scored = applyLessonFeedback(
           next.markdown,
           note.subject,
           feedbackFor.get(key) ?? []
         );
-        if (!next.created && !scored.counted) continue;
+        if (!next.created && !next.replaced && !next.deleted && !scored.counted)
+          continue;
         // Repeats merged as the note is written, as for facts, so a note
         // doesn't grow past what recall can hand a run.
         const merged = consolidateLessons(scored.markdown, note.subject);
         if (!(await this.writeNote(workspaceId, userId, note, merged.markdown)))
           continue;
         created += next.created;
+        replaced += next.replaced;
+        deleted += next.deleted;
         counted += scored.counted;
         retired += scored.retired;
         continue;
@@ -492,7 +676,7 @@ export class AgentMemoryService {
       const next = applyMemoryOps(
         newLessonNote(group.appliesTo),
         group.domain,
-        add,
+        { create: group.create, delete: [] },
         today
       );
       if (!next.created) continue;
@@ -520,7 +704,7 @@ export class AgentMemoryService {
       });
       created += next.created;
     }
-    return { created, counted, retired };
+    return { created, replaced, deleted, counted, retired };
   }
 
   private async apply(
@@ -549,23 +733,43 @@ export class AgentMemoryService {
           .can('Doc.Update');
         if (!can) continue;
         const held = parseFacts(note.subject, note.markdown).length;
-        if (erodes(held, group.delete.length, group.create.length)) {
+        const added = group.create.length - group.replaces.size;
+        if (erodes(held, group.delete.length, added)) {
           this.logger.warn(
             `agent memory: refused ${group.delete.length} deletion(s) from ` +
-              `"${note.subject}" (${held} facts, ${group.create.length} new)`
+              `"${note.subject}" (${held} facts, ${added} new)`
           );
           group.delete = [];
         }
+        // New facts judged against the note's first: a repeat is counted,
+        // a change or an end revises the fact it is about, and only the
+        // rest are appended.
+        const revised = await this.revise(workspaceId, userId, note, group);
         const applied = applyMemoryOps(
-          note.markdown,
+          revised.markdown,
           note.subject,
-          group,
+          {
+            create: revised.add,
+            delete: allowedDeletes(
+              group.delete,
+              note.subject,
+              note.markdown,
+              group.create,
+              revised.kept
+            ),
+          },
           today
         );
         // Repeats merged as the note is written, so it doesn't fill up
         // with the same fact under different dates.
         const merged = consolidateFacts(applied.markdown, note.subject);
-        if (!applied.created && !applied.deleted && !merged.merged) continue;
+        if (
+          !revised.revised &&
+          !applied.created &&
+          !applied.deleted &&
+          !merged.merged
+        )
+          continue;
         if (!(await this.writeNote(workspaceId, userId, note, merged.markdown)))
           continue;
         created += applied.created;
