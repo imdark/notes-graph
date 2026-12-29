@@ -44,7 +44,12 @@ omniseek:
     - '8765'
   # Its feed crawl passed 1g and was OOM-killed in a loop (3833 restarts by
   # 2026-11-26), so runs needing search found it down. Raised to 2g then.
-  mem_limit: 2g
+  # At 2g Docker also gave it 2g of swap: its 6-hourly recall ingest filled
+  # both, thrashed until the kernel killed it (26 kills from 2026-12-25 to
+  # 12-29), and /healthz timed out meanwhile. 6g and no swap since 2026-12-29:
+  # past the limit it is killed and restarted at once, not left thrashing.
+  mem_limit: 6g
+  memswap_limit: 6g
   restart: unless-stopped
   networks: [agents]
 ```
@@ -87,6 +92,26 @@ and token, and each needs it set:
 A research agent whose server has an AI model runs its loop in the tab and
 calls OmniSeek **through the server**, not the runner. So a healthy OmniSeek
 and a working runner are not enough on their own.
+
+## Troubleshooting: a cloud research run went on without OmniSeek
+
+The cloud runner checks `/healthz` (5 s, then 15 s) and `/mcp` before a
+research run. When either fails, the run still starts, without the
+`mcp__omniseek__*` tools, and its transcript has the reason, e.g. "OmniSeek
+isn't running for the cloud runner (http://omniseek:8765: TimeoutError…).
+This run goes on without it".
+
+A timeout with the container "Up" is memory, not a crash (seen 2026-12-29):
+
+```sh
+docker stats --no-stream notesgraph_omniseek      # memory at its limit
+sudo journalctl -k --since today | grep 'Killed process' | grep python
+```
+
+OmniSeek 0.2.1 has no setting that turns its background loops off (cache
+warmer every 30 min, recall ingest every 6 h, the job scheduler). If 6g is
+not enough, cut the crawl in `profile.json` (`groups.disable_domains`,
+`disable_regions`).
 
 ## Troubleshooting: research says OmniSeek is disconnected
 
