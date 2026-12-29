@@ -10301,6 +10301,65 @@ export function useNotesGraphI18N(): {
       */
     ["com.notesgraph.virtualViews.whatsapp.read-again"](): string;
     /**
+      * `Board and Gantt chart`
+      */
+    ["com.notesgraph.projects.board"](): string;
+    /**
+      * `Reading the notes that link here…`
+      */
+    ["com.notesgraph.timeline.loading"](): string;
+    /**
+      * `Couldn't read the notes that link here. Close and reopen this tab to try again.`
+      */
+    ["com.notesgraph.timeline.failed"](): string;
+    /**
+      * `Shows {{shown}} of {{total}} mentions.`
+      */
+    ["com.notesgraph.timeline.partial"](options: Readonly<{
+        shown: string;
+        total: string;
+    }>): string;
+    /**
+      * `No dated facts or mentions yet.`
+      */
+    ["com.notesgraph.timeline.empty"](): string;
+    /**
+      * `End a line in this note with a date, like "(as of 2026-10-02)", or link to this note from another one.`
+      */
+    ["com.notesgraph.timeline.empty.hint"](): string;
+    /**
+      * `Earlier value`
+      */
+    ["com.notesgraph.timeline.earlier"](): string;
+    /**
+      * `Earlier value, before {{date}}`
+      */
+    ["com.notesgraph.timeline.earlier-before"](options: {
+        readonly date: string;
+    }): string;
+    /**
+      * `Now: {{value}}`
+      */
+    ["com.notesgraph.timeline.now"](options: {
+        readonly value: string;
+    }): string;
+    /**
+      * `Stated {{times}} times`
+      */
+    ["com.notesgraph.timeline.seen"](options: {
+        readonly times: string;
+    }): string;
+    /**
+      * `In {{title}}`
+      */
+    ["com.notesgraph.timeline.from"](options: {
+        readonly title: string;
+    }): string;
+    /**
+      * `Dated by when that note was created`
+      */
+    ["com.notesgraph.timeline.note-date"](): string;
+    /**
       * `An internal error occurred.`
       */
     ["error.INTERNAL_SERVER_ERROR"](): string;

@@ -20,3 +20,14 @@ moves to the first paragraph. The new note shows in the sidebar under Inbox.
   covers part of the page in screenshots.
 - The editor is the same code on mobile; for touch and Gboard input see
   [mobile.md](mobile.md).
+
+## Timeline tab
+
+The right side panel's clock tab (`sidebar-tab-timeline`), on every note but a
+journal, behind the `enable_note_timeline` flag (on by default). Works signed
+out. It lists lines ending in "(as of YYYY-MM-DD)", the "earlier: ..." lines
+nested under them, and what other notes say where they link to this one.
+Open the panel with `right-sidebar-toggle`; the rows are
+`note-timeline-entry`, the empty state `note-timeline-empty`. Mentions come
+from the index, a second or two after the linking note is edited. Banked in
+`tests/notesgraph-local/e2e/note-timeline.spec.ts`.

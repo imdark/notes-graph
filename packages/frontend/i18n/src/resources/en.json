@@ -2561,6 +2561,18 @@
   "com.notesgraph.virtualViews.whatsapp.loading": "Reading this chat from the Mac…",
   "com.notesgraph.virtualViews.whatsapp.empty": "No messages in this chat on the Mac.",
   "com.notesgraph.virtualViews.whatsapp.read-again": "Read again",
+  "com.notesgraph.projects.board": "Board and Gantt chart",
+  "com.notesgraph.timeline.loading": "Reading the notes that link here…",
+  "com.notesgraph.timeline.failed": "Couldn't read the notes that link here. Close and reopen this tab to try again.",
+  "com.notesgraph.timeline.partial": "Shows {{shown}} of {{total}} mentions.",
+  "com.notesgraph.timeline.empty": "No dated facts or mentions yet.",
+  "com.notesgraph.timeline.empty.hint": "End a line in this note with a date, like \"(as of 2026-10-02)\", or link to this note from another one.",
+  "com.notesgraph.timeline.earlier": "Earlier value",
+  "com.notesgraph.timeline.earlier-before": "Earlier value, before {{date}}",
+  "com.notesgraph.timeline.now": "Now: {{value}}",
+  "com.notesgraph.timeline.seen": "Stated {{times}} times",
+  "com.notesgraph.timeline.from": "In {{title}}",
+  "com.notesgraph.timeline.note-date": "Dated by when that note was created",
   "error.INTERNAL_SERVER_ERROR": "An internal error occurred.",
   "error.NETWORK_ERROR": "Network error.",
   "error.TOO_MANY_REQUEST": "Too many requests.",
@@ -2706,6 +2718,5 @@
   "error.COMMENT_NOT_FOUND": "Comment not found.",
   "error.REPLY_NOT_FOUND": "Reply not found.",
   "error.COMMENT_ATTACHMENT_NOT_FOUND": "Comment attachment not found.",
-  "error.COMMENT_ATTACHMENT_QUOTA_EXCEEDED": "You have exceeded the comment attachment size quota.",
-  "com.notesgraph.projects.board": "Board and Gantt chart"
+  "error.COMMENT_ATTACHMENT_QUOTA_EXCEEDED": "You have exceeded the comment attachment size quota."
 }

@@ -6,7 +6,7 @@ import type {
   IndexerPreferOptions,
   IndexerSyncState,
 } from '@notesgraph/nbstore';
-import { isEmpty, omit } from 'lodash-es';
+import { isEmpty, isEqual, omit } from 'lodash-es';
 import {
   combineLatest,
   distinctUntilChanged,
@@ -38,12 +38,35 @@ export interface DocSearchResult {
   blockContent?: string;
 }
 
+/** A block that links to a note, for the note's timeline. */
+export interface MentionBlock {
+  docId: string;
+  blockId: string;
+  flavour: string;
+  /** The block's text, with a blank where each link is. */
+  content: string;
+  /** Markdown of the block among its neighbours, its links written out. */
+  markdownPreview: string;
+  /** When the block was written (ISO), when it records that. */
+  createdAt?: string;
+  parentBlockId?: string;
+  parentFlavour?: string;
+  displayMode?: string;
+  noteBlockId?: string;
+  databaseName?: string;
+  /** The "earlier: …" lines under it, when it is a dated fact. */
+  earlier: { blockId: string; text: string }[];
+}
+
 /** Docs one search returns. */
 const SEARCH_LIMIT = 50;
 /** Candidates fetched when results are filtered afterwards. */
 const FILTERED_SEARCH_LIMIT = 200;
 /** Upper bound on index rows read when resolving one filter to doc ids. */
 const FILTER_SCAN_LIMIT = 10000;
+
+/** Mentions a timeline reads: the most of them a note is likely to have. */
+const MENTIONS_LIMIT = 1000;
 
 /**
  * Multi-value index fields come back as a string, an array, or a
@@ -646,6 +669,113 @@ export class DocsSearchService extends Service {
               return [{ docId: bucket.key, title: doc.title$.value }];
             })
         )
+      );
+  }
+
+  /**
+   * Every block in other docs that links to `docId`, live. Unlike the
+   * `DocBacklinks` entity, which reads at most five per doc on the web, none
+   * is left out up to MENTIONS_LIMIT in all; `total` tells when some are.
+   */
+  watchMentionsOf(
+    docId: string
+  ): Observable<{ mentions: MentionBlock[]; total: number }> {
+    // Text that starts with "[" may look like a JSON list; keep it as it is.
+    const text = (value: unknown) =>
+      indexTokens(value)[0] ?? (typeof value === 'string' ? value : '');
+    return this.indexer
+      .search$(
+        'block',
+        { type: 'match', field: 'refDocId', match: docId },
+        {
+          fields: [
+            'docId',
+            'blockId',
+            'flavour',
+            'content',
+            'createdAt',
+            'markdownPreview',
+            'parentBlockId',
+            'parentFlavour',
+            'additional',
+          ],
+          pagination: { limit: MENTIONS_LIMIT },
+        }
+      )
+      .pipe(
+        map(({ nodes, pagination }) => ({
+          total: pagination.count,
+          mentions: nodes
+            .map(({ fields }): MentionBlock => {
+              let additional: Record<string, string | undefined> = {};
+              try {
+                additional = JSON.parse(text(fields.additional) || '{}');
+              } catch {
+                // the link still opens, on the page rather than the canvas
+              }
+              return {
+                docId: text(fields.docId),
+                blockId: text(fields.blockId),
+                flavour: text(fields.flavour),
+                content: text(fields.content),
+                markdownPreview: text(fields.markdownPreview),
+                createdAt: text(fields.createdAt) || undefined,
+                parentBlockId: text(fields.parentBlockId) || undefined,
+                parentFlavour: text(fields.parentFlavour) || undefined,
+                displayMode: additional.displayMode,
+                noteBlockId: additional.noteBlockId,
+                databaseName: additional.databaseName,
+                earlier: [],
+              };
+            })
+            .filter(mention => mention.docId && mention.docId !== docId),
+        })),
+        distinctUntilChanged((a, b) => isEqual(a, b)),
+        switchMap(result => {
+          const facts = result.mentions.filter(mention =>
+            /\bas of \d{4}-/i.test(mention.content)
+          );
+          if (!facts.length) return of(result);
+          return this.indexer
+            .search$(
+              'block',
+              {
+                type: 'boolean',
+                occur: 'should',
+                queries: facts.map(fact => ({
+                  type: 'match',
+                  field: 'parentBlockId',
+                  match: fact.blockId,
+                })),
+              },
+              {
+                fields: ['docId', 'blockId', 'parentBlockId', 'content'],
+                pagination: { limit: MENTIONS_LIMIT },
+              }
+            )
+            .pipe(
+              map(({ nodes }) => ({
+                ...result,
+                mentions: result.mentions.map(mention => ({
+                  ...mention,
+                  earlier: facts.includes(mention)
+                    ? nodes
+                        .filter(
+                          ({ fields }) =>
+                            text(fields.docId) === mention.docId &&
+                            text(fields.parentBlockId) === mention.blockId &&
+                            /^\s*earlier:/i.test(text(fields.content))
+                        )
+                        .map(({ fields }) => ({
+                          blockId: text(fields.blockId),
+                          text: text(fields.content),
+                        }))
+                    : [],
+                })),
+              }))
+            );
+        }),
+        distinctUntilChanged((a, b) => isEqual(a, b))
       );
   }
 

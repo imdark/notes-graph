@@ -772,6 +772,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: false,
   },
+  enable_note_timeline: {
+    commit: '591dda10f88330cfe192b9a779101eeda57ec80e',
+    category: 'notesgraph',
+    displayName: 'Timeline of a note',
+    description:
+      'The right side panel of a note has a Timeline tab: the facts in the note that carry a date ("as of 2026-10-02"), the values they had before, and what the notes linking to it say about it, oldest first. Journals don\u2019t have one.',
+    configurable: true,
+    defaultState: true,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

@@ -1,6 +1,7 @@
 export {
   type DocSearchResult,
   DocsSearchService,
+  type MentionBlock,
 } from './services/docs-search';
 export {
   hasSearchFilters,
