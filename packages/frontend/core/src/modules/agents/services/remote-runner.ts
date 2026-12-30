@@ -350,6 +350,13 @@ export interface RemoteJob {
     | 'error'
     | 'cancelled'
     | 'moved';
+  /**
+   * Its latest lifecycle record: the status, or 'waiting' while a running
+   * job has a question open for a person. Absent from older servers.
+   */
+  state?: string;
+  /** When it entered that state (seconds). Absent from older servers. */
+  stateSince?: number;
   /** On a moved job: the job it goes on as. Absent from older servers. */
   movedTo?: string | null;
   /** The moved job this one goes on from. Absent from older servers. */
@@ -1347,6 +1354,7 @@ export class RemoteAgentRunnerService extends Service {
   ): AsyncIterable<RemoteJobUpdate> {
     let jobId = startJobId;
     let lastStatus = '';
+    let lastState: string | undefined;
     let lastOpen = '';
     let lastWaiting = '';
     let lastTitle: string | null | undefined;
@@ -1394,6 +1402,7 @@ export class RemoteAgentRunnerService extends Service {
           queuedSince !== null && now - queuedSince >= SLOT_WAIT_AFTER_MS;
         if (
           job.status !== lastStatus ||
+          job.state !== lastState ||
           logDelta ||
           open !== lastOpen ||
           waiting !== lastWaiting ||
@@ -1403,6 +1412,7 @@ export class RemoteAgentRunnerService extends Service {
           waitingForSlot !== lastWaitingForSlot
         ) {
           lastStatus = job.status;
+          lastState = job.state;
           lastOpen = open;
           lastWaiting = waiting;
           lastTitle = job.title;

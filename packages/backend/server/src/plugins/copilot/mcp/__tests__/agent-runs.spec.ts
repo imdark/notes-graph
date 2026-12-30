@@ -81,11 +81,15 @@ test('keeps the agent runs started within the window, running ones too', t => {
       job({ id: 'old', createdAt: hoursAgo(24 * 4) }),
     ],
     3,
+    new Map([['running', { state: 'waiting', since: hoursAgo(0.5) }]]),
     now
   );
   t.deepEqual(
-    answer.runs.map(r => r.id),
-    ['running', 'recent']
+    answer.runs.map(r => [r.id, r.status, r.state, r.stateSince]),
+    [
+      ['running', 'running', 'waiting', hoursAgo(0.5).toISOString()],
+      ['recent', 'done', 'done', null],
+    ]
   );
   t.is(answer.count, 2);
   t.is(answer.since, hoursAgo(72).toISOString());

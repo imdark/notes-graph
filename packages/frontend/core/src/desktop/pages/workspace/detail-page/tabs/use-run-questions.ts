@@ -16,6 +16,8 @@ export interface RemoteRunState {
   questions: RemoteQuestion[];
   /** The job's own status; the run row can lag it when its tab closed early. */
   jobStatus: RemoteJob['status'];
+  /** The job's latest lifecycle record; undefined from older servers. */
+  state?: string;
   /** Epoch seconds a queued job is held until (a device's session limit). */
   runAfter: number | null;
 }
@@ -30,8 +32,12 @@ export const displayStatus = (
   remote: RemoteRunState | undefined
 ): RunDisplayStatus => {
   if (run.status !== 'running' || !remote) return run.status;
-  if (remote.questions.length > 0) return 'waiting';
-  switch (remote.jobStatus) {
+  const state =
+    remote.state ??
+    (remote.questions.length > 0 ? 'waiting' : remote.jobStatus);
+  switch (state) {
+    case 'waiting':
+      return 'waiting';
     case 'done':
       return 'done';
     case 'error':
@@ -102,6 +108,7 @@ export const useRemoteRunStates = (
             new Map(prev).set(runId, {
               questions: openQuestions(job),
               jobStatus: job.status,
+              state: job.state,
               runAfter: job.runAfter ?? null,
             })
           );

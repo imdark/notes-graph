@@ -1,5 +1,7 @@
 import type { RegistryJob } from '@prisma/client';
 
+import type { JobState } from '../../../models/registry-job';
+
 /**
  * What `list_agent_runs` says about each recent run: enough to review them
  * (did it ship, did it fail, where did its work go) without the full log,
@@ -11,6 +13,12 @@ export interface AgentRunSummary {
   agentName: string;
   device: string;
   status: string;
+  /**
+   * From the run's latest lifecycle record: its status, or 'waiting' while it
+   * runs with a question open to the person, and since when.
+   */
+  state: string;
+  stateSince: string | null;
   createdAt: string;
   finishedAt: string | null;
   error: string | null;
@@ -48,7 +56,10 @@ interface StoredChanges {
   };
 }
 
-export function summarizeRun(job: RegistryJob): AgentRunSummary {
+export function summarizeRun(
+  job: RegistryJob,
+  latest?: JobState
+): AgentRunSummary {
   const changes = (job.changes ?? null) as StoredChanges | null;
   const git = changes?.git;
   return {
@@ -57,6 +68,8 @@ export function summarizeRun(job: RegistryJob): AgentRunSummary {
     agentName: job.agentName,
     device: job.deviceKey,
     status: job.status,
+    state: latest?.state ?? job.status,
+    stateSince: latest?.since.toISOString() ?? null,
     createdAt: job.createdAt.toISOString(),
     finishedAt: job.finishedAt ? job.finishedAt.toISOString() : null,
     error: clip(job.error, ERROR_CHARS),
@@ -84,11 +97,12 @@ export function summarizeRun(job: RegistryJob): AgentRunSummary {
 export function agentRunsAnswer(
   jobs: RegistryJob[],
   days: number,
+  states: Map<string, JobState>,
   now: Date = new Date()
 ) {
   const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
   const runs = jobs
     .filter(job => job.kind === 'agent' && job.createdAt >= since)
-    .map(summarizeRun);
+    .map(job => summarizeRun(job, states.get(job.id)));
   return { since: since.toISOString(), count: runs.length, runs };
 }
