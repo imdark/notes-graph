@@ -58,6 +58,7 @@ import {
   pushWork,
   workOf,
 } from './plan-work';
+import { QueryLog } from './query-log';
 import { permissionPrompt, runServer, steerHooks } from './run-tools';
 import { SessionInput } from './session-input';
 import { SkillLedger } from './skill-ledger';
@@ -453,6 +454,10 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
   const ledger = new SkillLedger(use =>
     api.recordSkillUse(workspaceId, job.id, use)
   );
+  // Research runs only, with or without OmniSeek up.
+  const queryLog = profile.mcpServers.includes('omniseek')
+    ? new QueryLog(!!job.movedFrom)
+    : undefined;
   let proxied: ProxyRun | null = null;
   try {
     await runSteps('setup', automation.setup, values, shell, say);
@@ -505,7 +510,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       };
     }
     if (profile.mcpServers.includes('run')) {
-      mcpServers.run = runServer(ctx);
+      mcpServers.run = runServer(ctx, queryLog);
     }
     if (seek) {
       mcpServers.omniseek = {
@@ -588,6 +593,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
         steerHooks(ctx),
         fetchGuardHooks(),
         gate.hooks(),
+        queryLog?.hooks() ?? {},
         work && top ? laneHooks(cwd, top, work) : {}
       ),
       mcpServers,
@@ -697,6 +703,9 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
   } finally {
     proxied?.dispose();
     await ledger.flush();
+    await queryLog?.save((name, bytes) =>
+      api.uploadArtifact(workspaceId, job.id, name, bytes)
+    );
     await runSteps(
       'teardown',
       automation.teardown,

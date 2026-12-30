@@ -29,6 +29,9 @@ export class FakeNotesGraph {
   skillUses: Array<{ jobId: string } & Record<string, unknown>> = [];
   /** Fail every skill-usage write, as a server without the ledger would. */
   refuseSkillUses = false;
+  /** Files the run sent, as text. */
+  artifacts: Array<{ name: string; body: string }> = [];
+  refuseArtifacts = false;
   /** Instructions sent to the run and not yet taken. */
   steers: Array<{ id: string; text: string; createdAt: number }> = [];
   devices: Record<string, any>[] = [];
@@ -49,7 +52,6 @@ export class FakeNotesGraph {
       let body = '';
       req.on('data', chunk => (body += chunk));
       req.on('end', () => {
-        const data = body ? JSON.parse(body) : {};
         const reply = (value: unknown, code = 200) => {
           res.writeHead(code, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify(value));
@@ -58,6 +60,13 @@ export class FakeNotesGraph {
           return reply({ message: 'no' }, 401);
         const path = req.url ?? '';
         let m: RegExpMatchArray | null;
+        if ((m = path.match(/\/artifacts\?name=(.+)$/))) {
+          if (this.refuseArtifacts) return reply({ message: 'boom' }, 500);
+          const name = decodeURIComponent(m[1]);
+          this.artifacts.push({ name, body });
+          return reply({ artifact: { name } });
+        }
+        const data = body ? JSON.parse(body) : {};
         if (req.method === 'POST' && path.endsWith('/devices')) {
           this.devices.push(data);
           return reply({ device: data });
