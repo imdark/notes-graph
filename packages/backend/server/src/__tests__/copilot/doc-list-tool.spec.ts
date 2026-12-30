@@ -177,6 +177,7 @@ test('the in-app chat gets doc_list with its workspace search, and loses it with
     {} as any,
     { workspace: { get: async () => ({ id: 'ws' }) } } as any,
     {} as any,
+    {} as any,
     {} as any
   );
   const options = { user: 'u', workspace: 'ws' } as any;

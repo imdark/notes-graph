@@ -194,6 +194,7 @@ test('the in-app copilot gets the outline tools along with doc_read', async t =>
     {} as any,
     models as any,
     {} as any,
+    {} as any,
     {} as any
   );
   const options = { tools: ['docRead'], user: 'u', workspace: 'ws' } as any;
