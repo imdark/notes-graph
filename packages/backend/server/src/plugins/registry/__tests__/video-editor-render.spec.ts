@@ -21,9 +21,13 @@ const RENDER = profileFor('video-editor')!.automation.tools.find(
 )!;
 
 // A stand-in media file holds its duration on line 1 and its peak on line 2.
+// As in a real render, its picture ends a little before its sound.
 const FFPROBE = `#!/bin/sh
 for last; do :; done
-head -1 "$last"
+case "$*" in
+  *v:0*) head -1 "$last" | awk '{ print $1 - 0.08 }';;
+  *) head -1 "$last";;
+esac
 `;
 const FFMPEG = `#!/bin/sh
 while [ "$1" != -i ]; do shift; done
@@ -52,6 +56,9 @@ const TIMELINE_VIEW = `
 import os, sys
 if os.environ.get("NO_STRIP"):
     sys.exit("PIL is missing")
+# The picture ends 0.08 s before the sound; its last frame starts 0.04 s earlier.
+if float(sys.argv[3]) > float(open(sys.argv[1]).readline()) - 0.12:
+    sys.exit("no frame there")
 open(sys.argv[sys.argv.index("-o") + 1], "w").write(" ".join(sys.argv[2:4]))
 `;
 

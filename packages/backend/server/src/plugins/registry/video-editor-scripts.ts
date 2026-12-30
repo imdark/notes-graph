@@ -180,8 +180,9 @@ def output(*cmd):
         return 1, str(err)
     return done.returncode, done.stdout
 
-def duration(path):
-    code, text = output("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path)
+def duration(path, *entry):
+    entry = entry or ("-show_entries", "format=duration")
+    code, text = output("ffprobe", "-v", "error", *entry, "-of", "default=nw=1:nk=1", path)
     try:
         return float(text.strip()) if code == 0 else None
     except ValueError:
@@ -195,6 +196,8 @@ for i, r in enumerate(ranges):
     lengths.append((duration(segment) if os.path.isfile(segment) else None) or wanted[-1])
 total = duration(video)
 expected = sum(wanted)
+# The sound can outlast the picture, and timeline_view fails past the last frame.
+picture = duration(video, "-select_streams", "v:0", "-show_entries", "stream=duration") or total
 
 cuts, at = [], 0.0
 for i, length in enumerate(lengths[:-1]):
@@ -209,7 +212,7 @@ for old in glob.glob(os.path.join(glob.escape(verify), glob.escape(stem) + "_cut
 def strip(cut):
     n, t = cut
     png = os.path.join(verify, "%s_cut_%02d.png" % (stem, n))
-    end = min(t + AROUND, total) if total else t + AROUND
+    end = min(t + AROUND, picture - 0.1) if picture else t + AROUND
     code, text = output(sys.executable, timeline_view, video, "%.3f" % max(0.0, t - AROUND), "%.3f" % end, "-o", png)
     if code == 0 and os.path.isfile(png):
         return png
