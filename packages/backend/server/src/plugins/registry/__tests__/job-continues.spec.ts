@@ -49,7 +49,7 @@ function makeService(deviceKey: string) {
       allowAllTools: async (id: string) => {
         allowedAll.push(id);
       },
-      create: async (input: any) => {
+      createInLine: async (input: any) => {
         const job = {
           id: 'job-new',
           status: 'queued',
@@ -62,7 +62,7 @@ function makeService(deviceKey: string) {
           createdAt: new Date(0),
         };
         created.push(job);
-        return job;
+        return { outcome: 'created', job };
       },
     },
   };
