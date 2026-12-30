@@ -52,6 +52,8 @@ export const edits = style({
   listStyle: 'none',
   maxHeight: '50vh',
   overflowY: 'auto',
+  // The app-wide styles hide scrollbars; a long list has to show there is more.
+  scrollbarWidth: 'thin',
   borderTop: `1px solid ${cssVarV2('layer/insideBorder/border')}`,
   borderBottom: `1px solid ${cssVarV2('layer/insideBorder/border')}`,
 });
@@ -93,13 +95,19 @@ export const tickAll = style({
   },
 });
 
+/** The app-wide styles take the native look and focus ring off every input. */
 export const box = style({
+  appearance: 'auto',
   width: 16,
   height: 16,
   margin: 0,
   flexShrink: 0,
   accentColor: cssVarV2('button/primary'),
   cursor: 'pointer',
+  ':focus-visible': {
+    outline: `2px solid ${cssVarV2('button/primary')}`,
+    outlineOffset: 2,
+  },
 });
 
 export const editText = style({

@@ -139,6 +139,19 @@ describe('a proposal', () => {
     );
   });
 
+  test('the ticks can be seen, though global.css hides native ones', () => {
+    const reset = document.createElement('style');
+    reset.textContent = 'input { appearance: none; }';
+    document.head.prepend(reset);
+    card();
+    const boxes = screen.getAllByRole('checkbox');
+    expect(boxes).toHaveLength(4);
+    expect(boxes.map(box => getComputedStyle(box).appearance)).toEqual(
+      boxes.map(() => 'auto')
+    );
+    reset.remove();
+  });
+
   test('with none ticked there is nothing to make, and it can be rejected', async () => {
     card();
     fireEvent.click(screen.getByTestId('note-edit-tick-all'));
