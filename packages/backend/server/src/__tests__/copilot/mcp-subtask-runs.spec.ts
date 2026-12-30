@@ -15,7 +15,7 @@ async function subtaskTools(
   const enqueued: {
     device: string;
     body: Record<string, unknown>;
-    origin?: { parentJobId?: string | null };
+    origin?: { parentJobId?: string | null; output?: unknown };
   }[] = [];
   const jobs = {
     enqueue: async (
@@ -51,7 +51,9 @@ async function subtaskTools(
             logFrom: 0,
             logEnd: 4,
           }
-        : null,
+        : id === 'job-live'
+          ? { id, status: 'running' }
+          : null,
     quietLimits: async () => ({
       code: 20 * 60_000,
       research: 12 * 60_000,
@@ -211,6 +213,57 @@ test("start_agent_run refuses a note it can't edit, and secrets, without queuing
   });
   t.true(secret.isError);
   t.deepEqual(open.enqueued, []);
+});
+
+test('start_agent_run passes on the schema, the exclusions and the earlier run', async t => {
+  const { start, enqueued } = await subtaskTools();
+  const args = { docId: 'd', blockId: 'b', task: 'List vendors' };
+  const outputSchema = {
+    type: 'object',
+    properties: { rows: { type: 'array', maxItems: 5 } },
+  };
+  const result = await start({
+    ...args,
+    outputSchema,
+    exclusion: ['Acme'],
+    previousRunId: 'job-sub',
+  });
+  t.falsy(result.isError);
+  t.deepEqual(enqueued[0].origin?.output, {
+    schema: outputSchema,
+    exclusion: ['Acme'],
+  });
+  t.regex(String(enqueued[0].body.context), /Opened #452\./);
+
+  await start(args);
+  t.is(enqueued[1].origin?.output, null);
+});
+
+test('start_agent_run refuses a bad schema or earlier run without queuing', async t => {
+  const { start, enqueued } = await subtaskTools();
+  const args = { docId: 'd', blockId: 'b', task: 'List vendors' };
+  for (const [extra, message] of [
+    [{ previousRunId: 'nope' }, /No run 'nope'/],
+    [{ previousRunId: 'job-live' }, /hasn't ended \(running\)/],
+    [{ outputSchema: { type: 'array' } }, /"type": "object"/],
+    [
+      { outputSchema: { type: 'object', not: { $ref: 'http://10.0.0.1/' } } },
+      /may not use \$ref/,
+    ],
+    [
+      {
+        exclusion: [
+          'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ',
+        ],
+      },
+      /./,
+    ],
+  ] as const) {
+    const result = await start({ ...args, ...extra });
+    t.true(result.isError);
+    t.regex(String((result as any).content[0].text), message);
+  }
+  t.deepEqual(enqueued, []);
 });
 
 test('agent_run_status reports how the run ended', async t => {

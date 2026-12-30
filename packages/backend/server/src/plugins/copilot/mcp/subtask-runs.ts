@@ -1,4 +1,4 @@
-import type { JobDto } from '../../registry/jobs';
+import type { JobDto, JobOutputSpec } from '../../registry/jobs';
 import {
   minutes,
   QUIET_MAX_MS,
@@ -6,6 +6,7 @@ import {
   runKind,
   sideEffects,
 } from '../../registry/run-progress';
+import { checkOutput, outputBrief, outputSpecOf } from './run-output';
 
 /**
  * `start_agent_run` and `agent_run_status`: an agent starting another agent
@@ -73,6 +74,10 @@ export interface SubtaskInput {
   parentJobId?: string;
   /** Who is starting it (the MCP `agent` attribution). */
   startedBy?: string;
+  /** The shape its answer must have, and what to leave out of it. */
+  output?: JobOutputSpec | null;
+  /** The ended run it goes on from. */
+  previous?: Pick<JobDto, 'id' | 'title' | 'status' | 'result'> | null;
 }
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
@@ -93,6 +98,7 @@ export function subtaskJobBody(input: SubtaskInput): Record<string, unknown> {
     task ??
       `Read the task with read_document (docId ${input.docId}) and find block ${input.blockId}.`,
   ].join('\n');
+  const brief = outputBrief(input);
   return {
     agentId: `subtask-${input.kind}`,
     agentName: KIND_NAMES[input.kind],
@@ -100,10 +106,12 @@ export function subtaskJobBody(input: SubtaskInput): Record<string, unknown> {
     title: task
       ? task.slice(0, 120)
       : `Subtask in ${input.noteTitle ?? 'a note'}`,
-    instructions: `${WORKER_CONTRACT}\n\n${
-      input.instructions?.trim() || DEFAULT_INSTRUCTIONS
-    }`,
-    context,
+    instructions: [
+      WORKER_CONTRACT,
+      input.instructions?.trim() || DEFAULT_INSTRUCTIONS,
+      ...(brief.instructions ? [brief.instructions] : []),
+    ].join('\n\n'),
+    context: brief.context ? `${context}\n\n${brief.context}` : context,
     targetKind: 'block',
     docId: input.docId,
     blockId: input.blockId,
@@ -131,6 +139,17 @@ const logAfter = (job: JobDto, from: number) =>
     .slice(Math.max(0, from - (job.logFrom ?? 0)))
     .join('');
 
+export const hasEnded = (job: Pick<JobDto, 'status'>) =>
+  ['done', 'error', 'cancelled', 'blocked'].includes(job.status);
+
+function endedNext(job: JobDto, problems: string[] | undefined): string {
+  if (!problems) return 'The run has ended: read its result.';
+  if (!problems.length) {
+    return 'The run has ended: its structured answer matches the schema, with an evidence URL for every field. The URLs were not opened; open the ones you rely on.';
+  }
+  return `The run has ended, but its structured answer has problems: read output.problems before you use it. To have them fixed, start a run with previousRunId ${job.id} and the same outputSchema, saying what to fix.`;
+}
+
 /**
  * What `agent_run_status` says about a run, for an agent following it. The
  * run is judged by its side effects (tool calls, commits, note writes,
@@ -138,7 +157,10 @@ const logAfter = (job: JobDto, from: number) =>
  * since the last one at all against its kind's quiet limit.
  */
 export function runStatusAnswer(job: JobDto, check: RunCheck = {}) {
-  const ended = ['done', 'error', 'cancelled', 'blocked'].includes(job.status);
+  const ended = hasEnded(job);
+  const { schema, exclusion } = outputSpecOf(job);
+  const output =
+    ended && schema ? checkOutput({ schema, exclusion }, job.result) : null;
   const questions = (job.questions ?? [])
     .filter(q => !q.answeredAt)
     .map(q => ({ id: q.id, kind: q.kind, text: q.text }));
@@ -178,7 +200,16 @@ export function runStatusAnswer(job: JobDto, check: RunCheck = {}) {
       : null,
     // A person answers these in NotesGraph (Agents → Needs you).
     waitingFor: questions,
-    result: clip(job.result, RESULT_CHARS),
+    // With an output, the text around the json block the output was read from.
+    result: clip(output ? output.rest : job.result, RESULT_CHARS),
+    ...(output && {
+      output: {
+        structured: output.structured,
+        grounding: output.grounding,
+        coverage: output.coverage,
+        problems: output.problems,
+      },
+    }),
     error: clip(job.error, RESULT_CHARS),
     logTail:
       log.length > LOG_TAIL_CHARS ? `…${log.slice(-LOG_TAIL_CHARS)}` : log,
@@ -191,7 +222,7 @@ export function runStatusAnswer(job: JobDto, check: RunCheck = {}) {
     quietLimit: minutes(quietMs),
     stuck,
     next: ended
-      ? 'The run has ended: read its result.'
+      ? endedNext(job, output?.problems)
       : questions.length
         ? 'The run waits for a person to answer in NotesGraph; check again later.'
         : stuck
