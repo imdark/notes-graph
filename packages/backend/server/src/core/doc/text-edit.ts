@@ -256,6 +256,29 @@ export function anchorComment(
   return { update: Y.encodeStateAsUpdate(doc, before), blockId: id };
 }
 
+/**
+ * Takes comment `commentId`'s anchor off the doc's text, as the editor does
+ * when the comment is deleted. A null update when no text carries it.
+ */
+export function unanchorComment(
+  binary: Uint8Array,
+  commentId: string
+): { update: Uint8Array | null } {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, binary);
+  const before = Y.encodeStateVector(doc);
+  const key = `comment-${commentId}`;
+  let found = false;
+  doc.transact(() => {
+    for (const { text } of textBlocksInOrder(doc)) {
+      if (!charsOf(text).some(c => key in c.attributes)) continue;
+      found = true;
+      text.format(0, text.length, { [key]: null });
+    }
+  });
+  return { update: found ? Y.encodeStateAsUpdate(doc, before) : null };
+}
+
 /** The parent of each block, by id. */
 function parentsOf(blocks: Y.Map<Y.Map<unknown>>) {
   const parents = new Map<string, string>();
