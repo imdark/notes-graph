@@ -198,6 +198,27 @@ describe('RemoteAgentRunnerService.watch', () => {
     ]);
   });
 
+  test('a new lifecycle record alone is an update', async () => {
+    const quiet = { log: '', logFrom: 0, logEnd: 0 };
+    const { runner } = createRunner([
+      () => job({ ...quiet, state: 'running' }),
+      () => job({ ...quiet, state: 'waiting' }),
+      () => job({ ...quiet, state: 'waiting' }),
+      () => job({ ...quiet, state: 'done', status: 'done' }),
+    ]);
+
+    const states = [];
+    for await (const update of runner.watch(
+      'ws-1',
+      'job-1',
+      new AbortController().signal
+    )) {
+      states.push(update.job.state);
+    }
+
+    expect(states).toEqual(['running', 'waiting', 'done']);
+  });
+
   test('a viewer closing the log does not cancel the run', async () => {
     const { runner, requests } = createRunner([
       () => job({ log: 'working\n', logFrom: 0, logEnd: 8 }),

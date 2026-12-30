@@ -30,6 +30,7 @@ import {
   HANDOFF_KIND,
   JOB_TERMINAL,
   type JobKind,
+  type JobState,
   leaseLapseMarker,
   QUESTION_KINDS,
   type QuestionKind,
@@ -129,6 +130,13 @@ export interface JobDto {
   /** Task blocks in `docId` the run is on; see task-claims.ts. */
   taskIds: string[];
   status: string;
+  /**
+   * The run's latest lifecycle record: its status, or 'waiting' while it runs
+   * with a question open to the person, and since when. Reads and listings
+   * only; absent for a run without a record.
+   */
+  state?: string;
+  stateSince?: number;
   result: string | null;
   error: string | null;
   steps: number;
@@ -338,6 +346,7 @@ export interface JobDtoOptions {
   logFrom?: number;
   questions?: RegistryJobQuestion[];
   artifacts?: RegistryJobArtifact[];
+  state?: JobState;
 }
 
 export function toJobDto(
@@ -368,6 +377,12 @@ export function toJobDto(
     title: job.title,
     taskIds: job.taskIds ?? [],
     status: job.status,
+    ...(options.state
+      ? {
+          state: options.state.state,
+          stateSince: options.state.since.getTime() / 1000,
+        }
+      : {}),
     result: job.result,
     error: job.error,
     steps: job.steps,
@@ -1109,7 +1124,8 @@ export class RegistryJobService {
       logFrom === undefined
         ? undefined
         : await this.models.registryJob.listArtifacts(id);
-    return toJobDto(job, { logFrom, questions, artifacts });
+    const state = (await this.models.registryJob.latestStates([id])).get(id);
+    return toJobDto(job, { logFrom, questions, artifacts, state });
   }
 
   /**
@@ -1294,7 +1310,10 @@ export class RegistryJobService {
       text: options.text,
       limit: options.limit,
     });
-    return jobs.map(job => toJobDto(job));
+    const states = await this.models.registryJob.latestStates(
+      jobs.map(job => job.id)
+    );
+    return jobs.map(job => toJobDto(job, { state: states.get(job.id) }));
   }
 
   /**

@@ -342,6 +342,7 @@ function questionService(job: any, question?: any, open: any[] = []) {
         kept.push(except);
       },
       listQuestions: async () => open,
+      latestStates: async () => new Map(),
       listArtifacts: async () => [],
       ask: async (jobId: string, input: any) => (
         asked.push(input),
@@ -1497,6 +1498,7 @@ function lostRunnerService(job: any) {
     registryJob: {
       get: async () => row,
       listQuestions: async () => [],
+      latestStates: async () => new Map(),
       listArtifacts: async () => [],
       noteLeaseLapsed: async (
         _id: string,
@@ -1627,6 +1629,7 @@ function unclaimedService(job: any, device: any) {
     registryJob: {
       get: async () => row,
       listQuestions: async () => [],
+      latestStates: async () => new Map(),
       listArtifacts: async () => [],
       noteUnclaimed: async (_id: string, marker: string, note: string) => {
         if (row.log.includes(marker)) return false;
@@ -2047,11 +2050,32 @@ test('a catch-up reads a run and the runs it started, oldest first', async t => 
         id === 'job-a'
           ? [openQuestion({ jobId: id, text: 'Which area?' })]
           : [],
+      latestStates: async (ids: string[]) =>
+        new Map(
+          ids
+            .filter(id => id === 'job-a')
+            .map(id => [id, { state: 'waiting', since: new Date(5000) }])
+        ),
       listArtifacts: async () => [],
       recentRunLengths: async () => [],
     },
   };
   const service = new RegistryJobService(models);
+  const listChildren = models.registryJob.list;
+  // One read and the list both carry the latest record, in epoch seconds.
+  t.like(await service.get(workspaceId, 'job-a'), {
+    state: 'waiting',
+    stateSince: 5,
+  });
+  models.registryJob.list = async () => [jobs['job-a'], jobs['job-b']];
+  t.deepEqual(
+    (await service.list(workspaceId)).map(j => [j.id, j.state, j.stateSince]),
+    [
+      ['job-a', 'waiting', 5],
+      ['job-b', undefined, undefined],
+    ]
+  );
+  models.registryJob.list = listChildren;
   const found = await service.catchUp(workspaceId, 'job-1');
   t.like(listed[0], { parentJobId: 'job-1' });
   t.deepEqual(

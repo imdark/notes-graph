@@ -2360,7 +2360,7 @@ export class WorkspaceMcpProvider {
       name: 'list_agent_runs',
       title: 'List Agent Runs',
       description:
-        "The workspace's agent runs started in the last few days, newest first, running and queued ones included: each run's title, agent, device, status, when it started and ended, its error and result (clipped), its git branch and commit subjects when it had any, how many notes it created or edited, how many tool permission requests failed, and the end of its log. Use it to review recent runs: which ended without pushing or opening a pull request, which failed or stopped early, and which repeat each other. Pair with deploy_info to check whether their pull requests are live. It only reads.",
+        "The workspace's agent runs started in the last few days, newest first, running and queued ones included: each run's title, agent, device, status, state (its status, or waiting while it is running with a question open to the person) and since when, when it started and ended, its error and result (clipped), its git branch and commit subjects when it had any, how many notes it created or edited, how many tool permission requests failed, and the end of its log. Use it to review recent runs: which ended without pushing or opening a pull request, which failed or stopped early, and which repeat each other. Pair with deploy_info to check whether their pull requests are live. It only reads.",
       parser: z.object({
         days: z.number().int().min(1).max(30).optional(),
         status: z.string().optional(),
@@ -2393,7 +2393,12 @@ export class WorkspaceMcpProvider {
           text: search?.trim() || undefined,
           limit: MAX_LISTED_RUNS,
         });
-        return toolText(JSON.stringify(agentRunsAnswer(jobs, days ?? 3)));
+        const states = await this.models.registryJob.latestStates(
+          jobs.map(job => job.id)
+        );
+        return toolText(
+          JSON.stringify(agentRunsAnswer(jobs, days ?? 3, states))
+        );
       },
     });
 

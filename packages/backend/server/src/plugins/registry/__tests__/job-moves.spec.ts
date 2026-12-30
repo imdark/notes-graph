@@ -96,6 +96,7 @@ function makeService(jobs: Record<string, any>) {
     registryJob: {
       get: async (ws: string, id: string) =>
         ws === workspaceId ? (jobs[id] ?? null) : null,
+      latestStates: async () => new Map(),
       heldUntil: async () => null,
       countHeld: async () => 0,
       claim: async () => null,

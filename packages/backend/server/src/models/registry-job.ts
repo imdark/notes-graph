@@ -204,6 +204,15 @@ export interface ReportRegistryJobInput {
   changes?: Prisma.InputJsonValue;
 }
 
+/**
+ * Where a run is in its life: its status, or 'waiting' while it is running
+ * with a question open to the person.
+ */
+export interface JobState {
+  state: string;
+  since: Date;
+}
+
 /** A running job as the job watch reads it (plugins/registry/job-watch.ts). */
 export interface RunningForWatch {
   id: string;
@@ -766,10 +775,8 @@ export class RegistryJobModel extends BaseModel {
     /** Open permissions "Allow all" doesn't cover; they stay open. */
     except: string[] = []
   ): Promise<void> {
-    await this.db.registryJob.update({
-      where: { id: jobId },
-      data: { allowAllTools: true },
-    });
+    // Questions before the job, the order `answer` locks them in (its trigger
+    // locks the job): the other way round, the two could deadlock.
     await this.db.registryJobQuestion.updateMany({
       where: {
         jobId,
@@ -779,6 +786,27 @@ export class RegistryJobModel extends BaseModel {
       },
       data: { allowed: true, answeredBy: userId, answeredAt: new Date() },
     });
+    await this.db.registryJob.update({
+      where: { id: jobId },
+      data: { allowAllTools: true },
+    });
+  }
+
+  /**
+   * The latest lifecycle record of each of `ids`: the state the run is in and
+   * since when. Records are written by the database (see RegistryJobEvent).
+   */
+  async latestStates(ids: string[]): Promise<Map<string, JobState>> {
+    if (ids.length === 0) return new Map();
+    const rows = await this.db.$queryRaw<(JobState & { jobId: string })[]>`
+      SELECT DISTINCT ON ("job_id")
+        "job_id" AS "jobId", "to_state" AS "state", "at" AS "since"
+      FROM "registry_job_events"
+      WHERE "job_id" IN (${Prisma.join(ids)})
+      ORDER BY "job_id", "id" DESC`;
+    return new Map(
+      rows.map(({ jobId, state, since }) => [jobId, { state, since }])
+    );
   }
 
   async getQuestion(

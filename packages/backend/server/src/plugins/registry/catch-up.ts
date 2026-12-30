@@ -99,11 +99,16 @@ export interface CatchUpOptions {
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;
 
-/** A run as one thread: its tag from what it did, not from its status text. */
+/**
+ * A run as one thread. Its latest lifecycle record says where it is; whether
+ * a running one is stuck comes from what it did.
+ */
 export function jobThread(job: JobDto, options: CatchUpOptions = {}): Thread {
   const name = jobName(job);
   const thread = (tag: ThreadTag, detail: string) => ({ name, tag, detail });
-  switch (job.status) {
+  const now = options.now ?? new Date();
+  const state = job.state ?? job.status;
+  switch (state) {
     case 'done':
       return thread(
         'done',
@@ -130,14 +135,21 @@ export function jobThread(job: JobDto, options: CatchUpOptions = {}): Thread {
       );
   }
   const open = askingYou(job);
-  if (open.length) {
-    return thread('waiting on you', `${plural(open.length, 'question')} open`);
+  // The questions are read just before the record, so either can be ahead.
+  if (state === 'waiting' || open.length) {
+    const since =
+      state === 'waiting' && job.stateSince
+        ? `, waiting for ${minutes(now.getTime() - job.stateSince * 1000)}`
+        : '';
+    return thread(
+      'waiting on you',
+      `${plural(Math.max(open.length, 1), 'question')} open${since}`
+    );
   }
   if (openQuestions(job).length) {
     return thread('running', 'waiting on another role to answer its question');
   }
   const kind = runKind(job);
-  const now = options.now ?? new Date();
   const quietMs = options.quietLimits?.[kind] ?? QUIET_MAX_MS;
   const lastAt =
     sideEffects(job.log ?? '', kind).lastAt ??
