@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import type { Monitor } from '@prisma/client';
+import type { Monitor, Prisma } from '@prisma/client';
 
 import {
   BadRequest,
@@ -24,6 +24,14 @@ import {
   type ExtractSpec,
   MAX_VALUE_CHARS,
 } from './extract';
+import { PageChangeJudge } from './judge';
+import {
+  baselineKey,
+  diffPages,
+  type PageBaseline,
+  type PageDiff,
+  pageText,
+} from './page-diff';
 
 declare global {
   interface Jobs {
@@ -111,7 +119,8 @@ export class MonitorService {
     private readonly queue: JobQueue,
     @Optional() private readonly push?: AgentPushService,
     @Optional() private readonly event?: EventBus,
-    @Optional() private readonly automations?: AutomationService
+    @Optional() private readonly automations?: AutomationService,
+    @Optional() private readonly judge?: PageChangeJudge
   ) {}
 
   /** Queue a run now (the cron and "Run now" both come through here). */
@@ -147,6 +156,10 @@ export class MonitorService {
     try {
       if (monitor.kind === 'check' && monitor.source === 'url') {
         const body = await this.fetch(spec.url ?? '');
+        if (spec.extract?.type === 'diff') {
+          await this.checkPage(monitor, body);
+          return;
+        }
         await this.record(
           monitor,
           extract(body, spec.extract ?? { type: 'number' })
@@ -301,17 +314,124 @@ export class MonitorService {
   }
 
   /**
+   * A page-change check: compare the page's text with the baseline the last
+   * run kept and report what changed. The first run (and the first after the
+   * URL or instructions change) only takes the baseline. With instructions,
+   * a model reads the diff, and nothing else, to decide whether to report
+   * it; an unchanged page asks it nothing.
+   */
+  async checkPage(monitor: Monitor, body: string) {
+    const spec = monitor.spec as MonitorSpec;
+    const instructions = spec.extract?.instructions?.trim() ?? '';
+    const text = pageText(body);
+    if (!text) throw new Error('The page has no text');
+    const baseline = monitor.baseline as PageBaseline | null;
+    const next: PageBaseline = {
+      key: baselineKey(spec),
+      text,
+      at: new Date().toISOString(),
+    };
+    const quiet = { alert: false, reason: '' };
+
+    if (!baseline || baseline.key !== next.key) {
+      const lines = text.split('\n').length;
+      await this.record(
+        monitor,
+        baseline
+          ? `New baseline (${lines} lines): the URL or instructions changed`
+          : `Baseline taken (${lines} lines)`,
+        { verdict: quiet, changed: false, baseline: next }
+      );
+      return;
+    }
+
+    const change = diffPages(baseline.text, text);
+    if (change.kind === 'same') {
+      await this.record(monitor, monitor.lastValue ?? 'No change', {
+        verdict: quiet,
+        changed: false,
+      });
+      return;
+    }
+    if (change.kind === 'too-large') {
+      // Said, not swallowed: a page rewritten whole may be what was awaited.
+      await this.record(
+        monitor,
+        `Changed too much to compare (${change.reason}); new baseline taken`,
+        {
+          verdict: { alert: true, reason: 'page changed too much to compare' },
+          changed: true,
+          baseline: next,
+        }
+      );
+      return;
+    }
+
+    let value = changeLine(change);
+    let verdict = { alert: true, reason: 'changed' };
+    if (instructions) {
+      try {
+        if (!this.judge) throw new Error('No model is set up');
+        const answer = await this.judge.judge({
+          instructions,
+          diff: change.diff,
+          url: spec.url ?? '',
+          workspaceId: monitor.workspaceId,
+          userId: monitor.createdBy,
+        });
+        if (answer.matches) {
+          value = answer.summary || value;
+          verdict = { alert: true, reason: 'a change you asked about' };
+        } else {
+          value = monitor.lastValue ?? 'No change worth reporting';
+          verdict = quiet;
+        }
+      } catch (err) {
+        // Better a change reported unfiltered than one lost.
+        const message = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`monitor ${monitor.id} gate failed: ${message}`);
+        verdict = {
+          alert: true,
+          reason: `changed (the instructions couldn't be checked: ${message.slice(0, 120)})`,
+        };
+      }
+    }
+    await this.record(monitor, value, {
+      verdict,
+      changed: true,
+      diff: change.diff,
+      baseline: next,
+    });
+  }
+
+  /**
    * A new value: write the block, keep a reading, and alert if the condition
    * says so. `write: false` when something else (an agent) already wrote it.
+   * A page-change check passes its own verdict, the diff to keep with the
+   * reading and the text to compare the next run with.
    */
-  async record(monitor: Monitor, value: string, { write = true } = {}) {
+  async record(
+    monitor: Monitor,
+    value: string,
+    {
+      write = true,
+      verdict: given,
+      changed: givenChanged,
+      diff,
+      baseline,
+    }: {
+      write?: boolean;
+      verdict?: { alert: boolean; reason: string };
+      changed?: boolean;
+      diff?: string;
+      baseline?: PageBaseline;
+    } = {}
+  ) {
     const previous = monitor.lastValue;
     const now = new Date();
-    const verdict = evaluate(
-      monitor.condition as unknown as Condition,
-      value,
-      previous
-    );
+    const verdict =
+      given ??
+      evaluate(monitor.condition as unknown as Condition, value, previous);
 
     if (write) {
       const allowed = await this.ac
@@ -335,17 +455,21 @@ export class MonitorService {
     const alerted = verdict.alert
       ? await this.alert(monitor, value, previous, verdict.reason)
       : false;
-    const changed = previous !== null && previous !== value;
+    const changed = givenChanged ?? (previous !== null && previous !== value);
     await this.models.monitor.addReading(monitor.id, {
       value,
       changed,
       alerted,
+      ...(diff !== undefined ? { diff } : {}),
     });
     await this.models.monitor.update(monitor.id, {
       lastValue: value,
       lastRunAt: now,
       lastError: null,
       failureCount: 0,
+      ...(baseline
+        ? { baseline: baseline as unknown as Prisma.InputJsonValue }
+        : {}),
     });
     this.event?.emit('monitor.reading', {
       workspaceId: monitor.workspaceId,
@@ -493,10 +617,13 @@ export class MonitorService {
         );
       }
       const type = input.spec.extract?.type ?? 'number';
-      if (!['number', 'regex', 'jsonpath', 'text'].includes(type)) {
+      if (!['number', 'regex', 'jsonpath', 'text', 'diff'].includes(type)) {
         throw new BadRequest(
-          'extract.type must be number, regex, jsonpath or text'
+          'extract.type must be number, regex, jsonpath, text or diff'
         );
+      }
+      if (type === 'diff' && input.source !== 'url') {
+        throw new BadRequest('A page-change check needs a URL');
       }
       if (
         (type === 'regex' || type === 'jsonpath') &&
@@ -516,10 +643,14 @@ export class MonitorService {
   async test(spec: MonitorSpec): Promise<string> {
     if (!spec.url) throw new BadRequest('Only a URL check can be tested here');
     try {
-      return extract(
-        await this.fetch(spec.url),
-        spec.extract ?? { type: 'number' }
-      );
+      const body = await this.fetch(spec.url);
+      if (spec.extract?.type === 'diff') {
+        const text = pageText(body);
+        if (!text) throw new Error('The page has no text');
+        const lines = text.split('\n');
+        return `${lines.length} lines of text, starting "${lines[0].slice(0, 120)}"`;
+      }
+      return extract(body, spec.extract ?? { type: 'number' });
     } catch (err) {
       throw new BadRequest((err as Error).message);
     }
@@ -540,6 +671,20 @@ export class MonitorService {
 
 /** The agent id a monitor's device jobs run as, so its runs can be found. */
 export const monitorAgentId = (monitorId: string) => `monitor:${monitorId}`;
+
+/** A page change in one line: how many lines moved, and the first new one. */
+export function changeLine(change: Extract<PageDiff, { kind: 'changed' }>) {
+  const counts = `+${change.added.length} −${change.removed.length} lines`;
+  const first = change.added[0]
+    ? `: ${change.added[0]}`
+    : change.removed[0]
+      ? `, removed: ${change.removed[0]}`
+      : '';
+  const line = `${counts}${first}`;
+  return line.length > MAX_VALUE_CHARS
+    ? `${line.slice(0, MAX_VALUE_CHARS - 1)}…`
+    : line;
+}
 
 /** An above/below condition compares a number, so the run must report one. */
 const isNumeric = (condition: Condition | null) =>

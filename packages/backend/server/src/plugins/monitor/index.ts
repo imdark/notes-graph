@@ -7,6 +7,7 @@ import { AutomationsModule } from '../automations';
 import { RegistryModule } from '../registry';
 import { MonitorController } from './controller';
 import { MonitorCronJobs } from './cron';
+import { PageChangeJudge } from './judge';
 import { MonitorService } from './service';
 
 /**
@@ -22,7 +23,7 @@ import { MonitorService } from './service';
     RegistryModule,
     AutomationsModule,
   ],
-  providers: [MonitorService, MonitorCronJobs],
+  providers: [MonitorService, MonitorCronJobs, PageChangeJudge],
   controllers: [MonitorController],
 })
 export class BlockMonitorModule {}
