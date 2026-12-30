@@ -582,7 +582,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_note_edit_proposals: {
-    commit: '',
+    commit: 'a5d513f87b81e8a2b5d2191b30d042760e661b1e',
     category: 'notesgraph',
     displayName: 'Approve and undo bulk edits to notes',
     description:
