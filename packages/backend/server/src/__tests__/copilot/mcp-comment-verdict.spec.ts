@@ -8,6 +8,7 @@ const LINE = 'The plan is due Friday for the team.';
 const JOBS = [
   { id: 'run-1', continues: null },
   { id: 'run-2', continues: 'run-1' },
+  { id: 'run-moved', continues: null, movedFrom: 'run-2' },
   { id: 'run-other', continues: null },
 ];
 
@@ -170,6 +171,9 @@ test('a run withdraws only what it or the run it continues wrote', async t => {
   for (const [run, writtenBy, allowed] of [
     ['run-1', 'run-1', true],
     ['run-2', 'run-1', true],
+    // Moved to another device, where it goes on as a new job.
+    ['run-moved', 'run-2', true],
+    ['run-moved', 'run-1', true],
     ['run-1', 'run-2', false],
     ['run-other', 'run-1', false],
     // No run is calling, or one this workspace doesn't have.

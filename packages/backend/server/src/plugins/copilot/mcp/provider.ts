@@ -401,9 +401,10 @@ export class WorkspaceMcpProvider {
   }
 
   /**
-   * Agent run `runId` and the runs it continues (a follow-up resumes the
-   * session of the run before it), newest first. Empty when it isn't a run
-   * of this workspace.
+   * Agent run `runId` and the runs it goes on from, newest first: a follow-up
+   * resumes the session of the run before it, and a run moved to another
+   * device goes on there as a new job. Empty when it isn't a run of this
+   * workspace.
    */
   private async runLineage(
     workspaceId: string,
@@ -415,7 +416,7 @@ export class WorkspaceMcpProvider {
       const job = await this.models.registryJob.get(workspaceId, next);
       if (!job) break;
       ids.push(job.id);
-      next = job.continues;
+      next = job.continues ?? job.movedFrom;
     }
     return ids;
   }
