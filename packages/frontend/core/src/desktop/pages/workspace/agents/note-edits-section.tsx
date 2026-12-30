@@ -228,6 +228,7 @@ export const NoteEditCard = ({
       ) : null}
       <div className={styles.actions}>
         <Button
+          className={styles.press}
           variant="primary"
           onClick={() => send('approve')}
           disabled={sending !== null || ticked.length === 0}
@@ -237,6 +238,7 @@ export const NoteEditCard = ({
           Make {edits(ticked.length)}
         </Button>
         <Button
+          className={styles.press}
           onClick={() => send('reject')}
           disabled={sending !== null}
           loading={sending === 'reject'}
@@ -346,6 +348,7 @@ const NoteEditRow = ({
         </button>
         {canContinue ? (
           <Button
+            className={styles.press}
             onClick={() =>
               send(
                 'continue',
@@ -364,6 +367,7 @@ const NoteEditRow = ({
           </Button>
         ) : made.length > 0 ? (
           <Button
+            className={styles.press}
             variant="plain"
             onClick={undoAll}
             disabled={busy}
@@ -390,6 +394,7 @@ const NoteEditRow = ({
               </EditText>
               {edit.status === 'applied' ? (
                 <Button
+                  className={styles.press}
                   variant="plain"
                   onClick={() => undo(edit.id, [edit.id])}
                   disabled={busy || canContinue}

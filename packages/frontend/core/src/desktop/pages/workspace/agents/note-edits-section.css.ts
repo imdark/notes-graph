@@ -169,6 +169,11 @@ export const error = style({
   overflowWrap: 'anywhere',
 });
 
+/** A button a finger can hit: approving and rejecting sit side by side. */
+export const press = style({
+  '@media': { '(pointer: coarse)': { minHeight: 44 } },
+});
+
 export const actions = style({
   display: 'flex',
   flexWrap: 'wrap',

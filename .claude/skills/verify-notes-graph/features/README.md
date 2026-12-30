@@ -10,6 +10,7 @@ one in the current workspace.
 | Editor (a note)     | [editor.md](editor.md)                 | works                         |
 | Journal             | [journal.md](journal.md)               | works                         |
 | Agents, runs, plans | [agents.md](agents.md)                 | page renders; runs need cloud |
+| Bulk note edits     | [note-edits.md](note-edits.md)         | needs cloud                   |
 | Deployments         | [deployments.md](deployments.md)       | needs cloud                   |
 | Mobile web app      | [mobile.md](mobile.md)                 | works                         |
 | All docs            | [all-docs.md](all-docs.md)             | works                         |
