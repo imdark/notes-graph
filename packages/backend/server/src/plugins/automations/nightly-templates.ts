@@ -16,8 +16,9 @@
 /**
  * Proposes a title for each untitled note, from its first sentence, and the
  * trash for each empty one; the user approves or turns them down on the
- * Agents page (docs/reference/note-edits.md). A saved automation keeps the code of the version it was saved with: a change
- * here reaches it only as a new version.
+ * Agents page (docs/reference/note-edits.md). A saved automation keeps the
+ * code of the version it was saved with: a change here reaches it only as a
+ * new version.
  */
 export const TITLE_UNTITLED_NOTES_TEMPLATE = String.raw`// Proposes a title for every note with none, from the first sentence of its
 // body (up to 60 characters, cut at a word), and the trash for a note with no

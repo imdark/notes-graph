@@ -581,6 +581,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_note_edit_proposals: {
+    commit: '',
+    category: 'notesgraph',
+    displayName: 'Approve and undo bulk edits to notes',
+    description:
+      'Agents and automations propose title, text, link and trash edits to many notes at once. The Agents page shows each proposal under Needs you, where you pick which edits to make, and keeps a list of the edits made, which you can undo one by one or all at once.',
+    configurable: true,
+    defaultState: true,
+  },
   enable_plan_cost_estimate: {
     commit: '6a453e84277b86a33a508d473b2c3faa42169e0c',
     category: 'notesgraph',

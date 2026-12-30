@@ -53,6 +53,11 @@ import { approvalSummary, pendingApprovals } from './approve-all';
 import { BudgetLine } from './budget-line';
 import { MonitorsSection } from './monitors-section';
 import {
+  NoteEditCard,
+  NoteEditsSection,
+  useNoteEditBatches,
+} from './note-edits-section';
+import {
   PlanGateCard,
   PlansSection,
   PlanStepQuestionCard,
@@ -350,7 +355,10 @@ const AgentsPage = () => {
   const toReview = useMemo(() => runs.filter(run => run.reviewPending), [runs]);
   // Plans: the gates their runs stop at, and what their steps' runs ask.
   const plansNeed = usePlansNeedingYou();
+  // Bulk edits to notes: proposals to answer, and the log of answered ones.
+  const noteEdits = useNoteEditBatches();
   const needsYou =
+    noteEdits.proposed.length +
     waiting.length +
     toReview.length +
     plansNeed.gates.length +
@@ -425,6 +433,14 @@ const AgentsPage = () => {
                 ))}
                 {plansNeed.questions.map(item => (
                   <PlanStepQuestionCard key={item.question.id} item={item} />
+                ))}
+                {noteEdits.proposed.map(batch => (
+                  <NoteEditCard
+                    key={batch.id}
+                    batch={batch}
+                    now={now}
+                    onOpenDoc={openDoc}
+                  />
                 ))}
                 {waiting.map(run => (
                   <div key={run.id} className={styles.waitingCard}>
@@ -506,6 +522,12 @@ const AgentsPage = () => {
             </section>
 
             <PlansSection now={now} />
+
+            <NoteEditsSection
+              batches={noteEdits.answered}
+              now={now}
+              onOpenDoc={openDoc}
+            />
 
             <SpendByProject refreshKey={endedRuns} />
 
