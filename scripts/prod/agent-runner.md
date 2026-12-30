@@ -202,6 +202,8 @@ Limits of this first version:
   Keychain items with `security` itself. Running the proxy as another user,
   or as a helper the item's access list names, closes that gap.
 - Plain HTTP doesn't go through the proxy (no `HTTP_PROXY`).
+- Headroom is turned off for runs while the proxy is on. Claude Code would
+  reach it directly, and it would send the placeholder key on to the API.
 - Claude Code's own extras (npm update checks, telemetry hosts) are refused
   unless the policy names them. With them refused, Claude Code still made
   its API call through the proxy in testing.

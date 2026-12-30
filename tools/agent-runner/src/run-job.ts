@@ -528,7 +528,16 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       allowedTools.push('mcp__automation');
     }
 
-    const headroom = await headroomBaseUrl(job, settings, fetchImpl, say);
+    // Headroom is reached directly (local, plain HTTP) and would pass the
+    // run's placeholder key on to the API, so a proxied run goes without it.
+    let headroom: string | null = null;
+    if (!deps.credentialProxy) {
+      headroom = await headroomBaseUrl(job, settings, fetchImpl, say);
+    } else if (job.profile?.headroom?.compressContext) {
+      say(
+        "  Headroom: skipped, because it would send the credential proxy's placeholder key to the API; this run's context is not compressed."
+      );
+    }
     const route = profile.routing;
     if (route) say(routeLine(route));
 
