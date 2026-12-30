@@ -515,6 +515,98 @@ function appendToNote(
   return Y.encodeStateAsUpdate(doc, beforeState);
 }
 
+/**
+ * Adds a section to the end of the doc's note: an h2 `heading`, a line linking
+ * `source`, then the body of `sectionBinary` (a doc made from markdown). The
+ * body's own h1 and h2 become h3, so they stay inside the section. Every block
+ * already in the note keeps its content and id, which a markdown rewrite can't
+ * promise, and sections added at the same time all survive the merge.
+ *
+ * Returns only that change as an update, or null when the note already links
+ * `source.url`: the section is there.
+ */
+export function appendSection(
+  existingBinary: Uint8Array,
+  docId: string,
+  heading: string,
+  source: { label: string; url: string },
+  sectionBinary: Uint8Array
+): Uint8Array | null {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, existingBinary);
+  const beforeState = Y.encodeStateVector(doc);
+  const blocks = doc.getMap<Y.Map<unknown>>('blocks');
+  const note = noteOf(blocks, docId);
+  for (const block of blocks.values()) {
+    if (linksTo(block, source.url)) return null;
+  }
+
+  const section = new Y.Doc();
+  Y.applyUpdate(section, sectionBinary);
+  const sectionBlocks = section.getMap<Y.Map<unknown>>('blocks');
+  const childIds = (block: Y.Map<unknown> | undefined) => {
+    const kids = block?.get('sys:children');
+    return kids instanceof Y.Array ? (kids.toArray() as string[]) : [];
+  };
+
+  // Texts to fill once their blocks are in the doc.
+  const later: (() => void)[] = [];
+  const paragraph = (
+    type: string,
+    delta: ReturnType<typeof linkDelta>
+  ): BlockSpec => ({
+    fill: block => {
+      const text = new Y.Text();
+      block.set('sys:flavour', 'notesgraph:paragraph');
+      block.set('sys:version', 1);
+      block.set('prop:type', type);
+      block.set('prop:text', text);
+      block.set('prop:collapsed', false);
+      later.push(() => text.applyDelta(delta));
+    },
+  });
+  const copyOf = (original: Y.Map<unknown>): BlockSpec => ({
+    fill: block => {
+      original.forEach((value, key) => {
+        if (key === 'sys:id' || key === 'sys:children') return;
+        if (value instanceof Y.Text) {
+          const text = new Y.Text();
+          block.set(key, text);
+          later.push(() => text.applyDelta(value.toDelta()));
+        } else {
+          block.set(key, value instanceof Y.AbstractType ? value.clone() : value);
+        }
+      });
+      if (
+        isHeading(original) &&
+        ['h1', 'h2'].includes(String(original.get('prop:type')))
+      ) {
+        block.set('prop:type', 'h3');
+      }
+    },
+    children: copiesOf(childIds(original)),
+  });
+  const copiesOf = (ids: string[]): BlockSpec[] =>
+    ids.flatMap(id => {
+      const block = sectionBlocks.get(id);
+      return block ? [copyOf(block)] : [];
+    });
+
+  const specs = [
+    paragraph('h2', [{ insert: heading }]),
+    paragraph('text', [
+      { insert: source.label, attributes: { link: source.url } },
+    ]),
+    ...copiesOf(childIds(noteOf(sectionBlocks, docId))),
+  ];
+  const addBlock = blockAdder(blocks);
+  doc.transact(() => {
+    (note.get('sys:children') as Y.Array<string>).push(specs.map(addBlock));
+    for (const fill of later) fill();
+  });
+  return Y.encodeStateAsUpdate(doc, beforeState);
+}
+
 /** One thing to put under a block: a line, a note it links to, lines under it. */
 export interface UnderBlockItem {
   /** The line; its [label](url) links become linked labels. */
