@@ -180,6 +180,7 @@ model Workspace {
   registryDevices           RegistryDevice[]
   registryJobs              RegistryJob[]
   planRuns                  PlanRun[]
+  noteEditBatches           NoteEditBatch[]
   registryAgentBudget       RegistryAgentBudget?
   registryDeployRepos       RegistryDeployRepo[]
   monitors                   Monitor[]
@@ -2044,6 +2045,65 @@ model PlanStepRun {
   @@unique([planRunId, stepId])
   @@index([jobId])
   @@map("plan_step_runs")
+}
+
+/// A batch of edits to notes an agent proposed. Nothing in the notes changes
+/// until the person approves it; what was then done, and can be undone, is
+/// in `edits`.
+model NoteEditBatch {
+  id          String    @id @default(uuid()) @db.VarChar
+  workspaceId String    @map("workspace_id") @db.VarChar
+  title       String    @db.VarChar
+  reason      String?   @db.Text
+  /// Names a recurring pass: its next proposal replaces the one waiting, and
+  /// leaves out what the person turned down.
+  key         String?   @db.VarChar
+  agent       String?   @db.VarChar
+  /// The agent run that proposed it.
+  runId       String?   @map("run_id") @db.VarChar
+  /// 'proposed', 'applying', 'applied', 'rejected', 'undoing', 'undone' or
+  /// 'replaced'.
+  status      String    @default("proposed") @db.VarChar
+  /// Whose agent proposed it: the only one who sees and answers it.
+  createdBy   String    @map("created_by") @db.VarChar
+  answeredAt  DateTime? @map("answered_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  edits     NoteEdit[]
+
+  @@index([workspaceId, createdBy, createdAt])
+  @@map("note_edit_batches")
+}
+
+/// One edit of a batch and what became of it: the undo log.
+model NoteEdit {
+  id        String    @id @default(uuid()) @db.VarChar
+  batchId   String    @map("batch_id") @db.VarChar
+  position  Int
+  docId     String    @map("doc_id") @db.VarChar
+  /// The note's title when the edit was proposed.
+  docTitle  String    @map("doc_title") @db.VarChar
+  /// What makes two edits of one recurring pass the same.
+  identity  String    @db.VarChar
+  change    Json      @db.JsonB
+  /// What it changes, as it was when the edit was proposed.
+  before    Json      @db.JsonB
+  /// What the edit left. Undo touches the note only while it still holds this.
+  after     Json?     @db.JsonB
+  /// 'pending', 'applying', 'applied', 'unchanged' (it already read so),
+  /// 'failed', 'declined', 'undone' or 'kept' (changed since, so not undone).
+  status    String    @default("pending") @db.VarChar
+  /// Why it failed or was kept.
+  reason    String?   @db.Text
+  appliedAt DateTime? @map("applied_at") @db.Timestamptz(3)
+  undoneAt  DateTime? @map("undone_at") @db.Timestamptz(3)
+
+  batch NoteEditBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, position])
+  @@map("note_edits")
 }
 
 /// A file a running agent produced and sent back: a preview video, a

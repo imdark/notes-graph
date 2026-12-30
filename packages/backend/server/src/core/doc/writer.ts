@@ -802,11 +802,52 @@ export class DocWriter {
    * Moves a doc to the trash, the way the app's delete does: the page entry
    * in the workspace root doc gets `trash` and `trashDate`. The doc can be
    * restored from the trash. Returns false when it was already there.
+   * `trashDate` tells this trashing from a later one, for {@link restoreDoc}.
    */
   async trashDoc(
     workspaceId: string,
     docId: string,
+    editorId?: string,
+    trashDate = Date.now()
+  ): Promise<boolean> {
+    return this.editPageEntry(workspaceId, docId, editorId, page => {
+      if (page.get('trash') === true) return false;
+      page.set('trash', true);
+      page.set('trashDate', trashDate);
+      return true;
+    });
+  }
+
+  /**
+   * Takes a doc out of the trash, if it is there from the trashing at
+   * `trashDate`. Returns false, changing nothing, when it was restored or
+   * trashed again since.
+   */
+  async restoreDoc(
+    workspaceId: string,
+    docId: string,
+    trashDate: number,
     editorId?: string
+  ): Promise<boolean> {
+    return this.editPageEntry(workspaceId, docId, editorId, page => {
+      if (page.get('trash') !== true || page.get('trashDate') !== trashDate) {
+        return false;
+      }
+      page.set('trash', false);
+      page.delete('trashDate');
+      return true;
+    });
+  }
+
+  /**
+   * Edits a doc's entry in the workspace root doc's page list. `edit` says
+   * whether it changed anything; nothing is written when it did not.
+   */
+  private async editPageEntry(
+    workspaceId: string,
+    docId: string,
+    editorId: string | undefined,
+    edit: (page: Y.Map<unknown>) => boolean
   ): Promise<boolean> {
     const rootDoc = await this.storage.getDoc(workspaceId, workspaceId);
     if (!rootDoc?.bin) {
@@ -826,13 +867,9 @@ export class DocWriter {
             ) as Y.Map<unknown> | undefined)
         : undefined;
     if (!page) throw new NotFoundException(`Document ${docId} not found`);
-    if (page.get('trash') === true) return false;
 
     const before = Y.encodeStateVector(ydoc);
-    ydoc.transact(() => {
-      page.set('trash', true);
-      page.set('trashDate', Date.now());
-    });
+    if (!ydoc.transact(() => edit(page))) return false;
     const update = Y.encodeStateAsUpdate(ydoc, before);
     const timestamp = await this.storage.pushDocUpdates(
       workspaceId,

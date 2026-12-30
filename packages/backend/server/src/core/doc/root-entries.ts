@@ -48,6 +48,27 @@ export function rootDocEntries(root: Uint8Array): RootDocEntry[] {
   return entries;
 }
 
+/** One note's entry in the root doc, in the trash or not; null when unlisted. */
+export function rootDocEntry(
+  root: Uint8Array,
+  docId: string
+): { title: string; trashed: boolean; trashDate: number | null } | null {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, root);
+  const pages = doc.getMap('meta').get('pages');
+  if (!(pages instanceof Y.Array)) return null;
+  for (const page of pages.toArray()) {
+    if (!(page instanceof Y.Map) || page.get('id') !== docId) continue;
+    const title = page.get('title');
+    return {
+      title: typeof title === 'string' ? title : '',
+      trashed: page.get('trash') === true,
+      trashDate: time(page.get('trashDate')),
+    };
+  }
+  return null;
+}
+
 /** The entries a query asks for, most recently edited first. */
 export function matchDocEntries(
   entries: RootDocEntry[],
