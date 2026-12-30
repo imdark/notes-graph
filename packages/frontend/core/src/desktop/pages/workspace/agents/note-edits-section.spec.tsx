@@ -314,6 +314,20 @@ describe('useNoteEditBatches', () => {
     expect(state.service.watch).toHaveBeenCalledOnce();
   });
 
+  test('what was answered last comes first, however old the proposal', () => {
+    const answered = (id: string, createdAt: number, answeredAt: number) =>
+      batch({ id, status: 'applied', createdAt, answeredAt });
+    state.service.batches$.setValue([
+      answered('newer', 300, 310),
+      answered('newest', 400, 405),
+      answered('waited', 100, 500),
+    ]);
+    const { container } = render(<Probe />);
+    expect(within(container).getByTestId('answered').textContent).toBe(
+      'waited,newest,newer'
+    );
+  });
+
   test('with the flag off it reads and shows nothing', () => {
     state.flag.flags.enable_note_edit_proposals.$.setValue(false);
     state.service.batches$.setValue(all());

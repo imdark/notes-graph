@@ -31,6 +31,9 @@ const errorText = (err: unknown) =>
 
 const edits = (count: number) => `${count} ${count === 1 ? 'edit' : 'edits'}`;
 
+const answeredAt = (batch: NoteEditBatch) =>
+  batch.answeredAt ?? batch.createdAt;
+
 /** This person's proposals; none with the flag off. */
 export function useNoteEditBatches(): {
   proposed: NoteEditBatch[];
@@ -46,9 +49,13 @@ export function useNoteEditBatches(): {
     const shown = on ? batches : [];
     return {
       proposed: shown.filter(batch => batch.status === 'proposed'),
-      answered: shown.filter(
-        batch => batch.status !== 'proposed' && batch.status !== 'replaced'
-      ),
+      // Last answered first: an old proposal just approved must not land
+      // behind "Show more", away from its undo.
+      answered: shown
+        .filter(
+          batch => batch.status !== 'proposed' && batch.status !== 'replaced'
+        )
+        .sort((a, b) => answeredAt(b) - answeredAt(a)),
     };
   }, [on, batches]);
 }
@@ -334,7 +341,7 @@ const NoteEditRow = ({
           <span className={styles.cardTitle}>{batch.title}</span>
           <span className={styles.meta} data-testid="note-edit-summary">
             {noteEditSummary(batch)} ·{' '}
-            {relativeTime((batch.answeredAt ?? batch.createdAt) * 1000, now)}
+            {relativeTime(answeredAt(batch) * 1000, now)}
           </span>
         </button>
         {canContinue ? (
