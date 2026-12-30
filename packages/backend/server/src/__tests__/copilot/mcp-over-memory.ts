@@ -11,9 +11,14 @@ export const DOC = 'stale-doc';
 /**
  * The MCP tools over a real DocWriter and markdown reader, with docs kept in
  * memory as the merged binary the doc storage would hold. `models` stands in
- * for the provider's models (comments, for one).
+ * for the provider's models (comments, for one), `run` for the agent run
+ * calling the tools.
  */
-export async function mcpOverMemory(markdown: string, models: object = {}) {
+export async function mcpOverMemory(
+  markdown: string,
+  models: object = {},
+  run?: string
+) {
   process.env.NOTESGRAPH_MCP_WRITE_TOOLS = 'true';
   const docs = new Map<string, Uint8Array>();
   docs.set(DOC, createDocWithMarkdown('Plan', markdown, DOC));
@@ -69,7 +74,7 @@ export async function mcpOverMemory(markdown: string, models: object = {}) {
     {} as any,
     models as any
   );
-  const server = await provider.for('user', WS);
+  const server = await provider.for('user', WS, { run });
   const call = async (name: string, args: Record<string, unknown>) => {
     const tool = server.tools.find(item => item.name === name);
     if (!tool) throw new Error(`${name} is not offered`);
