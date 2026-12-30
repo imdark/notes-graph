@@ -19,6 +19,8 @@ import {
   ViewIcon,
   ViewTitle,
 } from '../../../../modules/workbench';
+import { appendMarkdown } from './append-markdown';
+import { fetchArticle } from './article';
 import * as styles from './discover.css';
 import {
   DEFAULT_TOPICS,
@@ -129,13 +131,15 @@ const FeedCard = ({
 }: {
   item: DiscoverItem;
   onOpen: (item: DiscoverItem) => void;
-  onSave: (item: DiscoverItem) => void;
+  onSave: (item: DiscoverItem) => Promise<void>;
   /** Why it's in the feed; null hides "Why this?" and "Not interesting". */
   why: string[] | null;
   onDismiss: (item: DiscoverItem) => void;
 }) => {
   const t = useI18n();
   const [showWhy, setShowWhy] = useState(false);
+  // Reading the article takes a moment; a second click must not save twice.
+  const [saving, setSaving] = useState(false);
   const globalCache = useService(GlobalCacheService).globalCache;
   const [image, setImage] = useState<string | null>(null);
   const [imageOk, setImageOk] = useState(true);
@@ -238,7 +242,18 @@ const FeedCard = ({
             </Button>
           </>
         ) : null}
-        <Button variant="secondary" size="default" onClick={() => onSave(item)}>
+        <Button
+          variant="secondary"
+          size="default"
+          loading={saving}
+          disabled={saving}
+          onClick={() => {
+            setSaving(true);
+            onSave(item)
+              .finally(() => setSaving(false))
+              .catch(console.error);
+          }}
+        >
           {t['com.notesgraph.discover.save']()}
         </Button>
       </div>
@@ -738,20 +753,36 @@ const DiscoverPage = () => {
     window.open(item.link, '_blank', 'noopener,noreferrer');
   }, []);
 
+  const saveArticle = useLiveData(
+    useService(FeatureFlagService).flags.enable_discover_save_article.$
+  );
   const onSave = useCallback(
-    (item: DiscoverItem) => {
-      docsService
-        .createDocFromSharedText(item.link, item.title)
-        .then(docId => {
-          journalService.addToTodayJournal(docId).catch(console.error);
-          notify.success({ title: t['com.notesgraph.discover.saved']() });
-          workbench.openDoc(docId, { at: 'active' });
-        })
-        .catch(() =>
-          notify.error({ title: t['com.notesgraph.discover.saveFailed']() })
+    async (item: DiscoverItem) => {
+      try {
+        // A record's link is to the user's own mail or chat, not an article.
+        const article =
+          saveArticle && item.origin !== 'record'
+            ? await fetchArticle(item.link)
+            : null;
+        const docId = await docsService.createDocFromSharedText(
+          item.link,
+          item.title
         );
+        // The note has its link by now: a body that won't import is not a
+        // failed save.
+        if (article) {
+          await appendMarkdown(docsService, docId, article).catch(
+            console.error
+          );
+        }
+        journalService.addToTodayJournal(docId).catch(console.error);
+        notify.success({ title: t['com.notesgraph.discover.saved']() });
+        workbench.openDoc(docId, { at: 'active' });
+      } catch {
+        notify.error({ title: t['com.notesgraph.discover.saveFailed']() });
+      }
     },
-    [docsService, journalService, workbench, t]
+    [saveArticle, docsService, journalService, workbench, t]
   );
 
   return (
