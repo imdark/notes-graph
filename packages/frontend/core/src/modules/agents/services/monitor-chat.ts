@@ -30,14 +30,18 @@ export function monitorSetup(monitor: Monitor): string {
       ? `<instructions>\n${spec.instructions}\n</instructions>`
       : null,
     spec.command ? `Command: ${spec.command}` : null,
-    spec.extract
-      ? `Reads the value as ${spec.extract.type}${spec.extract.pattern ? ` (${spec.extract.pattern})` : ''}.`
-      : null,
-    condition.type === 'above' || condition.type === 'below'
-      ? `Alerts when the value goes ${condition.type} ${condition.value}.`
-      : condition.type === 'change'
-        ? 'Alerts when the value changes.'
-        : 'Alerts on every reading.',
+    spec.extract?.type === 'diff'
+      ? `Compares the whole page's text with the last check and reports ${spec.extract.instructions ? `only changes that match: ${spec.extract.instructions}` : 'any change'}.`
+      : spec.extract
+        ? `Reads the value as ${spec.extract.type}${spec.extract.pattern ? ` (${spec.extract.pattern})` : ''}.`
+        : null,
+    spec.extract?.type === 'diff'
+      ? null
+      : condition.type === 'above' || condition.type === 'below'
+        ? `Alerts when the value goes ${condition.type} ${condition.value}.`
+        : condition.type === 'change'
+          ? 'Alerts when the value changes.'
+          : 'Alerts on every reading.',
     monitor.enabled ? null : 'It is paused.',
     monitor.lastError ? `Its last check failed: ${monitor.lastError}` : null,
   ]
