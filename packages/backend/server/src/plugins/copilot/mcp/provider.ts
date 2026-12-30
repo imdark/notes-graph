@@ -13,7 +13,7 @@ import {
   isNoChange,
 } from '../../../core/doc/effect';
 import { docRevision } from '../../../core/doc/revision';
-import { anchorComment } from '../../../core/doc/text-edit';
+import { anchorComment, unanchorComment } from '../../../core/doc/text-edit';
 import { PermissionAccess } from '../../../core/permission';
 import { RealtimePublisher } from '../../../core/realtime';
 import { clearEmbeddingChunk, Models } from '../../../models';
@@ -75,7 +75,15 @@ import {
   readCanvas,
   svgToPng,
 } from './canvas';
-import { commentText, replyContent } from './comments';
+import {
+  type AgentMark,
+  agentMark,
+  awaitsVerdict,
+  commentText,
+  draftText,
+  replyContent,
+  SEVERITIES,
+} from './comments';
 import { deployInfoAnswer } from './deploy-info';
 import {
   type GraphEdge,
@@ -392,6 +400,27 @@ export class WorkspaceMcpProvider {
     const job = await this.models.registryJob.get(workspaceId, runId);
     if (!job) return [];
     return runStampLinks(workspaceId, job, path => url.link(path));
+  }
+
+  /**
+   * Agent run `runId` and the runs it goes on from, newest first: a follow-up
+   * resumes the session of the run before it, and a run moved to another
+   * device goes on there as a new job. Empty when it isn't a run of this
+   * workspace.
+   */
+  private async runLineage(
+    workspaceId: string,
+    runId: string | undefined
+  ): Promise<string[]> {
+    const ids: string[] = [];
+    let next: string | null | undefined = runId;
+    while (next && !ids.includes(next)) {
+      const job = await this.models.registryJob.get(workspaceId, next);
+      if (!job) break;
+      ids.push(job.id);
+      next = job.continues ?? job.movedFrom;
+    }
+    return ids;
   }
 
   /**
@@ -2119,7 +2148,7 @@ export class WorkspaceMcpProvider {
       name: 'read_comments',
       title: 'Read Comments',
       description:
-        'Read the comments people left on a document: feedback and instructions on its text, newest first, each with the text it is anchored to (quote), its replies and whether it is resolved. Read them before you revise a note you wrote, and treat an open comment as a request to you. Answer or close one with reply_to_comment; reading does not resolve it. Open comments only unless includeResolved is set.',
+        'Read the comments people left on a document: feedback and instructions on its text, newest first, each with the text it is anchored to (quote), its replies and whether it is resolved. Read them before you revise a note you wrote, and treat an open comment a person wrote as a request to you. One with `agent` was written by that agent, and `awaitsVerdict: true` marks a suggestion no person has judged yet: do not act on it. Answer or close one with reply_to_comment; reading does not resolve it. Open comments only unless includeResolved is set.',
       parser: z.object({
         docId: z.string(),
         includeResolved: z.boolean().optional(),
@@ -2165,8 +2194,12 @@ export class WorkspaceMcpProvider {
               resolved: comment.resolved,
               quote: comment.content?.preview || undefined,
               text: commentText(comment.content),
+              agent: agentMark(comment.content)?.name,
+              severity: agentMark(comment.content)?.severity,
+              awaitsVerdict: awaitsVerdict(comment) || undefined,
               replies: comment.replies.map(reply => ({
                 author: author(reply.userId),
+                agent: agentMark(reply.content)?.name,
                 createdAt: reply.createdAt,
                 text: commentText(reply.content),
               })),
@@ -2338,7 +2371,7 @@ export class WorkspaceMcpProvider {
       name: 'list_agent_runs',
       title: 'List Agent Runs',
       description:
-        "The workspace's agent runs started in the last few days, newest first, running and queued ones included: each run's title, agent, device, status, when it started and ended, its error and result (clipped), its git branch and commit subjects when it had any, how many notes it created or edited, how many tool permission requests failed, and the end of its log. Use it to review recent runs: which ended without pushing or opening a pull request, which failed or stopped early, and which repeat each other. Pair with deploy_info to check whether their pull requests are live. It only reads.",
+        "The workspace's agent runs started in the last few days, newest first, running and queued ones included: each run's title, agent, device, status, state (its status, or waiting while it is running with a question open to the person) and since when, when it started and ended, its error and result (clipped), its git branch and commit subjects when it had any, how many notes it created or edited, how many tool permission requests failed, and the end of its log. Use it to review recent runs: which ended without pushing or opening a pull request, which failed or stopped early, and which repeat each other. Pair with deploy_info to check whether their pull requests are live. It only reads.",
       parser: z.object({
         days: z.number().int().min(1).max(30).optional(),
         status: z.string().optional(),
@@ -2371,7 +2404,12 @@ export class WorkspaceMcpProvider {
           text: search?.trim() || undefined,
           limit: MAX_LISTED_RUNS,
         });
-        return toolText(JSON.stringify(agentRunsAnswer(jobs, days ?? 3)));
+        const states = await this.models.registryJob.latestStates(
+          jobs.map(job => job.id)
+        );
+        return toolText(
+          JSON.stringify(agentRunsAnswer(jobs, days ?? 3, states))
+        );
       },
     });
 
@@ -3740,11 +3778,19 @@ export class WorkspaceMcpProvider {
         },
       });
 
+      /** The mark on what an agent calling itself `agent` writes now. */
+      const markFor = async (agent: string | undefined): Promise<AgentMark> => {
+        const name =
+          (agent ?? '').replace(/[\r\n]+/g, ' ').trim() || 'AI agent';
+        const [runId] = await this.runLineage(workspaceId, run);
+        return runId ? { name, run: runId } : { name };
+      };
+
       const replyToComment = defineTool({
         name: 'reply_to_comment',
         title: 'Reply to Comment',
         description:
-          "Answer a comment from read_comments, resolve it, or both. Reply with what you did about it (or why you did not), and resolve it once it is dealt with, which is how the user sees that you acted on it. The reply appears in the document's comment thread as written by the user's account, signed with the agent name." +
+          "Answer a comment from read_comments, resolve it, or both. Reply with what you did about it (or why you did not), and resolve it once it is dealt with, which is how the user sees that you acted on it. An agent's suggestion (awaitsVerdict in read_comments) can't be resolved until a person has replied to it: the verdict is theirs. The reply appears in the document's comment thread as written by the user's account, signed with the agent name." +
           firstPersonGuidance,
         parser: z.object({
           commentId: z.string(),
@@ -3793,14 +3839,28 @@ export class WorkspaceMcpProvider {
           if (aborted) return aborted;
 
           try {
+            if (resolve && agentMark(comment.content)) {
+              const replies = await this.models.comment.listReplies(
+                workspaceId,
+                comment.docId,
+                commentId
+              );
+              if (awaitsVerdict({ ...comment, replies })) {
+                return toolError(
+                  "This is an agent's suggestion no person has judged yet, so it can't be resolved; nothing was posted. Leave it for the user's verdict, or take it back with withdraw_comment if you wrote it."
+                );
+              }
+            }
             if (reply) {
               await docAccess.assert('Doc.Comments.Create');
-              const name =
-                (agent ?? '').replace(/[\r\n]+/g, ' ').trim() || 'AI agent';
+              const mark = await markFor(agent);
               await this.models.comment.createReply({
                 commentId,
                 userId,
-                content: replyContent(`${reply}\n— ${name}, via MCP`),
+                content: {
+                  ...replyContent(`${reply}\n— ${mark.name}, via MCP`),
+                  agent: mark,
+                },
               });
             }
             if (resolve) {
@@ -3831,12 +3891,13 @@ export class WorkspaceMcpProvider {
         name: 'comment_on_text',
         title: 'Comment on Text',
         description:
-          'Start a comment thread on a quoted span of a note, as a person selecting text and commenting does, to remark on it without rewriting it. The quote must be exact and inside one block; one found more than once needs occurrence (counted from the top). Returns the commentId.' +
+          'Start a comment thread on a quoted span of a note, as a person selecting text and commenting does, to remark on it without rewriting it. The quote must be exact and inside one block; one found more than once needs occurrence (counted from the top). It is posted as a draft suggestion, tagged 🤖 with its severity, for the user to judge: say what you found and what you suggest, and leave the verdict to them. Before commenting on a note again, take back your own outdated suggestions with withdraw_comment. Returns the commentId.' +
           firstPersonGuidance,
         parser: z.object({
           docId: z.string(),
           quote: z.string().min(1),
           text: z.string().min(1),
+          severity: z.enum(SEVERITIES),
           occurrence: z.number().int().min(1).optional(),
           agent: z.string().optional(),
         }),
@@ -3850,7 +3911,14 @@ export class WorkspaceMcpProvider {
             },
             text: {
               type: 'string',
-              description: 'The comment, plain text; one paragraph per line.',
+              description:
+                'The comment, plain text; one paragraph per line. The 🤖 and severity are added in front.',
+            },
+            severity: {
+              type: 'string',
+              enum: [...SEVERITIES],
+              description:
+                "How much it matters: 'high' is wrong or will cause harm if left, 'medium' should be changed, 'low' is optional or a remark.",
             },
             occurrence: {
               type: 'number',
@@ -3858,10 +3926,13 @@ export class WorkspaceMcpProvider {
             },
             agent: agentInputSchema,
           },
-          required: ['docId', 'quote', 'text'],
+          required: ['docId', 'quote', 'text', 'severity'],
           additionalProperties: false,
         },
-        execute: async ({ docId, quote, text, occurrence, agent }, options) => {
+        execute: async (
+          { docId, quote, text, severity, occurrence, agent },
+          options
+        ) => {
           const secret = guardSecrets(text, agent);
           if (secret) return toolError(secret);
 
@@ -3881,16 +3952,16 @@ export class WorkspaceMcpProvider {
             if (!binary) return toolError(`Doc with id ${docId} not found.`);
             anchorComment(binary, docId, quote, occurrence, 'probe');
 
-            const name =
-              (agent ?? '').replace(/[\r\n]+/g, ' ').trim() || 'AI agent';
+            const mark = await markFor(agent);
             const comment = await this.models.comment.create({
               workspaceId,
               docId,
               userId,
               content: {
-                ...replyContent(`${text.trim()}\n— ${name}, via MCP`),
+                ...replyContent(draftText(text, severity, mark.name)),
                 preview: quote,
                 mode: 'page',
+                agent: { ...mark, severity },
               },
             });
             let blockId: string;
@@ -3919,6 +3990,97 @@ export class WorkspaceMcpProvider {
           } catch (error) {
             return toolError(
               `Failed to comment: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+          }
+        },
+      });
+
+      const withdrawComment = defineTool({
+        name: 'withdraw_comment',
+        title: 'Withdraw Comment',
+        description:
+          "Take back a suggestion you made with comment_on_text, deleting it from the note: one that turned out wrong, is outdated, or that you are about to replace. Only your own (from this run or the run it continues), and only while awaitsVerdict is true in read_comments: one a person replied to, resolved or edited stays. Never withdraws a person's or another agent's comment.",
+        parser: z.object({
+          commentId: z.string(),
+          agent: z.string().optional(),
+        }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            commentId: {
+              type: 'string',
+              description: 'The comment id from comment_on_text',
+            },
+            agent: {
+              type: 'string',
+              description: 'The same agent name you commented with.',
+            },
+          },
+          required: ['commentId'],
+          additionalProperties: false,
+        },
+        execute: async ({ commentId, agent }, options) => {
+          const comment = await this.models.comment.get(commentId);
+          const notFound = toolError(`Comment with id ${commentId} not found.`);
+          if (!comment || comment.workspaceId !== workspaceId) return notFound;
+          const { docId } = comment;
+          const docAccess = this.ac
+            .user(userId)
+            .workspace(workspaceId)
+            .doc(docId);
+          if (!(await docAccess.can('Doc.Comments.Read'))) return notFound;
+
+          const aborted = abortIfNeeded(options.signal);
+          if (aborted) return aborted;
+
+          try {
+            const mark = agentMark(comment.content);
+            const me = await markFor(agent);
+            const mine =
+              !!mark?.severity &&
+              comment.userId === userId &&
+              // The name is the model's, which many runs share, so a run's
+              // comment is known by the run.
+              (mark.run
+                ? (await this.runLineage(workspaceId, run)).includes(mark.run)
+                : !me.run && mark.name === me.name);
+            if (!mine) {
+              return toolError(
+                "That comment isn't a suggestion of yours, so it stays. Answer it with reply_to_comment instead."
+              );
+            }
+            const replies = await this.models.comment.listReplies(
+              workspaceId,
+              docId,
+              commentId
+            );
+            if (!awaitsVerdict({ ...comment, replies })) {
+              return toolError(
+                'The user has already given a verdict on that suggestion, so it stays. Answer it with reply_to_comment instead.'
+              );
+            }
+
+            await this.models.comment.delete(commentId);
+            try {
+              await this.writer.editDoc(
+                workspaceId,
+                docId,
+                binary => unanchorComment(binary, commentId),
+                userId
+              );
+            } catch (error) {
+              // The comment is gone; an editor drops a leftover anchor.
+              this.logger.warn(
+                `Couldn't take comment ${commentId}'s anchor off ${docId}: ${error instanceof Error ? error.message : String(error)}`
+              );
+            }
+            publishCommentChanged(this.realtime, workspaceId, docId);
+            return toolText(
+              JSON.stringify({ success: true, docId, commentId })
+            );
+          } catch (error) {
+            return toolError(
+              `Failed to withdraw comment: ${error instanceof Error ? error.message : 'Unknown error'}`
             );
           }
         },
@@ -4573,7 +4735,7 @@ export class WorkspaceMcpProvider {
         name: 'start_agent_run',
         title: 'Start Agent Run',
         description:
-          "Start another agent on a task block and get its jobId to follow it with agent_run_status. Use it to hand off a task you refiled under another project (file_task gives its docId and blockId), or to run a subtask in parallel while you go on. kind 'workflow' (default) is a code task in a repo, worked as a wf task on its own branch, ending with a pull request; 'claude-code' is Claude Code in a fresh checkout; 'research' reads and cites sources. It runs on device 'cloud' (the server's runner) unless you name another. It starts at once and does not wait: poll agent_run_status, every minute or two, until ended is true, then read its result. A run you start shows on the Agents page, and its questions go to the person under Needs you. You coordinate it: its kickoff opens with a worker contract ahead of your instructions (keep to the brief, don't ask the person, back each finding, leave writing outside its own task and pull request to you), so you alone write what follows from its result to other notes, tasks, tickets and Slack; if you file a ticket and the post meant to follow it fails, cancel the ticket. Before starting one, check that no open pull request, task or run already covers the work. Returns {jobId, status, device}." +
+          "Start another agent on a task block and get its jobId to follow it with agent_run_status. Use it to hand off a task you refiled under another project (file_task gives its docId and blockId), or to run a subtask in parallel while you go on. kind 'workflow' (default) is a code task in a repo, worked as a wf task on its own branch, ending with a pull request; 'claude-code' is Claude Code in a fresh checkout; 'research' reads and cites sources. It runs on device 'cloud' (the server's runner) unless you name another. It starts at once and does not wait: poll agent_run_status, every minute or two, until ended is true, then read its result. A run you start shows on the Agents page, and its questions go to the person under Needs you. You coordinate it: its kickoff opens with a worker contract ahead of your instructions (keep to the brief, don't ask the person, back each finding, leave writing outside its own task and pull request to you), so you alone write what follows from its result to other notes, tasks, tickets and Slack; if you file a ticket and the post meant to follow it fails, cancel the ticket. Before starting one, check that no open pull request, task or run already covers the work. Asking again for a run that is still waiting or running gives you that run, with shared: true: follow it and start no other. The run waits for a free slot on its device; one that waits too long (a day, by default) ends as an error without starting, and a device with too many runs waiting refuses new ones. Returns {jobId, status, device}." +
           firstPersonGuidance,
         parser: z.object({
           docId: z.string(),
@@ -4677,6 +4839,7 @@ export class WorkspaceMcpProvider {
                 device: job.deviceKey,
                 heldUntil: job.runAfter,
                 title: job.title,
+                ...(job.shared ? { shared: true } : {}),
               })
             );
           } catch (error) {
@@ -4755,6 +4918,7 @@ export class WorkspaceMcpProvider {
       tools.push(
         replyToComment,
         commentOnText,
+        withdrawComment,
         createWidget,
         attachFile,
         createPlugin,

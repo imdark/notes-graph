@@ -23,7 +23,22 @@ export interface RegistryConfig {
    * no GITHUB_TOKEN secret of its own. Empty: only the secret is used.
    */
   githubToken: string;
+  /**
+   * Most agent runs that may wait for one device. A start past it is refused.
+   * 0 for no limit.
+   */
+  maxWaitingRuns: number;
+  /**
+   * Longest an agent run waits for a free slot before it is refused, in
+   * minutes. A run that has started is never stopped by it. 0 for no limit.
+   */
+  maxWaitMinutes: number;
 }
+
+export const WAITING_LIMITS = {
+  maxWaitingRuns: 100,
+  maxWaitMinutes: 24 * 60,
+};
 
 declare global {
   interface AppConfigSchema {
@@ -33,6 +48,8 @@ declare global {
       fcmServiceAccount: ConfigItem<string>;
       agentMemory: ConfigItem<boolean>;
       githubToken: ConfigItem<string>;
+      maxWaitingRuns: ConfigItem<number>;
+      maxWaitMinutes: ConfigItem<number>;
     };
   }
 }
@@ -86,5 +103,17 @@ defineModuleConfig('registry', {
     default: '',
     schema: z.string(),
     env: ['NOTESGRAPH_GITHUB_TOKEN', 'string'],
+  },
+  maxWaitingRuns: {
+    desc: 'Most agent runs that may wait for one device; a start past it is refused. 0 for no limit.',
+    default: WAITING_LIMITS.maxWaitingRuns,
+    schema: z.number().int().nonnegative(),
+    env: ['NOTESGRAPH_REGISTRY_MAX_WAITING_RUNS', 'integer'],
+  },
+  maxWaitMinutes: {
+    desc: 'Longest an agent run waits for a free slot on its device before it is refused, in minutes. Runs that have started are not affected. 0 for no limit.',
+    default: WAITING_LIMITS.maxWaitMinutes,
+    schema: z.number().int().nonnegative(),
+    env: ['NOTESGRAPH_REGISTRY_MAX_WAIT_MINUTES', 'integer'],
   },
 });

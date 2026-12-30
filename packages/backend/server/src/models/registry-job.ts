@@ -204,6 +204,15 @@ export interface ReportRegistryJobInput {
   changes?: Prisma.InputJsonValue;
 }
 
+/**
+ * Where a run is in its life: its status, or 'waiting' while it is running
+ * with a question open to the person.
+ */
+export interface JobState {
+  state: string;
+  since: Date;
+}
+
 /** A running job as the job watch reads it (plugins/registry/job-watch.ts). */
 export interface RunningForWatch {
   id: string;
@@ -272,6 +281,109 @@ export class RegistryJobModel extends BaseModel {
     });
   }
 
+  /** Until the transaction ends, only one caller at a time holds `key`. */
+  private async lock(key: string) {
+    await this.db
+      .$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 16))`;
+  }
+
+  /**
+   * Queue an agent run on its device, unless one already doing the same
+   * takes it (`shared`), or `maxWaiting` runs are waiting there already
+   * (`full`). One start at a time per device, so neither check goes stale
+   * before the row is written.
+   */
+  @Transactional()
+  async createInLine(
+    input: CreateRegistryJobInput,
+    {
+      maxWaiting,
+      same,
+    }: {
+      /** Null for no limit. */
+      maxWaiting: number | null;
+      /** Whether a live run is already doing this; null to always start one. */
+      same: ((job: RegistryJob) => boolean) | null;
+    }
+  ): Promise<
+    | { outcome: 'created' | 'shared'; job: RegistryJob }
+    | { outcome: 'full'; waiting: number }
+  > {
+    const { workspaceId, deviceKey } = input;
+    await this.lock(`registry-start:${workspaceId}:${deviceKey}`);
+    if (same) {
+      const live = await this.db.registryJob.findMany({
+        where: {
+          workspaceId,
+          deviceKey,
+          kind: 'agent',
+          status: { in: ['held', 'queued', 'running'] },
+          agentId: input.agentId,
+          docId: input.docId ?? null,
+          createdBy: input.createdBy ?? null,
+        },
+        orderBy: { createdAt: 'asc' },
+      });
+      const job = live.find(same);
+      if (job) return { outcome: 'shared', job };
+    }
+    if (maxWaiting !== null) {
+      const waiting = await this.db.registryJob.count({
+        where: {
+          workspaceId,
+          deviceKey,
+          kind: 'agent',
+          status: { in: ['held', 'queued'] },
+          startedAt: null,
+        },
+      });
+      if (waiting >= maxWaiting) return { outcome: 'full', waiting };
+    }
+    return { outcome: 'created', job: await this.create(input) };
+  }
+
+  /**
+   * Agent runs that have waited for a runner since before `cutoff` and never
+   * started, oldest first. A run held to a later time (its device's session
+   * limit) waits from then. One that has started, here or on the device it
+   * was moved from, is never among them.
+   */
+  private overdue(cutoff: Date): Prisma.RegistryJobWhereInput {
+    return {
+      kind: 'agent',
+      status: 'queued',
+      startedAt: null,
+      movedFrom: null,
+      waitingSince: { lt: cutoff },
+      OR: [{ runAfter: null }, { runAfter: { lt: cutoff } }],
+    };
+  }
+
+  async listOverdue(cutoff: Date, limit = 200) {
+    return this.db.registryJob.findMany({
+      where: this.overdue(cutoff),
+      orderBy: { waitingSince: 'asc' },
+      select: { id: true, deviceKey: true },
+      take: limit,
+    });
+  }
+
+  /** Fail a run that is still overdue. Null when a runner got it first. */
+  async refuseOverdue(
+    id: string,
+    cutoff: Date,
+    error: string,
+    logAppend: string
+  ): Promise<RegistryJob | null> {
+    const { count } = await this.db.registryJob.updateMany({
+      where: { id, ...this.overdue(cutoff) },
+      data: { status: 'error', error, finishedAt: new Date() },
+    });
+    if (!count) return null;
+    await this.appendLog(id, logAppend, Prisma.empty, true);
+    return this.db.registryJob.findUnique({ where: { id } });
+  }
+
   async get(workspaceId: string, id: string): Promise<RegistryJob | null> {
     const job = await this.db.registryJob.findUnique({ where: { id } });
     // Scope by workspace here rather than trusting the id alone: a uuid from
@@ -336,13 +448,57 @@ export class RegistryJobModel extends BaseModel {
    * updateMany matches nothing and it retries. A job whose lease has expired
    * is claimable again, which is what recovers work from a runner that died
    * mid-run.
+   *
+   * With `maxJobs`, agent runs are handed out only while fewer than that are
+   * held on the device. Claims on it then go one at a time: two runners that
+   * both counted the last free slot would otherwise both fill it.
    */
   async claim(
     workspaceId: string,
     deviceKey: string,
     runnerId: string,
     leaseSeconds = 300,
-    kinds: readonly JobKind[] = ['agent']
+    kinds: readonly JobKind[] = ['agent'],
+    maxJobs: number | null = null
+  ): Promise<RegistryJob | null> {
+    return maxJobs !== null && kinds.includes('agent')
+      ? this.claimWithin(
+          maxJobs,
+          workspaceId,
+          deviceKey,
+          runnerId,
+          leaseSeconds,
+          kinds
+        )
+      : this.claimOldest(workspaceId, deviceKey, runnerId, leaseSeconds, kinds);
+  }
+
+  @Transactional()
+  private async claimWithin(
+    maxJobs: number,
+    workspaceId: string,
+    deviceKey: string,
+    runnerId: string,
+    leaseSeconds: number,
+    kinds: readonly JobKind[]
+  ): Promise<RegistryJob | null> {
+    await this.lock(`registry-claim:${workspaceId}:${deviceKey}`);
+    const full = (await this.countHeld(workspaceId, deviceKey)) >= maxJobs;
+    return this.claimOldest(
+      workspaceId,
+      deviceKey,
+      runnerId,
+      leaseSeconds,
+      full ? kinds.filter(kind => kind !== 'agent') : kinds
+    );
+  }
+
+  private async claimOldest(
+    workspaceId: string,
+    deviceKey: string,
+    runnerId: string,
+    leaseSeconds: number,
+    kinds: readonly JobKind[]
   ): Promise<RegistryJob | null> {
     const now = new Date();
     const candidate = await this.db.registryJob.findFirst({
@@ -512,7 +668,9 @@ export class RegistryJobModel extends BaseModel {
       where: { id, status: 'held' },
       data: {
         ...to,
-        finishedAt: to.status === 'error' ? new Date() : null,
+        ...(to.status === 'error'
+          ? { finishedAt: new Date() }
+          : { finishedAt: null, waitingSince: new Date() }),
       },
     });
     if (!count) return null;
@@ -766,10 +924,8 @@ export class RegistryJobModel extends BaseModel {
     /** Open permissions "Allow all" doesn't cover; they stay open. */
     except: string[] = []
   ): Promise<void> {
-    await this.db.registryJob.update({
-      where: { id: jobId },
-      data: { allowAllTools: true },
-    });
+    // Questions before the job, the order `answer` locks them in (its trigger
+    // locks the job): the other way round, the two could deadlock.
     await this.db.registryJobQuestion.updateMany({
       where: {
         jobId,
@@ -779,6 +935,27 @@ export class RegistryJobModel extends BaseModel {
       },
       data: { allowed: true, answeredBy: userId, answeredAt: new Date() },
     });
+    await this.db.registryJob.update({
+      where: { id: jobId },
+      data: { allowAllTools: true },
+    });
+  }
+
+  /**
+   * The latest lifecycle record of each of `ids`: the state the run is in and
+   * since when. Records are written by the database (see RegistryJobEvent).
+   */
+  async latestStates(ids: string[]): Promise<Map<string, JobState>> {
+    if (ids.length === 0) return new Map();
+    const rows = await this.db.$queryRaw<(JobState & { jobId: string })[]>`
+      SELECT DISTINCT ON ("job_id")
+        "job_id" AS "jobId", "to_state" AS "state", "at" AS "since"
+      FROM "registry_job_events"
+      WHERE "job_id" IN (${Prisma.join(ids)})
+      ORDER BY "job_id", "id" DESC`;
+    return new Map(
+      rows.map(({ jobId, state, since }) => [jobId, { state, since }])
+    );
   }
 
   async getQuestion(
@@ -1148,7 +1325,7 @@ export class RegistryJobModel extends BaseModel {
   ): Promise<RegistryJob | null> {
     const { count } = await this.db.registryJob.updateMany({
       where: { id, status: { in: ['queued', 'held'] } },
-      data: { deviceKey, runAfter },
+      data: { deviceKey, runAfter, waitingSince: new Date() },
     });
     if (!count) return null;
     await this.appendLog(id, logAppend, Prisma.empty, true);

@@ -22,7 +22,7 @@ function makeService(existing: Record<string, any> = {}) {
       heldUntil: async () => null,
       getBudget: async () => null,
       spentSince: async () => 0,
-      create: async (input: any) => {
+      createInLine: async (input: any) => {
         const job = {
           id: `job-${created.length + 1}`,
           status: 'queued',
@@ -35,7 +35,7 @@ function makeService(existing: Record<string, any> = {}) {
           createdAt: new Date(0),
         };
         created.push(job);
-        return job;
+        return { outcome: 'created', job };
       },
     },
   };

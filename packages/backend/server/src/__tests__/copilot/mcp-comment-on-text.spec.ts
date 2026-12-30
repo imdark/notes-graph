@@ -28,6 +28,7 @@ async function setup() {
     mcp.call('comment_on_text', {
       docId: DOC,
       text: 'Is Friday still right?',
+      severity: 'medium',
       agent: 'test-agent',
       ...args,
     });
@@ -64,8 +65,12 @@ test('comment_on_text starts a thread anchored on the quote', async t => {
   t.is(created[0].content.preview, 'is due Friday');
   t.is(
     commentText(created[0].content),
-    'Is Friday still right?\n— test-agent, via MCP'
+    '🤖 Medium: Is Friday still right?\n— test-agent, via MCP'
   );
+  t.deepEqual(created[0].content.agent, {
+    name: 'test-agent',
+    severity: 'medium',
+  });
 
   const delta = mcp.deltaOf(blockId);
   t.is(anchored(delta, 'c1'), 'is due Friday');

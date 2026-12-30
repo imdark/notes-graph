@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { z } from 'zod';
+
 /** The marker BlockSuite puts on a serialised Y.Text. */
 const TEXT_MARKER = '$blocksuite:internal:text$';
 
@@ -86,4 +88,53 @@ export function replyContent(text: string) {
     },
     attachments: [],
   };
+}
+
+export const SEVERITIES = ['high', 'medium', 'low'] as const;
+export type Severity = (typeof SEVERITIES)[number];
+
+const AgentMarkSchema = z.object({
+  name: z.string(),
+  /** The agent run that wrote it, when one did. */
+  run: z.string().optional(),
+  /** On a comment the agent started: a draft waiting for a person's verdict. */
+  severity: z.enum(SEVERITIES).optional(),
+});
+
+/**
+ * Who wrote a comment or reply, kept as `agent` in its content because its
+ * userId is the person the agent works for. The app saves a comment a person
+ * edited without this mark, which makes the comment theirs.
+ */
+export type AgentMark = z.infer<typeof AgentMarkSchema>;
+
+export function agentMark(content: unknown): AgentMark | null {
+  const parsed = AgentMarkSchema.safeParse(
+    (content as { agent?: unknown } | null)?.agent
+  );
+  return parsed.success ? parsed.data : null;
+}
+
+/** The text of an agent's draft comment: "🤖 High: …", then its signature. */
+export function draftText(text: string, severity: Severity, name: string) {
+  const label = severity[0].toUpperCase() + severity.slice(1);
+  return `🤖 ${label}: ${text.trim()}\n— ${name}, via MCP`;
+}
+
+type Thread = {
+  content: unknown;
+  resolved: boolean;
+  replies: { content: unknown }[];
+};
+
+/**
+ * Whether a thread is an agent's suggestion no person has judged yet: they
+ * give their verdict by replying to it or resolving it.
+ */
+export function awaitsVerdict({ content, resolved, replies }: Thread) {
+  return (
+    !!agentMark(content)?.severity &&
+    !resolved &&
+    replies.every(reply => agentMark(reply.content))
+  );
 }

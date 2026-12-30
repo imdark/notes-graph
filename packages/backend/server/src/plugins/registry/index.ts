@@ -34,6 +34,7 @@ import { SkillUsageService } from './skill-usage';
 import { JobTaskClaims } from './task-claims';
 import { TerminalGateway } from './terminal-gateway';
 import { TerminalSessionService } from './terminal-sessions';
+import { WaitingLineCron } from './waiting-line-cron';
 
 /**
  * Device registry: machines and folders registered as deployment and
@@ -74,6 +75,7 @@ import { TerminalSessionService } from './terminal-sessions';
     ReleaseCronJobs,
     CheckpointCronJobs,
     JobWatchCron,
+    WaitingLineCron,
   ],
   controllers: [
     RegistryController,

@@ -51,7 +51,7 @@ function makeService() {
       getBudget: async () => null,
       spentSince: async () => 0,
       allowAllTools: async () => {},
-      create: async (input: any) => {
+      createInLine: async (input: any) => {
         const job = {
           id: 'job-new',
           status: 'queued',
@@ -60,7 +60,7 @@ function makeService() {
           createdAt: new Date(0),
         };
         created.push(job);
-        return job;
+        return { outcome: 'created', job };
       },
     },
   };

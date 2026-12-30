@@ -1926,6 +1926,10 @@ model RegistryJob {
   rating         String?   @db.VarChar
   ratingNote     String?   @map("rating_note") @db.Text
   ratedAt        DateTime? @map("rated_at") @db.Timestamptz(3)
+  /// When it began waiting for a runner on its device: queued, let go by its
+  /// hooks, or pointed at another device. A run that has never started is
+  /// refused once this is too long ago (RegistryJobService.refuseOverdue).
+  waitingSince   DateTime  @default(now()) @map("waiting_since") @db.Timestamptz(3)
   startedAt      DateTime? @map("started_at") @db.Timestamptz(3)
   finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -1935,6 +1939,7 @@ model RegistryJob {
   questions RegistryJobQuestion[]
   share     RegistryJobShare?
   artifacts RegistryJobArtifact[]
+  events    RegistryJobEvent[]
 
   @@index([workspaceId, deviceKey, status])
   @@index([workspaceId, status, createdAt])
@@ -2154,6 +2159,27 @@ model RegistryJobQuestion {
 
   @@index([jobId, createdAt])
   @@map("registry_job_questions")
+}
+
+/// One record per change of a run's state, oldest first by `id`; every change
+/// is kept, never sampled. Written only by the triggers in the
+/// registry_job_events migration, in the transaction that changed the run, so
+/// no code path can skip it. Read the latest per run with
+/// RegistryJobModel.latestStates.
+model RegistryJobEvent {
+  id        BigInt   @id @default(autoincrement())
+  jobId     String   @map("job_id") @db.VarChar
+  /// Null on a run's first record.
+  fromState String?  @map("from_state") @db.VarChar
+  /// The job's status, or 'waiting' for a running job with a question open
+  /// to the person.
+  toState   String   @map("to_state") @db.VarChar
+  at        DateTime @default(now()) @db.Timestamptz(3)
+
+  job RegistryJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, id])
+  @@map("registry_job_events")
 }
 
 /// A public, read-only snapshot of an agent run, opened by its token with no

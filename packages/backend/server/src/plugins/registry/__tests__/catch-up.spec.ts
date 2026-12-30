@@ -1,6 +1,12 @@
 import test from 'ava';
 
-import { catchUpText, jobCatchUp, nextMove, pickOf } from '../catch-up';
+import {
+  catchUpText,
+  jobCatchUp,
+  jobThread,
+  nextMove,
+  pickOf,
+} from '../catch-up';
 import type { JobDto, QuestionDto } from '../jobs';
 
 const NOW = new Date(Date.UTC(2026, 11, 11, 12, 0));
@@ -80,6 +86,25 @@ test('decisions that wait on the person lead, with the pick and what to read', t
   t.is(
     up.next,
     'Decide: Book the 9:40 train? It is the only one before noon. (and 1 more)'
+  );
+});
+
+test("a thread's tag comes from the run's latest lifecycle record", t => {
+  const waiting = jobThread(
+    job({
+      state: 'waiting',
+      stateSince: minutesAgo(12).getTime() / 1000,
+      questions: [question()],
+      // Quiet long enough to read as stuck, were it not waiting.
+      log: stamp(600, '→ Read  {"file_path":"/a.ts"}'),
+    }),
+    { now: NOW }
+  );
+  t.is(waiting.tag, 'waiting on you');
+  t.is(waiting.detail, '1 question open, waiting for 12 min');
+  t.is(
+    jobThread(job({ state: 'done', result: 'PR #12' }), { now: NOW }).tag,
+    'done'
   );
 });
 
