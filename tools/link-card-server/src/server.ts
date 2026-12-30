@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import http from 'node:http';
+import { isIP } from 'node:net';
 
 import {
   type ClipMode,
@@ -12,10 +13,15 @@ import {
   UA,
   type VideoTranscript,
 } from '@notesgraph/link-card';
+import { asFetch, publicAddress } from '@notesgraph/link-card/public-fetch';
 import { renderScreenshot } from '@notesgraph/link-card/screenshot';
 import { ImapFlow } from 'imapflow';
 
+import { proxyFetch, proxyImage } from './clip-proxy';
 import { NewsFeedCache } from './news-feed';
+import { publicProxyUrl } from './public-proxy';
+import { CORS, isHttpUrl, readBody, sendJson } from './respond';
+import { hasSession } from './session';
 import { fetchYoutubeCaptions } from './youtube-captions';
 import {
   DEFAULT_MAX_VIDEO_BYTES,
@@ -31,28 +37,11 @@ const PORT = Number(process.env.PORT ?? 8088);
 const BASE_URL = process.env.LINK_CARD_BASE_URL ?? `http://localhost:${PORT}`;
 const RESULT_TTL_MS = Number(process.env.CLIP_RESULT_TTL ?? 3600) * 1000;
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  // `x-proxy-authorization` lets token-based crawlers (e.g. Slack) forward an
-  // auth header through the proxy without putting the token in the URL.
-  // `Authorization` must be allowed because the Android app's patched fetch
-  // attaches a Bearer token to every same-server request — without it the
-  // preflight fails and mobile link cards show "Failed to retrieve link
-  // information".
-  'Access-Control-Allow-Headers':
-    'Content-Type, Authorization, x-proxy-authorization',
-};
+// How the app is reached from here, to ask whether a caller is signed in.
+const APP_URL = process.env.NOTESGRAPH_URL;
 
-function isHttpUrl(value: string | null | undefined): value is string {
-  if (!value) return false;
-  try {
-    const u = new URL(value);
-    return u.protocol === 'http:' || u.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
+// Every URL below that a caller or a page chose goes through this.
+const publicFetchImpl = asFetch();
 
 // ---- background "queue": in-memory cache + in-flight dedup (idempotent by mode+url) ----
 interface CacheEntry {
@@ -72,10 +61,10 @@ function keyFor(url: string, mode: ClipMode) {
   return `${mode}\0${url}`;
 }
 
-function render(url: string, mode: ClipMode): Promise<Buffer> {
+async function render(url: string, mode: ClipMode): Promise<Buffer> {
   return mode === 'screenshot'
-    ? renderScreenshot(url, { maxWidth: 1280 })
-    : renderCard(url);
+    ? renderScreenshot(url, { maxWidth: 1280, proxy: await publicProxyUrl() })
+    : renderCard(url, { fetch: publicFetchImpl });
 }
 
 async function getImage(url: string, mode: ClipMode): Promise<Buffer> {
@@ -100,21 +89,22 @@ function imageUrl(url: string, mode: ClipMode) {
   return `${BASE_URL}/clip/image?url=${encodeURIComponent(url)}&mode=${mode}`;
 }
 
-function readBody(req: http.IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let data = '';
-    req.on('data', chunk => (data += chunk));
-    req.on('end', () => resolve(data));
-    req.on('error', reject);
-  });
-}
-
-function sendJson(res: http.ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, {
-    'content-type': 'application/json;charset=UTF-8',
+async function sendImage(
+  res: http.ServerResponse,
+  url: string | null,
+  mode: string | null
+) {
+  if (!isHttpUrl(url) || (mode !== 'card' && mode !== 'screenshot')) {
+    sendJson(res, 400, { error: 'Invalid "url" or "mode"' });
+    return;
+  }
+  const buffer = await getImage(url, mode);
+  res.writeHead(200, {
+    'content-type': 'image/jpeg',
+    'cache-control': 'public, max-age=3600',
     ...CORS,
   });
-  res.end(JSON.stringify(body));
+  res.end(buffer);
 }
 
 /** Streams a downloaded video back, then removes it. The title rides in a header. */
@@ -135,13 +125,13 @@ function sendVideo(res: http.ServerResponse, video: DownloadedVideo) {
 
 /** Build the link-preview payload NotesGraph expects (images[0] -> bookmark image). */
 async function preview(url: string) {
-  const meta = await extract(url);
+  const meta = await extract(url, { fetch: publicFetchImpl });
   // Pre-warm the card render so the image is ready when the bookmark loads it.
   void getImage(url, 'card').catch(() => {});
   // Inline the favicon as a data URL so it persists in the doc (synced + stored
   // locally) and renders offline without re-fetching.
   const favicon = isHttpUrl(meta.icon)
-    ? ((await fetchFaviconDataUrl(meta.icon)) ?? meta.icon)
+    ? ((await fetchFaviconDataUrl(meta.icon, publicFetchImpl)) ?? meta.icon)
     : undefined;
   return {
     url: meta.url,
@@ -309,7 +299,7 @@ async function newsImage(
           (await decodeGoogleNewsUrl(link).catch(() => null)) ??
           (await resolveNewsUrl(title, source));
         if (url) {
-          const meta = await extract(url);
+          const meta = await extract(url, { fetch: publicFetchImpl });
           image = isHttpUrl(meta.image) ? meta.image : null;
         }
       } catch {
@@ -419,19 +409,11 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     }
 
     if (path === '/clip/image') {
-      const url = reqUrl.searchParams.get('url');
-      const mode = (reqUrl.searchParams.get('mode') ?? 'card') as ClipMode;
-      if (!isHttpUrl(url) || (mode !== 'card' && mode !== 'screenshot')) {
-        sendJson(res, 400, { error: 'Invalid "url" or "mode"' });
-        return;
-      }
-      const buffer = await getImage(url, mode);
-      res.writeHead(200, {
-        'content-type': 'image/jpeg',
-        'cache-control': 'public, max-age=3600',
-        ...CORS,
-      });
-      res.end(buffer);
+      await sendImage(
+        res,
+        reqUrl.searchParams.get('url'),
+        reqUrl.searchParams.get('mode') ?? 'card'
+      );
       return;
     }
 
@@ -584,7 +566,9 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
         sendJson(res, 400, { error: 'Invalid "url"' });
         return;
       }
-      sendJson(res, 200, { embeddable: await isEmbeddable(url) });
+      sendJson(res, 200, {
+        embeddable: await isEmbeddable(url, asFetch({ maxBytes: 1 })),
+      });
       return;
     }
 
@@ -592,24 +576,14 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     // so og:images / favicons / card images all load without the backend.
     if (path === '/clip/image-proxy') {
       const target = reqUrl.searchParams.get('url');
-      if (!isHttpUrl(target)) {
-        sendJson(res, 400, { error: 'Invalid "url"' });
+      // A bookmark's card is this server's own image: render it here, as in
+      // local dev its address is localhost, which the proxy refuses.
+      if (target?.startsWith(`${BASE_URL}/clip/image?`)) {
+        const own = new URL(target).searchParams;
+        await sendImage(res, own.get('url'), own.get('mode') ?? 'card');
         return;
       }
-      const upstream = await fetch(target, { headers: { 'user-agent': UA } });
-      if (!upstream.ok) {
-        res.writeHead(upstream.status, CORS);
-        res.end();
-        return;
-      }
-      const buffer = Buffer.from(await upstream.arrayBuffer());
-      res.writeHead(200, {
-        'content-type':
-          upstream.headers.get('content-type') ?? 'application/octet-stream',
-        'cache-control': 'public, max-age=3600',
-        ...CORS,
-      });
-      res.end(buffer);
+      await proxyImage(target, res);
       return;
     }
 
@@ -617,35 +591,9 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     // server-side so the frontend can read cross-origin feeds — e.g. a
     // YouTube channel's RSS — that send no CORS headers.
     if (path === '/clip/fetch') {
-      const target = reqUrl.searchParams.get('url');
-      if (!isHttpUrl(target)) {
-        sendJson(res, 400, { error: 'Invalid "url"' });
-        return;
-      }
-      const headers: Record<string, string> = { 'user-agent': UA };
-      const forwardedAuth = req.headers['x-proxy-authorization'];
-      if (typeof forwardedAuth === 'string' && forwardedAuth) {
-        headers.authorization = forwardedAuth;
-      }
-      // Forward POST + body (e.g. an OAuth token-exchange for Gmail).
-      const method = req.method === 'POST' ? 'POST' : 'GET';
-      let body: string | undefined;
-      if (method === 'POST') {
-        body = await readBody(req);
-        const contentType = req.headers['content-type'];
-        if (typeof contentType === 'string') {
-          headers['content-type'] = contentType;
-        }
-      }
-      const upstream = await fetch(target, { method, headers, body });
-      const text = await upstream.text();
-      res.writeHead(upstream.ok ? 200 : upstream.status, {
-        'content-type':
-          upstream.headers.get('content-type') ?? 'text/plain;charset=UTF-8',
-        'cache-control': 'no-store',
-        ...CORS,
+      await proxyFetch(reqUrl.searchParams.get('url'), req, res, {
+        signedIn: () => hasSession(req, { appUrl: APP_URL }),
       });
-      res.end(text);
       return;
     }
 
@@ -673,8 +621,17 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
         sendJson(res, 400, { error: 'Missing host / user / pass' });
         return;
       }
+      let address: string;
+      try {
+        address = await publicAddress(host);
+      } catch (err) {
+        sendJson(res, 502, { error: (err as Error).message });
+        return;
+      }
       const client = new ImapFlow({
-        host,
+        host: address,
+        // The certificate is for the name, not the address.
+        ...(isIP(host) ? {} : { servername: host }),
         port: port ?? 993,
         secure: secure ?? true,
         auth: { user, pass },
