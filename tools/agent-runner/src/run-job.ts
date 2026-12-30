@@ -21,6 +21,7 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 
 import type { Job, ModelRoute, NotesGraphApi } from './api';
+import { ApprovalGate } from './approval-gate';
 import {
   automationServer,
   emptyAutomation,
@@ -491,6 +492,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     // for a moved run, where the first device started it.
     const base = moved?.base ?? (await gitBase(cwd));
 
+    const approvals = new ApprovalGate(profile.gates ?? []);
     const mcpServers: Record<string, McpServerConfig> = {};
     if (profile.mcpServers.includes('notesgraph')) {
       mcpServers.notesgraph = {
@@ -505,7 +507,9 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       };
     }
     if (profile.mcpServers.includes('run')) {
-      mcpServers.run = runServer(ctx);
+      mcpServers.run = runServer(ctx, (answer, to) =>
+        approvals.answered(answer, to)
+      );
     }
     if (seek) {
       mcpServers.omniseek = {
@@ -582,11 +586,12 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       allowedTools,
       canUseTool: permissionPrompt(ctx),
       // What the person sends the run from NotesGraph while it works, no
-      // more fetches from a site that keeps failing, and no stopping on
-      // unchecked code once.
+      // more fetches from a site that keeps failing, no gated tool before
+      // the person approves, and no stopping on unchecked code once.
       hooks: mergeHooks(
         steerHooks(ctx),
         fetchGuardHooks(),
+        approvals.hooks(),
         gate.hooks(),
         work && top ? laneHooks(cwd, top, work) : {}
       ),

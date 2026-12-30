@@ -60,9 +60,10 @@ the backend for WhisperX/Parakeet before editing anything commercial.
    asks shaped questions through `ask_user` with options ("Fast-paced
    social cut / Documentary pace", "Captions: bold overlay / none").
 4. It proposes a strategy in plain English and waits. **Hard rule from
-   SKILL.md: nothing is cut before the user confirms.**
-5. It renders a 720p preview, uploads it with a filmstrip of every cut
-   boundary, and asks "Approve / Revise / Try the other take" **with the
+   SKILL.md: nothing is cut before the user confirms.** The profile's gate
+   enforces it: `render` is refused until the user has picked "Approve".
+5. It renders a 720p preview (`render` checks the cut list first and makes a
+   filmstrip of every cut), uploads it, and asks "Approve / Revise / Try the other take" **with the
    preview attached to the question**. The phone shows the video inline.
 6. The user answers or steers ("make the hook shorter"). Repeat 5.
 7. On approval it renders `final.mp4`, uploads it, links it under the
@@ -109,6 +110,24 @@ A fourth entry in `PROFILES`, keyed by the agent's `model`:
   allowlist, so the access levels keep meaning what they mean.
 - **allowedTools**: `CLAUDE_CODE_ALLOWED_TOOLS` + `mcp__automation`.
 - **toolTimeoutMs**: 24 h (a preview waits for a person).
+- **gates**: `[{ tool: 'mcp__automation__render', answer: 'Approve' }]`. The
+  runner refuses the tool (a PreToolUse hook) until an `ask_user` question to
+  the user was answered with that option. One approval opens it for the rest
+  of the run, so the strategy's "Approve" lets the preview render; waiting
+  for the preview's own "Approve" before the final is still a prompt rule.
+  A resumed run asks again.
+
+**What `render` checks and reports** (`video-editor-scripts.ts`, part of the
+tool's command, so every runner has it):
+
+- Before: the EDL is refused, with every problem listed and nothing rendered,
+  when an edge falls inside a transcript word, the padding around the first or
+  last kept word is not 30-200 ms, a source is outside `footage/`, or a range
+  with sound has no transcript. `"hold": "<reason>"` on a range lifts the
+  200 ms cap for a pause kept on purpose, nothing else.
+- After: `edit/verify/<output>_cut_NN.png` for each cut (1.5 s either side),
+  the duration against the EDL's, and loudness and true peak against -14 LUFS
+  and -1 dBFS, with `CHECK` on what is off.
 
 **Runner support.** The cloud runner already runs profile automations
 (`tools/agent-runner/src/automation.ts`). The Mac runner (`wf agent serve`,
@@ -118,6 +137,10 @@ starts, an `automation` stdio MCP server exposing the tools, teardown after),
 which also brings `install_deps`/`run_tests` parity to Macs. Fallback if wf
 can't change in time: allow `Bash({cache}/video-use/.venv/bin/python:*)`,
 `Bash(ffmpeg:*)`, `Bash(ffprobe:*)` in the profile for Mac devices.
+
+`gates` is enforced by the cloud runner (`tools/agent-runner/src/approval-gate.ts`).
+A runner that does not know the field ignores it, and there the prompt is the
+only thing holding `render` back; `wf agent serve` needs its own hook.
 
 ### 3.2 Previews on the phone: question attachments
 
