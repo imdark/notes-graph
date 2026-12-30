@@ -1065,6 +1065,9 @@ const PROFILES: Record<string, AgentProfile> = {
   },
 };
 
+/** Every model with a profile, so a test over all of them covers a new one. */
+export const PROFILE_MODELS: readonly string[] = Object.keys(PROFILES);
+
 /**
  * Agents that crawl and research: a curl of theirs that only GETs public
  * pages is allowed without asking, as WebFetch is (web-read.ts, checked in
