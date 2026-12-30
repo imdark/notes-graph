@@ -91,6 +91,10 @@ function resultJson(content: unknown): Record<string, unknown> | null {
   return null;
 }
 
+export type RecordedChanges = RunChanges['notes'] & {
+  files: RunChanges['files'];
+};
+
 /** Gathers what a run's tool calls changed, call by call as results come in. */
 export class ChangeRecorder {
   private readonly pending = new Map<
@@ -105,7 +109,27 @@ export class ChangeRecorder {
   private readonly linked: { parentDocId: string; childDocId: string }[] = [];
   private readonly files: RunChanges['files'] = [];
 
-  constructor(private readonly cwd?: string) {}
+  constructor(
+    private readonly cwd?: string,
+    /** What a suspended run had recorded (suspend.ts). */
+    before?: RecordedChanges
+  ) {
+    if (!before) return;
+    this.created.push(...before.created);
+    for (const doc of before.edited) this.edited.set(doc.docId, doc);
+    this.linked.push(...before.linked);
+    this.files.push(...before.files);
+  }
+
+  /** Everything recorded so far, uncapped; calls still open are left out. */
+  state(): RecordedChanges {
+    return {
+      created: this.created,
+      edited: [...this.edited.values()],
+      linked: this.linked,
+      files: this.files,
+    };
+  }
 
   onToolUse(
     id: string | undefined,

@@ -121,6 +121,12 @@ function failureCounts(tool: string, input: unknown): boolean {
   return tool.startsWith('mcp__') && WRITE_VERB.test(tool.split('__').pop()!);
 }
 
+export interface GateState {
+  editedSinceCheck: string | null;
+  lastFailure: { tool: string; error: string } | null;
+  sentBack: boolean;
+}
+
 export class VerifyGate {
   /** Why the run ended unverified, once it has; null while it hasn't. */
   unverified: string | null = null;
@@ -129,7 +135,25 @@ export class VerifyGate {
   private lastFailure: { tool: string; error: string } | null = null;
   private sentBack = false;
 
-  constructor(private readonly cwd: string) {}
+  constructor(
+    private readonly cwd: string,
+    /** Where a suspended run's gate stood (suspend.ts). */
+    before?: GateState
+  ) {
+    if (before) {
+      this.editedSinceCheck = before.editedSinceCheck;
+      this.lastFailure = before.lastFailure;
+      this.sentBack = before.sentBack;
+    }
+  }
+
+  state(): GateState {
+    return {
+      editedSinceCheck: this.editedSinceCheck,
+      lastFailure: this.lastFailure,
+      sentBack: this.sentBack,
+    };
+  }
 
   /** What is unchecked right now, worded for the model; [] when nothing is. */
   problems(): string[] {

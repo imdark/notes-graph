@@ -21,6 +21,7 @@ import {
   type Steer,
 } from './api';
 import { localOnlyReason } from './local-only';
+import { sameCall, type Suspender, type ToolCall } from './suspend';
 import { report, verifyClaims } from './verify-urls';
 
 /** Matches the server's cap on a question's detail (registry jobs.ts MAX_DETAIL). */
@@ -37,6 +38,12 @@ export interface RunContext {
   /** How often to look for an answer. */
   pollMs?: number;
   signal?: AbortSignal;
+  /** Closes the run when a question stays open too long (suspend.ts). */
+  suspender?: Suspender;
+  /** The call the person allowed while the run was suspended: good once. */
+  granted?: ToolCall | null;
+  /** Decisions logged so far. */
+  decisions?: number;
 }
 
 const sleep = (ms: number, signal?: AbortSignal) =>
@@ -48,7 +55,11 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     });
   });
 
-/** Post a question and wait until it is answered; throws if the run stops. */
+/**
+ * Post a question and wait until it is answered; throws if the run stops.
+ * Never settles once the run is suspended on it: any result, an error too,
+ * would go into the session as the call's answer.
+ */
 export async function ask(
   ctx: RunContext,
   kind: 'question' | 'permission',
@@ -59,8 +70,10 @@ export async function ask(
     attachments?: string[];
     /** In a plan: the role to ask, or 'user'. */
     to?: string;
-  } = {}
+  } = {},
+  tool?: ToolCall
 ): Promise<Question> {
+  const askedAt = Date.now();
   const question = await ctx.api.ask(ctx.workspaceId, ctx.jobId, {
     kind,
     text,
@@ -85,6 +98,14 @@ export async function ask(
     if (current.question.answeredAt) return current.question;
     if (current.jobStatus !== 'running') {
       throw new JobCancelled(`the run is ${current.jobStatus}`);
+    }
+    if (
+      ctx.suspender?.suspend(
+        { id: question.id, kind, text, ...(tool ? { tool } : {}) },
+        Date.now() - askedAt
+      )
+    ) {
+      return await new Promise<never>(() => {});
     }
   }
 }
@@ -200,7 +221,6 @@ export async function logDecision(
  * verify_sources and log_decision.
  */
 export function runServer(ctx: RunContext) {
-  let decisions = 0;
   return createSdkMcpServer({
     name: 'run',
     version: '1',
@@ -395,8 +415,8 @@ export function runServer(ctx: RunContext) {
             .describe('What came of it, once known.'),
         },
         async row => {
-          const reply = await logDecision(ctx, row, decisions);
-          if (!reply.isError) decisions += 1;
+          const reply = await logDecision(ctx, row, ctx.decisions ?? 0);
+          if (!reply.isError) ctx.decisions = (ctx.decisions ?? 0) + 1;
           return reply;
         }
       ),
@@ -417,13 +437,24 @@ function stopOr(err: unknown) {
  */
 export function permissionPrompt(ctx: RunContext): CanUseTool {
   return async (toolName, input) => {
+    const call = { name: toolName, input };
+    if (ctx.granted && sameCall(ctx.granted, call)) {
+      ctx.granted = null;
+      return { behavior: 'allow', updatedInput: input };
+    }
     let answer: Question;
     try {
-      answer = await ask(ctx, 'permission', `Allow ${toolName}?`, {
-        // Compact and uncut up to the server's cap: NotesGraph parses it to
-        // show an edit as a diff, and clipped JSON does not parse.
-        detail: JSON.stringify(input).slice(0, MAX_DETAIL),
-      });
+      answer = await ask(
+        ctx,
+        'permission',
+        `Allow ${toolName}?`,
+        {
+          // Compact and uncut up to the server's cap: NotesGraph parses it to
+          // show an edit as a diff, and clipped JSON does not parse.
+          detail: JSON.stringify(input).slice(0, MAX_DETAIL),
+        },
+        call
+      );
     } catch (err) {
       return {
         behavior: 'deny',

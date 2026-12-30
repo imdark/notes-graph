@@ -3,7 +3,7 @@
  * writes (workflow/deploy/job_exec.py Narrator), so a run's log in NotesGraph
  * reads alike wherever it ran.
  */
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { ModelUsage, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 
 import { type ChangeRecorder, toolResultText } from './changes';
 
@@ -92,6 +92,24 @@ export const foundLine = ({ notes, docs }: { notes: number; docs: number }) => {
     : `Found ${n}`;
 };
 
+/** What a session has spent. */
+export interface Spent {
+  costUsd: number;
+  tokens: number;
+}
+
+/** Tokens across models, subagents' included. */
+export const tokensOf = (usage: Record<string, Partial<ModelUsage>>) =>
+  Object.values(usage).reduce(
+    (sum, model) =>
+      sum +
+      (model.inputTokens ?? 0) +
+      (model.outputTokens ?? 0) +
+      (model.cacheReadInputTokens ?? 0) +
+      (model.cacheCreationInputTokens ?? 0),
+    0
+  );
+
 export class Narrator {
   result: string | null = null;
   error: string | null = null;
@@ -110,7 +128,11 @@ export class Narrator {
   hitTurnLimit = false;
   /** Turns taken before the run was resumed to wrap up. */
   private turnsBefore = 0;
+  /** Spent before a suspension and missing from the session's own totals. */
+  private carried: Spent = { costUsd: 0, tokens: 0 };
   private started = false;
+  /** Set for a run that goes on after a suspension. */
+  private resumed = false;
   /** NotesGraph searches awaiting their result, by tool_use id. */
   private readonly searches = new Map<string, string>();
 
@@ -160,7 +182,9 @@ export class Narrator {
       };
       this.model = init.model ?? null;
       this.apiKeySource = init.apiKeySource ?? null;
-      this.say(`▶ started · model ${init.model ?? '?'} · ${init.cwd ?? ''}`);
+      this.say(
+        `▶ ${this.resumed ? 'resumed' : 'started'} · model ${init.model ?? '?'} · ${init.cwd ?? ''}`
+      );
       for (const server of init.mcp_servers ?? []) {
         if (server.status !== 'connected') {
           this.say(`! MCP server ${server.name} is ${server.status}`);
@@ -223,23 +247,15 @@ export class Narrator {
       this.hitTurnLimit = event.subtype === 'error_max_turns';
       this.cost =
         typeof event.total_cost_usd === 'number'
-          ? event.total_cost_usd
+          ? event.total_cost_usd + this.carried.costUsd
           : this.cost;
       // modelUsage covers subagents too; `usage` is the main loop only.
-      const usage = Object.values(event.modelUsage ?? {});
-      this.modelsUsed = Object.entries(event.modelUsage ?? {})
+      const usage = Object.entries(event.modelUsage ?? {});
+      this.modelsUsed = usage
         .filter(([, model]) => (model.outputTokens ?? 0) > 0)
         .map(([name]) => name);
       if (usage.length) {
-        this.tokens = usage.reduce(
-          (sum, model) =>
-            sum +
-            (model.inputTokens ?? 0) +
-            (model.outputTokens ?? 0) +
-            (model.cacheReadInputTokens ?? 0) +
-            (model.cacheCreationInputTokens ?? 0),
-          0
-        );
+        this.tokens = tokensOf(event.modelUsage) + this.carried.tokens;
       }
       if (event.subtype === 'error_max_turns') {
         this.result = null;
@@ -266,6 +282,30 @@ export class Narrator {
         this.error = null;
       }
     }
+  }
+
+  /** The run goes on after a suspension, `turns` into it. */
+  resume(turns: number): void {
+    this.steps = turns;
+    this.turnsBefore = turns;
+    this.resumed = true;
+  }
+
+  /** The session's spend, read from it rather than from a result. */
+  spent(now: Spent): void {
+    this.cost = now.costUsd + this.carried.costUsd;
+    this.tokens = now.tokens + this.carried.tokens;
+  }
+
+  /**
+   * The run had spent `before` when it was suspended, and the resumed session
+   * counts on from `session`: the rest is added to its totals.
+   */
+  carry(before: Spent, session: Spent | null): void {
+    this.carried = {
+      costUsd: Math.max(0, before.costUsd - (session?.costUsd ?? 0)),
+      tokens: Math.max(0, before.tokens - (session?.tokens ?? 0)),
+    };
   }
 
   /** The run goes on in its session for a final answer; its turns so far count. */

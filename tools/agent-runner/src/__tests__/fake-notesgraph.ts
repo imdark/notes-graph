@@ -41,6 +41,14 @@ export class FakeNotesGraph {
   refuseAutomations = false;
   /** What a report hears back as the job's status (a stopped run says cancelled). */
   status = 'running';
+  /** What a read of a single job says its status is. */
+  jobStatuses: Record<string, string> = {};
+  /** Question ids of the suspend calls that came in. */
+  suspends: string[] = [];
+  /** Called as a suspend arrives, before it is weighed. */
+  onSuspend?: () => void;
+  /** How many suspend calls to fail first, as a server restarting would. */
+  failSuspends = 0;
   url = '';
   private server?: Server;
 
@@ -119,6 +127,24 @@ export class FakeNotesGraph {
             steers: this.steers.splice(0),
             jobStatus: this.status,
           });
+        }
+        if (req.method === 'POST' && path.endsWith('/suspend')) {
+          this.suspends.push(data.questionId);
+          if (this.suspends.length <= this.failSuspends)
+            return reply({ message: 'restarting' }, 502);
+          this.onSuspend?.();
+          const open = this.questions.find(q => q.id === data.questionId);
+          return reply({
+            suspended: this.status === 'running' && !open?.answeredAt,
+            jobStatus: this.status,
+          });
+        }
+        if (
+          req.method === 'GET' &&
+          (m = path.match(/\/jobs\/([^/?]+)(\?|$)/)) &&
+          m[1] in this.jobStatuses
+        ) {
+          return reply({ job: { id: m[1], status: this.jobStatuses[m[1]] } });
         }
         if (req.method === 'POST' && path.endsWith('/questions')) {
           const question: StoredQuestion = {

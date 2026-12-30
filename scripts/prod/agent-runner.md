@@ -121,6 +121,29 @@ NOTESGRAPH_NO_DEV_SERVER=the cloud runner shares the production host
 # RUNNER_CREDENTIAL_PROXY=/etc/notesgraph/credential-policy.json
 ```
 
+## Suspended runs
+
+A run that has waited 10 minutes for an answer is suspended: its Claude
+process is killed and the job's slot goes to the next job. The answer queues
+the job again, and the claim that follows resumes the same Claude session.
+
+- **The limit** is the server's `NOTESGRAPH_AGENT_SUSPEND_WAITING_MINUTES` (in
+  the server's `.env`; `registry.suspendWaitingMinutes` in its config). `0`
+  turns suspending off.
+- **A run is only suspended when it is idle.** With another tool call, a
+  subagent or a background task still going, it keeps waiting as before.
+- **What is kept:** the job's directory with `suspended.json` in it, under
+  `/work/jobs/<job id>`, and Claude's session in `/work/home`. Both are on the
+  volume, so a suspended run outlives a restart or a new image. Don't delete
+  them while the job waits. If the session is gone, the run starts over in the
+  files it left.
+- **Stopped while suspended:** the runner removes the directory within 10
+  minutes. The log says `removed <job id>: it ended while suspended`.
+- **Mac devices** (`wf agent serve`) don't suspend yet.
+
+To measure it, on a Mac with the repo:
+`npx tsx scripts/measure-suspended-run.mts` (no server, no model cost).
+
 ## Headroom (optional)
 
 [Headroom](https://github.com/headroomlabs-ai/headroom) compresses what the
