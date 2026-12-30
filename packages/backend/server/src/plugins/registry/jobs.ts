@@ -188,6 +188,13 @@ export interface JobDto {
    */
   profile?: AgentProfile | null;
   /**
+   * How long the runner lets a question go unanswered before it suspends the
+   * run; null never to. Claims only.
+   */
+  suspendAfterMs?: number | null;
+  /** Whether the run is suspended, waiting for an answer with no slot. */
+  suspended: boolean;
+  /**
    * For an automation: the workspace secrets its code may read, by name.
    * Claims only, so a secret's value never sits in the job row.
    */
@@ -368,6 +375,7 @@ export function toJobDto(
     title: job.title,
     taskIds: job.taskIds ?? [],
     status: job.status,
+    suspended: !!job.suspendedOn,
     result: job.result,
     error: job.error,
     steps: job.steps,
@@ -1468,7 +1476,8 @@ export class RegistryJobService {
    * so a runner can follow what was set in the app.
    *
    * The limit counts agent runs holding a live lease on the device, from
-   * every runner on it: a run waiting on its starter still holds its slot.
+   * every runner on it. A run waiting on its starter holds its slot until its
+   * runner suspends it.
    * Automations don't count, and are handed out whatever it says.
    */
   async claimNext(
@@ -1557,8 +1566,10 @@ export class RegistryJobService {
     const recalled = this.memory
       ? await this.memory.withRecall(job, profile)
       : profile;
+    const minutes = this.config?.registry?.suspendWaitingMinutes ?? 0;
     return {
       ...toJobDto(job),
+      suspendAfterMs: minutes > 0 ? minutes * 60_000 : null,
       // Last, so the steering line ends the system prompt.
       profile: recalled && withHeadroom(recalled, this.config?.headroom),
     };
@@ -2001,6 +2012,29 @@ export class RegistryJobService {
       throw new NotFound(`No question '${questionId}' on job '${jobId}'`);
     }
     return { question: toQuestionDto(question), jobStatus: job.status };
+  }
+
+  /**
+   * A runner that closed a waiting job's session gives up its slot until
+   * `questionId` is answered, which queues the job again (models'
+   * registryJob.wake). Not suspended means the answer or the job's end got
+   * there first; `jobStatus` says which.
+   */
+  async suspend(
+    workspaceId: string,
+    jobId: string,
+    questionId: string
+  ): Promise<{ suspended: boolean; jobStatus: string }> {
+    await this.runningJob(workspaceId, jobId);
+    const minutes = this.config?.registry?.suspendWaitingMinutes;
+    const suspended = await this.models.registryJob.suspend(
+      jobId,
+      questionId,
+      `⏸ Suspended: no answer${minutes ? ` for ${minutes} min` : ''}, so the ` +
+        `session was closed and its slot is free. Your answer resumes it.\n`
+    );
+    const job = await this.runningJob(workspaceId, jobId);
+    return { suspended, jobStatus: job.status };
   }
 
   /**

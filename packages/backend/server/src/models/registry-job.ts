@@ -451,11 +451,16 @@ export class RegistryJobModel extends BaseModel {
           ? { changes: input.changes }
           : {}),
         // It ended before it could be handed over: nothing is left to move.
-        ...(terminal ? { moveTo: null, moveAskedAt: null } : {}),
+        ...(terminal
+          ? { moveTo: null, moveAskedAt: null, suspendedOn: null }
+          : {}),
         finishedAt: terminal ? new Date() : null,
-        leaseExpiresAt: terminal
-          ? null
-          : new Date(Date.now() + (input.leaseSeconds ?? 300) * 1000),
+        // A suspended job has no lease for a late report to renew: with one
+        // it would hold a slot again, and lapse into being claimed.
+        leaseExpiresAt:
+          terminal || job.suspendedOn
+            ? null
+            : new Date(Date.now() + (input.leaseSeconds ?? 300) * 1000),
       },
     });
   }
@@ -779,6 +784,64 @@ export class RegistryJobModel extends BaseModel {
       },
       data: { allowed: true, answeredBy: userId, answeredAt: new Date() },
     });
+    await this.wake(jobId);
+  }
+
+  /**
+   * Take a running job off its runner until `questionId` is answered: no
+   * lease, so it holds no slot and no runner claims it. False when there is
+   * nothing to wait for: the question was answered, or the job is not
+   * running. Suspending twice on the same question is one suspension.
+   *
+   * The question's row is locked first. An answer landing now waits for this
+   * to commit and then wakes the job, or commits first and is seen here.
+   */
+  @Transactional()
+  async suspend(
+    jobId: string,
+    questionId: string,
+    note: string
+  ): Promise<boolean> {
+    const [question] = await this.db.$queryRaw<{ answered: boolean }[]>`
+      SELECT "answered_at" IS NOT NULL AS "answered"
+      FROM "registry_job_questions"
+      WHERE "id" = ${questionId} AND "job_id" = ${jobId}
+      FOR UPDATE`;
+    if (!question || question.answered) return false;
+    const { count } = await this.db.registryJob.updateMany({
+      where: { id: jobId, status: 'running', suspendedOn: null },
+      data: { suspendedOn: questionId, leaseExpiresAt: null },
+    });
+    if (count) {
+      await this.appendLog(jobId, note, Prisma.empty, true);
+      return true;
+    }
+    const job = await this.db.registryJob.findUnique({
+      where: { id: jobId },
+      select: { status: true, suspendedOn: true },
+    });
+    return job?.status === 'running' && job.suspendedOn === questionId;
+  }
+
+  /** Queue a suspended job again once the question it waits on is answered. */
+  private async wake(jobId: string): Promise<void> {
+    const woken = await this.db.$executeRaw`
+      UPDATE "registry_jobs" j
+      SET "status" = 'queued', "suspended_on" = NULL, "claimed_by" = NULL,
+        "run_after" = NULL, "updated_at" = NOW()
+      WHERE j."id" = ${jobId} AND j."status" = 'running'
+        AND EXISTS (
+          SELECT 1 FROM "registry_job_questions" q
+          WHERE q."id" = j."suspended_on" AND q."answered_at" IS NOT NULL
+        )`;
+    if (woken) {
+      await this.appendLog(
+        jobId,
+        '▶ Answered: queued to go on from where it stopped.\n',
+        Prisma.empty,
+        true
+      );
+    }
   }
 
   async getQuestion(
@@ -953,8 +1016,10 @@ export class RegistryJobModel extends BaseModel {
   /**
    * Answer a question once. Conditional on it still being open, so two tabs
    * answering at the same moment cannot both win and hand the runner one
-   * answer while the other person sees theirs as accepted.
+   * answer while the other person sees theirs as accepted. A job suspended
+   * on the question is queued again with it.
    */
+  @Transactional()
   async answer(
     jobId: string,
     questionId: string,
@@ -973,6 +1038,7 @@ export class RegistryJobModel extends BaseModel {
     if (count === 0) {
       return null;
     }
+    await this.wake(jobId);
     return this.db.registryJobQuestion.findUnique({
       where: { id: questionId },
     });
@@ -1063,6 +1129,7 @@ export class RegistryJobModel extends BaseModel {
         status: 'cancelled',
         finishedAt: new Date(),
         leaseExpiresAt: null,
+        suspendedOn: null,
       },
     });
   }
@@ -1217,6 +1284,7 @@ export class RegistryJobModel extends BaseModel {
         moveAskedAt: null,
         finishedAt: new Date(),
         leaseExpiresAt: null,
+        suspendedOn: null,
       },
     });
     // Rolls the continuation back with it.
