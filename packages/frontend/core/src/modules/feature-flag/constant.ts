@@ -636,7 +636,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_discover_save_article: {
-    commit: '',
+    commit: '796ba324c1692db8e755ae13ac6a7e78cabeeb17',
     category: 'notesgraph',
     displayName: 'Save the article, not only its link',
     description:
