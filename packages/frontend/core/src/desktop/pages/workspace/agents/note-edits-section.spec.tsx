@@ -2,6 +2,9 @@
  * @vitest-environment happy-dom
  */
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import type * as Infra from '@notesgraph/infra';
 import { LiveData } from '@notesgraph/infra';
 import {
@@ -78,6 +81,7 @@ import {
   NoteEditsSection,
   useNoteEditBatches,
 } from './note-edits-section';
+import { box } from './note-edits-section.css';
 
 const edit = (id: string, over: Partial<NoteEdit> = {}): NoteEdit => ({
   id,
@@ -140,16 +144,14 @@ describe('a proposal', () => {
   });
 
   test('the ticks can be seen, though global.css hides native ones', () => {
-    const reset = document.createElement('style');
-    reset.textContent = 'input { appearance: none; }';
-    document.head.prepend(reset);
+    // Vitest compiles the styles but does not add them to the page.
+    const css = readFileSync(join(__dirname, 'note-edits-section.css.ts'), {
+      encoding: 'utf8',
+    });
+    expect(css).toMatch(/export const box = style\(\{[^}]*appearance: 'auto',/);
     card();
     const boxes = screen.getAllByRole('checkbox');
-    expect(boxes).toHaveLength(4);
-    expect(boxes.map(box => getComputedStyle(box).appearance)).toEqual(
-      boxes.map(() => 'auto')
-    );
-    reset.remove();
+    expect(boxes.map(input => input.className)).toEqual([box, box, box, box]);
   });
 
   test('with none ticked there is nothing to make, and it can be rejected', async () => {
