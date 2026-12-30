@@ -197,9 +197,13 @@ export async function logDecision(
 
 /**
  * The `run` MCP server: mcp__run__ask_user, set_title, upload_artifact,
- * verify_sources and log_decision.
+ * verify_sources and log_decision. `onAnswer` hears each answer to ask_user
+ * and whom it was put to.
  */
-export function runServer(ctx: RunContext) {
+export function runServer(
+  ctx: RunContext,
+  onAnswer?: (answer: string | null, to?: string) => void
+) {
   let decisions = 0;
   return createSdkMcpServer({
     name: 'run',
@@ -254,6 +258,7 @@ export function runServer(ctx: RunContext) {
                 : {}),
               ...(to?.trim() ? { to: to.trim() } : {}),
             });
+            onAnswer?.(answer.answer, to);
             return await withSteers(ctx, answer.answer ?? '');
           } catch (err) {
             return stopOr(err);

@@ -44,6 +44,14 @@ export interface AgentProfile {
   headroom?: { compressContext?: boolean };
   /** The model and effort the server picked (plugins/registry/model-router.ts). */
   routing?: ModelRoute;
+  /** Tools held back until the person approves (approval-gate.ts). */
+  gates?: ToolGate[];
+}
+
+/** `tool` is refused until an ask_user question was answered with `answer`. */
+export interface ToolGate {
+  tool: string;
+  answer: string;
 }
 
 export interface ModelRoute {
