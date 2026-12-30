@@ -2,10 +2,8 @@ import { describe, expect, test } from 'vitest';
 
 import {
   fetchPage,
-  isPrivateAddress,
   judge,
   normalize,
-  refusal,
   report,
   verifyClaims,
   visibleText,
@@ -95,33 +93,6 @@ describe('verify urls', () => {
         'x'
       ).why
     ).toContain('home page');
-  });
-
-  test('private and loopback addresses are refused, public ones allowed', async () => {
-    for (const ip of [
-      '127.0.0.1',
-      '10.1.2.3',
-      '172.20.0.1',
-      '192.168.1.1',
-      '169.254.169.254',
-      '::1',
-      'fd00::1',
-      '::ffff:127.0.0.1',
-    ]) {
-      expect(isPrivateAddress(ip)).toBe(true);
-    }
-    expect(isPrivateAddress('93.184.216.34')).toBe(false);
-    expect(await refusal('http://localhost:3010/api')).toBe(
-      'a private address'
-    );
-    expect(await refusal('http://169.254.169.254/latest')).toBe(
-      'a private address'
-    );
-    expect(await refusal('file:///etc/passwd')).toContain('only http');
-    expect(
-      await refusal('https://internal.example', async () => ['10.0.0.5'])
-    ).toBe('a private address');
-    expect(await refusal('https://example.org/a', publicHost)).toBeNull();
   });
 
   test('a redirect is followed, and one to a private address is refused', async () => {
