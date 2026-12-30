@@ -268,8 +268,31 @@ async function sendClipContent(io, appBase, workspaceId, docId, content) {
   });
 }
 
+/**
+ * The article in a page's HTML as markdown, its images where the page has
+ * them (the server's /clip/read). Null when the page isn't an article, is too
+ * long to come whole, or the server can't say: the clip then keeps the page's
+ * plain text.
+ */
+async function readArticle(io, appBase, url, html, timeoutMs = 15_000) {
+  try {
+    const res = await io.fetch(`${appBase}/clip/read`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url, html, images: true, maxCharacters: 100_000 }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return null;
+    const page = (await res.json()).results[0];
+    return page.isArticle && !page.truncated ? page.markdown || null : null;
+  } catch {
+    return null;
+  }
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+    readArticle,
     ClipApiError,
     listClipWorkspaces,
     createClipNote,

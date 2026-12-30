@@ -28,13 +28,13 @@
 
 /* global importScripts, youtubeVideoId, requestYoutubeVideo,
    requestYoutubeTranscript, transcriptMarkdown, listClipWorkspaces,
-   createClipNote, clipTargets, fileClipNote, sendClipContent,
-   placeClipImages */
+   createClipNote, clipTargets, fileClipNote, sendClipContent, readArticle,
+   placeClipImages, placeArticleImages, readablePageHtml */
 importScripts(
   'youtube-video.js',
   'youtube-transcript.js',
   'clip-api.js',
-  // For placeClipImages; its page readers only run in the page.
+  // For placing images; its page readers only run in the page.
   'extract-clip.js'
 );
 
@@ -1084,7 +1084,7 @@ async function finishClipViaApi(tab, clip, workspace, again) {
   // The page is read meanwhile; a video, which can take minutes, only once
   // it's known the page wasn't clipped before.
   const wanted = created.then(({ made }) => !!made && !made.existing);
-  const content = readClip(tab, wanted).catch(err =>
+  const content = readClip(tab, wanted, clip.appBase).catch(err =>
     unreadClip(tab, title, err)
   );
   const { made, err } = await created;
@@ -1177,10 +1177,33 @@ async function finishClipWhileAwake(tab, appTabId, clipId, again) {
 }
 
 /**
+ * The page's article as markdown, read by `appBase`, or null. A page that
+ * won't hand over its HTML is clipped as its plain text.
+ */
+async function articleOfTab(tab, appBase) {
+  try {
+    const [{ result: html }] = await withTimeout(
+      chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => readablePageHtml(),
+      }),
+      READ_PAGE_MS,
+      "The page didn't respond."
+    );
+    return html ? await readArticle(apiIo, appBase, tab.url, html) : null;
+  } catch (err) {
+    console.error(err);
+    return null;
+  }
+}
+
+/**
  * Reads the page's text, images and any captured video into a payload. The
  * video is looked for only if `wanted` resolves true; otherwise null.
+ * `readerBase` is the server that finds the article in the page, given only
+ * for a clip into a cloud workspace: a local one's page stays in the browser.
  */
-async function readClip(tab, wanted) {
+async function readClip(tab, wanted, readerBase) {
   const [{ result: clip }] = await withTimeout(
     chrome.scripting
       .executeScript({ target: { tabId: tab.id }, files: ['extract-clip.js'] })
@@ -1206,10 +1229,14 @@ async function readClip(tab, wanted) {
     keyByUrl[img.url] = key;
   });
   // A thread's photos go after their posts' text; the rest stay on top.
-  const placed = placeClipImages(clip.text, keyByUrl);
+  let placed = placeClipImages(clip.text, keyByUrl);
+  if (!(await wanted)) return null;
+  if (readerBase && !clip.thread) {
+    const article = await articleOfTab(tab, readerBase);
+    if (article) placed = placeArticleImages(article, keyByUrl);
+  }
   clip.text = placed.text;
   const topImageKeys = imageKeys.filter(key => !placed.used.includes(key));
-  if (!(await wanted)) return null;
 
   // The page's own video file when it has one (the whole video, with audio);
   // otherwise the captured playback (LinkedIn/Facebook), with audio when the

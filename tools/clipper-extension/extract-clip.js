@@ -296,6 +296,59 @@ function placeClipImages(text, keyByUrl) {
   return { text: placed.replace(/\n{3,}/g, '\n\n'), used: used };
 }
 
+/** Pages that are posts and players, not articles: clipped as before. */
+const NOT_ARTICLE_HOSTS =
+  /(^|\.)(x\.com|twitter\.com|linkedin\.com|facebook\.com|fb\.watch|youtube\.com|youtu\.be)$/;
+/** The server takes 8 MB a request, and JSON escaping adds to the page. */
+const MAX_ARTICLE_HTML = 6_000_000;
+
+/**
+ * The page as it shows now, for the server to find the article in: without
+ * scripts, styles, what was typed into forms, hidden parts and CSRF tokens.
+ * Null on a site that has no articles, or when the page is too big to send.
+ */
+function readablePageHtml() {
+  if (NOT_ARTICLE_HOSTS.test(location.hostname)) return null;
+  const copy = document.documentElement.cloneNode(true);
+  Array.prototype.forEach.call(
+    copy.querySelectorAll(
+      'script,style,noscript,template,iframe,svg,input,textarea,select,[hidden],meta[name*="csrf" i]'
+    ),
+    function (el) {
+      el.remove();
+    }
+  );
+  const html = '<html>' + copy.innerHTML + '</html>';
+  return html.length > MAX_ARTICLE_HTML ? null : html;
+}
+
+/**
+ * Points an article's images at the clip's attachments, by `keyByUrl` as in
+ * placeClipImages; an image that didn't load is left out. Returns the text and
+ * the names it used.
+ */
+function placeArticleImages(markdown, keyByUrl) {
+  // The server writes parentheses in an address as %28 and %29.
+  const plain = function (url) {
+    return url.replace(/\(/g, '%28').replace(/\)/g, '%29');
+  };
+  const keys = {};
+  Object.keys(keyByUrl).forEach(function (url) {
+    keys[plain(url)] = keyByUrl[url];
+  });
+  const used = [];
+  const placed = markdown.replace(
+    /!\[(?:\\.|[^\]\\])*\]\(([^)\s]+)\)/g,
+    function (_, url) {
+      const key = keys[url];
+      if (!key) return '';
+      used.push(key);
+      return '![](' + key + ')';
+    }
+  );
+  return { text: placed.replace(/\n{3,}/g, '\n\n').trim(), used: used };
+}
+
 /** An X photo at its large size (the page shows a smaller one). */
 function xLargePhoto(src) {
   try {
@@ -473,6 +526,8 @@ if (typeof module !== 'undefined' && module.exports) {
     extractClip: extractClip,
     clipImageMarker: clipImageMarker,
     placeClipImages: placeClipImages,
+    readablePageHtml: readablePageHtml,
+    placeArticleImages: placeArticleImages,
     xPostsOnPage: xPostsOnPage,
     pickXThread: pickXThread,
     readXThread: readXThread,

@@ -26,6 +26,13 @@ browser session**, so it captures content on sites a server crawler can't reach
 - **Automatic** (the default): your only cloud workspace; with several, the
   tab, and the popup asks you to pick one in Settings.
 
+A cloud clip of an article keeps its headings, links, lists, code and images
+in place. For that the extension sends the page's HTML to the server's
+`/clip/read`, without scripts, form fields, hidden parts or CSRF tokens. When
+the page isn't an article or the server can't say, the note gets the page's
+plain text, as do X, LinkedIn, Facebook and YouTube pages. A local-workspace
+clip never sends the page.
+
 A cloud clip still uses the tab when the server can't take it at the start:
 not signed in (the tab lets you sign in) or the server unreachable (the app
 writes the note offline and syncs it later). The popup says why. A file the
