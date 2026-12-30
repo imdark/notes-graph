@@ -344,6 +344,16 @@
       "type": "String",
       "desc": "GitHub token (Contents, Actions and Pull requests: read and write) the Deployments screen uses to read and release a workspace's repo when the workspace has no GITHUB_TOKEN secret. Empty: the secret only.",
       "env": "NOTESGRAPH_GITHUB_TOKEN"
+    },
+    "maxWaitingRuns": {
+      "type": "Number",
+      "desc": "Most agent runs that may wait for one device; a start past it is refused. 0 for no limit.",
+      "env": "NOTESGRAPH_REGISTRY_MAX_WAITING_RUNS"
+    },
+    "maxWaitMinutes": {
+      "type": "Number",
+      "desc": "Longest an agent run waits for a free slot on its device before it is refused, in minutes. Runs that have started are not affected. 0 for no limit.",
+      "env": "NOTESGRAPH_REGISTRY_MAX_WAIT_MINUTES"
     }
   },
   "indexer": {

@@ -1346,6 +1346,11 @@ export class AgentExecutorService extends Service implements AgentExecutor {
 
     let queued = `Queued on ${agent.deviceKey}…`;
     let status = queued;
+    if (job.shared) {
+      yield logLine(
+        `↪ This was already started on ${agent.deviceKey}. Following that run instead of starting another.`
+      );
+    }
     yield { type: 'status', text: status };
     const setStatus = (text: string): AgentEvent | null => {
       if (text === status) return null;

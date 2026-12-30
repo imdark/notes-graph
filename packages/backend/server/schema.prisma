@@ -1925,6 +1925,10 @@ model RegistryJob {
   rating         String?   @db.VarChar
   ratingNote     String?   @map("rating_note") @db.Text
   ratedAt        DateTime? @map("rated_at") @db.Timestamptz(3)
+  /// When it began waiting for a runner on its device: queued, let go by its
+  /// hooks, or pointed at another device. A run that has never started is
+  /// refused once this is too long ago (RegistryJobService.refuseOverdue).
+  waitingSince   DateTime  @default(now()) @map("waiting_since") @db.Timestamptz(3)
   startedAt      DateTime? @map("started_at") @db.Timestamptz(3)
   finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

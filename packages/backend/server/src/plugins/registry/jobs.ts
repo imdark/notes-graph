@@ -26,6 +26,7 @@ import {
 import { WorkspaceBlobStorage } from '../../core/storage';
 import { Models } from '../../models';
 import {
+  type CreateRegistryJobInput,
   DECISION_KIND,
   HANDOFF_KIND,
   JOB_TERMINAL,
@@ -47,6 +48,8 @@ import {
 } from './agent-profiles';
 import { AgentRules, withAgentRules } from './agent-rules';
 import { type CatchUp, catchUpText, jobCatchUp } from './catch-up';
+import { WAITING_LIMITS } from './config';
+import { mayShareRun, sameStart } from './duplicate-starts';
 import { JobGates } from './job-gates';
 import { grantFor, libraryRefId } from './library/refs';
 import { routeModel } from './model-router';
@@ -200,6 +203,11 @@ export interface JobDto {
   createdAt: number;
   startedAt: number | null;
   finishedAt: number | null;
+  /**
+   * In the answer to a start: a run already doing the same was there, and
+   * this is it. No run was added.
+   */
+  shared?: boolean;
 }
 
 export interface QuestionDto {
@@ -744,6 +752,13 @@ function parseTitle(value: unknown): string | null {
   return title || null;
 }
 
+/** "90 minutes", "1 hour", "24 hours": how long a run may wait, in words. */
+function waitText(minutes: number): string {
+  const [n, unit] =
+    minutes % 60 === 0 ? [minutes / 60, 'hour'] : [minutes, 'minute'];
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+}
+
 /** How long past its timeout a run's token stays good: reports can lag. */
 const RUN_TOKEN_MARGIN_SECONDS = 120;
 /** The access token minted for an automation run, by name. */
@@ -915,7 +930,7 @@ export class RegistryJobService {
     // any runner can take it.
     const held =
       (await this.gates?.holds({ workspaceId, agentId, deviceKey })) ?? false;
-    const job = await this.models.registryJob.create({
+    const input: CreateRegistryJobInput = {
       workspaceId,
       deviceKey,
       status: held ? 'held' : 'queued',
@@ -949,7 +964,23 @@ export class RegistryJobService {
         : forked
           ? { payload: { forkOf: forked.id } }
           : {}),
+    };
+    const placed = await this.models.registryJob.createInLine(input, {
+      maxWaiting: this.limit('maxWaitingRuns'),
+      same: mayShareRun(input) ? job => sameStart(job, input) : null,
     });
+    if (placed.outcome === 'full') {
+      throw new BadRequest(
+        `${placed.waiting} runs are already waiting for '${deviceKey}', the most ` +
+          'that may. Start this one once some have run, cancel one that is ' +
+          'waiting, or pick another device.'
+      );
+    }
+    const { job } = placed;
+    if (placed.outcome === 'shared') {
+      this.logger.log(`a second start of job ${job.id} shares its run`);
+      return { ...toJobDto(job), shared: true };
+    }
     // Full access is "Allow all" from the start. So is a follow-up of a run
     // that was given Allow all, when the same person asks for it: it builds
     // on that run's work and would otherwise ask for every tool again. A
@@ -1022,6 +1053,46 @@ export class RegistryJobService {
     this.logger.log(`job ${id} blocked: ${error}`);
     await this.ended(job);
     return job;
+  }
+
+  /** A limit on the waiting line; null when it is set to 0, for none. */
+  private limit(name: keyof typeof WAITING_LIMITS): number | null {
+    return (this.config?.registry?.[name] ?? WAITING_LIMITS[name]) || null;
+  }
+
+  /**
+   * Refuse the runs that waited longer than a run may and never started, so
+   * whoever asked hears of it and their tasks go back. A run that has started
+   * is left alone however long it takes. Returns how many were refused.
+   */
+  async refuseOverdue(now = new Date()): Promise<number> {
+    const minutes = this.limit('maxWaitMinutes');
+    if (minutes === null) return 0;
+    const cutoff = new Date(now.getTime() - minutes * 60_000);
+    let refused = 0;
+    for (const { id, deviceKey } of await this.models.registryJob.listOverdue(
+      cutoff
+    )) {
+      const error =
+        `It waited ${waitText(minutes)} for a free slot on '${deviceKey}', ` +
+        'the longest a run may wait, and never started. Check that the ' +
+        'device is on and its runner is going, or start it on another device.';
+      try {
+        const job = await this.models.registryJob.refuseOverdue(
+          id,
+          cutoff,
+          error,
+          `⛔ ${error}\n`
+        );
+        if (!job) continue;
+        refused++;
+        this.logger.log(`job ${id} refused: ${error}`);
+        await this.ended(job);
+      } catch (err) {
+        this.logger.warn(`refusing overdue job ${id} failed: ${err}`);
+      }
+    }
+    return refused;
   }
 
   /**
@@ -1528,7 +1599,8 @@ export class RegistryJobService {
       deviceKey,
       runnerId || 'runner',
       leaseSeconds,
-      wanted
+      wanted,
+      maxJobs
     );
     if (!job) return { job: null, maxJobs };
     return { job: await this.claimed(job), maxJobs };

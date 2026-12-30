@@ -9,7 +9,7 @@ import { RegistryJobService } from '../../plugins/registry/jobs';
  * real one is.
  */
 async function subtaskTools(
-  opts: { editable?: boolean; indexed?: string } = {}
+  opts: { editable?: boolean; indexed?: string; shared?: boolean } = {}
 ) {
   process.env.NOTESGRAPH_MCP_WRITE_TOOLS = 'true';
   const enqueued: {
@@ -32,6 +32,7 @@ async function subtaskTools(
         deviceKey: device,
         runAfter: null,
         title: body.title,
+        shared: opts.shared,
       };
     },
     get: async (_ws: string, id: string) =>
@@ -148,6 +149,14 @@ test('start_agent_run queues a wf task on the block, on the cloud runner', async
   t.regex(String(enqueued[0].body.context), /\(run job-parent\)/);
   // Kept on the job too, so a catch-up of the starter lists it.
   t.is(enqueued[0].origin?.parentJobId, 'job-parent');
+});
+
+test('start_agent_run says when it gives back a run already going', async t => {
+  const ask = { docId: 'journal', blockId: 'todo-1', task: 'Ship it' };
+  const joined = await subtaskTools({ shared: true });
+  t.true(text((await joined.start(ask)) as any).shared);
+  const fresh = await subtaskTools();
+  t.false('shared' in text((await fresh.start(ask)) as any));
 });
 
 test('catch_up answers what a run and the runs it started come to', async t => {

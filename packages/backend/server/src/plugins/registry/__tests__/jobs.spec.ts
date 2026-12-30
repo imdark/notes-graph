@@ -70,6 +70,10 @@ function makeService(
         created.push(job);
         return job;
       },
+      createInLine: async (input: any) => ({
+        outcome: 'created',
+        job: await models.registryJob.create(input),
+      }),
     },
   };
   const service = new RegistryJobService(

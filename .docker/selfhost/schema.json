@@ -990,6 +990,52 @@
             "version": 1,
             "vendor": "zod"
           }
+        },
+        "maxWaitingRuns": {
+          "type": "number",
+          "description": "Most agent runs that may wait for one device; a start past it is refused. 0 for no limit.\n@default 100\n@environment `NOTESGRAPH_REGISTRY_MAX_WAITING_RUNS`",
+          "_def": {
+            "checks": [
+              {
+                "kind": "int"
+              },
+              {
+                "kind": "min",
+                "value": 0,
+                "inclusive": true
+              }
+            ],
+            "typeName": "ZodNumber",
+            "coerce": false
+          },
+          "default": 100,
+          "~standard": {
+            "version": 1,
+            "vendor": "zod"
+          }
+        },
+        "maxWaitMinutes": {
+          "type": "number",
+          "description": "Longest an agent run waits for a free slot on its device before it is refused, in minutes. Runs that have started are not affected. 0 for no limit.\n@default 1440\n@environment `NOTESGRAPH_REGISTRY_MAX_WAIT_MINUTES`",
+          "_def": {
+            "checks": [
+              {
+                "kind": "int"
+              },
+              {
+                "kind": "min",
+                "value": 0,
+                "inclusive": true
+              }
+            ],
+            "typeName": "ZodNumber",
+            "coerce": false
+          },
+          "default": 1440,
+          "~standard": {
+            "version": 1,
+            "vendor": "zod"
+          }
         }
       }
     },

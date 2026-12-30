@@ -164,6 +164,50 @@ describe('AgentExecutorService device runs', () => {
     );
   });
 
+  test('a start that joined a run already going says so and follows it', async () => {
+    const { executor } = setup(
+      [],
+      {},
+      {
+        context: {
+          build: async () => ({ text: 'x', label: 'a block', title: 'x' }),
+        },
+        remoteRunner: {
+          enqueue: async () =>
+            job({ id: 'j7', status: 'running', shared: true }),
+          agentTargets: async () => [],
+          watch: async function* (_ws: string, id: string) {
+            yield {
+              job: job({ id, status: 'done', result: `from ${id}` }),
+              logDelta: '',
+            };
+          },
+        },
+      }
+    );
+    (executor as any).runsStore.attachRemote = () => {};
+    const events: any[] = [];
+    for await (const event of executor.run(
+      {
+        id: 'a1',
+        name: 'W',
+        harness: 'remote',
+        deviceKey: 'laptop',
+        model: 'workflow',
+        tools: [],
+        instructions: 'go',
+        maxSteps: 4,
+      } as any,
+      { kind: 'block', docId: 'doc', blockId: 'b1' },
+      new AbortController().signal
+    )) {
+      events.push(event);
+    }
+    const logs = events.filter(e => e.type === 'log').map(e => e.text);
+    expect(logs.join('')).toContain('This was already started on laptop.');
+    expect(events.at(-1)).toMatchObject({ type: 'done', output: 'from j7' });
+  });
+
   test('a job waiting for a free slot says so once and is marked on the run', async () => {
     const { executor, waitingForSlot } = setup(
       [],

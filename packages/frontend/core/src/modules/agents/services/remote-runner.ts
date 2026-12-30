@@ -400,6 +400,8 @@ export interface RemoteJob {
   finishedAt: number | null;
   /** When it was queued (seconds); absent from older servers. */
   createdAt?: number;
+  /** In the answer to a start: the same was already asked for, and this is that run. */
+  shared?: boolean;
   /** The note (and block) it was started on, when it was started on one. */
   targetKind?: string | null;
   docId?: string | null;
