@@ -574,7 +574,10 @@ export function appendSection(
           block.set(key, text);
           later.push(() => text.applyDelta(value.toDelta()));
         } else {
-          block.set(key, value instanceof Y.AbstractType ? value.clone() : value);
+          block.set(
+            key,
+            value instanceof Y.AbstractType ? value.clone() : value
+          );
         }
       });
       if (

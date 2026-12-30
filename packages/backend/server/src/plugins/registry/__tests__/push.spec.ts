@@ -82,6 +82,8 @@ test('a health check that passed sends nothing; one that failed still does', t =
   t.false(
     pushesWhenFinished({ ...job, agentId: 'chat:agent-1', status: 'error' })
   );
+  // A research note's reviewer: the note holds its findings.
+  t.false(pushesWhenFinished({ ...job, agentId: 'research-review:sources' }));
 });
 
 test("an automation's job that finished sends nothing; one that failed still does", t => {

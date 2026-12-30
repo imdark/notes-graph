@@ -977,6 +977,19 @@
             "vendor": "zod"
           }
         },
+        "researchReviews": {
+          "type": "boolean",
+          "description": "After an agent run writes a research note, start three short read-only runs that review it (sources, new to us, already in code) and add their findings to the note.\n@default true\n@environment `NOTESGRAPH_RESEARCH_REVIEWS`",
+          "_def": {
+            "typeName": "ZodBoolean",
+            "coerce": false
+          },
+          "default": true,
+          "~standard": {
+            "version": 1,
+            "vendor": "zod"
+          }
+        },
         "githubToken": {
           "type": "string",
           "description": "GitHub token (Contents, Actions and Pull requests: read and write) the Deployments screen uses to read and release a workspace's repo when the workspace has no GITHUB_TOKEN secret. Empty: the secret only.\n@default \"\"\n@environment `NOTESGRAPH_GITHUB_TOKEN`",

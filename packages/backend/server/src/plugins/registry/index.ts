@@ -25,6 +25,7 @@ import { AgentPushService } from './push';
 import { ReleaseController } from './releases/controller';
 import { ReleaseCronJobs } from './releases/cron';
 import { ReleaseService } from './releases/service';
+import { ResearchReviewService } from './research-reviews';
 import { RegistryService } from './service';
 import { SessionNumbers } from './session-numbers';
 import { RegistryJobShareController, RegistryJobShareService } from './share';
@@ -58,6 +59,7 @@ import { TerminalSessionService } from './terminal-sessions';
     AgentPushService,
     JobTaskClaims,
     AgentMemoryService,
+    ResearchReviewService,
     RegistryJobShareService,
     AgentRules,
     SkillNoteService,
