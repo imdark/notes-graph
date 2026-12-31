@@ -294,6 +294,76 @@ function parentsOf(blocks: Y.Map<Y.Map<unknown>>) {
   return parents;
 }
 
+/** What the page is made of: a note without them doesn't open. */
+const FRAME_FLAVOURS = new Set([
+  'notesgraph:page',
+  'notesgraph:note',
+  'notesgraph:surface',
+]);
+
+/**
+ * Deletes the blocks `blockIds` and leaves every other block as it is. All
+ * or nothing: an unknown block, the page or a note itself, or a block with
+ * others nested in it that aren't listed too, and nothing is deleted, so
+ * what goes is only what the caller named. Stamps the note they were in.
+ */
+export function deleteBlocks(
+  binary: Uint8Array,
+  blockIds: string[],
+  stamp: EditStamp
+): { update: Uint8Array } {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, binary);
+  const before = Y.encodeStateVector(doc);
+  const blocks = blocksOf(doc);
+  const doomed = new Set(blockIds);
+  for (const id of doomed) {
+    const block = blocks.get(id);
+    if (!block) {
+      throw new BadRequest(`Block ${id} not found; nothing was deleted.`);
+    }
+    const flavour = String(block.get('sys:flavour'));
+    if (FRAME_FLAVOURS.has(flavour)) {
+      throw new BadRequest(
+        `Block ${id} is the ${flavour.split(':')[1]} that holds the text, not a block in it; nothing was deleted.`
+      );
+    }
+    const children = block.get('sys:children');
+    const nested = (
+      children instanceof Y.Array ? children.toArray().map(String) : []
+    ).filter(child => blocks.has(child) && !doomed.has(child));
+    if (nested.length) {
+      throw new BadRequest(
+        `Block ${id} has blocks nested in it: ${nested.join(', ')}. Nothing was deleted; list them too to delete them with it.`
+      );
+    }
+  }
+
+  const note = noteOf(blocks, blockIds[0]);
+  doc.transact(() => {
+    blocks.forEach(block => {
+      const children = block.get('sys:children');
+      if (!(children instanceof Y.Array)) return;
+      for (let i = children.length - 1; i >= 0; i--) {
+        if (doomed.has(String(children.get(i)))) children.delete(i);
+      }
+    });
+    for (const id of doomed) blocks.delete(id);
+    if (note) stampIn(blocks, note, stamp);
+  });
+  return { update: Y.encodeStateAsUpdate(doc, before) };
+}
+
+/** The note block that holds `blockId`. */
+function noteOf(blocks: Y.Map<Y.Map<unknown>>, blockId: string) {
+  const parents = parentsOf(blocks);
+  for (let id = parents.get(blockId); id; id = parents.get(id)) {
+    const block = blocks.get(id);
+    if (block?.get('sys:flavour') === 'notesgraph:note') return block;
+  }
+  return undefined;
+}
+
 /**
  * Appends the "Edited via MCP by <agent> — <time>" quote to the end of the
  * note holding `blockId`, or refreshes it when the note already ends with
@@ -302,16 +372,16 @@ function parentsOf(blocks: Y.Map<Y.Map<unknown>>) {
  */
 export function stampNote(doc: Y.Doc, blockId: string, stamp: EditStamp) {
   const blocks = blocksOf(doc);
-  const parents = parentsOf(blocks);
-  let note: Y.Map<unknown> | undefined;
-  for (let id = parents.get(blockId); id; id = parents.get(id)) {
-    const block = blocks.get(id);
-    if (block?.get('sys:flavour') === 'notesgraph:note') {
-      note = block;
-      break;
-    }
-  }
-  const children = note?.get('sys:children');
+  const note = noteOf(blocks, blockId);
+  if (note) stampIn(blocks, note, stamp);
+}
+
+function stampIn(
+  blocks: Y.Map<Y.Map<unknown>>,
+  note: Y.Map<unknown>,
+  stamp: EditStamp
+) {
+  const children = note.get('sys:children');
   if (!(children instanceof Y.Array)) return;
 
   const name = stamp.agent?.replace(/[\r\n]+/g, ' ').trim() || 'AI agent';

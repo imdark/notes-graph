@@ -269,6 +269,7 @@ test('sending, posting and messaging always ask', t => {
     'mcp__blog__publish',
     // Only sending is let through for the user's own notes.
     'mcp__notesgraph__delete_document',
+    'mcp__notesgraph__delete_blocks',
   ]) {
     t.true(alwaysAsks(`Allow ${tool}?`, '{}'), tool);
   }

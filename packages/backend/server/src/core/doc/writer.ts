@@ -57,7 +57,7 @@ import {
   livingAnswerStateUpdate,
 } from './living-answer';
 import { revisionOf } from './revision';
-import { type EditStamp, replaceTextInBlock } from './text-edit';
+import { deleteBlocks, type EditStamp, replaceTextInBlock } from './text-edit';
 
 export interface CreateDocResult {
   docId: string;
@@ -531,6 +531,26 @@ export class DocWriter {
       editorId
     );
     return { text, effect };
+  }
+
+  /** Deletes blocks and leaves the rest as it is (see deleteBlocks). */
+  async deleteBlocks(
+    workspaceId: string,
+    docId: string,
+    blockIds: string[],
+    stamp: Omit<EditStamp, 'now'>,
+    editorId?: string
+  ): Promise<void> {
+    await this.editDoc(
+      workspaceId,
+      docId,
+      binary =>
+        deleteBlocks(binary, blockIds, {
+          ...stamp,
+          now: new Date().toISOString().slice(0, 16),
+        }),
+      editorId
+    );
   }
 
   /**
