@@ -1,0 +1,15 @@
+schema: spec-driven
+skillsScope: project
+
+# `context` and `rules` point at the live docs. They are not a copy of them.
+context: >-
+  NotesGraph: a local-first notes app (web, desktop, Android) with a NestJS server, agents that work on notes, and a
+  cloud agent runner. Read CLAUDE.md and openspec/README.md in full. The README says how specs here are written and
+  lists every capability; the parts inherited from AFFiNE are specified coarsely under specs/inherited.
+
+rules:
+  specs:
+    - "Follow openspec/README.md: a requirement states what the code does, names what a caller can observe, and each capability keeps a sources.md beside its spec.md."
+    - "A contract between NotesGraph, wf and Gale is specified once, in the repo that serves it."
+  proposal:
+    - "PRs go into `stage`, and a new feature ships behind a stamped feature flag (CLAUDE.md)."

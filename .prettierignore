@@ -52,3 +52,9 @@ tools/notesgraph-plugin-server/data
 # vendored upstream snapshot of @toeverything/theme (kept pristine for re-vendoring)
 packages/common/theme/src
 packages/common/theme/fonts
+
+# OpenSpec: the specs have their own check (scripts/check-specs.sh), and the
+# CLI rewrites them and its skills in its own format
+openspec
+.agents
+.claude/skills/openspec*

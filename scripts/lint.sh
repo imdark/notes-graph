@@ -18,7 +18,10 @@
 # once: three quarters of the memory limit, 16 GB at most (what `yarn
 # lint:eslint` uses).
 #
-# Exits non-zero when any of the three finds a problem.
+# When a path under openspec/ is among them, it also runs
+# scripts/check-specs.sh, as CI's Lint job does.
+#
+# Exits non-zero when any of them finds a problem.
 set -uo pipefail
 cd "$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -56,9 +59,17 @@ else
 fi
 
 # For ESLint and oxlint: source files, and directories (theirs to walk).
+# Specs under openspec/ are not theirs: scripts/check-specs.sh checks those.
 source_file='\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$'
 code=""
+specs=0
 while IFS= read -r path; do
+  case "${path#./}" in
+    openspec | openspec/*)
+      specs=1
+      continue
+      ;;
+  esac
   if [ -d "$path" ] || printf '%s' "$path" | grep -qE "$source_file"; then
     code="$code$path"$'\n'
   fi
@@ -125,9 +136,15 @@ if [ "$fix" -eq 1 ]; then
 fi
 run prettier npx prettier --ignore-unknown --check "${all_files[@]}"
 
+checks="oxlint, eslint, prettier"
+if [ "$specs" -eq 1 ]; then
+  run specs scripts/check-specs.sh
+  checks="$checks, specs"
+fi
+
 count="${#all_files[@]}"
 if [ -z "$failed" ]; then
-  echo "lint OK: $count path(s) (oxlint, eslint, prettier)"
+  echo "lint OK: $count path(s) ($checks)"
   exit 0
 fi
 echo "lint FAILED:$failed ($count path(s))"

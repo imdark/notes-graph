@@ -17,3 +17,7 @@ lint:
   - name: prettier
     run: npx prettier --ignore-unknown --check {files}
     fix: npx prettier --ignore-unknown --write {files}
+  # The specs: OpenSpec's strict validation, and each sources.md's paths.
+  - name: specs
+    run: scripts/check-specs.sh
+    files: ['openspec/*']

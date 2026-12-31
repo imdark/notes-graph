@@ -1,0 +1,188 @@
+# plugin-platform: sources
+
+## Code
+
+- `packages/common/plugin-sdk/src/manifest.ts`: the manifest schema (`pluginManifestSchema`), the capability and platform lists, `parseManifest` and `safeParseManifest`.
+- `packages/common/plugin-sdk/src/client.ts`: the client types (`PluginContext`, each capability's API, `PluginEvent`) and `definePlugin`.
+- `packages/common/plugin-sdk/src/server.ts`: the server function types (`PluginServerContext`, `PluginRequest`) and `defineServer`.
+- `packages/common/plugin-sdk/src/testing.ts`: the test harness (`createPluginHarness`, `jsonResponse`).
+- `packages/common/plugin-sdk/src/index.ts`: what the package root exports.
+- `packages/common/plugin-sdk/package.json`: the package name and its four entry points.
+- `packages/frontend/core/src/modules/plugin/services/plugin.ts`: `PluginService`: loading from a URL, activating, statuses, the kept list (`plugin:installed`), built-ins (`registerBuiltin`, `plugin:builtin-enabled:`), turning off, uninstalling, `restore`.
+- `packages/frontend/core/src/modules/plugin/services/context-factory.ts`: `PluginContextFactory`: the permission check (`req`), every capability's behaviour, the event bus (`emit`), the 5 second wait (`withStore`).
+- `packages/frontend/core/src/modules/plugin/services/contribution-registry.ts`: `PluginContributionRegistry`: the lists of commands, panels, toolbar items, slash items, settings pages and editor extensions.
+- `packages/frontend/core/src/modules/plugin/services/marketplace.ts`: `PluginMarketplaceService`: listing the marketplace, its three error messages, installing.
+- `packages/frontend/core/src/modules/plugin/marketplace.ts`: the marketplace base (`getPluginMarketplaceBaseUrl`), the override key and the download URL.
+- `packages/frontend/core/src/modules/plugin/agent-plugins.ts`: listing a workspace's agent-made plugins (`listAgentPlugins`) and their load URL (`agentPluginUrl`).
+- `packages/frontend/core/src/modules/plugin/runtime.ts`: publishing the app's React on `__NOTESGRAPH_PLUGIN_RUNTIME__`.
+- `packages/frontend/core/public/plugin-runtime/react.js`: the generated module a plugin's `react` import resolves to.
+- `scripts/gen-plugin-runtime.mjs`: generates the three modules under `plugin-runtime/`.
+- `tools/cli/src/rspack-shared/template.html`: the page's import map.
+- `packages/frontend/core/src/modules/plugin/views/use-register-plugin-commands.tsx`: plugin commands in the command palette and "Plugins: Manage plugins…".
+- `packages/frontend/core/src/modules/plugin/views/plugin-sidebar-tabs.tsx`: plugin panels as right-sidebar tabs.
+- `packages/frontend/core/src/modules/plugin/views/use-plugin-host-events.ts`: the four events the app sends to `hooks`.
+- `packages/frontend/core/src/modules/plugin/views/use-plugin-workspace-bridge.tsx`: hands the open workspace's notes and agents to the context factory.
+- `packages/frontend/core/src/components/providers/workspace-side-effects.tsx`: where commands, the workspace bridge and the events are mounted.
+- `packages/frontend/core/src/desktop/pages/workspace/detail-page/detail-page.tsx`: where the plugin sidebar tabs are mounted.
+- `packages/frontend/core/src/desktop/dialogs/setting/plugin-setting/index.tsx`: settings pages added by plugins (`usePluginSettingList`, `PluginSetting`).
+- `packages/frontend/core/src/desktop/dialogs/setting/general-setting/plugins/index.tsx`: the Plugins settings page: Marketplace, Development and Installed sections.
+- `packages/frontend/core/src/desktop/dialogs/setting/general-setting/plugins/agent-plugins.tsx`: the "Made by agents" section (`AgentPluginsSection`).
+- `packages/frontend/core/src/mobile/dialogs/setting/plugins/index.tsx`: the phone's Plugins sheet.
+- `packages/frontend/core/src/modules/feature-flag/constant.ts`: the flag `enable_agent_plugins`.
+- `packages/frontend/core/src/modules/edgeless-plugin/manifest.ts`: the Edgeless built-in plugin's manifest.
+- `packages/frontend/core/src/modules/edgeless-plugin/definition.ts`: registers the edgeless note mode on activation.
+- `packages/frontend/core/src/modules/edgeless-plugin/services/edgeless-plugin.ts`: registers the Edgeless plugin as a built-in at app start.
+- `packages/frontend/core/src/modules/code-runner-plugin/manifest.ts`: the code runner's manifest.
+- `packages/frontend/core/src/modules/code-runner-plugin/views/code-runner-view-extension.ts`: the Run button (`RUN_LABEL`) and the Mod-Enter key.
+- `packages/frontend/core/src/modules/code-runner-plugin/runner/run-code-block.ts`: `runCodeBlock`, finding and writing the "Results" block.
+- `packages/frontend/core/src/modules/code-runner-plugin/runner/run-javascript.ts`: the sandboxed frame and worker, `RUN_TIMEOUT_MS`.
+- `packages/frontend/core/src/modules/code-runner-plugin/runner/format.ts`: runnable languages and the result text (`formatOutcome`).
+- `packages/frontend/apps/electron/src/main/plugin/index.ts`: the desktop side of `native`: notification, open, and file access inside the plugin's folder (`resolveInPluginDir`).
+- `packages/backend/server/src/core/agent-plugins/controller.ts`: `AgentPluginsController`: the list route and the two file routes.
+- `packages/backend/server/src/models/agent-plugin.ts`: `AgentPluginModel`: the token, the manifest the server writes, the version (`nextPatchVersion`).
+- `packages/backend/server/schema.prisma`: the `AgentPlugin` table.
+- `tools/notesgraph-plugin-server/src/server.ts`: the marketplace server: environment variables, every route, publishing (`publish`, `checkSubmission`, `parseFiles`), seeding (`seedBundledPlugins`), downloads, review.
+- `tools/notesgraph-plugin-server/src/identity.ts`: `whoami`: asking the app who a caller is.
+- `tools/notesgraph-plugin-server/src/developers.ts`: `DeveloperStore`: sign-up, key rotation, `developers.json`.
+- `tools/notesgraph-plugin-server/src/signing.ts`: the digest (`canonicalDigest`), key ids (`keyIdOf`) and signature check (`verifyDeveloperSignature`).
+- `tools/notesgraph-plugin-server/src/faas.ts`: `createFaas`: loading a server entry, calling a function, the per-plugin stores.
+- `tools/notesgraph-plugin-server/Dockerfile`: the image's defaults for the environment variables.
+- `tools/notesgraph-plugin-server/site/app.js`: the website's pages and the publish page's checks.
+- `tools/notesgraph-plugin-server/site/api.js`: the website's calls to the server.
+- `tools/notesgraph-plugin-server/site/signing.js`: the digest, signing and text-or-base64 file entries in the browser.
+- `tools/notesgraph-plugin-server/site/keys.js`: making, parsing and keeping the developer key file.
+- `tools/notesgraph-plugin-server/site/zip.js`: reading a zip and finding the plugin's root.
+- `tools/plugin-template/template/manifest.json`: the template `notesgraph plugin create` copies, with its placeholders.
+- `tools/plugin-template/hello/server.js`: the bundled hello plugin's `greet` server function.
+- `tools/plugin-template/hello/index.js`: the hello plugin's three commands and its panel.
+- `tools/plugin-template/ponytail/index.js`: the Ponytail review command.
+- `tools/plugin-template/logseq-flashcards/index.js`: the two flashcard commands, the panel and the file name rule (`fileNameFor`).
+- `tools/plugin-template/notes-graph-import/index.js`: the "Notes graph (JSON)" importer.
+- `tools/plugin-template/video-editor/index.js`: the video editor's three commands and its panel.
+- `tools/plugin-template/registry/index.js`: the Machine Registry settings page and its command.
+- `packages/frontend/apps/electron/src/main/handlers.ts`: a shell call that throws is logged and answered with `null`, which is why a refused file path gives the plugin no error.
+- `tools/cli/src/plugin.ts`: the `notesgraph plugin create`, `build`, `dev` and `publish` commands.
+- `tools/cli/src/plugin-dev-server.ts`: the dev server: allowed origins (`pluginDevOrigins`), file resolution (`resolvePluginFile`), the handler.
+- `tools/cli/src/dev.ts`: `yarn dev` starts the marketplace server on port 8099 beside the web dev server.
+- `scripts/prod/market-sidecar.md`: how the marketplace is run behind a proxy at `/market`.
+
+## Tests
+
+- `packages/common/plugin-sdk/src/testing-agents.spec.ts`: the harness's `agents` fakes: listing, installing a template once, unknown template and agent, the missing permission.
+- `packages/frontend/core/src/modules/plugin/__tests__/agent-plugins.spec.ts`: the served manifest passes the strict schema; the load URL is made absolute against the server.
+- `packages/frontend/core/src/modules/code-runner-plugin/runner/format.spec.ts`: runnable languages, the result text, the code runner's one permission.
+- `packages/backend/server/src/__tests__/agent-plugins-controller.spec.ts`: the two file routes with their headers, 404s, the list with its base URL, the read check.
+- `packages/backend/server/src/__tests__/copilot/mcp-plugin.spec.ts`: the patch version bump (`nextPatchVersion`).
+- `tools/notesgraph-plugin-server/src/identity.spec.ts`: forwarding the cookie, the admin flag, no credentials, a failing app.
+- `tools/notesgraph-plugin-server/src/signing.spec.ts`: the digest, signature checks, key ids, developer sign-up, rotation and the developer file.
+- `tools/notesgraph-plugin-server/site/signing.spec.ts`: the browser digest against a reference, browser and node signatures, text and base64 file entries.
+- `tools/cli/src/plugin-dev-server.spec.ts`: the dev server: files served, climbing paths, dotfiles, origins, preflight, host check, listening address, allowed origins.
+- `tools/plugin-template/registry/index.spec.tsx`: a bundled plugin tested with the harness: its settings page, command, and removal on deactivation.
+- `tools/plugin-template/ponytail/index.spec.tsx`: the review command, no open note, one install on a device that is not the cloud.
+- `tools/plugin-template/video-editor/index.spec.tsx`: three commands and one panel, the project note, the device choice.
+- `tools/plugin-template/logseq-flashcards/index.spec.tsx`: which blocks become cards and how they are written.
+
+## Related specs
+
+- `mcp/mcp-create-content`: the `create_plugin` and `list_plugins` tools that save and read agent-made plugins, their limits and who may use them.
+- `mcp/mcp-server`: where the write tools are listed, and the secret guard.
+- `agents/agent-definitions`: the agent templates and agents that the `agents` capability lists and creates.
+- `agents/agent-run-lifecycle`: the run that `agents.start` asks for.
+- `agents/video-agents`: the video editor that the bundled `video-editor` plugin installs.
+- `runners/device-registry`: the devices the `agents` capability lists and the bundled `registry` plugin shows.
+- `inherited/import-export`: the import dialog that plugin importers are added to.
+- `inherited/edgeless-canvas`: what the edgeless mode does once the Edgeless plugin registers it.
+- `inherited/block-editor`: code blocks and their toolbar, which the code runner extends.
+- `inherited/quick-search`: the command palette that lists plugin commands.
+- `apps/desktop-app`: the desktop shell that carries the `native` calls.
+- `apps/android-app`: the phone app whose settings hold the Plugins sheet.
+- `platform/feature-flags`: how `enable_agent_plugins` is switched.
+- `platform/production-operations`: running the marketplace container and its proxy route on the server.
+- `platform/access-tokens`: the tokens a caller can send to the marketplace instead of a cookie.
+- `inherited/accounts-workspaces-sharing`: workspace read rights and the Admin feature of an account.
+- `gale: platform/plugins`: the plugin system of the gale editor, a separate one.
+
+## Requirements with no test
+
+- The manifest id is reverse-DNS, the version is semver and the name is not empty.
+- Platforms, permissions and entry have defaults.
+- A manifest can ask for twelve capabilities.
+- The SDK package has four entry points.
+- The app loads a plugin from a base URL.
+- A loaded plugin has a source and a status.
+- Installed plugins are remembered on the device and loaded again at start.
+- Turning a plugin off or uninstalling it removes what it added.
+- A capability works only when the manifest lists it: tested for the harness only, not for the app.
+- Plugins share the app's React.
+- Plugin commands appear in the command palette.
+- Plugin panels, settings pages, notices and importers show in the app.
+- The docs capability reads and edits notes of the open workspace.
+- Block operations wait at most 5 seconds for a note to load.
+- The workspace capability names the open workspace.
+- The hooks capability delivers four app events.
+- The commands capability keeps functions by id.
+- The storage capability keeps data per plugin on the device.
+- The net capability makes requests from the app page.
+- The backend capability calls the plugin's server function.
+- The agents capability lists templates, agents and devices: tested for the harness only.
+- A plugin installs an agent template once: tested for the harness only.
+- A plugin starts an agent run on a note or a block: tested for the harness only.
+- The native capability reaches the computer in the desktop app.
+- The native capability falls back on web and phone.
+- The editor and docModes capabilities extend the editor.
+- Built-in plugins are off until the user turns them on.
+- The Edgeless plugin registers the edgeless note mode.
+- The code runner runs JavaScript code blocks in place: only the language check is tested.
+- Code runs away from the app with a 10 second limit: only the result text is tested.
+- Settings has a Plugins page with four sections on desktop and web.
+- The app finds the marketplace at /market on its server.
+- The Marketplace section lists the plugins the marketplace offers.
+- Marketplace listing failures are explained.
+- Installing from the marketplace loads the plugin from its download URL.
+- A development plugin is loaded from a URL typed in Settings.
+- The phone's plugin settings list marketplace and installed plugins only.
+- Agent-made plugins are offered in Settings and run only after Install: only the load URL is tested.
+- A failed listing of agent-made plugins is explained.
+- An installed agent-made plugin takes the agent's newer versions.
+- The marketplace server is set up by environment variables.
+- The marketplace answers health and its public key.
+- Marketplace JSON answers allow any origin.
+- The marketplace lists the newest approved version of each plugin.
+- The marketplace lists one plugin's versions.
+- The marketplace serves a version's files.
+- The marketplace tells a caller who they are.
+- Only a developer with a registered key can publish.
+- A plugin id belongs to whoever published it first.
+- Submitted files are text or base64 and at most 20 MB together.
+- A submission must be a new version with its entry files.
+- An accepted submission is stored, countersigned and approved or held.
+- A developer sees their own submissions.
+- Admins review pending submissions.
+- Bundled plugins are published at every start.
+- The bundled plugins add commands to the command palette: tested for Ponytail, Video Editor and Machine Registry only.
+- The bundled plugins add panels, a settings page and an importer: tested for Video Editor and Machine Registry only.
+- Logseq Flashcards exports the open note's cards: the card rules are tested, the commands and the file name are not.
+- The marketplace runs a plugin's server functions.
+- A server function gets storage of its own plugin.
+- The marketplace serves its website.
+- A developer's key is made in the browser.
+- The website reads a plugin from a zip or a folder.
+- notesgraph plugin create makes a plugin folder from the template.
+- notesgraph plugin build runs the plugin's build file.
+- notesgraph plugin publish posts the plugin to a registry.
+
+## Open questions
+
+- The "Publishing" section of `scripts/prod/market-sidecar.md` still says anyone with an account can publish and approve, and shows a publish with only a token. The server now needs a registered developer with a signature to publish and an admin to approve.
+- `notesgraph plugin publish` sends `{manifest, files}` with no credentials, `keyId` or `signature`, so the marketplace server answers 401. Is the command meant to sign with a developer key file?
+- The SDK declares the events `doc.save`, `selection.change` and `sync`, and the `create_plugin` guide offers them to agents. The app never sends them.
+- `ui.addToolbarItem` and `ui.addSlashMenuItem` are accepted and stored, and the `create_plugin` guide offers them to agents. Nothing in the app shows a toolbar item or a slash item.
+- The manifest's `platforms`, `minAppVersion` and `contributes` are checked for form only. The app loads a plugin on any platform and any app version, and the marketplace lists it to every platform.
+- Turning off a marketplace, development or agent-made plugin is not remembered: it is active again after a restart. Only built-in plugins keep the choice.
+- A comment in `packages/frontend/core/src/modules/plugin/services/plugin.ts` says a plugin whose source cannot be reached at start is kept for the next launch. When another plugin loads in the same start, the kept list is rewritten without the one that failed.
+- `backend.invoke` calls the relative `/market` base with the page's own fetch, while the marketplace listing resolves it against the app's server. In the desktop and phone apps, where the page is not served by the server, which address does the call reach?
+- Server functions run inside the marketplace process with no isolation; a comment in `tools/notesgraph-plugin-server/src/faas.ts` calls that a hardening follow-up. `cron`, `onQueue` and `onWebhook` of `defineServer` are declared and never called.
+- On desktop, a refused `native.fs` path, and a read of a file that is not there, give the plugin no error: the shell answers `null`, which `fs.read` turns into three meaningless bytes and `fs.write` into success. Should the plugin get the error?
+- Uninstalling a plugin leaves its stored values and blobs on the device. Uninstalling a built-in plugin hides it only until the next start.
+- No route or tool deletes an agent-made plugin from the server: the model has a delete that nothing calls. The phone has no "Made by agents" section, though the served manifest names `mobile`.
+- The harness answers an existing agent per template id and names the known templates in its error; the app matches on the template's name and model and names none. In the app, `agents` calls without the permission throw at once, while in the harness they answer a rejected promise.
