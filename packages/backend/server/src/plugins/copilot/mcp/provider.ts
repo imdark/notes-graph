@@ -99,6 +99,7 @@ import {
   INBOX,
   type JournalSection,
   nameKey,
+  repoTag,
   taskLine,
 } from './journal-file';
 import {
@@ -2901,7 +2902,7 @@ export class WorkspaceMcpProvider {
         name: 'file_task',
         title: 'File Task',
         description:
-          "Add a task to a day's journal under a project: a to-do (checkbox) block under the journal's '## <project>' heading, above that section's empty to-do. Use this to file or refile a task in a journal instead of read_document + update_document, which can't round-trip the page's todos: Task Lists. The journal is made when the day has none (as ensure_journal), and a section the page lacks is added above Inbox: the heading, an empty to-do and the project's todos: Task List. Nothing else on the page changes. Leave project out to file in Inbox. Returns {docId, blockId, section, createdJournal, createdSection}." +
+          "Add a task to a day's journal under a project: a to-do (checkbox) block under the journal's '## <project>' heading, above that section's empty to-do. Use this to file or refile a task in a journal instead of read_document + update_document, which can't round-trip the page's todos: Task Lists. The journal is made when the day has none (as ensure_journal), and a section the page lacks is added above Inbox: the heading, an empty to-do and the project's todos: Task List. Nothing else on the page changes. A #repo:<name> tag in the text that names a project files it under that project, whatever project says. Leave project out to file in Inbox. Returns {docId, blockId, section, createdJournal, createdSection}: section is where it went." +
           firstPersonGuidance,
         parser: z.object({
           text: z.string(),
@@ -2920,7 +2921,7 @@ export class WorkspaceMcpProvider {
             project: {
               type: 'string',
               description:
-                "The project's name, matching its journal heading (case and spaces aside). Omit for Inbox.",
+                'The project the work belongs to, not the one your run was started from: its name, matching its journal heading (case and spaces aside). Omit for Inbox.',
             },
             date: {
               type: 'string',
@@ -2939,18 +2940,22 @@ export class WorkspaceMcpProvider {
           }
           const title = date ?? todayDate();
           try {
+            const projects = await this.models.project.list(workspaceId);
+            const named = (name: string | null | undefined) =>
+              name && nameKey(name) !== nameKey(INBOX)
+                ? projects.find(p => nameKey(p.name) === nameKey(name))
+                : undefined;
             let section: JournalSection = { name: INBOX };
             const name = project?.trim();
-            if (name && nameKey(name) !== nameKey(INBOX)) {
-              const match = (await this.models.project.list(workspaceId)).find(
-                p => nameKey(p.name) === nameKey(name)
-              );
-              if (!match) {
-                return toolError(
-                  `No project named "${name}". Leave project out to file in Inbox.`
-                );
-              }
+            // The tag says where the work is. An agent passes the project its
+            // own run was started from, which can be another one.
+            const match = named(repoTag(text)) ?? named(name);
+            if (match) {
               section = { name: match.name, projectId: match.id };
+            } else if (name && nameKey(name) !== nameKey(INBOX)) {
+              return toolError(
+                `No project named "${name}". Leave project out to file in Inbox.`
+              );
             }
 
             const journal = await journalFor(title, agent, options.signal);
