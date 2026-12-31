@@ -116,6 +116,9 @@ generated edgeless templates, and copies the Android `local.properties` and
   Chrome (`up`/`inspect`/`eval`/`type`/`shot`) for CDP verification without the
   interactive MCP. It serves this checkout only: when another checkout holds
   :8080 it says so and fails, and `DEV_PORT=8081 ... up` serves beside it. Defaults to the shared :8080 and :9333.
+- `scripts/mac-tests.sh` (`unit`/`e2e`/`package`, or all): the desktop app's Mac
+  checks. CI doesn't run them. Run it only when the user asks: `e2e` opens
+  windows on their screen.
 - `scripts/check-syntax.sh` — quick syntax check.
 - `scripts/deploy-watch.sh` — stream deploy milestones (use with the Monitor tool).
 - `scripts/mobile-emulator.sh` — Android emulator up/install/shot.
