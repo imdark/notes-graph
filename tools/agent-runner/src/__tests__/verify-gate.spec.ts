@@ -375,6 +375,8 @@ describe('verify gate', () => {
     'sleep 1 & yarn test',
     'yarn build && yarn test &> out.log',
     'node server.js &\nyarn test',
+    'yarn test && echo ok',
+    'yarn test; sleep 1 & echo started',
   ])('a check the shell waited for counts: %s', async command => {
     const { ok, stop } = gate();
     await ok('Edit', edit);
