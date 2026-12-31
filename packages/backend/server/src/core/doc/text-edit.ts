@@ -118,13 +118,14 @@ function pick<T>(
 function commonPrefix(a: string, b: string) {
   let n = 0;
   while (n < a.length && n < b.length && a[n] === b[n]) n++;
-  return n;
+  // Yjs turns the halves of a surrogate pair cut by an edit into U+FFFD.
+  return n > 0 && /[\uD800-\uDBFF]/.test(a[n - 1]) ? n - 1 : n;
 }
 
 function commonSuffix(a: string, b: string, max: number) {
   let n = 0;
   while (n < max && a[a.length - 1 - n] === b[b.length - 1 - n]) n++;
-  return n;
+  return n > 0 && /[\uDC00-\uDFFF]/.test(a[a.length - n]) ? n - 1 : n;
 }
 
 function styleOf(attributes: Attributes): Attributes {
@@ -140,8 +141,9 @@ function styleOf(attributes: Attributes): Attributes {
  * `replace`, keeping the formatting: only the part of `find` that differs
  * from `replace` is deleted, and what goes in takes the bold, italic, link
  * and so on of the text it replaces. A span that holds a mention or a note
- * link is refused rather than flattened. Stamps the note with `stamp`.
- * Returns the update and the block's text after it.
+ * link is refused rather than flattened. Stamps the note with `stamp`, unless
+ * it is null (an approved batch keeps its own record of who edited).
+ * Returns the update and the block's text after it, plain and with formatting.
  */
 export function replaceTextInBlock(
   binary: Uint8Array,
@@ -149,8 +151,8 @@ export function replaceTextInBlock(
   find: string,
   replace: string,
   occurrence: number | undefined,
-  stamp: EditStamp
-): { update: Uint8Array; text: string } {
+  stamp: EditStamp | null
+): { update: Uint8Array; text: string; delta: DeltaOp[] } {
   const doc = new Y.Doc();
   Y.applyUpdate(doc, binary);
   const before = Y.encodeStateVector(doc);
@@ -195,12 +197,13 @@ export function replaceTextInBlock(
   doc.transact(() => {
     if (deleteCount > 0) text.delete(from, deleteCount);
     if (insert) text.insert(from, insert, style);
-    stampNote(doc, blockId, stamp);
+    if (stamp) stampNote(doc, blockId, stamp);
   });
 
   return {
     update: Y.encodeStateAsUpdate(doc, before),
     text: text.toString(),
+    delta: text.toDelta(),
   };
 }
 

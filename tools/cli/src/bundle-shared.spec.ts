@@ -62,6 +62,19 @@ describe('createDevServerConfig', () => {
     }
   });
 
+  test('a DEV_API_TARGET on this machine keeps the cookies', () => {
+    const own = 'http://localhost:3011';
+    for (const entry of proxyEntries({ DEV_API_TARGET: own })) {
+      expect(entry.target).toBe(own);
+      expect(entry.on).toBeUndefined();
+    }
+    // Only by its host name: a name that merely starts so is another server.
+    const [other] = proxyEntries({
+      DEV_API_TARGET: 'https://localhost.example.com',
+    });
+    expect(other.on).toBeDefined();
+  });
+
   test('/__checkout answers with the checkout root and port', () => {
     const route = middlewares(
       { DEV_PORT: '8093' },

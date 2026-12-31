@@ -38,6 +38,7 @@ import { LibraryModel } from './library';
 import { MagicLinkOtpModel } from './magic-link-otp';
 import { MonitorModel } from './monitor';
 import { MonitoringAgentModel } from './monitoring-agent';
+import { NoteEditBatchModel } from './note-edit-batch';
 import { NotificationModel } from './notification';
 import { PermissionProjectionModel } from './permission-projection';
 import {
@@ -84,6 +85,7 @@ const MODELS = {
   workspaceUser: WorkspaceUserModel,
   docUser: DocUserModel,
   history: HistoryModel,
+  noteEditBatch: NoteEditBatchModel,
   notification: NotificationModel,
   permissionProjection: PermissionProjectionModel,
   workspaceMember: WorkspaceMemberModel,
@@ -208,6 +210,7 @@ export * from './library';
 export * from './magic-link-otp';
 export * from './monitor';
 export * from './monitoring-agent';
+export * from './note-edit-batch';
 export * from './notification';
 export * from './permission-projection';
 export * from './permission-write';

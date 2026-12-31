@@ -68,6 +68,7 @@ import { GCloudModule } from './plugins/gcloud';
 import { IndexerModule } from './plugins/indexer';
 import { LivingAnswersModule } from './plugins/living-answers';
 import { BlockMonitorModule } from './plugins/monitor';
+import { NoteEditsModule } from './plugins/note-edits';
 import { OAuthModule } from './plugins/oauth';
 import { PaymentModule } from './plugins/payment';
 import { PlansModule } from './plugins/plans';
@@ -224,6 +225,7 @@ export function buildAppModule(env: Env) {
       BlockMonitorModule,
       AutomationsModule,
       LivingAnswersModule,
+      NoteEditsModule,
       PlansModule,
       DirectoryModule,
       TelemetryModule,

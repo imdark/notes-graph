@@ -44,7 +44,8 @@
 #
 # The page's API calls go to a backend on :3010 when one answers there, else
 # to DEV_API_TARGET (default https://app.notesgraph.com) without cookies: a
-# signed-out app with a local workspace.
+# signed-out app with a local workspace. A DEV_API_TARGET on localhost (this
+# worktree's own backend on another port) keeps them, so it can be signed in to.
 #
 # A run folder's checks.json, claims.json and results.json are written by
 # whoever drives it; scripts/lib/verify-report.mjs has their shapes.

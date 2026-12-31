@@ -1,5 +1,10 @@
 import { Button, notify, useThemeColorV2 } from '@notesgraph/component';
 import {
+  NoteEditCard,
+  NoteEditsSection,
+  useNoteEditBatches,
+} from '@notesgraph/core/desktop/pages/workspace/agents/note-edits-section';
+import {
   AgentAskDialog,
   useAskLink,
 } from '@notesgraph/core/desktop/pages/workspace/detail-page/tabs/agent-ask-dialog';
@@ -149,7 +154,8 @@ const AgentRuns = () => {
   );
   // Finished runs waiting to be approved, wherever they ran.
   const toReview = useMemo(() => runs.filter(run => run.reviewPending), [runs]);
-  const needsYou = waiting.length + toReview.length;
+  const noteEdits = useNoteEditBatches();
+  const needsYou = noteEdits.proposed.length + waiting.length + toReview.length;
 
   const runningCount = sessions.filter(session => session.running).length;
 
@@ -159,6 +165,14 @@ const AgentRuns = () => {
         {needsYou > 0 ? (
           <section className={styles.section}>
             <div className={styles.sectionTitle}>Needs you ({needsYou})</div>
+            {noteEdits.proposed.map(batch => (
+              <NoteEditCard
+                key={batch.id}
+                batch={batch}
+                now={now}
+                onOpenDoc={openDoc}
+              />
+            ))}
             {waiting.map(run => (
               <div key={run.id} className={styles.waitingCard}>
                 <div className={panelStyles.runList}>
@@ -257,6 +271,12 @@ const AgentRuns = () => {
             </div>
           </section>
         ) : null}
+
+        <NoteEditsSection
+          batches={noteEdits.answered}
+          now={now}
+          onOpenDoc={openDoc}
+        />
 
         <section className={styles.section}>
           <div className={styles.sectionTitle}>Runs</div>

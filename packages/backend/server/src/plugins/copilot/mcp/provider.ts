@@ -26,6 +26,8 @@ import {
   SearchQueryOccur,
   SearchQueryType,
 } from '../../indexer/types';
+import { MAX_EDITS } from '../../note-edits/changes';
+import { NoteEditService } from '../../note-edits/service';
 import {
   LESSONS_ROOT_TITLE,
   linkedDocIds,
@@ -682,6 +684,15 @@ export class WorkspaceMcpProvider {
   private automations(): AutomationService | null {
     try {
       return this.moduleRef?.get(AutomationService, { strict: false }) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Found as the job service is: that module imports this one's helpers. */
+  private noteEdits(): NoteEditService | null {
+    try {
+      return this.moduleRef?.get(NoteEditService, { strict: false }) ?? null;
     } catch {
       return null;
     }
@@ -3357,6 +3368,159 @@ export class WorkspaceMcpProvider {
         },
       });
 
+      const proposeNoteEdits = defineTool({
+        name: 'propose_note_edits',
+        title: 'Propose Note Edits',
+        description:
+          'Propose the same kind of edit to many notes at once (new titles, words or #tags changed in blocks, links, moves to the trash). Nothing changes until the user approves: they tick the edits they want on the Agents page, those are made, and each one made can be undone there. Use it instead of a loop of update_document_meta, replace_text, link_document or delete_document over more than a few notes, unless the user asked for exactly those edits. ' +
+          "Returns {batch, skipped}: skipped names each edit left out, by its place in edits, and why; batch is null when none was left. Don't wait for the answer: finish, and say what you proposed. note_edit_status tells what became of it.",
+        parser: z.object({
+          title: z.string().trim().min(1).max(200),
+          reason: z.string().trim().max(2000).optional(),
+          key: z.string().trim().min(1).max(100).optional(),
+          edits: z.array(z.record(z.unknown())).min(1).max(MAX_EDITS),
+          agent: z.string().optional(),
+        }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            title: {
+              type: 'string',
+              description:
+                "What the edits do, in a few words, e.g. 'Tag the 14 recipe notes #cooking'",
+            },
+            reason: {
+              type: 'string',
+              description: 'Why, in one or two sentences the user can judge by',
+            },
+            key: {
+              type: 'string',
+              description:
+                "For a job that runs again and again: a fixed name for it (e.g. 'weekly-retag'). A new proposal then replaces the one still waiting, and edits the user turned down or undid are skipped.",
+            },
+            edits: {
+              type: 'array',
+              minItems: 1,
+              maxItems: MAX_EDITS,
+              description:
+                'title: set the title of docId. text: replace find with replace in block blockId of docId. link: link childDocId under docId. trash: move docId to the trash. One text edit per block.',
+              items: {
+                type: 'object',
+                properties: {
+                  kind: {
+                    type: 'string',
+                    enum: ['title', 'text', 'link', 'trash'],
+                  },
+                  docId: { type: 'string', description: 'The note to change' },
+                  title: { type: 'string', description: 'For title' },
+                  blockId: { type: 'string', description: 'For text' },
+                  find: {
+                    type: 'string',
+                    description: 'For text: the exact text, as the block reads',
+                  },
+                  replace: { type: 'string', description: 'For text' },
+                  occurrence: {
+                    type: 'number',
+                    description:
+                      'For text: which match, from 1, when find repeats',
+                  },
+                  childDocId: {
+                    type: 'string',
+                    description: 'For link: the note linked to',
+                  },
+                },
+                required: ['kind', 'docId'],
+              },
+            },
+            agent: {
+              type: 'string',
+              description:
+                "Name of the AI model/agent proposing (e.g. 'claude-sonnet-5'), shown to the user.",
+            },
+          },
+          required: ['title', 'edits'],
+          additionalProperties: false,
+        },
+        execute: async ({ agent, ...proposal }, options) => {
+          const noteEdits = this.noteEdits();
+          if (!noteEdits) {
+            return toolError('Note edits are not available on this server.');
+          }
+          const aborted = abortIfNeeded(options.signal);
+          if (aborted) return aborted;
+          const job = run
+            ? await this.models.registryJob.get(workspaceId, run)
+            : null;
+          try {
+            const { batch, skipped } = await noteEdits.propose(
+              workspaceId,
+              userId,
+              proposal,
+              { agent, runId: job?.id }
+            );
+            return toolText(
+              JSON.stringify({
+                batch: batch && {
+                  id: batch.id,
+                  title: batch.title,
+                  status: batch.status,
+                  edits: batch.edits.length,
+                },
+                skipped,
+              })
+            );
+          } catch (error) {
+            return toolError(
+              `Failed to propose edits: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+          }
+        },
+      });
+
+      const noteEditStatus = defineTool({
+        name: 'note_edit_status',
+        title: 'Note Edit Status',
+        description:
+          "What became of a proposal made with propose_note_edits. status is proposed (waiting on the user), applying, applied, rejected, undoing, undone or replaced (by a newer one with its key). Each edit has its own status: pending, applied, unchanged (the note already read that way), failed, declined, undone, or kept (undo left it, as the note had changed since), with the reason. Don't propose declined or undone edits again.",
+        parser: z.object({ batchId: z.string() }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            batchId: {
+              type: 'string',
+              description: "The batch's id, from propose_note_edits",
+            },
+          },
+          required: ['batchId'],
+          additionalProperties: false,
+        },
+        execute: async ({ batchId }) => {
+          const noteEdits = this.noteEdits();
+          if (!noteEdits) {
+            return toolError('Note edits are not available on this server.');
+          }
+          try {
+            const batch = await noteEdits.get(workspaceId, userId, batchId);
+            return toolText(
+              JSON.stringify({
+                id: batch.id,
+                title: batch.title,
+                status: batch.status,
+                edits: batch.edits.map(({ change, status, reason }) => ({
+                  ...change,
+                  status,
+                  ...(reason ? { reason } : {}),
+                })),
+              })
+            );
+          } catch (error) {
+            return toolError(
+              error instanceof Error ? error.message : 'Unknown error'
+            );
+          }
+        },
+      });
+
       // A monitor run's reading, as a number the agent states, so nothing has
       // to read one out of its closing text (MonitorService.onJobFinished).
       const reportMonitorValue = defineTool({
@@ -4771,6 +4935,8 @@ export class WorkspaceMcpProvider {
         updateBlock,
         replaceText,
         appendToSection,
+        proposeNoteEdits,
+        noteEditStatus,
         reportMonitorValue,
         createDiagram,
         drawOnCanvasTool,
