@@ -213,7 +213,22 @@ class CreateCheckoutSessionInput implements z.infer<typeof CheckoutParams> {
 
 @Resolver(() => SubscriptionType)
 export class SubscriptionResolver {
-  constructor(private readonly service: SubscriptionService) {}
+  constructor(
+    private readonly service: SubscriptionService,
+    private readonly ac: PermissionAccess
+  ) {}
+
+  /** The team plan a person asks to change, once they may manage its payments. */
+  private async teamPlanOf(user: CurrentUser, workspaceId: string | null) {
+    if (!workspaceId) {
+      throw new WorkspaceIdRequiredToUpdateTeamSubscription();
+    }
+    await this.ac
+      .user(user.id)
+      .workspace(workspaceId)
+      .assert('Workspace.Payment.Manage');
+    return { workspaceId, plan: SubscriptionPlan.Team as const };
+  }
 
   @Public()
   @Query(() => [SubscriptionPrice])
@@ -340,12 +355,8 @@ export class SubscriptionResolver {
     _?: string
   ) {
     if (plan === SubscriptionPlan.Team) {
-      if (!workspaceId) {
-        throw new WorkspaceIdRequiredToUpdateTeamSubscription();
-      }
-
       return this.service.cancelSubscription(
-        { workspaceId, plan },
+        await this.teamPlanOf(user, workspaceId),
         idempotencyKey
       );
     }
@@ -381,12 +392,8 @@ export class SubscriptionResolver {
     _?: string
   ) {
     if (plan === SubscriptionPlan.Team) {
-      if (!workspaceId) {
-        throw new WorkspaceIdRequiredToUpdateTeamSubscription();
-      }
-
       return this.service.resumeSubscription(
-        { workspaceId, plan },
+        await this.teamPlanOf(user, workspaceId),
         idempotencyKey
       );
     }
@@ -424,12 +431,8 @@ export class SubscriptionResolver {
     _?: string
   ) {
     if (plan === SubscriptionPlan.Team) {
-      if (!workspaceId) {
-        throw new WorkspaceIdRequiredToUpdateTeamSubscription();
-      }
-
       return this.service.updateSubscriptionRecurring(
-        { workspaceId, plan },
+        await this.teamPlanOf(user, workspaceId),
         recurring,
         idempotencyKey
       );
