@@ -1187,6 +1187,12 @@ test('a claimed job carries how to run it, the same for every runner', async t =
     research?.profile?.systemPrompt ?? '',
     /mcp__run__ask_user[\s\S]*research run[\s\S]*gap ledger/
   );
+  // The gap ledger comes from the runner's log of searches, not from memory.
+  t.true(research?.profile?.allowedTools.includes('mcp__run__query_log'));
+  t.regex(
+    (research?.profile?.systemPrompt ?? '').replace(/\s+/g, ' '),
+    /Build the gap ledger from the run's query log[^.]*mcp__run__query_log if this run has it/
+  );
   // OmniSeek's own method, from its repo, not a paraphrase of it.
   t.deepEqual(
     research?.profile?.skills.map(s => s.name),
@@ -1201,6 +1207,7 @@ test('a claimed job carries how to run it, the same for every runner', async t =
   t.deepEqual(code?.profile?.mcpServers, ['notesgraph', 'run']);
   t.is(code?.profile?.workdir, 'repo');
   t.false(code?.profile?.allowedTools.includes('mcp__omniseek'));
+  t.false(code?.profile?.allowedTools.includes('mcp__run__query_log'));
   // Every run keeps a decision log and catches people up the same way.
   t.true(code?.profile?.allowedTools.includes('mcp__run__log_decision'));
   const prompt = (code?.profile?.systemPrompt ?? '').replace(/\s+/g, ' ');
@@ -1371,6 +1378,32 @@ test('claiming a job starts its tasks', async t => {
   );
   t.is(await none.claim(workspaceId, 'laptop', 'runner'), null);
   t.is(calls.length, 1);
+});
+
+test('a claim says how long a question may wait before the run is suspended', async t => {
+  const job = {
+    id: 'job-1',
+    workspaceId,
+    model: null,
+    tools: [],
+    createdAt: new Date(0),
+  };
+  const suspendAfter = async (minutes?: number) => {
+    const service = new RegistryJobService({
+      registryJob: { claim: async () => job },
+    } as any);
+    if (minutes !== undefined) {
+      Object.assign(service, {
+        config: { registry: { suspendWaitingMinutes: minutes } },
+      });
+    }
+    return (await service.claim(workspaceId, 'cloud', 'runner'))
+      ?.suspendAfterMs;
+  };
+
+  t.is(await suspendAfter(10), 600_000);
+  t.is(await suspendAfter(0), null);
+  t.is(await suspendAfter(), null);
 });
 
 test('a device set to N jobs at once hands out no agent run while N are held', async t => {
@@ -1738,6 +1771,17 @@ test('a research run briefs helpers with a hit line and NO HIT, and lists droppe
   );
 });
 
+test('a research run writes its brief first and owns up to its coverage', t => {
+  const prompt = profileFor('research')!.systemPrompt.replace(/\s+/g, ' ');
+  t.regex(
+    prompt,
+    /Before the first search.*Objective:.*Universe:.*Coverage target:.*Output fields:/
+  );
+  t.regex(prompt, /"best-effort, not exhaustive" unless you checked/);
+  t.regex(prompt, /same fields for many items.*one batch script/);
+  t.notRegex(profileFor('claude-code')!.systemPrompt, /Coverage target/);
+});
+
 test('ponytail’s skills are opt-in, pinned to a release', t => {
   t.false(
     profileFor('claude-code')!.skills.some(s => s.name.startsWith('ponytail'))
@@ -2020,6 +2064,16 @@ test('a run started from another keeps its parent, only when it is a run here', 
     created.map(job => job.parentJobId),
     ['job-parent', null]
   );
+});
+
+test('what a run’s answer must be is kept in its payload', async t => {
+  const { service, created } = makeService({ device: agentTarget });
+  const output = { schema: { type: 'object' }, exclusion: ['Acme'] };
+  const body = { agentId: 'a1', instructions: 'go' };
+  await service.enqueue(workspaceId, userId, 'laptop', body, { output });
+  await service.enqueue(workspaceId, userId, 'laptop', body, { output: null });
+  t.deepEqual(created[0].payload, { output });
+  t.is(created[1].payload, undefined);
 });
 
 test('a catch-up reads a run and the runs it started, oldest first', async t => {

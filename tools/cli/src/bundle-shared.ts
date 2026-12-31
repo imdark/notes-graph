@@ -56,11 +56,12 @@ type DevServerEnv = Record<string, string | undefined>;
 // points them at another server than a local one on :3010, e.g.
 // https://app.notesgraph.com for a signed-out app when no backend runs here.
 // Cookies are dropped on the way, so a verification browser never reaches
-// that server as a signed-in user.
+// that server as a signed-in user. A target on this machine keeps them, as
+// :3010 does: a worktree's own backend on another port can be signed in to.
 function apiProxy(env: DevServerEnv): RspackDevServerConfiguration['proxy'] {
-  const remote = env.DEV_API_TARGET;
-  const target = remote || 'http://localhost:3010';
-  const extra = remote
+  const target = env.DEV_API_TARGET || 'http://localhost:3010';
+  const local = ['localhost', '127.0.0.1'].includes(new URL(target).hostname);
+  const extra = !local
     ? {
         changeOrigin: true,
         on: {

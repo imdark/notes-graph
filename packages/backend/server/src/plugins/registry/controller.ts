@@ -1006,6 +1006,27 @@ export class RegistryController {
   }
 
   /**
+   * A runner closed the session of a job whose question went unanswered too
+   * long, and gives up its lease until there is an answer. Workspace.Read,
+   * like report.
+   */
+  @Post('/workspaces/:workspaceId/jobs/:jobId/suspend')
+  async suspendJob(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Param('jobId') jobId: string,
+    @Body() body: Record<string, unknown>
+  ) {
+    this.assertEnabled();
+    await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
+    return this.jobs.suspend(
+      workspaceId,
+      jobId,
+      String(body?.questionId ?? '')
+    );
+  }
+
+  /**
    * A running job adds a row to its decision log. Workspace.Read, like ask:
    * the runner's own side of its job.
    */

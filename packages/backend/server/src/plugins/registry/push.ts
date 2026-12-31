@@ -144,7 +144,8 @@ export function runOutcome(
  * news. A failed one still pushes. The same goes for an automation's job,
  * such as a prestart hook that keeps the Mac awake: its result is the code's
  * JSON output, not something to read on a phone, and the agent run it goes
- * with sends its own push.
+ * with sends its own push. A research note's reviewers don't push either way:
+ * the note says what each found, or that it didn't finish.
  */
 export function pushesWhenFinished(job: {
   createdBy: string | null;
@@ -157,6 +158,7 @@ export function pushesWhenFinished(job: {
   if (job.agentId.startsWith('monitor:')) return false;
   if (job.agentId.startsWith('github:')) return false;
   if (job.agentId.startsWith('chat:')) return false;
+  if (job.agentId.startsWith('research-review:')) return false;
   if (job.agentId.startsWith('health:') && job.status === 'done') return false;
   return true;
 }

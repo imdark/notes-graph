@@ -58,6 +58,7 @@
     "packages/frontend/admin/src/config.json",
     "**/test-docs.json",
     "**/test-blocks.json",
+    "tools/notesgraph-plugin-server/data",
     "packages/common/theme/src",
     "packages/common/theme/fonts"
   ],

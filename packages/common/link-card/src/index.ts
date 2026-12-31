@@ -1,3 +1,8 @@
+export {
+  type ArchiveOptions,
+  extractArchive,
+  type PageArchive,
+} from './archive';
 export { renderCard, renderCardFromPreview } from './card';
 export { HIDE_OVERLAYS_CSS, UA } from './constants';
 export { isEmbeddable } from './embeddable';

@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   MONITOR_CHAT_READINGS,
   monitorChatMessages,
+  monitorSetup,
   readingLines,
 } from './monitor-chat';
 import type { Monitor, MonitorReading } from './monitors';
@@ -93,5 +94,26 @@ describe('readingLines', () => {
     expect(readingLines([reading(null, 0, { error: 'timed out' })])).toContain(
       'failed: timed out'
     );
+  });
+});
+
+describe('monitorSetup', () => {
+  test('a page-change check says what it reports, not a value condition', () => {
+    const setup = monitorSetup(
+      monitor({
+        kind: 'check',
+        source: 'url',
+        deviceKey: null,
+        spec: {
+          url: 'https://example.com/changelog',
+          extract: { type: 'diff', instructions: 'a new release is listed' },
+        },
+        condition: { type: 'change' },
+      })
+    );
+    expect(setup).toContain(
+      'reports only changes that match: a new release is listed'
+    );
+    expect(setup).not.toContain('Alerts when the value');
   });
 });

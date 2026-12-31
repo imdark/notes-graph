@@ -46,6 +46,14 @@ export interface AgentProfile {
   headroom?: { compressContext?: boolean };
   /** The model and effort the server picked (plugins/registry/model-router.ts). */
   routing?: ModelRoute;
+  /** Tools held back until the person approves (approval-gate.ts). */
+  gates?: ToolGate[];
+}
+
+/** `tool` is refused until an ask_user question was answered with `answer`. */
+export interface ToolGate {
+  tool: string;
+  answer: string;
 }
 
 export interface ModelRoute {
@@ -92,6 +100,11 @@ export interface Job {
   movedTo?: string | null;
   /** Transcript text, on single-job reads. */
   log?: string;
+  /**
+   * How long a question may stay open before the run is suspended; null for
+   * never, absent from a server that can't suspend. Claims only.
+   */
+  suspendAfterMs?: number | null;
 }
 
 /** What an automation job carries; see plugins/automations on the server. */
@@ -416,6 +429,23 @@ export class NotesGraphApi {
       `${this.base(workspaceId)}/jobs/${jobId}/steer/take`
     );
     return steers ?? [];
+  }
+
+  /**
+   * Give the job's slot back until its open question is answered; the answer
+   * queues it. Not suspended when it was answered or ended first: `jobStatus`
+   * says which.
+   */
+  async suspend(
+    workspaceId: string,
+    jobId: string,
+    questionId: string
+  ): Promise<{ suspended: boolean; jobStatus: string }> {
+    return await this.request(
+      'POST',
+      `${this.base(workspaceId)}/jobs/${jobId}/suspend`,
+      { questionId }
+    );
   }
 
   async getQuestion(

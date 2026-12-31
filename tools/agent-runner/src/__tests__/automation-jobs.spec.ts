@@ -133,6 +133,7 @@ describe('automation jobs', () => {
       started += 1;
       return (async function* () {
         await gate;
+        yield* [];
       })();
     }) as any;
     const agent: Job = {
@@ -171,8 +172,7 @@ describe('automation jobs', () => {
     );
     try {
       await until(
-        () =>
-          ng.reports.filter(r => r.fields.status === 'done').length === 2
+        () => ng.reports.filter(r => r.fields.status === 'done').length === 2
       );
       const done = ng.reports.filter(r => r.fields.status === 'done');
       expect(done.map(r => r.jobId)).toEqual(['auto-1', 'auto-2']);

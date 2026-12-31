@@ -12,11 +12,21 @@ import {
 } from './api';
 import { CodeCancelled, CodeFailed, runCode } from './code-runner';
 import type { CredentialProxy } from './credential-proxy';
-import { RunFailed, runJob, type RunnerSettings } from './run-job';
+import {
+  RunFailed,
+  runJob,
+  type RunnerSettings,
+  type RunOutcome,
+  shellFor,
+} from './run-job';
 import { JobCancelled } from './run-tools';
+import { discardSuspended, RunSuspended, sweepSuspended } from './suspend';
 
 export const LEASE_SECONDS = 300;
 const HEARTBEAT_MS = 60_000;
+/** How often to look for jobs that were stopped while suspended. */
+const SWEEP_MS = 10 * 60_000;
+const SUSPEND_TRIES = 5;
 
 export interface ServeOptions {
   api: NotesGraphApi;
@@ -174,29 +184,96 @@ async function runAutomation(
   }
 }
 
+/**
+ * Tell the server the run is suspended, so the answer queues it. 'answered'
+ * when the answer came first, and 'ended' when the job did. A server that
+ * can't be reached leaves it 'suspended' too: the lease runs out, the job is
+ * claimed again, and that claim finds the run's saved state.
+ */
+async function giveBack(
+  opts: ServeOptions,
+  workspaceId: string,
+  jobId: string,
+  questionId: string,
+  reporter: Reporter
+): Promise<'suspended' | 'answered' | 'ended'> {
+  for (let tries = 1; ; tries++) {
+    try {
+      await reporter.tick();
+      const { suspended, jobStatus } = await opts.api.suspend(
+        workspaceId,
+        jobId,
+        questionId
+      );
+      if (suspended || jobStatus === 'queued') return 'suspended';
+      return jobStatus === 'running' ? 'answered' : 'ended';
+    } catch (err) {
+      if (!(err instanceof NotesGraphError)) throw err;
+      if (tries >= SUSPEND_TRIES || opts.signal?.aborted) {
+        opts.log?.(`suspending ${jobId} failed: ${err}`);
+        return 'suspended';
+      }
+      await sleep((opts.pollMs ?? 5000) * tries, opts.signal);
+    }
+  }
+}
+
 /** Run a claimed job and report how it ended. */
 export async function runClaimed(
   opts: ServeOptions,
   workspaceId: string,
   job: Job
-): Promise<'done' | 'error' | 'cancelled'> {
+): Promise<'done' | 'error' | 'cancelled' | 'suspended'> {
   if (job.kind === 'automation') return runAutomation(opts, workspaceId, job);
   const { api } = opts;
   const stop = new AbortController();
   opts.signal?.addEventListener('abort', () => stop.abort());
   const reporter = new Reporter(api, workspaceId, job.id, () => stop.abort());
-  const ticker = setInterval(() => void reporter.tick(), opts.tickMs ?? 2000);
+  const startTicking = () =>
+    setInterval(() => void reporter.tick(), opts.tickMs ?? 2000);
+  let ticker = startTicking();
+  const say = (line: string) =>
+    reporter.append(line.endsWith('\n') ? line : `${line}\n`);
   try {
-    const outcome = await runJob(job, {
-      api,
-      workspaceId,
-      settings: opts.settings,
-      query: opts.query,
-      say: line => reporter.append(line.endsWith('\n') ? line : `${line}\n`),
-      signal: stop.signal,
-      findSession: opts.findSession,
-      credentialProxy: opts.credentialProxy,
-    });
+    let outcome: RunOutcome | null = null;
+    while (!outcome) {
+      try {
+        outcome = await runJob(job, {
+          api,
+          workspaceId,
+          settings: opts.settings,
+          query: opts.query,
+          say,
+          signal: stop.signal,
+          findSession: opts.findSession,
+          pollMs: opts.pollMs,
+          credentialProxy: opts.credentialProxy,
+        });
+      } catch (err) {
+        if (!(err instanceof RunSuspended)) throw err;
+        // No reports once the slot is given back: the job may be running
+        // elsewhere by the time one arrived.
+        clearInterval(ticker);
+        const end = await giveBack(
+          opts,
+          workspaceId,
+          job.id,
+          err.questionId,
+          reporter
+        );
+        if (end === 'suspended') return 'suspended';
+        if (end === 'ended') {
+          await discardSuspended(
+            opts.settings.workRoot,
+            job.id,
+            (id, dir) => shellFor(opts.settings, id, dir),
+            say
+          );
+          throw new JobCancelled('the run ended while it waited');
+        }
+        ticker = startTicking();
+      }
+    }
     clearInterval(ticker);
     const logAppend = await reporter.drain();
     await api.report(workspaceId, job.id, {
@@ -320,7 +397,18 @@ export async function serve(opts: ServeOptions): Promise<void> {
     }
   };
 
+  let sweptAt = 0;
+  let sweeping: Promise<void> = Promise.resolve();
   while (!opts.signal?.aborted) {
+    if (Date.now() - sweptAt > SWEEP_MS) {
+      sweptAt = Date.now();
+      sweeping = sweepSuspended(
+        opts.settings.workRoot,
+        opts.api,
+        (id, dir) => shellFor(opts.settings, id, dir),
+        log
+      ).catch(err => log(`cleaning up suspended jobs failed: ${err}`));
+    }
     let claimed = false;
     let asked = false;
     for (const workspaceId of opts.workspaces) {
@@ -377,5 +465,5 @@ export async function serve(opts: ServeOptions): Promise<void> {
       await sleep(opts.pollMs ?? 5000, opts.signal);
     }
   }
-  await Promise.allSettled([...agents, ...automations]);
+  await Promise.allSettled([...agents, ...automations, sweeping]);
 }

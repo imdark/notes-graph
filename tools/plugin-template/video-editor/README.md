@@ -22,6 +22,9 @@ inline. Design: `docs/reference/video-editor-agent.md`.
   transcribes, asks shaped questions with options, proposes the strategy and
   waits, renders a 720p preview and asks "Approve / Revise / Try another take"
   with the preview attached, then renders the final and links it in the note.
+  Ask for teasers in the Brief ("five vertical clips from this talk") and it
+  picks the passages that open on a hook, and renders each at 9:16. On a screen
+  recording made by the Video maker agent, the crop follows the clicks.
 - **Sidebar panel "Video editor"** (desktop and web) — device picker, the two
   actions, and the list of project notes with an Edit button each.
 

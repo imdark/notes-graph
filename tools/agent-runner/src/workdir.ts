@@ -11,9 +11,14 @@ export interface Workdir {
   dispose(): Promise<void>;
 }
 
-export async function jobDir(root: string, jobId: string): Promise<Workdir> {
+export async function jobDir(
+  root: string,
+  jobId: string,
+  /** Leave what is in it: a suspended run goes on there. */
+  keep = false
+): Promise<Workdir> {
   const path = join(root, 'jobs', jobId);
-  await rm(path, { recursive: true, force: true });
+  if (!keep) await rm(path, { recursive: true, force: true });
   await mkdir(path, { recursive: true });
   return { path, dispose: () => rm(path, { recursive: true, force: true }) };
 }

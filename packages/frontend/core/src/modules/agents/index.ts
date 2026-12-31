@@ -191,6 +191,12 @@ export {
   MonitorsService,
 } from './services/monitors';
 export {
+  type NoteEdit,
+  type NoteEditBatch,
+  noteEditsBusy,
+  NoteEditsService,
+} from './services/note-edits';
+export {
   isNotesHealthMonitor,
   NOTES_HEALTH_DOC_TITLE,
   NOTES_HEALTH_INSTRUCTIONS,
@@ -399,6 +405,7 @@ import { FleetService } from './services/fleet';
 import { LinkedRunsService } from './services/linked-runs';
 import { MonitorsService } from './services/monitors';
 import { NewSessionService } from './services/new-session';
+import { NoteEditsService } from './services/note-edits';
 import { PlansService } from './services/plans';
 import { RemoteAgentRunnerService } from './services/remote-runner';
 import { ResearchToolsService } from './services/research-tools';
@@ -427,6 +434,7 @@ export function configureAgentsModule(framework: Framework) {
     .service(MonitorsService, [WorkspaceServerService, WorkspaceService])
     .service(AutomationsService, [WorkspaceServerService, WorkspaceService])
     .service(PlansService, [WorkspaceServerService, WorkspaceService])
+    .service(NoteEditsService, [WorkspaceServerService, WorkspaceService])
     .service(FleetService, [WorkspaceServerService, WorkspaceService])
     .service(LinkedRunsService, [AgentRunsStore, AutomationsService])
     .service(TerminalService, [WorkspaceServerService, WorkspaceService])

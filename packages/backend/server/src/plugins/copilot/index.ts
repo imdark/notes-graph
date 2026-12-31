@@ -10,6 +10,7 @@ import { QuotaModule } from '../../core/quota';
 import { StorageModule } from '../../core/storage';
 import { WorkspaceModule } from '../../core/workspaces';
 import { IndexerModule } from '../indexer';
+import { ResearchModule } from '../research';
 import { CopilotController } from './controller';
 import { WorkspaceMcpController } from './mcp/controller';
 import {
@@ -31,7 +32,7 @@ const COPILOT_SHARED_IMPORTS = [
 ];
 
 @Module({
-  imports: [...COPILOT_SHARED_IMPORTS],
+  imports: [...COPILOT_SHARED_IMPORTS, ResearchModule],
   providers: [...COPILOT_KERNEL_PROVIDERS],
   exports: [...COPILOT_KERNEL_PROVIDERS],
 })

@@ -1,12 +1,14 @@
-import { Readability } from '@mozilla/readability';
+import { isProbablyReaderable, Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
+
+import { type MdNode, nodeToMarkdown } from './markdown';
 
 /**
  * Pull the archivable content out of a page's HTML: the images and (best-effort)
  * video URLs a viewer would see, plus the full readable text. Pure + injectable
- * — the sidecar feeds it Playwright-rendered HTML so JS-built pages (LinkedIn/
- * Facebook) yield their real content; the caller downloads the returned media
- * and stores it as note blobs so it survives the original being deleted.
+ * — the sidecar feeds it the HTML it fetched (/clip/read), or the page as the
+ * web clipper has it open, so a signed-in or JS-built page yields its real
+ * content.
  *
  * Note on video: this returns direct `<video>/<source>`/`og:video` URLs only.
  * FB/LI stream video as chunked HLS/DASH behind `blob:`/signed CDN URLs, which
@@ -17,6 +19,10 @@ export interface PageArchive {
   title: string;
   /** Full readable text (Readability), falling back to the body text. */
   text: string;
+  /** The same content as markdown, its links absolute. */
+  markdown: string;
+  /** Whether it reads as an article, not a home page, app or list of links. */
+  isArticle: boolean;
   /** Absolute image URLs, deduped and capped. og/twitter image first. */
   images: string[];
   /** Absolute direct-video URLs (best-effort; excludes blob:/HLS streams). */
@@ -72,8 +78,71 @@ const isTrackingPixel = (el: El): boolean => {
 const MAX_IMAGES = 24;
 const MAX_VIDEOS = 8;
 
-export function extractArchive(html: string, baseUrl: string): PageArchive {
+interface PrepNode {
+  tagName: string;
+  textContent: string | null;
+  parentElement: PrepNode | null;
+  querySelector(selector: string): PrepNode | null;
+  querySelectorAll(selector: string): Iterable<PrepNode>;
+  removeAttribute(name: string): void;
+  replaceWith(node: PrepNode): void;
+}
+
+/** What a code block's frame holds besides the code: a file name, "Copy". */
+const MAX_FRAME_CHARS = 80;
+
+/**
+ * Keeps what Readability would throw out of a documentation page. It judges
+ * by class names, so a heading with Tailwind's `scroll-m-20` goes as a
+ * "scroll" widget; and a code block framed with a copy button goes as a
+ * toolbar. Headings lose their classes, code blocks their frames.
+ */
+function keepHeadingsAndCode(document: PrepNode) {
+  for (const heading of document.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
+    heading.removeAttribute('class');
+    heading.removeAttribute('id');
+  }
+  for (const pre of Array.from(document.querySelectorAll('pre'))) {
+    const room = (pre.textContent ?? '').length + MAX_FRAME_CHARS;
+    let frame: PrepNode | null = null;
+    for (
+      let el = pre.parentElement;
+      el &&
+      /^(DIV|FIGURE|SPAN)$/i.test(el.tagName) &&
+      (el.textContent ?? '').length <= room &&
+      Array.from(el.querySelectorAll('pre')).length === 1 &&
+      !el.querySelector('p,h1,h2,h3,h4,h5,h6,ul,ol,table,img');
+      el = el.parentElement
+    ) {
+      frame = el;
+    }
+    frame?.replaceWith(pre);
+  }
+}
+
+/** Under this, Readability found a caption or a notice, not the content. */
+const MIN_ARTICLE_CHARS = 200;
+
+export interface ArchiveOptions {
+  /** Keep the images in `markdown`, each where the page has it. */
+  markdownImages?: boolean;
+}
+
+export function extractArchive(
+  html: string,
+  baseUrl: string,
+  options: ArchiveOptions = {}
+): PageArchive {
   const { document } = parseHTML(html);
+  const toMarkdown = (source: string) => {
+    const body = parseHTML(source).document.querySelector('body');
+    return body
+      ? nodeToMarkdown(body as unknown as MdNode, {
+          baseUrl,
+          images: options.markdownImages,
+        })
+      : '';
+  };
 
   const meta = (selector: string): string | null =>
     document.querySelector(selector)?.getAttribute('content') ?? null;
@@ -141,22 +210,39 @@ export function extractArchive(html: string, baseUrl: string): PageArchive {
     .trim();
 
   let text = '';
+  let markdown = '';
+  let isArticle = false;
   try {
-    const article = new Readability(
-      document as unknown as Document
-    ).parse() as { title?: string; textContent?: string } | null;
+    // Asked first: Readability takes the document apart.
+    isArticle = isProbablyReaderable(document as unknown as Document);
+    keepHeadingsAndCode(document as unknown as PrepNode);
+    const article = new Readability(document as unknown as Document, {
+      // A code block's class names its language.
+      keepClasses: true,
+    }).parse() as {
+      title?: string;
+      textContent?: string;
+      content?: string;
+    } | null;
     text = (article?.textContent ?? '').trim();
+    markdown = toMarkdown(
+      `<html><body>${article?.content ?? ''}</body></html>`
+    );
     if (!title && article?.title) title = article.title.trim();
   } catch {
     /* fall through to body text */
   }
-  if (text.length < 200) {
+  if (text.length < MIN_ARTICLE_CHARS) {
+    isArticle = false;
     const body = document.querySelector('body')?.textContent ?? '';
     const bodyText = body.replace(/\s+/g, ' ').trim();
-    if (bodyText.length > text.length) text = bodyText;
+    if (bodyText.length > text.length) {
+      text = bodyText;
+      markdown = toMarkdown(html);
+    }
   }
 
-  return { title, text, images, videos };
+  return { title, text, markdown, isArticle, images, videos };
 }
 
 /** Hostnames whose posts are link-rot-prone → offer to archive on clip. */

@@ -101,6 +101,9 @@ const filed = [];
 let notesMade = 0;
 let fullClips = 0;
 let lastMarkdown = '';
+// A cloud clip: what the page reader was sent, and the note's content.
+let readerAsked;
+let apiFilled;
 // What the clipper asked the server's YouTube routes for.
 const captionsAsked = [];
 // Off at first, so the steps that clip the same page again each make a note.
@@ -124,6 +127,28 @@ const server = createServer((req, res) => {
           ],
         })
       );
+    });
+    return;
+  }
+  // The page reader and the clipper API, for a clip into a cloud workspace.
+  if (req.url === '/clip/read' || req.url.startsWith('/api/clipper/')) {
+    let body = '';
+    req.on('data', chunk => (body += chunk));
+    req.on('end', () => {
+      let answer = { targets: { parents: [], projects: [] } };
+      if (req.url === '/clip/read') {
+        readerAsked = JSON.parse(body);
+        const markdown = '## From the reader';
+        answer = {
+          results: [{ markdown, isArticle: true, truncated: false }],
+        };
+      } else if (req.method === 'POST') {
+        answer = { docId: 'api1', existing: false };
+      } else if (req.method === 'PUT') {
+        apiFilled = JSON.parse(body);
+      }
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(answer));
     });
     return;
   }
@@ -461,6 +486,22 @@ try {
     /## Transcript\n\n\[0:00\] Hello and welcome\. That is all\.$/
   );
   console.log('PASS a ticked box puts the transcript in the note');
+
+  // 11. Into a cloud workspace, an article's note holds what the server's
+  //     reader found in the page as the browser shows it.
+  await sw.evaluate(async id => {
+    await chrome.storage.sync.set({ clipWorkspace: { id: 'ws1' } });
+    // eslint-disable-next-line no-undef
+    await clipActiveTab({ tabId: id, again: true });
+  }, tabId);
+  const sent = Date.now() + 30000;
+  while (!apiFilled && Date.now() < sent) {
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  assert.match(readerAsked.html, /<h1>An article<\/h1>/);
+  assert.strictEqual(readerAsked.url, `${base}/article`);
+  assert.match(apiFilled.markdown, /## From the reader$/);
+  console.log('PASS a cloud clip keeps the article the reader found');
 } catch (err) {
   failed = true;
   console.error('FAIL', err);

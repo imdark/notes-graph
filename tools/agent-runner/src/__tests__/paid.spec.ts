@@ -83,6 +83,22 @@ test('the first paid call asks with the estimate; after a yes the rest run', asy
   expect(ctx.decisions).toBe(1);
 });
 
+test('a yes given while the run was suspended counts, and is logged', async () => {
+  ctx.granted = { name: 'mcp__automation__hosted', input: {} };
+  const call = run();
+  expect((await call()).ok).toBe(true);
+  expect((await call()).ok).toBe(true);
+  expect(ng.questions).toHaveLength(0);
+  expect(ng.decisions).toHaveLength(1);
+  expect(ctx.granted).toBeNull();
+});
+
+test('a tool approved before a suspension is not asked about after it', async () => {
+  ctx.paidApproved = new Set(['hosted']);
+  expect((await run()()).ok).toBe(true);
+  expect(ng.questions).toHaveLength(0);
+});
+
 test('a no is logged and nothing runs; a later call asks again', async () => {
   const call = run();
   const first = call();

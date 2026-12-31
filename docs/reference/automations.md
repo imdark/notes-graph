@@ -116,6 +116,10 @@ if (await notesgraph.approve(`Email invoice ${invoice.id} to ${invoice.to}?`)) {
 
 This is the cloud runner's helper; code run by a wf device doesn't have it.
 
+For edits to many notes, propose them instead (`POST .../batches`, see
+[note-edits.md](note-edits.md)): the run ends without waiting, the person
+picks which edits to make whenever they get to it, and can undo them later.
+
 ## Run from Ctrl+K, a line or a capture
 
 An automation that is on, deployed, and not only a hook or an event
@@ -273,9 +277,11 @@ to the code it describes, for the person to make on the Automations page.
 `nightly-templates.ts`) is what the app offers to start from. The two
 nightly passes live there as code the person can read and change:
 
-- **Title untitled notes nightly** (cron `0 3 * * *`): a title from the first
-  sentence of each untitled note's body; notes with no body are only
-  reported.
+- **Title untitled notes nightly** (cron `0 3 * * *`): proposes a title from
+  the first sentence of each untitled note's body, and the trash for notes
+  with no body. Nothing changes until the person approves it on the Agents
+  page ([note-edits.md](note-edits.md)). An automation saved from an older
+  version of the template keeps its old code until its code is replaced.
 - **Learn from agent runs nightly** (cron `0 4 * * *`): the counting half of
   `wf learn` (see `wf-learn.md`) over the last 14 days of runs, kept as
   to-dos in "Proposed harness changes" under `ai / proposals`. Proposals

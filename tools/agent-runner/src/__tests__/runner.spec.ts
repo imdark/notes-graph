@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { type AgentProfile, type Job, NotesGraphApi } from '../api';
@@ -681,6 +683,70 @@ describe('running a job', () => {
     ).rejects.toThrow();
   });
 
+  test('a gated tool opens once the person picks the approving option', async () => {
+    const decisions: Array<string | undefined> = [];
+    const query = ((params: { options: Options }) =>
+      (async function* () {
+        const { hooks, mcpServers } = params.options;
+        const tryRender = async () => {
+          for (const { hooks: callbacks } of hooks!.PreToolUse!) {
+            for (const callback of callbacks) {
+              const out: any = await callback(
+                {
+                  hook_event_name: 'PreToolUse',
+                  tool_name: 'mcp__automation__render',
+                  tool_input: {},
+                } as any,
+                'x',
+                { signal: new AbortController().signal }
+              );
+              const decision = out.hookSpecificOutput?.permissionDecision;
+              if (decision) return decision;
+            }
+          }
+          return undefined;
+        };
+        const [here, there] = InMemoryTransport.createLinkedPair();
+        await (mcpServers!.run as any).instance.connect(there);
+        const client = new Client({ name: 'test', version: '1' });
+        await client.connect(here);
+        const askUser = async (reply: string) => {
+          const asked = client.callTool({
+            name: 'ask_user',
+            arguments: { question: 'Cut it like this?' },
+          });
+          const index = ng.questions.length;
+          await until(() => ng.questions.length === index + 1);
+          ng.answer(index, { answer: reply });
+          await asked;
+        };
+
+        yield init;
+        decisions.push(await tryRender());
+        await askUser('Change something');
+        decisions.push(await tryRender());
+        await askUser('Approve');
+        decisions.push(await tryRender());
+        yield success('Cut.');
+      })()) as any;
+    await runJob(
+      job({
+        profile: profile({
+          gates: [{ tool: 'mcp__automation__render', answer: 'Approve' }],
+        }),
+      }),
+      {
+        api: api(),
+        workspaceId: 'ws-1',
+        settings: settings(),
+        query,
+        say: () => {},
+        signal: new AbortController().signal,
+      }
+    );
+    expect(decisions).toEqual(['deny', 'deny', undefined]);
+  }, 20_000);
+
   test('a failed setup stops the run before any model runs', async () => {
     const seen: { options?: Options } = {};
     const automation = {
@@ -836,6 +902,80 @@ describe('running a job', () => {
       expect(run.servers).not.toContain('omniseek');
       expect(run.prompt).toContain(WITHOUT_OMNISEEK);
       expect(run.lines.join('\n')).toMatch(/OmniSeek isn't set up/);
+    });
+  });
+
+  describe('the query log', () => {
+    type Servers = ReturnType<typeof profile>['mcpServers'];
+
+    /** Runs a job whose agent makes one empty web search, then `end`s. */
+    const searching = async (mcpServers: Servers, end: SDKMessage) => {
+      const seen: { options?: Options } = {};
+      const query = ((params: { options: Options }) => {
+        seen.options = params.options;
+        return (async function* () {
+          for (const { hooks } of params.options.hooks!.PostToolUse!) {
+            for (const hook of hooks) {
+              await hook(
+                {
+                  hook_event_name: 'PostToolUse',
+                  tool_name: 'WebSearch',
+                  tool_input: { query: 'lost film 1927' },
+                  tool_response: { results: [{ content: [] }] },
+                } as any,
+                't1',
+                { signal: new AbortController().signal }
+              );
+            }
+          }
+          yield end;
+        })();
+      }) as any;
+      const outcome = await runJob(job({ profile: profile({ mcpServers }) }), {
+        api: api(),
+        workspaceId: 'ws-1',
+        settings: settings(),
+        query,
+        say: () => {},
+        signal: new AbortController().signal,
+      }).catch(err => err);
+      const { instance } = seen.options!.mcpServers!.run as any;
+      return { outcome, tools: Object.keys(instance._registeredTools) };
+    };
+    const researchServers: Servers = ['notesgraph', 'run', 'omniseek'];
+
+    test('is a tool on a research run, and a file on the run at the end', async () => {
+      const { tools } = await searching(researchServers, success('done'));
+      expect(tools).toContain('query_log');
+      expect(ng.artifacts.map(a => a.name)).toEqual(['query-log.md']);
+      expect(ng.artifacts[0].body).toContain(
+        '| 1 | web | lost film 1927 | 0 hits |'
+      );
+    });
+
+    test('is kept when the run fails', async () => {
+      const { outcome } = await searching(researchServers, {
+        type: 'result',
+        subtype: 'error_during_execution',
+        is_error: true,
+        num_turns: 1,
+        errors: ['boom'],
+      } as unknown as SDKMessage);
+      expect(outcome).toBeInstanceOf(RunFailed);
+      expect(ng.artifacts).toHaveLength(1);
+    });
+
+    test('never costs the run its answer when it cannot be sent', async () => {
+      ng.refuseArtifacts = true;
+      const { outcome } = await searching(researchServers, success('done'));
+      expect(outcome.result).toBe('done');
+    });
+
+    test('is not kept for other runs', async () => {
+      const { tools } = await searching(['notesgraph', 'run'], success('done'));
+      expect(tools).toContain('log_decision');
+      expect(tools).not.toContain('query_log');
+      expect(ng.artifacts).toEqual([]);
     });
   });
 
@@ -1447,6 +1587,39 @@ describe('credential proxy', () => {
     expect(env.ANTHROPIC_API_KEY).toBe('credential-proxy-placeholder');
     expect(Object.values(env)).not.toContain('sk-test');
     expect(disposed).toBe(1);
+  });
+
+  test('on, a run asking for Headroom goes without it', async () => {
+    // Headroom is local and plain HTTP, so the run would reach it directly
+    // and it would pass the placeholder key on to the API.
+    const seen: { options?: Options } = {};
+    const lines: string[] = [];
+    const hits: string[] = [];
+    const credentialProxy = {
+      register: () => ({
+        env: { ANTHROPIC_API_KEY: 'credential-proxy-placeholder' },
+        dispose: () => {},
+      }),
+    } as unknown as CredentialProxy;
+    await runJob(
+      job({ profile: profile({ headroom: { compressContext: true } }) }),
+      {
+        api: api(),
+        workspaceId: 'ws-1',
+        settings: settings(),
+        query: fakeQuery([success('done')], seen),
+        say: line => lines.push(line),
+        signal: new AbortController().signal,
+        fetchImpl: (async (url: string) => {
+          hits.push(url);
+          return new Response('ok');
+        }) as unknown as typeof fetch,
+        credentialProxy,
+      }
+    );
+    expect(hits).toEqual([]);
+    expect(seen.options!.env!.ANTHROPIC_BASE_URL).toBeUndefined();
+    expect(lines.some(l => l.includes('Headroom: skipped'))).toBe(true);
   });
 });
 

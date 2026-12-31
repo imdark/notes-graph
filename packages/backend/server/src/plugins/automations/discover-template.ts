@@ -52,6 +52,12 @@ if (note) {
     if (topic.length <= 60 && !/[.!?]$/.test(topic)) addTopic(topic);
   }
 }
+
+// A topic followed with a "Web search" view gets its news from there.
+const web = new Set((picked.webTopics || []).map(t => String(t).trim().toLowerCase()));
+const covered = topics.filter(t => web.has(t.toLowerCase()));
+for (const topic of covered) topics.splice(topics.indexOf(topic), 1);
+if (covered.length) console.log('left to web search: ' + covered.join(', '));
 console.log(topics.length + ' topics: ' + topics.join(', '));
 
 const report = [];

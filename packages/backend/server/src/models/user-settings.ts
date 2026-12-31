@@ -54,6 +54,11 @@ export const UserSettingsSchema = z.object({
     .array(z.string().trim().min(1).max(200))
     .max(100)
     .optional(),
+  /** Topics a "Web search" view covers; the morning preseed skips them. */
+  discoverWebTopics: z
+    .array(z.string().trim().min(1).max(200))
+    .max(100)
+    .optional(),
   /**
    * Stories marked "Not interesting" on Discover, newest last, so every
    * device hides them and shows fewer like them.

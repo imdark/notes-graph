@@ -70,6 +70,11 @@ export function linkCardFetchEndpoint(url: string): string {
   return `${getLinkCardBaseUrl()}/clip/fetch?url=${encodeURIComponent(url)}`;
 }
 
+/** A page's article as markdown; POST `{ urls, maxCharacters }`. */
+export function linkCardReadEndpoint(): string {
+  return `${getLinkCardBaseUrl()}/clip/read`;
+}
+
 /**
  * One Discover topic's news from the sidecar, shared by every client and
  * preseeded daily with images by an automation.

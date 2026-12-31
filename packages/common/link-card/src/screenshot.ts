@@ -11,6 +11,8 @@ export interface ScreenshotOptions {
   maxWidth?: number;
   timeout?: number;
   hideOverlays?: boolean;
+  /** Proxy URL every request of the page goes through. */
+  proxy?: string;
 }
 
 let browserPromise: Promise<Browser> | null = null;
@@ -55,6 +57,7 @@ export async function renderScreenshot(
     maxWidth,
     timeout = 30000,
     hideOverlays = true,
+    proxy,
   } = opts;
 
   const browser = await getBrowser();
@@ -62,6 +65,7 @@ export async function renderScreenshot(
     viewport: { width, height },
     deviceScaleFactor: scale,
     userAgent: UA,
+    ...(proxy ? { proxy: { server: proxy } } : {}),
   });
   const page = await context.newPage();
   try {

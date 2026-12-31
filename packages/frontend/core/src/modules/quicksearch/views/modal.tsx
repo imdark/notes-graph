@@ -1,8 +1,9 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { assignInlineVars } from '@vanilla-extract/dynamic';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTransition } from 'react-transition-state';
 
+import { rememberEditorFocus } from '../utils/editor-focus';
 import * as styles from './modal.css';
 
 // a QuickSearch modal that can be used to display a QuickSearch command
@@ -23,7 +24,10 @@ export const QuickSearchModal = ({
   const [{ status }, toggle] = useTransition({
     timeout: animationTimeout,
   });
+  const restoreFocus = useRef<() => void>(undefined);
   useEffect(() => {
+    // The dialog mounts, and takes the focus, only after this.
+    if (open) restoreFocus.current = rememberEditorFocus();
     toggle(open);
   }, [open]);
   return (
@@ -37,6 +41,7 @@ export const QuickSearchModal = ({
             })}
             className={styles.modalContent}
             data-state={status}
+            onCloseAutoFocus={() => restoreFocus.current?.()}
           >
             {children}
           </Dialog.Content>

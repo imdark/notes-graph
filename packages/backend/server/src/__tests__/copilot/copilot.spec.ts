@@ -1427,9 +1427,9 @@ test('TextStreamParser should format different types of chunks correctly', t => 
     webSearch: {
       chunk: {
         type: 'tool-call' as const,
-        toolName: 'web_search_exa' as const,
+        toolName: 'web_search' as const,
         toolCallId: 'test-id-1',
-        input: { query: 'test query', mode: 'AUTO' as const },
+        input: { query: 'test query' },
       },
       expected: '\n> [!]\n> \n> Searching the web "test query"\n> ',
       description: 'should format web search tool call correctly',
@@ -1437,7 +1437,7 @@ test('TextStreamParser should format different types of chunks correctly', t => 
     webCrawl: {
       chunk: {
         type: 'tool-call' as const,
-        toolName: 'web_crawl_exa' as const,
+        toolName: 'web_crawl' as const,
         toolCallId: 'test-id-2',
         input: { url: 'https://example.com' },
       },
@@ -1447,9 +1447,9 @@ test('TextStreamParser should format different types of chunks correctly', t => 
     toolResult: {
       chunk: {
         type: 'tool-result' as const,
-        toolName: 'web_search_exa' as const,
+        toolName: 'web_search' as const,
         toolCallId: 'test-id-1',
-        input: { query: 'test query', mode: 'AUTO' as const },
+        input: { query: 'test query' },
         output: [
           {
             title: 'Test Title',
@@ -1543,7 +1543,7 @@ test('TextStreamParser should process a sequence of message chunks', t => {
       {
         type: 'tool-call' as const,
         toolCallId: 'toolu_01ABCxyz123456789',
-        toolName: 'web_search_exa' as const,
+        toolName: 'web_search' as const,
         input: {
           query: 'latest quantum computing breakthroughs cryptography impact',
         },
@@ -1553,7 +1553,7 @@ test('TextStreamParser should process a sequence of message chunks', t => {
       {
         type: 'tool-result' as const,
         toolCallId: 'toolu_01ABCxyz123456789',
-        toolName: 'web_search_exa' as const,
+        toolName: 'web_search' as const,
         input: {
           query: 'latest quantum computing breakthroughs cryptography impact',
         },

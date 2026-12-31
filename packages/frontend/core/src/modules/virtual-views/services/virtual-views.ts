@@ -3,12 +3,20 @@ import { LiveData, Service } from '@notesgraph/infra';
 import type { Observable } from 'rxjs';
 
 import type { AutomationsService } from '../../agents/services/automations';
-import { getCrawler } from '../crawlers';
+import { FetchService, type WorkspaceServerService } from '../../cloud';
+import type { FeatureFlagService } from '../../feature-flag';
+import { type CrawledItem, getCrawler } from '../crawlers';
 import { encryptSecret } from '../crawlers/crypto';
+import {
+  WEB_SEARCH_REFRESH_MS,
+  WEB_SEARCH_VIEW_TYPE,
+  webSearchQuery,
+} from '../crawlers/web-search';
 import { VirtualViews } from '../entities/virtual-views';
 import type {
   VirtualDataPoint,
   VirtualItem,
+  VirtualView,
   VirtualViewsStore,
 } from '../stores/virtual-views';
 import {
@@ -49,10 +57,21 @@ export interface GmailInput {
   query?: string;
 }
 
+const toCrawledItem = (item: VirtualItem): CrawledItem => ({
+  externalId: item.externalId,
+  title: item.title,
+  url: item.url,
+  snippet: item.snippet ?? undefined,
+  thumbnail: item.thumbnail ?? undefined,
+  publishedAt: item.publishedAt ?? undefined,
+});
+
 export class VirtualViewsService extends Service {
   constructor(
     private readonly store: VirtualViewsStore,
-    private readonly automations: AutomationsService
+    private readonly automations: AutomationsService,
+    private readonly workspaceServer: WorkspaceServerService,
+    private readonly featureFlags: FeatureFlagService
   ) {
     super();
   }
@@ -138,13 +157,52 @@ export class VirtualViewsService extends Service {
       throw new Error(`${type} views must be added via their own form`);
     }
     const { config, name } = await crawler.parse(input);
+    if (type === WEB_SEARCH_VIEW_TYPE) {
+      const same = this.webSearchView(webSearchQuery(config));
+      if (same) return same.id;
+    }
     const view = this.store.createView({
       type,
       name: name ?? input,
       config,
     });
     this.crawl(view.id).catch(console.error);
+    if (type === WEB_SEARCH_VIEW_TYPE) this.shareWebTopics();
     return view.id;
+  }
+
+  /** The saved web search for `query`, ignoring case, if there is one. */
+  webSearchView(query: string): VirtualView | undefined {
+    const key = query.trim().toLowerCase();
+    return this.webSearchViews().find(
+      view => webSearchQuery(view.config).toLowerCase() === key
+    );
+  }
+
+  private webSearchViews(): VirtualView[] {
+    return this.store
+      .listViews()
+      .filter(view => view.type === WEB_SEARCH_VIEW_TYPE);
+  }
+
+  private get serverFetch() {
+    return this.workspaceServer.server?.scope.get(FetchService).fetch;
+  }
+
+  /**
+   * Tell the server which topics web searches cover, so the morning Discover
+   * preseed leaves them out. If this fails the preseed only does extra work.
+   */
+  private shareWebTopics() {
+    const webTopics = this.webSearchViews()
+      .map(view => webSearchQuery(view.config))
+      .filter(Boolean)
+      .slice(0, 100);
+    this.serverFetch?.('/api/notes/discover/topics', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ webTopics }),
+    }).catch(console.error);
   }
 
   /** Add an IMAP mailbox view (app password; password encrypted at rest). */
@@ -267,6 +325,12 @@ export class VirtualViewsService extends Service {
     if (view.type === WHATSAPP_VIEW_TYPE) {
       return this.crawlWhatsApp(viewId, view.config);
     }
+    if (view.type === WEB_SEARCH_VIEW_TYPE) return this.crawlWebSearch(viewId);
+    return this.crawlView(view);
+  }
+
+  private async crawlView(view: VirtualView): Promise<void> {
+    const viewId = view.id;
     const crawler = getCrawler(view.type);
     if (!crawler) return;
 
@@ -278,8 +342,21 @@ export class VirtualViewsService extends Service {
         this.store.appendDataPoint(viewId, value, Date.now());
         this.maybeAlert(view.name, view.config, previous, value);
       } else if (crawler.crawl) {
-        const result = await crawler.crawl(view.config);
-        this.store.replaceItems(viewId, result.items);
+        const result = await crawler.crawl(view.config, {
+          serverFetch: this.serverFetch,
+          lastCrawledAt: view.lastCrawledAt,
+        });
+        // Deleted while it was being crawled: storing items would orphan them.
+        if (!this.store.getView(viewId)) return;
+        this.store.replaceItems(
+          viewId,
+          crawler.merge
+            ? crawler.merge(
+                this.store.listItems(viewId).map(toCrawledItem),
+                result.items
+              )
+            : result.items
+        );
         if (result.name) {
           this.store.updateView(viewId, { name: result.name });
         }
@@ -299,6 +376,22 @@ export class VirtualViewsService extends Service {
   }
 
   private readonly inFlight = new Map<string, Promise<void>>();
+  /** When each web search was last tried, whether or not it worked. */
+  private readonly webSearchTried = new Map<string, number>();
+
+  /** One run at a time per search, since each is paid for. */
+  private crawlWebSearch(viewId: string): Promise<void> {
+    const running = this.inFlight.get(viewId);
+    if (running) return running;
+    const view = this.store.getView(viewId);
+    if (!view) return Promise.resolve();
+    this.webSearchTried.set(viewId, Date.now());
+    const run = this.crawlView(view).finally(() =>
+      this.inFlight.delete(viewId)
+    );
+    this.inFlight.set(viewId, run);
+    return run;
+  }
 
   /** One read at a time per view: a refresh while one runs joins it. */
   private crawlWhatsApp(
@@ -369,6 +462,9 @@ export class VirtualViewsService extends Service {
     const now = Date.now();
     const views = this.views.views$.value ?? [];
     const stale = views.filter(view => {
+      if (view.type === WEB_SEARCH_VIEW_TYPE) {
+        return this.webSearchDue(view, now, maxAgeMs);
+      }
       // WhatsApp is read from the Mac, so it is worth reading more often.
       const age =
         view.type === WHATSAPP_VIEW_TYPE
@@ -379,12 +475,36 @@ export class VirtualViewsService extends Service {
     await Promise.allSettled(stale.map(view => this.crawl(view.id)));
   }
 
+  /** Run the saved web searches that are due. */
+  async refreshWebSearches(): Promise<void> {
+    const now = Date.now();
+    const due = this.webSearchViews().filter(view =>
+      this.webSearchDue(view, now)
+    );
+    await Promise.allSettled(due.map(view => this.crawl(view.id)));
+  }
+
+  /** Due twice a day; one that failed waits `retryMs` before the next try. */
+  private webSearchDue(
+    view: VirtualView,
+    now: number,
+    retryMs = 30 * 60 * 1000
+  ): boolean {
+    if (!this.featureFlags.flags.enable_web_search_view.value) return false;
+    return (
+      now - (view.lastCrawledAt ?? 0) > WEB_SEARCH_REFRESH_MS &&
+      now - (this.webSearchTried.get(view.id) ?? 0) > retryMs
+    );
+  }
+
   renameView(viewId: string, name: string) {
     this.store.updateView(viewId, { name });
   }
 
   deleteView(viewId: string) {
+    const type = this.store.getView(viewId)?.type;
     this.store.deleteView(viewId);
+    if (type === WEB_SEARCH_VIEW_TYPE) this.shareWebTopics();
   }
 
   private setCrawling(viewId: string, on: boolean) {

@@ -34,6 +34,7 @@ RUN corepack enable \
 
 ENV PORT=8088 \
     LINK_CARD_BASE_URL=https://app.notesgraph.com \
+    NOTESGRAPH_URL=http://notesgraph:3010 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 EXPOSE 8088

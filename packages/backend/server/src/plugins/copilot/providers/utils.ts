@@ -166,11 +166,11 @@ export class TextStreamParser {
             result += `\nSummarizing context\n`;
             break;
           }
-          case 'web_search_exa': {
+          case 'web_search': {
             result += `\nSearching the web "${chunk.input.query}"\n`;
             break;
           }
-          case 'web_crawl_exa': {
+          case 'web_crawl': {
             result += `\nCrawling the web "${chunk.input.url}"\n`;
             break;
           }
@@ -248,7 +248,7 @@ export class TextStreamParser {
             }
             break;
           }
-          case 'web_search_exa': {
+          case 'web_search': {
             const output = chunk.output;
             if (Array.isArray(output)) {
               result += `\n${this.getWebSearchLinks(output)}\n`;

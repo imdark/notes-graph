@@ -60,9 +60,10 @@ the backend for WhisperX/Parakeet before editing anything commercial.
    asks shaped questions through `ask_user` with options ("Fast-paced
    social cut / Documentary pace", "Captions: bold overlay / none").
 4. It proposes a strategy in plain English and waits. **Hard rule from
-   SKILL.md: nothing is cut before the user confirms.**
-5. It renders a 720p preview, uploads it with a filmstrip of every cut
-   boundary, and asks "Approve / Revise / Try the other take" **with the
+   SKILL.md: nothing is cut before the user confirms.** The profile's gate
+   enforces it: `render` is refused until the user has picked "Approve".
+5. It renders a 720p preview (`render` checks the cut list first and makes a
+   filmstrip of every cut), uploads it, and asks "Approve / Revise / Try the other take" **with the
    preview attached to the question**. The phone shows the video inline.
 6. The user answers or steers ("make the hook shorter"). Repeat 5.
 7. On approval it renders `final.mp4`, uploads it, links it under the
@@ -109,8 +110,62 @@ A fourth entry in `PROFILES`, keyed by the agent's `model`:
   `render --preview`, `render` (final), `grade`, `upload_artifact <path>`
   (section 3.3). Wrapping the helpers as tools keeps raw `Bash` out of the
   allowlist, so the access levels keep meaning what they mean.
+  `render` takes a `profile` (landscape, shorts or reels, square, linkedin)
+  that sets the frame and fails a cut that is too long or too large for the
+  platform, and a `fit` (crop or pad). The video maker's tools take the same
+  profiles; sizes and limits are in
+  `packages/backend/server/src/plugins/registry/media-profiles.ts`.
 - **allowedTools**: `CLAUDE_CODE_ALLOWED_TOOLS` + `mcp__automation`.
 - **toolTimeoutMs**: 24 h (a preview waits for a person).
+- **gates**: `mcp__automation__render` and `mcp__automation__render_clips`,
+  each with `answer: 'Approve'`. The runner refuses the tool (a PreToolUse hook) until an `ask_user` question to
+  the user was answered with that option. One approval opens it for the rest
+  of the run, so the strategy's "Approve" lets the preview render; waiting
+  for the preview's own "Approve" before the final is still a prompt rule.
+  A resumed run asks again.
+
+**What `render` checks and reports** (`video-editor-scripts.ts`, part of the
+tool's command, so every runner has it):
+
+- Before: the EDL is refused, with every problem listed and nothing rendered,
+  when an edge falls inside a transcript word, the padding around the first or
+  last kept word is not 30-200 ms, a source is outside `footage/`, or a range
+  with sound has no transcript. `"hold": "<reason>"` on a range lifts the
+  200 ms cap for a pause kept on purpose, nothing else.
+- After: `edit/verify/<output>_cut_NN.png` for each cut (1.5 s either side),
+  the duration against the EDL's, and loudness and true peak against -14 LUFS
+  and -1 dBFS, with `CHECK` on what is off.
+
+**Clips mode: teasers from a long cut** (`video-editor-clips.ts`). Asked for
+teasers, shorts or clips, the agent makes several 9:16 videos in place of one
+edit. The footage is the folder holding the finished long cut, or the footage
+it was cut from.
+
+- `find_clips` ranks passages of the transcripts that run from the start of a
+  sentence to the end of one, 12-45 s by default. The score is a rule of thumb
+  over the words: up for a question, a number, strong words, "you" or a short
+  first sentence, and for a full stop and a pause at the end; down for opening
+  on "so", "that", "it" and the like, slow speech and long pauses. The word
+  list is English; other languages are ranked on punctuation, pauses and pace.
+  The agent reads the passages and picks.
+- `save_clips` writes `edit/clips/<name>/edl.json` for each clip, and
+  `edit/clips/clips.txt`, the set `render_clips` works from.
+- `render_clips` runs the check above on every clip and renders none if one
+  fails. Each comes out as `<name>.mp4` (1080x1920) or `<name>-preview.mp4`
+  (720x1280), with a sheet of 8 frames to check the framing by, and the same
+  report as `render`. It runs video-use's `render.py` with the extract step
+  replaced, so the crop is taken from the full-size source and captions go on
+  after it.
+- The crop is a full-height 9:16 window. With a click log beside the source
+  (`<name>.clicks.json`, which the video maker's `record_web` writes) it
+  follows the clicks: it holds still while they land in the middle 60% of the
+  window, and otherwise pans for 0.6 s and is there 0.15 s before the click.
+  With none it is centred. `"crop": 0-1` on a range holds it on that share of
+  the width, for a speaker who sits to one side; faces are not detected.
+- A 1080p source gives a window 606 px wide, scaled up 1.8 times, so small
+  text looks soft. Record at a higher resolution when a clip needs it sharp.
+- Captions need an ffmpeg built with libass. Without it `render_clips`
+  refuses `subtitles=1` before rendering anything.
 
 **Runner support.** The cloud runner already runs profile automations
 (`tools/agent-runner/src/automation.ts`). The Mac runner (`wf agent serve`,
@@ -120,6 +175,10 @@ starts, an `automation` stdio MCP server exposing the tools, teardown after),
 which also brings `install_deps`/`run_tests` parity to Macs. Fallback if wf
 can't change in time: allow `Bash({cache}/video-use/.venv/bin/python:*)`,
 `Bash(ffmpeg:*)`, `Bash(ffprobe:*)` in the profile for Mac devices.
+
+`gates` is enforced by the cloud runner (`tools/agent-runner/src/approval-gate.ts`).
+A runner that does not know the field ignores it, and there the prompt is the
+only thing holding `render` back; `wf agent serve` needs its own hook.
 
 ### 3.2 Previews on the phone: question attachments
 

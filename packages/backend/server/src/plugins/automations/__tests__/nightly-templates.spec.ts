@@ -1,7 +1,7 @@
 import { webcrypto } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
 
-import test from 'ava';
+import test, { type ExecutionContext } from 'ava';
 
 import {
   LEARN_FROM_RUNS_TEMPLATE,
@@ -12,6 +12,7 @@ import {
 /** Path prefixes of the server routes the templates use (notes-api, registry). */
 const REAL_ROUTES = [
   '/api/notes/workspaces/ws1/',
+  '/api/note-edits/workspaces/ws1/batches',
   '/api/registry/workspaces/ws1/',
 ];
 
@@ -79,7 +80,24 @@ test('the templates are offered with a cron trigger and a long timeout', t => {
   );
 });
 
-test('titling names untitled notes from their body and trashes empty ones', async t => {
+const BATCHES = '/api/note-edits/workspaces/ws1/batches';
+
+interface Proposal {
+  key: string;
+  edits: { kind: string; docId: string; title?: string }[];
+}
+
+/** The proposals a run sent; it must send nothing else that writes. */
+function proposals(
+  t: ExecutionContext,
+  calls: { method: string; path: string; body: unknown }[]
+) {
+  const writes = calls.filter(c => c.method !== 'GET');
+  t.true(writes.every(c => c.method === 'POST' && c.path === BATCHES));
+  return writes.map(c => c.body as Proposal);
+}
+
+test('titling proposes titles from the body and the trash for empty notes', async t => {
   const bodies: Record<string, string> = {
     a: '# \nThe fastest drone simulator. Made for RL.\nmore',
     b: '',
@@ -103,27 +121,25 @@ test('titling names untitled notes from their body and trashes empty ones', asyn
       }
       const md = /\/docs\/([^/?]+)\/markdown$/.exec(path);
       if (md) return { markdown: bodies[md[1]] };
-      if (method === 'PUT' || method === 'DELETE') return { ok: true, body };
+      if (path === BATCHES) return { batch: { id: 'b1', body }, skipped: [] };
       throw new Error(`unexpected ${method} ${path}`);
     }
   );
-  const puts = calls.filter(c => c.method === 'PUT');
-  t.deepEqual(
-    puts.map(c => [
-      c.path.split('/').pop(),
-      (c.body as { title: string }).title,
-    ]),
-    [
-      ['a', 'The fastest drone simulator'],
-      ['c', 'A very long first sentence that keeps going on and on well…'],
-    ]
-  );
-  t.deepEqual(
-    calls.filter(c => c.method === 'DELETE').map(c => c.path.split('/').pop()),
-    ['b']
-  );
+  const [proposal, ...others] = proposals(t, calls);
+  t.is(others.length, 0);
+  t.is(proposal.key, 'title-untitled-notes');
+  t.deepEqual(proposal.edits, [
+    { kind: 'title', docId: 'a', title: 'The fastest drone simulator' },
+    { kind: 'trash', docId: 'b' },
+    {
+      kind: 'title',
+      docId: 'c',
+      title: 'A very long first sentence that keeps going on and on well…',
+    },
+  ]);
   t.deepEqual(output, {
-    summary: '2 titled, 1 empty trashed, 1 left of 4 untitled',
+    summary: '2 titles and 1 empty notes to trash proposed, of 4 untitled',
+    batchId: 'b1',
     titled: [
       { docId: 'a', title: 'The fastest drone simulator' },
       {
@@ -132,10 +148,9 @@ test('titling names untitled notes from their body and trashes empty ones', asyn
       },
     ],
     empty: ['b'],
-    trashed: ['b'],
     unnamed: ['d'],
   });
-  t.true(log.some(line => line.includes('2 titled, 1 empty trashed')));
+  t.true(log.some(line => line.includes('2 titles and 1 empty notes')));
 });
 
 test('titling also names notes whose title is the word Untitled', async t => {
@@ -168,12 +183,13 @@ test('titling also names notes whose title is the word Untitled', async t => {
       }
       const md = /\/docs\/([^/?]+)\/markdown$/.exec(path);
       if (md) return { markdown: bodies[md[1]] };
-      if (method === 'PUT' || method === 'DELETE') return { ok: true };
+      if (path === BATCHES) return { batch: { id: 'b1' }, skipped: [] };
       throw new Error(`unexpected ${method} ${path}`);
     }
   );
   t.deepEqual(output, {
-    summary: '5 titled, 1 empty trashed, 0 left of 6 untitled',
+    summary: '5 titles and 1 empty notes to trash proposed, of 6 untitled',
+    batchId: 'b1',
     titled: [
       { docId: 'blank', title: 'From a blank title' },
       {
@@ -185,10 +201,9 @@ test('titling also names notes whose title is the word Untitled', async t => {
       { docId: 'u5', title: 'If I open the Capture app from a cold start' },
     ],
     empty: ['u3'],
-    trashed: ['u3'],
     unnamed: [],
   });
-  t.false(calls.some(c => c.path.includes('/kept')));
+  t.false(JSON.stringify(calls).includes('kept'));
 });
 
 test('titling asks for the untitled notes, not the first 1000 by title', async t => {
@@ -212,17 +227,17 @@ test('titling asks for the untitled notes, not the first 1000 by title', async t
       if (path.endsWith('/docs/bed/markdown')) {
         return { title: '', markdown: '- [ ] Get a better bed cover #goal\n' };
       }
-      if (method === 'PUT') return { ok: true };
+      if (path === BATCHES) return { batch: { id: 'b1' }, skipped: [] };
       throw new Error(`unexpected ${method} ${path}`);
     }
   );
   t.deepEqual(
-    calls.filter(c => c.method !== 'GET').map(c => [c.method, c.path]),
-    [['PUT', '/api/notes/workspaces/ws1/docs/bed']]
+    proposals(t, calls).map(p => p.edits.map(edit => edit.docId)),
+    [['bed']]
   );
   t.is(
     (output as { summary: string }).summary,
-    '1 titled, 0 empty trashed, 0 left of 1 untitled'
+    '1 titles and 0 empty notes to trash proposed, of 1 untitled'
   );
 });
 
@@ -235,6 +250,57 @@ test('titling leaves a titled note alone even if the server ignores untitled=1',
     throw new Error(`unexpected ${method} ${path}`);
   });
   t.false(calls.some(c => c.method !== 'GET'));
+});
+
+test('titling gets past the edits the user turned down before', async t => {
+  const docs = Array.from({ length: 230 }, (_, i) => ({
+    docId: `d${i}`,
+    title: '',
+  }));
+  const { output, calls } = await run(
+    TITLE_UNTITLED_NOTES_TEMPLATE,
+    (_method, path, body) => {
+      if (path.includes('/docs?')) return { docs };
+      if (path.endsWith('/markdown')) return { markdown: 'Some words.' };
+      if (path === BATCHES) {
+        const { edits } = body as Proposal;
+        t.true(edits.length <= 200);
+        // d0 to d219 were turned down on earlier nights
+        const skipped = edits.flatMap((edit, index) =>
+          Number(edit.docId.slice(1)) < 220
+            ? [{ index, reason: 'the user turned this down' }]
+            : []
+        );
+        return {
+          batch: skipped.length < edits.length ? { id: 'b1' } : null,
+          skipped,
+        };
+      }
+      throw new Error(`unexpected ${path}`);
+    }
+  );
+  t.is(proposals(t, calls).length, 2);
+  t.deepEqual(
+    (output as { titled: { docId: string }[] }).titled.map(e => e.docId),
+    docs.slice(220).map(doc => doc.docId)
+  );
+  t.is((output as { batchId: string }).batchId, 'b1');
+});
+
+test('titling proposes nothing when every edit was turned down', async t => {
+  const { output, calls } = await run(
+    TITLE_UNTITLED_NOTES_TEMPLATE,
+    (_method, path) => {
+      if (path.includes('/docs?')) return { docs: [{ docId: 'a', title: '' }] };
+      if (path.endsWith('/markdown')) return { markdown: 'Some words.' };
+      if (path === BATCHES) {
+        return { batch: null, skipped: [{ index: 0, reason: 'turned down' }] };
+      }
+      throw new Error(`unexpected ${path}`);
+    }
+  );
+  t.is(proposals(t, calls).length, 1);
+  t.like(output, { batchId: null, titled: [], empty: [] });
 });
 
 test('learn finds a stuck run and writes the proposals note under ai / proposals', async t => {

@@ -14,14 +14,19 @@
  */
 
 /**
- * Titles untitled notes from their first sentence; trashes empty ones. A
- * saved automation keeps the code of the version it was saved with: a change
- * here reaches it only as a new version.
+ * Proposes a title for each untitled note, from its first sentence, and the
+ * trash for each empty one; the user approves or turns them down on the
+ * Agents page (docs/reference/note-edits.md). A saved automation keeps the
+ * code of the version it was saved with: a change here reaches it only as a
+ * new version.
  */
-export const TITLE_UNTITLED_NOTES_TEMPLATE = String.raw`// Every note with no title gets one from the first sentence of its body
-// (up to 60 characters, cut at a word). A note with no body either is moved
-// to the trash (restorable). A body with nothing to title it by is left alone.
+export const TITLE_UNTITLED_NOTES_TEMPLATE = String.raw`// Proposes a title for every note with none, from the first sentence of its
+// body (up to 60 characters, cut at a word), and the trash for a note with no
+// body either. Nothing changes until you approve it on the Agents page. A body
+// with nothing to title it by is left alone.
 const MAX_TITLE = 60;
+// The most edits one proposal holds; the rest wait for a later night.
+const MAX_EDITS = 200;
 const ws = notesgraph.workspaceId;
 // What a line starts with that is not its words: heading, quote and list
 // marks, checkboxes ticked or not, and a task's status keyword.
@@ -48,9 +53,7 @@ function generateTitle(body) {
 const isUntitled = title => !title.trim() || title.trim().toLowerCase() === 'untitled';
 const { docs } = await notesgraph.fetch('/api/notes/workspaces/' + ws + '/docs?untitled=1&limit=1000');
 const untitled = docs.filter(doc => isUntitled(doc.title || '') && doc.docId !== ws);
-const titled = [];
-const empty = [];
-const trashed = [];
+const edits = [];
 const unnamed = [];
 for (const doc of untitled) {
   const { markdown } = await notesgraph.fetch(
@@ -64,26 +67,49 @@ for (const doc of untitled) {
       console.log('has a body but no sentence to title it, left alone: ' + doc.docId);
       continue;
     }
-    empty.push(doc.docId);
-    await notesgraph.fetch('/api/notes/workspaces/' + ws + '/docs/' + encodeURIComponent(doc.docId), {
-      method: 'DELETE',
-    });
-    trashed.push(doc.docId);
-    console.log('empty, moved to trash: ' + doc.docId);
+    edits.push({ kind: 'trash', docId: doc.docId });
     continue;
   }
-  await notesgraph.fetch('/api/notes/workspaces/' + ws + '/docs/' + encodeURIComponent(doc.docId), {
-    method: 'PUT',
-    body: { title },
-  });
-  titled.push({ docId: doc.docId, title });
-  console.log('titled ' + doc.docId + ': ' + title);
+  edits.push({ kind: 'title', docId: doc.docId, title });
 }
+
+// The server skips what you turned down before. When there are more edits than
+// one proposal holds, the next ones take the skipped ones' places, so a full
+// proposal of old refusals can't hide the rest.
+let picked = edits.slice(0, MAX_EDITS);
+let next = picked.length;
+let batch = null;
+while (picked.length) {
+  const answer = await notesgraph.fetch('/api/note-edits/workspaces/' + ws + '/batches', {
+    method: 'POST',
+    body: {
+      title: 'Title untitled notes',
+      reason: 'Titles come from the first sentence of each note. Notes with no text at all go to the trash.',
+      key: 'title-untitled-notes',
+      agent: 'Title untitled notes',
+      edits: picked,
+    },
+  });
+  batch = answer.batch;
+  const skipped = new Set(answer.skipped.map(skip => skip.index));
+  for (const skip of answer.skipped) {
+    console.log('left out ' + picked[skip.index].docId + ': ' + skip.reason);
+  }
+  picked = picked.filter((_, index) => !skipped.has(index));
+  if (!skipped.size || next >= edits.length) break;
+  const more = edits.slice(next, next + MAX_EDITS - picked.length);
+  next += more.length;
+  picked = picked.concat(more);
+}
+const titled = picked.filter(edit => edit.kind === 'title').map(({ docId, title }) => ({ docId, title }));
+const empty = picked.filter(edit => edit.kind === 'trash').map(edit => edit.docId);
+for (const { docId, title } of titled) console.log('proposed for ' + docId + ': ' + title);
+for (const docId of empty) console.log('empty, proposed for the trash: ' + docId);
 const summary =
-  titled.length + ' titled, ' + empty.length + ' empty trashed, ' + unnamed.length + ' left of ' + untitled.length + ' untitled';
+  titled.length + ' titles and ' + empty.length + ' empty notes to trash proposed, of ' + untitled.length + ' untitled';
 console.log(summary);
 // summary is what a monitor running this records as its reading
-return { summary, titled, empty, trashed, unnamed };
+return { summary, batchId: batch && batch.id, titled, empty, unnamed };
 `;
 
 /**
@@ -451,7 +477,7 @@ export const NIGHTLY_TEMPLATES = [
     id: 'title-untitled-notes',
     name: 'Title untitled notes nightly',
     description:
-      'Every night at 3am, give each untitled note a title from the first sentence of its body and move the ones with no body either to the trash.',
+      'Every night at 3am, propose a title for each untitled note from the first sentence of its body, and the trash for the ones with no body either. You approve them on the Agents page.',
     triggers: [{ type: 'cron', expr: '0 3 * * *' }],
     code: TITLE_UNTITLED_NOTES_TEMPLATE,
     timeoutSeconds: 10 * 60,

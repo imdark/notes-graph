@@ -4,12 +4,17 @@
  * directly (see __tests__/extract.spec.ts).
  */
 
-export type ExtractType = 'number' | 'regex' | 'jsonpath' | 'text';
+export type ExtractType = 'number' | 'regex' | 'jsonpath' | 'text' | 'diff';
 
 export interface ExtractSpec {
   type: ExtractType;
   /** regex: the pattern (first capture group wins); jsonpath: a dotted path. */
   pattern?: string;
+  /**
+   * diff: which changes to report, in plain words ("a new release"). A
+   * model reads each diff against them; without them every change counts.
+   */
+  instructions?: string;
 }
 
 /** Longest value kept, in the block and in a reading. */
@@ -125,6 +130,10 @@ export function extract(body: string, spec: ExtractSpec): string {
       if (!text) throw new Error('The response was empty');
       return clip(text);
     }
+    case 'diff':
+      // Compared whole against a baseline (MonitorService.checkPage), not
+      // reduced to one value.
+      throw new Error('A page-change check runs only on a URL');
   }
 }
 

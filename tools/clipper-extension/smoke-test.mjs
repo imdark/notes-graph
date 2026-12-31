@@ -978,3 +978,55 @@ function fakeClipServer(routes) {
   );
   console.log('x thread smoke test: PASS');
 }
+
+// ---- articles: what is sent to the server, and what comes back ----
+{
+  const { readablePageHtml, placeArticleImages } = require('./extract-clip.js');
+  const { readArticle } = require('./clip-api.js');
+
+  const page = `<head><meta name="csrf-token" content="SECRET1" /></head>
+    <body><article><h1>Title</h1><p>Words</p>
+      <input value="SECRET2" /><textarea>SECRET3</textarea>
+      <div hidden>SECRET4</div><script>window.t = 'SECRET5'</script>
+    </article></body>`;
+  await withPage('https://example.com/post', page, () => {
+    const html = readablePageHtml();
+    assert.ok(html.includes('<p>Words</p>'));
+    assert.ok(!html.includes('SECRET'), 'nothing private is sent');
+  });
+  for (const url of ['https://x.com/a/status/1', 'https://m.youtube.com/']) {
+    assert.strictEqual(
+      await withPage(url, page, () => readablePageHtml()),
+      null
+    );
+  }
+
+  assert.deepStrictEqual(
+    placeArticleImages(
+      'A\n\n![a \\] b](https://e.com/x%281%29.png)\n\n![gone](https://e.com/y.png)\n\nB',
+      { 'https://e.com/x(1).png': 'image-0.png' }
+    ),
+    { text: 'A\n\n![](image-0.png)\n\nB', used: ['image-0.png'] }
+  );
+
+  const answering = (result, ok = true) => ({
+    fetch: async () => ({ ok, json: async () => ({ results: [result] }) }),
+  });
+  const read = io => readArticle(io, 'https://app.test', 'u', '<html></html>');
+  const article = { markdown: '# A', isArticle: true, truncated: false };
+  assert.strictEqual(await read(answering(article)), '# A');
+  for (const io of [
+    answering({ ...article, isArticle: false }),
+    answering({ ...article, truncated: true }),
+    answering({ error: 'Error fetching u: no' }),
+    answering(article, false),
+    {
+      fetch: async () => {
+        throw new Error('offline');
+      },
+    },
+  ]) {
+    assert.strictEqual(await read(io), null, 'the plain text is kept');
+  }
+  console.log('article smoke test: PASS');
+}

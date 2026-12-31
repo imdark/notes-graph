@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import {
+  directArticleUrl,
   googleNewsRssUrl,
   NEWS_FEED_TTL_MS,
   NewsFeedCache,
@@ -34,6 +35,24 @@ describe('parseGoogleNewsRss', () => {
     expect(
       parseGoogleNewsRss('<item><title>Only a title</title></item>')
     ).toEqual([]);
+  });
+});
+
+describe('directArticleUrl', () => {
+  test("a publisher's link is used as it is", () => {
+    expect(directArticleUrl('https://example.com/a?b=1')).toBe(
+      'https://example.com/a?b=1'
+    );
+  });
+
+  test('a Google News link, another scheme or no link is not', () => {
+    for (const link of [
+      'https://news.google.com/rss/articles/0',
+      'file:///etc/passwd',
+      '',
+    ]) {
+      expect(directArticleUrl(link)).toBeNull();
+    }
   });
 });
 

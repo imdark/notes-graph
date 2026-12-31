@@ -305,6 +305,18 @@ test('a failed run continues in the cloud', async t => {
   t.is(jobs.e.status, 'moved');
 });
 
+test('what its answer must be goes with the run, and nothing else in its payload', async t => {
+  const output = { schema: { type: 'object' } };
+  const { service, jobs } = makeService({
+    e: makeJob('e', { status: 'error', payload: { output, forkOf: 'x' } }),
+    f: makeJob('f', { status: 'error', payload: { forkOf: 'x' } }),
+  });
+  await move(service, 'e');
+  await move(service, 'f');
+  t.deepEqual(jobs[jobs.e.movedTo].payload, { output });
+  t.is(jobs[jobs.f.movedTo].payload, null);
+});
+
 test('Allow all goes with the run', async t => {
   const { service } = makeService({
     e: makeJob('e', { status: 'error', allowAllTools: true }),

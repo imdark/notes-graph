@@ -45,6 +45,17 @@ export function resultText(result: any): string {
     : body;
 }
 
+/** The JSON object in a tool result's text; a failed tool throws its message. */
+export function resultJson(result: any): any {
+  const parts: any[] = Array.isArray(result?.content) ? result.content : [];
+  const text = parts
+    .filter(part => part?.type === 'text')
+    .map(part => String(part.text ?? ''))
+    .join('\n');
+  if (result?.isError) throw new Error(text || 'the tool failed');
+  return JSON.parse(text);
+}
+
 /**
  * The JSON-RPC reply in an MCP streamable-HTTP response, which is either
  * plain JSON or a short SSE stream whose `data:` lines carry it.
@@ -146,5 +157,24 @@ export class OmniSeekClient {
     );
     this.logger.log(`${name} in ${Date.now() - started}ms`);
     return resultText(result);
+  }
+
+  /**
+   * Run one tool and return the JSON object it answers with. Uncapped: cut
+   * at MAX_RESULT_CHARS, the JSON would no longer parse.
+   */
+  async callToolJson(
+    name: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal
+  ): Promise<any> {
+    const started = Date.now();
+    const result = await this.rpc(
+      'tools/call',
+      { name, arguments: args },
+      signal
+    );
+    this.logger.log(`${name} in ${Date.now() - started}ms`);
+    return resultJson(result);
   }
 }

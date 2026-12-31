@@ -203,7 +203,7 @@ export function whyShown(
 
   if (item.origin !== 'record') {
     reasons.push(
-      `${item.source || 'A news site'} published it${item.publishedAt ? ` ${new Date(item.publishedAt).toLocaleDateString()}` : ''}, via Google News.`
+      `${item.source || 'A news site'} published it${item.publishedAt ? ` ${new Date(item.publishedAt).toLocaleDateString()}` : ''}, via ${item.via === 'web' ? 'your saved web search' : 'Google News'}.`
     );
   }
   if (lowered?.kind === 'like') {

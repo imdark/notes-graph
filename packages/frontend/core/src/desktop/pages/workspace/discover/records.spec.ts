@@ -7,10 +7,13 @@ import type {
 import type { DiscoverItem } from './feed';
 import {
   appendNewToFeed,
+  coveredTopics,
   interleaveFeed,
   MAX_FEED_RECORDS,
   nextShownFeed,
   virtualItemsToFeed,
+  WEB_SEARCH_LAPSE_MS,
+  webSearchNews,
 } from './records';
 
 const view = (id: string, type: string, name = id): VirtualView => ({
@@ -79,6 +82,58 @@ describe('virtualItemsToFeed', () => {
     const feed = virtualItemsToFeed(many, [view('mail', 'gmail')]);
     expect(feed).toHaveLength(MAX_FEED_RECORDS);
     expect(feed[0].id).toBe(`virtual:mail:${MAX_FEED_RECORDS + 4}`);
+  });
+});
+
+describe('saved web searches', () => {
+  const NOW = 10 * WEB_SEARCH_LAPSE_MS;
+  const search = (id: string, query: string, lastCrawledAt = NOW) => ({
+    ...view(id, 'websearch', `renamed ${query}`),
+    config: { query },
+    lastCrawledAt,
+  });
+
+  test('their stories are news on the topic, with the publisher as source', () => {
+    const items = [
+      {
+        ...item('w', 'a', 5),
+        url: 'https://www.example.com/a',
+        snippet: 'a passage',
+        thumbnail: 'https://img/a',
+      },
+      item('mail', 'm', 1),
+    ];
+    const views = [search('w', 'Rust'), view('mail', 'gmail')];
+    expect(webSearchNews(items, views)).toEqual([
+      {
+        id: 'https://www.example.com/a',
+        title: 'title a',
+        link: 'https://www.example.com/a',
+        source: 'example.com',
+        snippet: 'a passage',
+        publishedAt: 5,
+        topic: 'Rust',
+        image: 'https://img/a',
+        via: 'web',
+      },
+    ]);
+    expect(virtualItemsToFeed(items, views).map(r => r.id)).toEqual([
+      'virtual:mail:m',
+    ]);
+  });
+
+  test('cover their topic only while they work and have found something', () => {
+    const covered = coveredTopics(
+      [item('w', 'a'), item('old', 'b'), item('mail', 'c')],
+      [
+        search('w', 'Rust'),
+        search('empty', 'Chess'),
+        search('old', 'Go', NOW - WEB_SEARCH_LAPSE_MS),
+        view('mail', 'gmail'),
+      ],
+      NOW
+    );
+    expect([...covered]).toEqual(['rust']);
   });
 });
 

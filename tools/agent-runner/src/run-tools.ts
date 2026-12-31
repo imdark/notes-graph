@@ -21,6 +21,8 @@ import {
   type Steer,
 } from './api';
 import { localOnlyReason } from './local-only';
+import type { QueryLog } from './query-log';
+import { sameCall, type Suspender, type ToolCall } from './suspend';
 import { report, verifyClaims } from './verify-urls';
 
 /** Matches the server's cap on a question's detail (registry jobs.ts MAX_DETAIL). */
@@ -37,6 +39,12 @@ export interface RunContext {
   /** How often to look for an answer. */
   pollMs?: number;
   signal?: AbortSignal;
+  /** Closes the run when a question stays open too long (suspend.ts). */
+  suspender?: Suspender;
+  /** The call the person allowed while the run was suspended: good once. */
+  granted?: ToolCall | null;
+  /** Paid tools the person said yes to: each yes lasts the whole run. */
+  paidApproved?: Set<string>;
   /** Rows in the decision log so far, the agent's and the paid gate's. */
   decisions?: number;
 }
@@ -50,7 +58,11 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     });
   });
 
-/** Post a question and wait until it is answered; throws if the run stops. */
+/**
+ * Post a question and wait until it is answered; throws if the run stops.
+ * Never settles once the run is suspended on it: any result, an error too,
+ * would go into the session as the call's answer.
+ */
 export async function ask(
   ctx: RunContext,
   kind: 'question' | 'permission',
@@ -61,8 +73,10 @@ export async function ask(
     attachments?: string[];
     /** In a plan: the role to ask, or 'user'. */
     to?: string;
-  } = {}
+  } = {},
+  tool?: ToolCall
 ): Promise<Question> {
+  const askedAt = Date.now();
   const question = await ctx.api.ask(ctx.workspaceId, ctx.jobId, {
     kind,
     text,
@@ -87,6 +101,20 @@ export async function ask(
     if (current.question.answeredAt) return current.question;
     if (current.jobStatus !== 'running') {
       throw new JobCancelled(`the run is ${current.jobStatus}`);
+    }
+    if (
+      ctx.suspender?.suspend(
+        {
+          id: question.id,
+          kind,
+          text,
+          ...(extra.to ? { to: extra.to } : {}),
+          ...(tool ? { tool } : {}),
+        },
+        Date.now() - askedAt
+      )
+    ) {
+      return await new Promise<never>(() => {});
     }
   }
 }
@@ -199,9 +227,14 @@ export async function logDecision(
 
 /**
  * The `run` MCP server: mcp__run__ask_user, set_title, upload_artifact,
- * verify_sources and log_decision.
+ * verify_sources and log_decision, plus query_log on a run that keeps one.
+ * `onAnswer` hears each answer to ask_user and whom it was put to.
  */
-export function runServer(ctx: RunContext) {
+export function runServer(
+  ctx: RunContext,
+  queryLog?: QueryLog,
+  onAnswer?: (answer: string | null, to?: string) => void
+) {
   return createSdkMcpServer({
     name: 'run',
     version: '1',
@@ -255,6 +288,7 @@ export function runServer(ctx: RunContext) {
                 : {}),
               ...(to?.trim() ? { to: to.trim() } : {}),
             });
+            onAnswer?.(answer.answer, to);
             return await withSteers(ctx, answer.answer ?? '');
           } catch (err) {
             return stopOr(err);
@@ -401,6 +435,20 @@ export function runServer(ctx: RunContext) {
           return reply;
         }
       ),
+      ...(queryLog
+        ? [
+            tool(
+              'query_log',
+              'Every search and fetch this run has made so far, helper ' +
+                "agents' included: the source, the query or URL, and how many " +
+                'hits came back or why it failed. The ones that found nothing ' +
+                'or failed come first. Recorded as they happen, so read it ' +
+                'before you write the gap ledger and build the ledger from it.',
+              {},
+              async () => withSteers(ctx, queryLog.render())
+            ),
+          ]
+        : []),
     ],
   });
 }
@@ -418,13 +466,24 @@ function stopOr(err: unknown) {
  */
 export function permissionPrompt(ctx: RunContext): CanUseTool {
   return async (toolName, input) => {
+    const call = { name: toolName, input };
+    if (ctx.granted && sameCall(ctx.granted, call)) {
+      ctx.granted = null;
+      return { behavior: 'allow', updatedInput: input };
+    }
     let answer: Question;
     try {
-      answer = await ask(ctx, 'permission', `Allow ${toolName}?`, {
-        // Compact and uncut up to the server's cap: NotesGraph parses it to
-        // show an edit as a diff, and clipped JSON does not parse.
-        detail: JSON.stringify(input).slice(0, MAX_DETAIL),
-      });
+      answer = await ask(
+        ctx,
+        'permission',
+        `Allow ${toolName}?`,
+        {
+          // Compact and uncut up to the server's cap: NotesGraph parses it to
+          // show an edit as a diff, and clipped JSON does not parse.
+          detail: JSON.stringify(input).slice(0, MAX_DETAIL),
+        },
+        call
+      );
     } catch (err) {
       return {
         behavior: 'deny',

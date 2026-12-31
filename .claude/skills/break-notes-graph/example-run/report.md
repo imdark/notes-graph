@@ -1,4 +1,5 @@
 # First run of charter.md (agent run 32031c13, laptop, 2026-12-21 19:38 to 20:04 PST)
+
 All four attacks from the charter ran, A1 to A4, in about 30 minutes. One finding, seen twice and pre-existing: two tabs that press Create for the same day at the same moment make two journals. #578's own change held. I pushed three harness fixes to the CLOUD-161 branch and changed no app code.
 
 ---
@@ -25,6 +26,7 @@ All four attacks from the charter ran, A1 to A4, in about 30 minutes. One findin
 - **Task:** CLOUD-162, filed from `bug-1.md` by the CLOUD-161 run after its own duplicate check (`~/.wf/tasks`, open PRs, NotesGraph).
 
 **Duplicate check**
+
 - `rg -il` in `~/.wf/tasks/personal` for "two journals", "second journal", "journal…twice", "duplicate journal", `ensureJournalByDate`, and journal with race / two tabs / two devices.
 - `gh pr list --search` for "journal twice OR duplicate journal" and "journal race", plus the open PR list.
 - Nearest match is PERSONAL-530 and its run PERSONAL-532, both Done: a second journal from filing before the list loads after a reload. It is the same function with a different trigger.
@@ -37,18 +39,19 @@ All four attacks from the charter ran, A1 to A4, in about 30 minutes. One findin
 
 "Not run" in this table also counts attempts where the guarantee didn't apply.
 
-| guarantee | A1 | A2 | A2b | A3 | A4 | all |
-| --- | --- | --- | --- | --- | --- | --- |
-| no_lost_text | held 3 of 3 | not exercised (+3 not run) | not exercised (+2 not run) | held 3 of 3 | held 2 of 2 (+2 not run) | held 8 of 8 (+7 not run) |
-| tabs_agree | held 3 of 3 | held 1 of 3 | held 2 of 2 | not exercised (+3 not run) | not exercised (+4 not run) | held 6 of 8 (+7 not run) |
-| survives_reload | held 3 of 3 | not exercised (+3 not run) | not exercised (+2 not run) | held 3 of 3 | held 2 of 2 (+2 not run) | held 8 of 8 (+7 not run) |
-| one_journal_per_day | not exercised (+3 not run) | held 0 of 2 (+1 not run) | held 2 of 2 | not exercised (+3 not run) | not exercised (+4 not run) | held 2 of 4 (+11 not run) |
-| opens_new_journal | not exercised (+3 not run) | not exercised (+3 not run) | held 2 of 2 | not exercised (+3 not run) | not exercised (+4 not run) | held 2 of 2 (+13 not run) |
-| told_offline | not exercised (+3 not run) | not exercised (+3 not run) | not exercised (+2 not run) | held 2 of 2 (+1 not run) | held 2 of 2 (+2 not run) | held 4 of 4 (+11 not run) |
-| no_stuck_spinner | not exercised (+3 not run) | not exercised (+3 not run) | not exercised (+2 not run) | held 3 of 3 | not exercised (+4 not run) | held 3 of 3 (+12 not run) |
-| all_consumers_agree | not exercised (+3 not run) | not exercised (+3 not run) | not exercised (+2 not run) | not exercised (+3 not run) | held 2 of 2 (+2 not run) | held 2 of 2 (+13 not run) |
+| guarantee           | A1                         | A2                         | A2b                        | A3                         | A4                         | all                       |
+| ------------------- | -------------------------- | -------------------------- | -------------------------- | -------------------------- | -------------------------- | ------------------------- |
+| no_lost_text        | held 3 of 3                | not exercised (+3 not run) | not exercised (+2 not run) | held 3 of 3                | held 2 of 2 (+2 not run)   | held 8 of 8 (+7 not run)  |
+| tabs_agree          | held 3 of 3                | held 1 of 3                | held 2 of 2                | not exercised (+3 not run) | not exercised (+4 not run) | held 6 of 8 (+7 not run)  |
+| survives_reload     | held 3 of 3                | not exercised (+3 not run) | not exercised (+2 not run) | held 3 of 3                | held 2 of 2 (+2 not run)   | held 8 of 8 (+7 not run)  |
+| one_journal_per_day | not exercised (+3 not run) | held 0 of 2 (+1 not run)   | held 2 of 2                | not exercised (+3 not run) | not exercised (+4 not run) | held 2 of 4 (+11 not run) |
+| opens_new_journal   | not exercised (+3 not run) | not exercised (+3 not run) | held 2 of 2                | not exercised (+3 not run) | not exercised (+4 not run) | held 2 of 2 (+13 not run) |
+| told_offline        | not exercised (+3 not run) | not exercised (+3 not run) | not exercised (+2 not run) | held 2 of 2 (+1 not run)   | held 2 of 2 (+2 not run)   | held 4 of 4 (+11 not run) |
+| no_stuck_spinner    | not exercised (+3 not run) | not exercised (+3 not run) | not exercised (+2 not run) | held 3 of 3                | not exercised (+4 not run) | held 3 of 3 (+12 not run) |
+| all_consumers_agree | not exercised (+3 not run) | not exercised (+3 not run) | not exercised (+2 not run) | not exercised (+3 not run) | held 2 of 2 (+2 not run)   | held 2 of 2 (+13 not run) |
 
 Broke, from the same tally:
+
 - `tabs_agree`, A2 attempt 1: 10 s after the presses each tab still shows a different one of the two journals (sidebar highlight differs, [a1-after-tab1](A2-a1-after-tab1.jpg)/[2](A2-a1-after-tab2.jpg).png)
 - `one_journal_per_day`, A2 attempt 1: two journals for 2027-01-15 in All docs of both tabs: KDjyYl3O4HQ542mRkQi7S and THr1WMzs-4yoOtXyCSZml (pressed in the same ms)
 - `tabs_agree`, A2 attempt 2: 10 s after the presses each tab still shows its own journal; opening the day again shows urfI in both, dejA only from the lists
@@ -81,17 +84,20 @@ I made no model calls and started no stub. The weather band fetched from Open-Me
 All 17 break tests pass.
 
 **`9279d6ea`**
+
 - The caret read in `attacks.md` put its range outside the text node, so typed keys went nowhere. "Last paragraph" also matched the Inbox to-do. The `notesgraph-paragraph [contenteditable=true]` read itself is confirmed.
 - `tab type` and `tab shot` now bring their tab to the front, and there is a new `tab front`.
 - After `verify-app.sh reset`, the new page becomes tab 1.
 
 **`4f6a7839`**
+
 - Chrome reset `navigator.onLine` after every command, so the app read online while cut off. It is now held false. This voided the status read on A3 attempt 1.
 - `ready` was written before the targets were cut off.
 - Dedicated workers are now noted as `inherited`, not `failed`.
 - `attacks.md` now says All docs draws its rows only in the front tab.
 
 **`178964b6`**
+
 - `net offline` left the open sync WebSocket running, so offline lines reached the server (A4 attempt 2, void). It now closes those sockets and lists them in `net.jsonl`.
 - `front` leaves a tab that is already showing alone.
 
@@ -109,21 +115,21 @@ All 17 break tests pass.
 
 I read each of these. `.png` was refused with HTTP 400, so they are uploaded without the extension. URLs are `/api/workspaces/36ad70b7-1cfa-4b3b-ab55-4bd70b61282c/blobs/<key>`.
 
-| key | shows |
-| --- | --- |
-| [`agent-32031c13-5052da97e5-A2-a1-after-tab1`](A2-a1-after-tab1.jpg) | F1: tab 1 on the first of two Jan 15 journals |
-| [`agent-32031c13-073ec2bcac-A2-a1-after-tab2`](A2-a1-after-tab2.jpg) | F1: tab 2 on the other one |
-| [`agent-32031c13-507f34e922-A2-a2-all-docs-tab1`](A2-a2-all-docs-tab1.jpg) | F1, attempt 2: two Jan 15 rows in All docs |
-| [`agent-32031c13-ab29951e78-base-A2-a1-all-docs-tab1`](base-A2-a1-all-docs-tab1.jpg) | the same two rows on base |
-| [`agent-32031c13-870b9a93ed-A2b-a1-after-tab1`](A2b-a1-after-tab1.jpg) | tab 1 opened the journal tab 2 made |
-| `agent-32031c13-f6eb7f95ed-base-A2b-a1-after-tab1` | base: tab 1 still on "No Journal" with Create |
-| [`agent-32031c13-81cc423ea3-A1-a1-settled-tab1`](A1-a1-settled-tab1.jpg) | all 7 lines in order |
-| `agent-32031c13-a77960ad8d-A1-a3-reloaded-tab2` | the same without a shared worker, after a reload |
-| [`agent-32031c13-46b4947df6-A3-a2-offline-30s-tab1`](A3-a2-offline-30s-tab1.jpg) | red Offline, with the offline lines there |
-| `agent-32031c13-0650e886e2-A3-a3-reloaded-tab1` | lines and weather after the reload |
-| `agent-32031c13-460dde86d4-A4-a3-offline-typed-tab1` | cloud note offline, no MCP line yet |
-| [`agent-32031c13-cab7d7bbfa-A4-a3-settled-tab1`](A4-a3-settled-tab1.jpg) | after reconnecting: offline lines plus the MCP to-do ("Syncing…" still showing) |
-| `agent-32031c13-87384e3aa9-A4-a4-reloaded-tab1` | the same five lines after a reload |
+| key                                                                                  | shows                                                                           |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| [`agent-32031c13-5052da97e5-A2-a1-after-tab1`](A2-a1-after-tab1.jpg)                 | F1: tab 1 on the first of two Jan 15 journals                                   |
+| [`agent-32031c13-073ec2bcac-A2-a1-after-tab2`](A2-a1-after-tab2.jpg)                 | F1: tab 2 on the other one                                                      |
+| [`agent-32031c13-507f34e922-A2-a2-all-docs-tab1`](A2-a2-all-docs-tab1.jpg)           | F1, attempt 2: two Jan 15 rows in All docs                                      |
+| [`agent-32031c13-ab29951e78-base-A2-a1-all-docs-tab1`](base-A2-a1-all-docs-tab1.jpg) | the same two rows on base                                                       |
+| [`agent-32031c13-870b9a93ed-A2b-a1-after-tab1`](A2b-a1-after-tab1.jpg)               | tab 1 opened the journal tab 2 made                                             |
+| `agent-32031c13-f6eb7f95ed-base-A2b-a1-after-tab1`                                   | base: tab 1 still on "No Journal" with Create                                   |
+| [`agent-32031c13-81cc423ea3-A1-a1-settled-tab1`](A1-a1-settled-tab1.jpg)             | all 7 lines in order                                                            |
+| `agent-32031c13-a77960ad8d-A1-a3-reloaded-tab2`                                      | the same without a shared worker, after a reload                                |
+| [`agent-32031c13-46b4947df6-A3-a2-offline-30s-tab1`](A3-a2-offline-30s-tab1.jpg)     | red Offline, with the offline lines there                                       |
+| `agent-32031c13-0650e886e2-A3-a3-reloaded-tab1`                                      | lines and weather after the reload                                              |
+| `agent-32031c13-460dde86d4-A4-a3-offline-typed-tab1`                                 | cloud note offline, no MCP line yet                                             |
+| [`agent-32031c13-cab7d7bbfa-A4-a3-settled-tab1`](A4-a3-settled-tab1.jpg)             | after reconnecting: offline lines plus the MCP to-do ("Syncing…" still showing) |
+| `agent-32031c13-87384e3aa9-A4-a4-reloaded-tab1`                                      | the same five lines after a reload                                              |
 
 ## bug-1.md
 
@@ -135,6 +141,7 @@ I read each of these. `.png` was refused with HTTP 400, so they are uploaded wit
 > **Severity:** low as shown (one person has to press in both tabs within about a tenth of a second). It would be medium if two devices can do it while one is offline, which was not tried.
 >
 > **Steps** (signed-out local workspace, `scripts/verify-app.sh launch`):
+>
 > 1. Open `/journals?date=2027-01-15` in two tabs. Both say "No Journal".
 > 2. Press Create Daily Journal in both at the same moment (0 to 2 ms apart in these runs).
 > 3. Wait 10 s, then look at the sidebar and All docs in either tab.

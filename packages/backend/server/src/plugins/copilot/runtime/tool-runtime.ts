@@ -5,6 +5,7 @@ import { DocReader, DocWriter } from '../../../core/doc';
 import { PermissionAccess } from '../../../core/permission';
 import { Models } from '../../../models';
 import { IndexerService } from '../../indexer';
+import { OmniSeekClient } from '../../research/omniseek';
 import type { NodeTextMiddleware } from '../config';
 import { CopilotContextService } from '../context/service';
 import {
@@ -36,9 +37,9 @@ import {
   createDocSemanticSearchTool,
   createDocUpdateMetaTool,
   createDocUpdateTool,
-  createExaCrawlTool,
-  createExaSearchTool,
   createSectionEditTool,
+  createWebCrawlTool,
+  createWebSearchTool,
 } from '../tools';
 import { PromptRuntime } from './prompt-runtime';
 import type { ToolLoopBackend } from './tool/bridge';
@@ -59,7 +60,8 @@ export class ToolRuntime {
     private readonly docWriter: DocWriter,
     private readonly models: Models,
     private readonly promptRuntime: PromptRuntime,
-    private readonly indexerService: IndexerService
+    private readonly indexerService: IndexerService,
+    private readonly omniseek: OmniSeekClient
   ) {}
 
   async getTools(
@@ -199,8 +201,10 @@ export class ToolRuntime {
           break;
         }
         case 'webSearch': {
-          tools.web_search_exa = createExaSearchTool(this.config);
-          tools.web_crawl_exa = createExaCrawlTool(this.config);
+          if (this.omniseek.configured) {
+            tools.web_search = createWebSearchTool(this.omniseek);
+            tools.web_crawl = createWebCrawlTool(this.omniseek);
+          }
           break;
         }
         case 'docCompose': {

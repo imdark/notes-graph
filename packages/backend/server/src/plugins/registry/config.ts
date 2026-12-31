@@ -19,6 +19,16 @@ export interface RegistryConfig {
    */
   agentMemory: boolean;
   /**
+   * After a run writes a research note, have three short read-only runs review
+   * it and add their findings to the note. Each run costs up to $0.90.
+   */
+  researchReviews: boolean;
+  /**
+   * How long a run waits on an unanswered question before its runner may
+   * suspend it (jobs.ts suspend). 0 keeps every waiting run on its slot.
+   */
+  suspendWaitingMinutes: number;
+  /**
    * GitHub token the Deployments screen's releases use when a workspace has
    * no GITHUB_TOKEN secret of its own. Empty: only the secret is used.
    */
@@ -47,6 +57,8 @@ declare global {
       maxDevicesPerWorkspace: ConfigItem<number>;
       fcmServiceAccount: ConfigItem<string>;
       agentMemory: ConfigItem<boolean>;
+      researchReviews: ConfigItem<boolean>;
+      suspendWaitingMinutes: ConfigItem<number>;
       githubToken: ConfigItem<string>;
       maxWaitingRuns: ConfigItem<number>;
       maxWaitMinutes: ConfigItem<number>;
@@ -97,6 +109,18 @@ defineModuleConfig('registry', {
     default: true,
     schema: z.boolean(),
     env: ['NOTESGRAPH_AGENT_MEMORY', 'boolean'],
+  },
+  researchReviews: {
+    desc: 'After an agent run writes a research note, start three short read-only runs that review it (sources, new to us, already in code) and add their findings to the note.',
+    default: true,
+    schema: z.boolean(),
+    env: ['NOTESGRAPH_RESEARCH_REVIEWS', 'boolean'],
+  },
+  suspendWaitingMinutes: {
+    desc: 'Minutes an agent run waits on an unanswered question before its runner closes the session and frees the slot; answering resumes it. 0 never suspends.',
+    default: 10,
+    schema: z.number().min(0),
+    env: ['NOTESGRAPH_AGENT_SUSPEND_WAITING_MINUTES', 'float'],
   },
   githubToken: {
     desc: "GitHub token (Contents, Actions and Pull requests: read and write) the Deployments screen uses to read and release a workspace's repo when the workspace has no GITHUB_TOKEN secret. Empty: the secret only.",

@@ -581,6 +581,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_note_edit_proposals: {
+    commit: 'a5d513f87b81e8a2b5d2191b30d042760e661b1e',
+    category: 'notesgraph',
+    displayName: 'Approve and undo bulk edits to notes',
+    description:
+      'Agents and automations propose title, text, link and trash edits to many notes at once. The Agents page shows each proposal under Needs you, where you pick which edits to make, and keeps a list of the edits made, which you can undo one by one or all at once.',
+    configurable: true,
+    defaultState: true,
+  },
   enable_plan_cost_estimate: {
     commit: '6a453e84277b86a33a508d473b2c3faa42169e0c',
     category: 'notesgraph',
@@ -632,6 +641,15 @@ export const NOTESGRAPH_FLAGS = {
     displayName: 'Not interesting, and why this story',
     description:
       'On Discover, a story can be marked Not interesting: it is hidden, saved to your account so every device hides it, and stories much like it are hidden too while ones a little like it, or from a topic you keep dismissing, move lower. Why this? on each story says where it came from: a topic you picked, an interest you added, a tag or words in your notes, a broader area, something new, or a folder.',
+    configurable: true,
+    defaultState: true,
+  },
+  enable_discover_save_article: {
+    commit: '796ba324c1692db8e755ae13ac6a7e78cabeeb17',
+    category: 'notesgraph',
+    displayName: 'Save the article, not only its link',
+    description:
+      'On Discover, Save as note puts the article’s text under its link, with its headings, lists and links. A story whose page can’t be read as an article is saved as its link, as before.',
     configurable: true,
     defaultState: true,
   },
@@ -778,6 +796,15 @@ export const NOTESGRAPH_FLAGS = {
     displayName: 'Timeline of a note',
     description:
       'The right side panel of a note has a Timeline tab: the facts in the note that carry a date ("as of 2026-10-02"), the values they had before, and what the notes linking to it say about it, oldest first. Journals don\u2019t have one.',
+    configurable: true,
+    defaultState: true,
+  },
+  enable_web_search_view: {
+    commit: '2e9f910afdbc7aa6a1f93aca08cc65e1486c347b',
+    category: 'notesgraph',
+    displayName: 'Web search view',
+    description:
+      'Virtual views can add a Web search: a saved search for news that runs about twice a day while the app is open and asks for what was published since the last run. On Discover, each topic can be switched to it, so its stories come with the publisher\u2019s own link and the matching passages instead of from Google News. It uses the server\u2019s Exa key, and each run is billed to it.',
     configurable: true,
     defaultState: true,
   },

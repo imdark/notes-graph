@@ -11,9 +11,25 @@
  */
 
 import type { AgentHeadroom } from '../headroom';
+import {
+  MEDIA_PROFILE_LIST,
+  RENDER_PROFILE_PY,
+  SHORT_SIDE_720,
+} from './media-profiles';
 import type { ModelRoute } from './model-router';
 import { FFMPEG, type ToolRequirement, withRequires } from './profile-requires';
 import { shellCommands } from './shell-commands';
+import {
+  CLIP_SECONDS,
+  FIND_CLIPS_SCRIPT,
+  RENDER_CLIP_SCRIPT,
+  SAVE_CLIPS_SCRIPT,
+} from './video-editor-clips';
+import {
+  CUT_REPORT_SCRIPT,
+  EDL_LINT_SCRIPT,
+  PAD_MS,
+} from './video-editor-scripts';
 import {
   HYPERFRAMES_SKILLS,
   VIDEO_MAKER_SYSTEM_PROMPT,
@@ -124,6 +140,20 @@ export interface AgentProfile {
    * claimed (model-router.ts). A runner that predates it uses its default.
    */
   routing?: ModelRoute;
+  /**
+   * Tools the runner refuses until the person has approved, whatever
+   * allowedTools says. A runner that predates it runs them ungated. (Not
+   * job-gates.ts, which holds a whole job back before it starts.)
+   */
+  gates?: ToolGate[];
+}
+
+/** `tool` is refused until an ask_user question was answered with `answer`. */
+export interface ToolGate {
+  /** The tool's full name, e.g. mcp__automation__render. */
+  tool: string;
+  /** The option that opens it, as the person picks it. */
+  answer: string;
 }
 
 export interface AgentSkill {
@@ -294,12 +324,35 @@ const CLAUDE_CODE_ALLOWED_TOOLS = [
 
 // The method follows OmniSeek's own investigate skill: sweep wide, zoom in,
 // then structure. The helper brief (a hit line, NO HIT) and the dropped ideas
-// come from 0hq/superpro's investigators and council.
+// come from 0hq/superpro's investigators and council; the brief written before
+// the first search, "best-effort" and the batch script from Exa's exa-agent.
 const RESEARCH_SYSTEM_PROMPT = `\
 This is a research run. Besides your usual tools you have OmniSeek
 (mcp__omniseek__*), a research toolkit that reaches what ordinary web search
 misses: sources in other languages, PDFs and papers, audio and video, forums
 and comment threads, and a scholarly citation graph.
+
+Before the first search, write down in a few lines what this run is after,
+and put the same lines at the top of the findings:
+- Objective: the question, and what the answer is for.
+- Universe: what counts and where you will look, split into segments
+  (regions, years, kinds of source) if it is wide, with what to leave out.
+- Coverage target: how many, or which known list or total to measure against.
+- Output fields: what each row or finding must have, and the evidence it needs.
+Turn relative dates ("last year", "recent") into exact ones. Take what the
+task leaves open from its context, and say what you assumed.
+
+When you finish, go back to the coverage target: count the rows, look for
+segments with none, duplicates and rows without evidence. Call the result
+"best-effort, not exhaustive" unless you checked its coverage against a known
+list or total; if you did, name it. Never write "all" or "complete" without
+that check.
+
+To fill in the same fields for many items (say, over ten), write one batch
+script instead of looping tool calls by hand: a few requests at a time, back
+off and retry on 429 and 5xx, save each finished row to a file so a rerun
+skips it, and keep the raw error on each row that failed. Try it on three
+items first, and list the failed rows in the gap ledger.
 
 Investigate the way OmniSeek's own method says: use the /omniseek-investigate
 skill. Sweep in parallel with omniseek_gather, judge the signals, zoom
@@ -313,6 +366,14 @@ the lead, where to look and one line on what a hit looks like: the finding
 that would settle the lead. Tell each helper: "If a lead turns up nothing
 solid, write literally NO HIT and briefly say what you tried." Copy every NO
 HIT line, with what was tried, into the gap ledger as the helper wrote it.
+
+Build the gap ledger from the run's query log, not from memory: just before
+you write it, call mcp__run__query_log if this run has it. It lists every
+search and fetch, helpers' included, with the source, the query and the hit
+count. Give each search that found nothing and each source that failed a
+line in the ledger, with the query as it was sent, unless a later lookup in
+the log got the answer. Group lines about the same gap. For a gap you never
+searched for, say so. A hit count is not proof that the hits were relevant.
 
 After the gap ledger, add a short section titled "Dropped ideas", under 200
 words: ideas, angles or sources you found but left out of the findings, each
@@ -769,7 +830,8 @@ This is a video editing run. Follow the /video-use skill; its helpers are at
 $VIDEO_USE/helpers (python at $VIDEO_USE/.venv/bin/python), but call them
 through the run's own tools (mcp__automation__*) rather than the shell:
 link_footage, inventory, transcribe, transcribe_hosted, timeline_view,
-save_edl, render, grade, media_info. Everything you make goes under this run's directory in edit/
+save_edl, render, grade, media_info, and for teasers find_clips, save_clips,
+render_clips. Everything you make goes under this run's directory in edit/
 (transcripts/, takes_packed.md, edl.json, verify/, preview.mp4, final.mp4).
 
 The note you were started from is the project: its Footage section names a
@@ -789,20 +851,33 @@ here or the user asks for it.
 
 Hard rules, non-negotiable:
 - Propose the strategy in plain English and WAIT for confirmation before
-  any cut. Do not write to the note before that either.
+  any cut: ask with options ["Approve", "Change something"]. render is
+  refused until the person has picked "Approve". Do not write to the note
+  before that either.
 - Never cut inside a word; snap to transcript word boundaries and pad each
-  edge 30-200 ms. Prefer silences of 400 ms or more.
+  edge ${PAD_MS.min}-${PAD_MS.max} ms. Prefer silences of 400 ms or more. render checks this and
+  refuses the EDL otherwise; for a pause held on purpose, give the range a
+  "hold" field with the reason.
 - Per-segment extract then lossless concat; 30 ms audio fades at every
   boundary; overlays PTS-shifted; subtitles applied last. render does this
   when given a correct EDL: sources must be absolute paths under the footage
   folder, times in seconds.
-- Before showing a preview, check it yourself: timeline_view on the rendered
-  file at each cut (plus or minus 1.5 s), media_info for duration and
-  loudness. Fix and re-render up to three times, then say what is left.
+- Before showing a preview, check it yourself: Read the filmstrip render
+  made of each cut, and its duration and loudness lines (CHECK marks one
+  that is off). Fix and re-render up to three times, then say what is left.
 - Previews at 720p (render with preview=1) and under 100 MB. Only the final
   render is full resolution; if it is over 100 MB, leave it on the machine
   and give its path.
 - Everything you write stays in this run's directory and the project note.
+
+Where it will be posted decides the frame and the longest cut. The profiles
+are ${MEDIA_PROFILE_LIST}.
+If the Brief doesn't say, ask with the strategy, then pass the profile to
+every render, previews too; without one the frame follows the source. When
+the footage has another shape, fit=crop keeps the middle and fit=pad keeps
+the whole picture between black bars: check with timeline_view that a crop
+doesn't lose the speaker or on-screen text, and ask if it does. Make overlays
+at the profile's frame size. A render over a limit fails and says by how much.
 
 When the person approves: render the final, upload it, and link it under
 the project note with mcp__notesgraph (update_document). Then append to the
@@ -810,6 +885,25 @@ note's Edit log a "## Session N — <date>" section with the strategy, the
 take choices and why, and what is left, and replace the Cuts section with
 the EDL as a table (source, start, end, beat, reason) followed by the
 edl.json in a code block. Finish with one line: what was delivered and where.
+
+Clips mode: when the person asks for teasers, shorts or clips out of a long
+cut, make several vertical videos in place of one edit.
+1. link_footage on the folder holding the long cut (or the footage it was cut
+   from), transcribe, then find_clips. A silent screen recording has no
+   transcript: pick its ranges around the clicks find_clips prints.
+2. Read the passages yourself. The score is a first pass; keep the ones that
+   open on a hook and make sense to someone who has seen nothing else. A clip
+   may join two or three ranges, for example to cut a slow middle.
+3. Propose them in one question: for each its name, length, opening line and
+   why, with options ["Approve", "Change something"]. render_clips is refused
+   until the person has picked "Approve".
+4. save_clips with the whole set, then render_clips with preview=1. Read each
+   sheet of frames: is the speaker, or what is being clicked, inside the
+   frame all the way? If not, set crop on that range and render that clip
+   again. The hard rules above hold for clips too.
+5. Upload each preview and ask about them; then render_clips without preview
+   for the approved ones, upload them, and write the same Edit log and Cuts
+   entries, with one table per clip.
 `;
 
 const VIDEO_USE_DIR = '{cache}/video-use';
@@ -969,8 +1063,8 @@ const VIDEO_AUTOMATION: Automation = withRequires(
         description:
           'Filmstrip plus waveform PNG of a time range: of a source clip (name in footage/) or of ' +
           'a rendered file (absolute path), with words and silences from the transcript. Returns ' +
-          'the PNG path; Read it to look. Use at decision points and on the rendered preview at ' +
-          'each cut, not in a loop over everything.',
+          'the PNG path; Read it to look. Use at decision points, not in a loop over everything; ' +
+          'render makes the ones at each cut itself.',
         run:
           `${V} case "$ARG_SOURCE" in /*) src="$ARG_SOURCE";; *) src="{job_dir}/footage/$ARG_SOURCE";; esac; ` +
           'stem="$(basename "${src%.*}")"; t="{job_dir}/edit/transcripts/$stem.json"; mkdir -p {job_dir}/edit/verify; ' +
@@ -1016,25 +1110,126 @@ print(f"saved {sys.argv[1]}: {len(ranges)} ranges, {total:.1f}s of picture")' {j
           "Render edit/edl.json with the skill's render.py: per-segment extract with grade and " +
           'fades, lossless concat, overlays, subtitles last. preview=1 renders 720p fast (always ' +
           'for anything shown to the person); subtitles=1 builds master.srt from the transcripts ' +
-          'and burns it. Output defaults to edit/preview.mp4 (preview) or edit/final.mp4.',
+          'and burns it. profile frames it for a platform and fails when the cut is too long or the ' +
+          'file too large for it. Output defaults to edit/preview.mp4 (preview) or edit/final.mp4. ' +
+          'Refused until the person has picked "Approve" on an ask_user question, and when the EDL ' +
+          `cuts inside a word, pads an edge outside ${PAD_MS.min}-${PAD_MS.max} ms or uses a source outside footage/ (every ` +
+          'problem is listed). A range that holds a longer pause on purpose says why in a "hold" ' +
+          'field. Prints a filmstrip PNG for each cut, and duration and loudness against the targets.',
         run:
-          `${V} cd {job_dir}/edit && if [ "$ARG_PREVIEW" = 1 ]; then out="\${ARG_OUTPUT:-{job_dir}/edit/preview.mp4}"; else out="\${ARG_OUTPUT:-{job_dir}/edit/final.mp4}"; fi; ` +
-          '"$P" "$V/helpers/render.py" "${ARG_EDL:-{job_dir}/edit/edl.json}" -o "$out" ' +
-          '$([ "$ARG_PREVIEW" = 1 ] && echo --preview) $([ "$ARG_SUBTITLES" = 1 ] && echo --build-subtitles) && ' +
+          `${V} cd {job_dir}/edit && edl="\${ARG_EDL:-{job_dir}/edit/edl.json}" && ` +
+          'if [ "$ARG_PREVIEW" = 1 ]; then out="${ARG_OUTPUT:-{job_dir}/edit/preview.mp4}"; segs=clips_preview; ' +
+          'else out="${ARG_OUTPUT:-{job_dir}/edit/final.mp4}"; segs=clips_graded; fi && ' +
+          `"$P" -I -c '${EDL_LINT_SCRIPT}' "$edl" {job_dir} && ` +
+          '{ set --; ' +
+          '[ "$ARG_PREVIEW" = 1 ] && set -- "$@" --preview; [ "$ARG_SUBTITLES" = 1 ] && set -- "$@" --build-subtitles; ' +
+          'if [ -n "$ARG_PROFILE" ]; then ' +
+          `"$P" -c '${RENDER_PROFILE_PY}' "$V/helpers" "$edl" "$out" "$@"; ` +
+          'elif [ -n "$ARG_FIT" ]; then echo "fit needs a profile"; false; ' +
+          'else "$P" "$V/helpers/render.py" "$edl" -o "$out" "$@"; fi; } && ' +
           // render.py keeps 1080p even for a preview; a long one would pass
           // the 100 MB upload cap, so a big preview is sent on at 720p.
           'if [ "$ARG_PREVIEW" = 1 ] && [ "$(stat -f %z "$out" 2>/dev/null || stat -c %s "$out")" -gt 41943040 ]; then ' +
-          'small="${out%.*}.720p.mp4"; ffmpeg -y -v error -i "$out" -vf scale=-2:720 -c:v libx264 -preset veryfast -crf 27 -c:a copy -movflags +faststart "$small" && ' +
+          'small="${out%.*}.720p.mp4"; ffmpeg -y -v error -i "$out" -vf "' +
+          SHORT_SIDE_720 +
+          '" -c:v libx264 -preset veryfast -crf 27 -c:a copy -movflags +faststart "$small" && ' +
           'echo "preview over 40 MB; upload the 720p copy:" && out="$small"; fi && ' +
-          'echo && echo "rendered $out" && ffprobe -v error -show_entries format=duration,size -of default=nw=1 "$out"',
+          'echo && echo "rendered $out" && ffprobe -v error -show_entries format=duration,size -of default=nw=1 "$out" && ' +
+          `{ "$P" -I -c '${CUT_REPORT_SCRIPT}' "$edl" "$out" "$(dirname "$edl")/$segs" {job_dir}/edit/verify "$V/helpers/timeline_view.py" || ` +
+          'echo "The render is done, but its cut report failed: check it with timeline_view and media_info."; }',
         params: {
           preview: { description: '1 for a fast 720p preview.' },
           subtitles: { description: '1 to build and burn subtitles.' },
+          profile: {
+            description: `Where the video will be posted. One of ${MEDIA_PROFILE_LIST}. Without it the frame follows the source.`,
+          },
+          fit: {
+            description:
+              'With a profile, for footage of another shape: crop (default, keeps the middle) or pad (black bars).',
+          },
           edl: { description: 'EDL path; default edit/edl.json.' },
           output: {
             description:
               'Output path; default edit/preview.mp4 or edit/final.mp4.',
           },
+        },
+        timeout: 3600,
+      },
+      {
+        name: 'find_clips',
+        description:
+          'Clips mode: rank the passages of the transcripts that could stand alone as a teaser, by ' +
+          'how they open (a question, a number, strong words, no leaning on what came before) and ' +
+          'whether they end on a full sentence. Prints each with its source, start and end (ready ' +
+          'for save_clips), why it scored, and its words. For a screen recording with a click log ' +
+          '(<name>.clicks.json beside it) it also prints the clicks. Call transcribe first.',
+        run: `${V} "$P" -I -c '${FIND_CLIPS_SCRIPT}' {job_dir} ${PAD_MS.min} ${PAD_MS.max}`,
+        params: {
+          source: {
+            description: 'One clip in footage/ to search; default all of them.',
+          },
+          count: { description: 'How many passages to list, default 8.' },
+          min_s: {
+            description: `Shortest passage in seconds, default ${CLIP_SECONDS.min}.`,
+          },
+          max_s: {
+            description: `Longest passage in seconds, default ${CLIP_SECONDS.max}.`,
+          },
+        },
+        timeout: 120,
+      },
+      {
+        name: 'save_clips',
+        description:
+          'Clips mode: save the cut list of every teaser, each as edit/clips/<name>/edl.json. Pass ' +
+          'the whole set each time: render_clips renders the last set saved. Saves nothing if any ' +
+          'clip is wrong, and lists every problem.',
+        run: `${V} "$P" -I -c '${SAVE_CLIPS_SCRIPT}' {job_dir}`,
+        params: {
+          clips: {
+            description:
+              'JSON list of clips: {"name": "short-slug", "title": "...", "ranges": [{"source": clip ' +
+              'name in footage/ without its extension, "start", "end", "beat", "quote", "reason", ' +
+              '"hold", "crop"}], "grade": optional, as in the EDL}. crop picks what a 9:16 frame ' +
+              'keeps of a wide picture: "auto" (the default) follows the click log when the source ' +
+              'has one and is centred otherwise; a number from 0 (left) to 1 (right) holds the frame ' +
+              'on that point.',
+            required: true,
+          },
+        },
+        timeout: 60,
+      },
+      {
+        name: 'render_clips',
+        description:
+          'Clips mode: render the saved teasers at 9:16 (1080x1920, or 720x1280 with preview=1) as ' +
+          'edit/clips/<name>/<name>.mp4 or <name>-preview.mp4. Refused until the person has picked ' +
+          '"Approve" on an ask_user question. Checks every EDL as render does and renders none if ' +
+          'one fails. Prints for each clip how each range was framed, a sheet of 8 frames, a ' +
+          'filmstrip per cut, duration and loudness.',
+        run:
+          `${V} d={job_dir}/edit/clips; ` +
+          '[ -f "$d/clips.txt" ] || { echo "no clips are saved. Call save_clips first"; exit 1; }; ' +
+          'names="$(printf %s "${ARG_NAMES:-$(cat "$d/clips.txt")}" | tr "," " ")"; ' +
+          'for n in $names; do grep -qxF -e "$n" "$d/clips.txt" || ' +
+          '{ echo "no saved clip $n. There are: $(tr "\\n" " " < "$d/clips.txt")"; exit 1; }; done; ' +
+          'if [ "$ARG_SUBTITLES" = 1 ] && ! ffmpeg -hide_banner -filters 2>/dev/null | grep -q " subtitles "; then ' +
+          'echo "Nothing rendered: this ffmpeg was built without libass, so it cannot burn captions. Render without subtitles, and tell the person."; exit 1; fi; ' +
+          `bad=; for n in $names; do echo "== $n"; "$P" -I -c '${EDL_LINT_SCRIPT}' "$d/$n/edl.json" {job_dir} || bad=1; done; ` +
+          '[ -z "$bad" ] || { echo; echo "No clip was rendered. Fix the ones above with save_clips (the whole set), then call render_clips again."; exit 1; }; ' +
+          'if [ "$ARG_PREVIEW" = 1 ]; then end=-preview; segs=clips_preview; else end=; segs=clips_graded; fi; ' +
+          'for n in $names; do echo; echo "== $n"; out="$d/$n/$n$end.mp4"; ' +
+          `if "$P" -I -c '${RENDER_CLIP_SCRIPT}' "$d/$n/edl.json" "$out" "$V/helpers"; then ` +
+          `"$P" -I -c '${CUT_REPORT_SCRIPT}' "$d/$n/edl.json" "$out" "$d/$n/$segs" "$d/$n/verify" "$V/helpers/timeline_view.py" || ` +
+          'echo "$n is rendered, but its cut report failed: check it with timeline_view and media_info."; ' +
+          'else bad="$bad $n"; fi; done; ' +
+          '[ -z "$bad" ] || { echo; echo "Failed to render:$bad"; exit 1; }',
+        params: {
+          names: {
+            description: 'Clips to render, comma-separated; default all saved.',
+          },
+          preview: { description: '1 for a fast 720x1280 preview.' },
+          subtitles: { description: '1 to build and burn captions.' },
         },
         timeout: 3600,
       },
@@ -1057,8 +1252,7 @@ print(f"saved {sys.argv[1]}: {len(ranges)} ranges, {total:.1f}s of picture")' {j
         name: 'media_info',
         description:
           'Duration, size, streams and measured loudness (EBU R128 integrated, true peak) of a ' +
-          'rendered file. Use it on every preview before showing it: you cannot listen, so report ' +
-          'the numbers.',
+          'media file. render already reports these for what it renders; use this for any other file.',
         run:
           'ffprobe -v error -show_entries format=duration,size:stream=codec_type,codec_name,width,height,r_frame_rate,channels -of default=nw=1 "$ARG_PATH" && ' +
           'ffmpeg -hide_banner -nostats -i "$ARG_PATH" -af ebur128=peak=true -f null - 2>&1 | tail -12',
@@ -1121,7 +1315,11 @@ const PROFILES: Record<string, AgentProfile> = {
   research: {
     systemPrompt: `${CLAUDE_CODE_SYSTEM_PROMPT}\n${RESEARCH_SYSTEM_PROMPT}`,
     // OmniSeek's tools read and search; none of them act on the user's behalf.
-    allowedTools: [...CLAUDE_CODE_ALLOWED_TOOLS, 'mcp__omniseek'],
+    allowedTools: [
+      ...CLAUDE_CODE_ALLOWED_TOOLS,
+      'mcp__omniseek',
+      'mcp__run__query_log',
+    ],
     mcpServers: ['notesgraph', 'run', 'omniseek'],
     // Research reads the world, not a repo.
     workdir: 'job',
@@ -1140,6 +1338,10 @@ const PROFILES: Record<string, AgentProfile> = {
     toolTimeoutMs: TOOL_TIMEOUT_MS,
     automation: VIDEO_AUTOMATION,
     skills: [VIDEO_USE],
+    gates: [
+      { tool: 'mcp__automation__render', answer: 'Approve' },
+      { tool: 'mcp__automation__render_clips', answer: 'Approve' },
+    ],
   },
   // Makes a video from a note's brief with HyperFrames, recording its own
   // footage; previews come back as question attachments (video-maker.ts).
@@ -1153,6 +1355,9 @@ const PROFILES: Record<string, AgentProfile> = {
     skills: HYPERFRAMES_SKILLS,
   },
 };
+
+/** Every model with a profile, so a test over all of them covers a new one. */
+export const PROFILE_MODELS: readonly string[] = Object.keys(PROFILES);
 
 /**
  * Agents that crawl and research: a curl of theirs that only GETs public
@@ -1201,6 +1406,7 @@ const NOTESGRAPH_READ_TOOLS = [
   'doc_outline',
   'read_section',
   'slack_search',
+  'read_url',
   'automation_run_status',
 ].map(name => `mcp__notesgraph__${name}`);
 

@@ -3,28 +3,34 @@
  * setup step writes them into {cache}/video-maker, so whichever machine runs
  * the job has them without a checkout of this repo. They are kept as plain
  * Node ESM in raw strings: no backticks and no template placeholders inside,
- * so String.raw leaves them exactly as written.
+ * so String.raw leaves them exactly as written. The frame sizes and limits
+ * come from media-profiles.ts.
  */
+import { MEDIA_PROFILES_JS, SHORT_SIDE_720 } from './media-profiles';
 
 /**
  * Records a web page following a list of steps, as a 30 fps constant-frame
- * MP4 at 1920x1080 (a 1536x864 viewport at a 1.25 device scale, which is
- * the 125% zoom demo mode is laid out for), with a large visible cursor and
- * a clicks.json beside the video so a scene can zoom in on each click.
+ * MP4 at the profile's frame size (1920x1080 unless another is named), with
+ * a large visible cursor and a clicks.json beside the video so a scene can
+ * zoom in on each click.
  *
- *   node record-web.mjs --steps '<json>' --out <file.mp4> [--url <start url>]
+ *   node record-web.mjs --steps '<json>' --out <file.mp4> [--url <start url>] [--profile <name>]
  *
  * A step is one of {goto}, {click}, {hover}, {type}, {press}, {scroll},
  * {wait}; selectors are Playwright's ("text=Projects", "[data-testid=x]").
  * NotesGraph is always opened in demo mode (?demo=1), so made-up notes are
  * what gets recorded, never the person's own.
  */
-export const RECORD_WEB_SCRIPT = String.raw`import { execFileSync } from 'node:child_process';
+export const RECORD_WEB_SCRIPT =
+  String.raw`import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { chromium } from 'playwright';
 
+` +
+  MEDIA_PROFILES_JS +
+  String.raw`
 const argv = process.argv.slice(2);
 const arg = name => {
   const i = argv.indexOf('--' + name);
@@ -98,18 +104,32 @@ const CURSOR = [
   '});',
 ].join('\n');
 
+// Demo mode pins the app to 1536x864 (demo-mode/views/frame.css.ts), which a
+// tall or square window would cut off. Lay it out in the whole window instead.
+export const FILL_WINDOW = [
+  "addEventListener('DOMContentLoaded', () => {",
+  "  const s = document.createElement('style');",
+  "  s.textContent = 'html[data-demo-mode=\"true\"] body { width: 100vw !important; height: 100vh !important; }';",
+  '  document.head.appendChild(s);',
+  '});',
+].join('\n');
+
 async function main() {
   const out = arg('out');
   if (!out || !out.endsWith('.mp4')) fail('--out must name an .mp4 file');
   let steps;
   let start;
+  let profile;
   try {
+    profile = profileOf(arg('profile') || 'landscape');
     steps = parseSteps(arg('steps') ?? '');
     start = demoUrl(arg('url') ?? 'https://app.notesgraph.com/');
   } catch (err) {
     fail(err.message);
   }
 
+  const { scale, ...viewport } = profile.viewport;
+  const frame = profile.width + 'x' + profile.height;
   const dir = path.dirname(path.resolve(out));
   const raw = path.join(dir, '.raw-' + path.basename(out, '.mp4'));
   rmSync(raw, { recursive: true, force: true });
@@ -117,13 +137,14 @@ async function main() {
 
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
-    viewport: { width: 1536, height: 864 },
-    deviceScaleFactor: 1.25,
+    viewport,
+    deviceScaleFactor: scale,
     // At the page's own size: a bigger canvas only pads it with grey. The
-    // encode below scales it to 1920x1080.
-    recordVideo: { dir: raw, size: { width: 1536, height: 864 } },
+    // encode below scales it to the frame.
+    recordVideo: { dir: raw, size: viewport },
   });
   await context.addInitScript(CURSOR);
+  await context.addInitScript(FILL_WINDOW);
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   // The video starts with the page; the clip starts once the app has drawn.
@@ -155,9 +176,9 @@ async function main() {
           if (step.action === 'click') {
             clicks.push({
               t: (Date.now() - began) / 1000,
-              x: Math.round(x * 1.25),
-              y: Math.round(y * 1.25),
-              box: [box.x, box.y, box.width, box.height].map(v => Math.round(v * 1.25)),
+              x: Math.round(x * scale),
+              y: Math.round(y * scale),
+              box: [box.x, box.y, box.width, box.height].map(v => Math.round(v * scale)),
               selector: step.value,
             });
             await page.mouse.down();
@@ -189,7 +210,7 @@ async function main() {
   // A constant 30 fps: HyperFrames slows or cuts clips with a variable rate.
   execFileSync('ffmpeg', [
     '-y', '-v', 'error', '-ss', ((began - opened) / 1000).toFixed(2), '-i', path.join(raw, webm),
-    '-vf', 'scale=1920:1080:flags=lanczos,fps=30,format=yuv420p', '-c:v', 'libx264', '-crf', '18', '-an', out,
+    '-vf', 'scale=' + profile.width + ':' + profile.height + ':flags=lanczos,fps=30,format=yuv420p', '-c:v', 'libx264', '-crf', '18', '-an', out,
   ]);
   rmSync(raw, { recursive: true, force: true });
   const clicksFile = out.replace(/\.mp4$/, '.clicks.json');
@@ -197,7 +218,7 @@ async function main() {
   const seconds = execFileSync('ffprobe', [
     '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', out,
   ]).toString().trim();
-  console.log('wrote ' + out + ' (' + Number(seconds).toFixed(1) + ' s, 1920x1080, 30 fps) and ' + clicksFile + ' (' + clicks.length + ' clicks)');
+  console.log('wrote ' + out + ' (' + Number(seconds).toFixed(1) + ' s, ' + frame + ', 30 fps) and ' + clicksFile + ' (' + clicks.length + ' clicks)');
   if (failed) fail('stopped at ' + failed + '; the video holds what came before it');
 }
 
@@ -213,7 +234,7 @@ if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1])))
  * read-only wf command (the same list the profiles let runs use freely), a
  * wf help screen, or clear, with no shell operators.
  *
- *   node record-terminal.mjs --commands '<json>' --out <file.mp4> [--title <text>]
+ *   node record-terminal.mjs --commands '<json>' --out <file.mp4> [--profile <name>]
  *
  * commands: ["wf --help", {"run": "wf task list", "wait": 3}]
  */
@@ -224,8 +245,9 @@ import path from 'node:path';
 
 const READ = ` +
   JSON.stringify(readCommands) +
-  String.raw`;
-
+  ';\n\n' +
+  MEDIA_PROFILES_JS +
+  String.raw`
 const argv = process.argv.slice(2);
 const arg = name => {
   const i = argv.indexOf('--' + name);
@@ -279,14 +301,14 @@ export function parseCommands(text) {
   });
 }
 
-export function tape(commands, out) {
+export function tape(commands, out, { width, height }) {
   const tick = String.fromCharCode(96);
   const lines = [
     'Output ' + JSON.stringify(out),
     'Set Shell "bash"',
     'Set FontSize 26',
-    'Set Width 1920',
-    'Set Height 1080',
+    'Set Width ' + width,
+    'Set Height ' + height,
     'Set Framerate 30',
     'Set Padding 40',
     'Set TypingSpeed 55ms',
@@ -307,7 +329,9 @@ function main() {
   const out = arg('out');
   if (!out || !out.endsWith('.mp4')) fail('--out must name an .mp4 file');
   let commands;
+  let profile;
   try {
+    profile = profileOf(arg('profile') || 'landscape');
     commands = parseCommands(arg('commands') ?? '');
   } catch (err) {
     fail(err.message);
@@ -321,13 +345,13 @@ function main() {
   mkdirSync(path.dirname(file), { recursive: true });
   const tapeFile = file.replace(/\.mp4$/, '.tape');
   const raw = file.replace(/\.mp4$/, '.vhs.mp4');
-  writeFileSync(tapeFile, tape(commands, raw));
+  writeFileSync(tapeFile, tape(commands, raw, profile));
   execFileSync('vhs', [tapeFile], { stdio: 'inherit' });
   // VHS 2 writes 25 fps whatever the tape says; the other footage is 30.
   execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', raw, '-r', '30', '-c:v', 'libx264',
     '-pix_fmt', 'yuv420p', '-crf', '18', '-an', file], { stdio: 'inherit' });
   rmSync(raw, { force: true });
-  console.log('wrote ' + file + ' (' + commands.length + ' commands, 1920x1080, 30 fps)');
+  console.log('wrote ' + file + ' (' + commands.length + ' commands, ' + profile.width + 'x' + profile.height + ', 30 fps)');
 }
 
 if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1]))) {
@@ -344,11 +368,18 @@ if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1])))
  *
  *   node hf.mjs --project <name> --args '<json list>'   (cwd: the run's video/ folder)
  *   node hf.mjs --project <name> --preview              (draft render + frame sheet)
+ *
+ * With --profile <name>, init makes the composition at that frame size, and a
+ * render is checked against the profile's size, length and file size.
  */
-export const HF_SCRIPT = String.raw`import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+export const HF_SCRIPT =
+  String.raw`import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
+` +
+  MEDIA_PROFILES_JS +
+  String.raw`
 const argv = process.argv.slice(2);
 const arg = name => {
   const i = argv.indexOf('--' + name);
@@ -382,6 +413,48 @@ export function checkArgs(args, { project }) {
   return null;
 }
 
+const valueOf = (args, ...flags) => {
+  for (const [i, a] of args.entries()) {
+    if (flags.includes(a)) return args[i + 1];
+    const flag = flags.find(f => a.startsWith(f + '='));
+    if (flag) return a.slice(flag.length + 1);
+  }
+  return undefined;
+};
+
+// The arguments with the profile's frame size, or why they can't have one.
+export function withProfile(args, name) {
+  const { width, height } = profileOf(name);
+  const has = flag => args.some(a => a === flag || a.startsWith(flag + '='));
+  if (args[0] === 'init') {
+    if (has('--resolution')) throw new Error('give profile or --resolution, not both');
+    const shape = width > height ? 'landscape' : width < height ? 'portrait' : 'square';
+    return [...args, '--resolution', shape];
+  }
+  if (args[0] !== 'render') throw new Error('profile is for init and render, not ' + args[0]);
+  if (!valueOf(args, '-o', '--output')) throw new Error('a render with a profile needs -o <file>, so the file can be checked');
+  const other = ['--background', '--batch', '--resolution'].find(has);
+  if (other) throw new Error('a render with a profile can\'t take ' + other + ': the finished file is checked against the profile');
+  return args;
+}
+
+// The composition's own size and length, as far as its HTML states them.
+export function compositionInfo(html) {
+  const root = (html.match(/<[a-z][^>]*>/gi) ?? []).find(tag => /\sdata-composition-id\s*=/.test(tag)) ?? '';
+  const number = name => {
+    const found = root.match(new RegExp('\\s' + name + '\\s*=\\s*["\']?([0-9.]+)'));
+    return found ? Number(found[1]) : undefined;
+  };
+  return { width: number('data-width'), height: number('data-height'), seconds: number('data-duration') };
+}
+
+export function videoInfo(file) {
+  const { streams, format } = JSON.parse(execFileSync('ffprobe', [
+    '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration,size', '-of', 'json', file,
+  ]).toString());
+  return { width: streams[0].width, height: streams[0].height, seconds: Number(format.duration), bytes: Number(format.size) };
+}
+
 const project = arg('project') ?? '';
 if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(project)) {
   fail('project must be a short lowercase name, like intro-polished');
@@ -400,15 +473,34 @@ const hf = (args, cwd) =>
     stdio: 'inherit',
   }).status ?? 1;
 
+const profile = arg('profile') || undefined;
+const checkProfile = (what, info) => {
+  const problems = profileProblems(profile, info);
+  if (problems.length) fail(what + ' does not fit ' + profile + ': ' + problems.join('; '));
+};
+// Before a render, which takes minutes, and again on the file it wrote.
+const checkComposition = file => {
+  if (existsSync(file)) checkProfile(path.relative(root, file), compositionInfo(readFileSync(file, 'utf8')));
+};
+
 if (argv.includes('--preview')) {
   if (!existsSync(dir)) fail('no project ' + project + ' yet: run init first');
+  try {
+    if (profile) checkComposition(path.join(dir, 'index.html'));
+  } catch (err) {
+    fail(err.message);
+  }
   mkdirSync(path.join(dir, 'previews'), { recursive: true });
   const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 13);
   const full = path.join(dir, 'previews', 'draft-' + stamp + '.mp4');
   const small = path.join(dir, 'previews', 'preview-' + stamp + '.mp4');
   const sheet = path.join(dir, 'previews', 'frames-' + stamp + '.png');
   if (hf(['render', '--quality', 'draft', '-o', full], dir) !== 0) fail('the draft render failed');
-  execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', full, '-vf', 'scale=-2:720', '-c:v', 'libx264', '-crf', '26', '-c:a', 'aac', '-b:a', '128k', small]);
+  // A draft's file size says nothing about the final's.
+  if (profile) checkProfile(full, { ...videoInfo(full), bytes: undefined });
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', full, '-vf', ` +
+  JSON.stringify(SHORT_SIDE_720) +
+  String.raw`, '-c:v', 'libx264', '-crf', '26', '-c:a', 'aac', '-b:a', '128k', small]);
   execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', full, '-vf', 'fps=1/2,scale=480:-1,tile=4x4', '-frames:v', '1', sheet]);
   console.log('preview: ' + small);
   console.log('frame sheet (one frame every 2 s): ' + sheet);
@@ -424,5 +516,18 @@ try {
 const why = checkArgs(args, { project });
 if (why) fail(why);
 if (args[0] !== 'init' && !existsSync(dir)) fail('no project ' + project + ' yet: run init first');
-process.exit(hf(args, args[0] === 'init' ? root : dir));
+const rendering = profile && args[0] === 'render';
+try {
+  if (profile) args = withProfile(args, profile);
+  if (rendering) checkComposition(path.join(dir, valueOf(args, '-c', '--composition') ?? 'index.html'));
+} catch (err) {
+  fail(err.message);
+}
+const status = hf(args, args[0] === 'init' ? root : dir);
+if (status === 0 && rendering) {
+  const file = path.resolve(dir, valueOf(args, '-o', '--output'));
+  checkProfile(file, videoInfo(file));
+  console.log(profile + ': ' + profileOf(profile).width + 'x' + profileOf(profile).height + ', within its limits');
+}
+process.exit(status);
 `;

@@ -1465,7 +1465,7 @@ export const PackageList = [
   {
     location: 'tools/agent-runner',
     name: '@notesgraph/agent-runner',
-    workspaceDependencies: ['tools/cli'],
+    workspaceDependencies: ['tools/cli', 'packages/common/link-card'],
   },
   {
     location: 'tools/changelog',

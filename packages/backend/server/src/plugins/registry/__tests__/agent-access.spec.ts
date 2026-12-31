@@ -288,6 +288,7 @@ test('writing notes and reading messages are covered by "Allow all"', t => {
     'mcp__notesgraph__create_document',
     'mcp__notesgraph__reply_to_comment',
     'mcp__notesgraph__slack_search',
+    'mcp__notesgraph__read_url',
     'mcp__run__ask_user',
     'mcp__run__log_decision',
     'mcp__slack__slack_get_thread_replies',

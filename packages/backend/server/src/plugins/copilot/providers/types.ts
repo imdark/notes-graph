@@ -86,7 +86,7 @@ export const PromptToolsSchema = z
     'docKeywordSearch',
     // work with embeddings
     'docSemanticSearch',
-    // work with exa/model internal tools
+    // work with OmniSeek/model internal tools
     'webSearch',
     // artifact tools
     'docCompose',

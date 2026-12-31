@@ -710,8 +710,10 @@ function inNoteOrder(
   };
   const compare = (a: number[], b: number[]) => {
     const fork = a.findIndex((index, depth) => index !== b[depth]);
-    if (fork < 0) return a.length - b.length;
-    return fork < b.length ? a[fork] - b[fork] : 1;
+    const left = a[fork];
+    const right = b[fork];
+    if (left === undefined) return a.length - b.length;
+    return right === undefined ? 1 : left - right;
   };
   return models
     .map(model => {
@@ -993,7 +995,7 @@ export const addProjectBoardBlock = (
   });
   const noFilter = { type: 'group', op: 'and', conditions: [] };
   const columns = [
-    declarativeTaskColumns()[0],
+    ...declarativeTaskColumns().slice(0, 1),
     date('scheduled', 'Scheduled'),
     date('deadline', 'Deadline'),
     date(TIMELINE_START_ID, 'Timeline start'),
