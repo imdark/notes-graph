@@ -10,7 +10,10 @@
 - `packages/frontend/core/src/modules/plugin/services/context-factory.ts`: `ctx.ui.addImporter`, which registers into the registry.
 - `packages/frontend/core/src/modules/import/whatsapp/import.ts`: `readWhatsAppExports`, `importWhatsAppExports`, `chatNameFromFileName`, `isWhatsAppExportShare`.
 - `packages/frontend/core/src/modules/import/whatsapp/parse.ts`: `parseWhatsAppChat`, `inferDaysFirst`, `splitAttachments`, `looksLikeWhatsAppChat`.
-- `packages/frontend/core/src/modules/import/whatsapp/write.ts`: `writeWhatsAppChat`, `planChat`: block ids from content, batches of 500.
+- `packages/frontend/core/src/modules/import/whatsapp/write.ts`: `writeWhatsAppChat`, `planChat`: block ids from content, batches of 500, `reuseSynced` for messages a sync already wrote.
+- `packages/frontend/core/src/modules/import/whatsapp/note.ts`: finding, making and opening a chat's note.
+- `packages/frontend/core/src/modules/import/whatsapp/note-index.ts`: reading the note's lines back and matching messages to them.
+- `packages/frontend/core/src/modules/import/whatsapp/sync.ts`: `syncWhatsAppChat`: writing messages read from WhatsApp for Mac.
 - `blocksuite/notesgraph/shared/src/utils/file/filesys.ts`: the file pickers and their accepted types, `openDirectory`.
 - `blocksuite/notesgraph/widgets/linked-doc/src/transformers/markdown.ts`: Markdown and Markdown zip import.
 - `blocksuite/notesgraph/widgets/linked-doc/src/transformers/zip.ts`: snapshot zip export and import.
@@ -30,6 +33,7 @@
 - `packages/frontend/core/src/modules/import/__tests__/whatsapp-parse.spec.ts`: formats, date order, attachment markers.
 - `packages/frontend/core/src/modules/import/__tests__/whatsapp-import.spec.ts`: chat names, zips, loose media, the shared-file check.
 - `packages/frontend/core/src/modules/import/__tests__/whatsapp-write.spec.ts`: the note layout and re-import.
+- `packages/frontend/core/src/modules/import/__tests__/whatsapp-sync.spec.ts`: synced messages in the note, with and without an export, deletes, undo, two devices.
 - `packages/frontend/core/src/desktop/dialogs/import/__tests__/google-keep-import.spec.ts`: the Keep conversion.
 - `packages/frontend/core/src/desktop/dialogs/import/__tests__/org-import.spec.ts`: the org conversion.
 - `tests/notesgraph-local/e2e/import-dialog.spec.ts`: opening the dialog from the sidebar, the header menu and the `@` menu.
@@ -38,7 +42,7 @@
 
 ## Related specs
 
-- `capture/virtual-views`: a WhatsApp chat read live from the desktop app, with no export.
+- `capture/virtual-views`: a WhatsApp chat read live from the desktop app, and which chats sync to a note.
 - `capture/web-clipper`: pages filed by the browser extension (`modules/import-clipper`).
 - `apps/android-app`: sharing a chat export to the Android app, which calls this import.
 - `apps/plugin-platform`: the plugin SDK's `ctx.ui.addImporter`.
@@ -69,6 +73,8 @@
 - A comment in the import dialog says the local folder import keeps the picked folder as a sidebar folder. With the folder picker of Chrome and the desktop app the paths start inside the picked folder, so it is not recreated and its top-level notes go into no folder; only the fallback file input, used where that picker is missing, includes it. The spec states the first case. Which is intended is undecided.
 - A plugin importer's file picker has no cancel handling, so cancelling it leaves the dialog on the source list with no "no file selected" failure, unlike the built-in sources.
 - The chat note is found by its title alone. Two chats with the same name share one note, and renaming the note makes the next import create a new one.
+- A synced message is matched to an exported one by the minute in this browser's time zone. An export made in another time zone does not match, and its messages would be in the note twice.
+- A message an import wrote is not blanked when it is deleted in WhatsApp; only synced ones are.
 - The day and month order falls back to the device's locale, so one export with only ambiguous dates can be dated differently on two devices; the block ids do not depend on it, so a re-import still matches.
 - Importing a shared note as a template (`modules/import-template`, the `/template/import` route) is not specified here or elsewhere.
 - Keep attachments and Notion image icons are not imported; the code marks both as follow-ups.

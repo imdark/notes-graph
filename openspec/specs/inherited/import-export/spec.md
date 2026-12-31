@@ -135,6 +135,34 @@ The WhatsApp source SHALL take a chat's exported `.txt`, with any loose media fi
 - **WHEN** only a photo is picked, with no `.txt` and no `.zip`
 - **THEN** the import fails with "Pick a WhatsApp chat export: its .txt file or .zip"
 
+### Requirement: Messages synced from WhatsApp for Mac go into the same note
+
+Messages of a chat that syncs from WhatsApp for Mac (`capture/virtual-views`) SHALL be written into the chat's note in the layout an import uses: a heading per day and a line `<HH:mm> <sender>: <text>`, each at its place in time. A message's block id MUST come from the chat's id and WhatsApp's message id, so a message is written once however often it is read. A synced message and an imported one count as the same when their day, minute, sender and text match, one for one, whichever came first.
+
+#### Scenario: Sync after an import
+
+- **WHEN** a chat's export was imported and the same chat is then synced
+- **THEN** only the messages the export lacks are added
+
+#### Scenario: Import after a sync
+
+- **WHEN** an export of a synced chat is imported
+- **THEN** its files and system lines are added and no message is repeated
+
+#### Scenario: The same words twice
+
+- **WHEN** a person sends `ok` twice within a minute
+- **THEN** the note has two lines
+
+### Requirement: Later changes by a WhatsApp sync
+
+A synced message that is then deleted in WhatsApp SHALL read `Deleted message` in the note. Nothing a sync writes MUST go on the undo stack.
+
+#### Scenario: A message is deleted
+
+- **WHEN** a synced message is deleted in WhatsApp and the chat is synced again
+- **THEN** its line keeps the time and sender and reads `Deleted message`
+
 ### Requirement: The chat's name comes from the export's file name
 
 The chat name SHALL be the text of the file's name after `WhatsApp Chat - ` (iOS) or `WhatsApp Chat with ` and its forms in other languages (Android), without a trailing ` (1)` of a second download; a name with no such prefix SHALL be used whole, without its extension. In a zip, a chat text named that way SHALL win over the zip's own name. For `_chat.txt` or `chat.txt` the name SHALL be the sender of the opening encryption notice, else the first 3 senders joined by commas, else `Chat`.

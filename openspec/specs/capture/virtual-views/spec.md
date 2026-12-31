@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Virtual views are sidebar entries that list items from outside NotesGraph: a YouTube channel, an RSS or Atom feed, a Slack channel, a mailbox, Gmail, Google Drive, a saved web search, WhatsApp chats on a Mac, or a number tracked on a web page. The app reads each source itself and keeps the list in the workspace database. Items are links, not notes: clicking one opens the source.
+Virtual views are sidebar entries that list items from outside NotesGraph: a YouTube channel, an RSS or Atom feed, a Slack channel, a mailbox, Gmail, Google Drive, a saved web search, WhatsApp chats on a Mac, or a number tracked on a web page. The app reads each source itself and keeps the list in the workspace database. Items are links, not notes: clicking one opens the source. The one exception is a WhatsApp chat the user chooses to sync, which also gets a note with its messages.
 
 ## Requirements
 
@@ -17,7 +17,7 @@ The app SHALL keep each view in the workspace table `virtualViews` (`id`, `type`
 
 ### Requirement: Refreshing a view records the outcome
 
-A refresh that succeeds SHALL set the view's `lastCrawledAt` to now and clear `lastError`. One that fails MUST store the error's message in `lastError` and leave the items as they were. While a view is being refreshed the sidebar shows `syncing…` on it. For every view type except WhatsApp and tracker, items of a view that was deleted while it was being refreshed MUST NOT be stored.
+A refresh that succeeds SHALL set the view's `lastCrawledAt` to now and clear `lastError`. One that fails MUST store the error's message in `lastError` and leave the items as they were, except that a WhatsApp view whose chat list was read keeps the new list when syncing its notes fails. While a view is being refreshed the sidebar shows `syncing…` on it. For every view type except WhatsApp and tracker, items of a view that was deleted while it was being refreshed MUST NOT be stored.
 
 #### Scenario: Deleted while running
 
@@ -314,12 +314,90 @@ A read whose run does not succeed MUST fail with `The Mac took too long to answe
 
 ### Requirement: Reading one chat's messages
 
-Opening a WhatsApp chat SHALL start a run with `{mode: 'messages', jid, limit, publicKey}`, `limit` being 100 unless set, and show the messages in a window inside the app, with a `Read again` button. The messages MUST be held only on screen and not stored. A failed read shows its message in that window, and closing the window gives up waiting for the run.
+Opening a WhatsApp chat SHALL start a run with `{mode: 'messages', jid, limit, publicKey}`, `limit` being 100 unless set, and show the messages in a window inside the app, with a `Read again` button. The messages MUST be held only on screen and not stored; only a chat the user syncs to a note is stored, by a read of its own. A failed read shows its message in that window, and closing the window gives up waiting for the run.
 
 #### Scenario: Opening a chat
 
 - **WHEN** a chat item is clicked
 - **THEN** a run is started for that chat with a limit of 100 and its messages are shown, and nothing is written to the workspace database
+
+### Requirement: Turning on a WhatsApp chat's sync to a note
+
+With the flag `enable_whatsapp_notes` on, a WhatsApp chat's window SHALL show the switch `Sync to a note` (test id `whatsapp-note-sync-switch`), off until the user turns it on for that chat, with a text saying that the note is stored on the server like any other. While it is on, `Open note` opens the note. Turning it off MUST stop the sync and leave the note as it is. With the flag off the switch is not shown and nothing syncs.
+
+#### Scenario: Nothing is turned on
+
+- **WHEN** a WhatsApp view refreshes and no chat is turned on
+- **THEN** no messages are read and no note is made
+
+#### Scenario: Turned off
+
+- **WHEN** a synced chat is turned off and a new message arrives
+- **THEN** the message is not added and the note keeps the messages it had
+
+### Requirement: Which note a synced WhatsApp chat gets
+
+Turning a chat's sync on SHALL link it to the note titled `WhatsApp: <chat>` that is not in the trash, else to a new note with that title, and start a sync at once. A note already linked to another chat MUST NOT be used again.
+
+#### Scenario: An export was imported before
+
+- **WHEN** the note `WhatsApp: Sam` exists from an imported export and the chat `Sam` is turned on
+- **THEN** that note is used, and a second chat named `Sam` that is turned on gets a note of its own
+
+### Requirement: A synced WhatsApp chat's note follows the chat
+
+Each refresh of the view SHALL bring the chats that are turned on up to date: the whole history on the Mac the first time, then only what is new since the chat's cursor, read in pages until none is left. The note's id and the cursor are kept in the view's config, and the cursor MUST move on only once the messages are in the note, written as `inherited/import-export` says. A chat that is not on the Mac leaves its note alone.
+
+#### Scenario: A history of several pages
+
+- **WHEN** a chat with 5 messages is turned on and the Mac returns 2 at a time
+- **THEN** three reads bring all 5 into the note, and the next refresh asks only for what comes after the fifth
+
+#### Scenario: Turned off and on during a read
+
+- **WHEN** a chat is turned off and on again while its new messages are being read
+- **THEN** that read is not written, and the next refresh reads the chat from its beginning
+
+### Requirement: A WhatsApp sync that fails
+
+A sync that fails SHALL store its error as the view's `lastError`. The chat list read before it stays updated, and a chat that cannot be written MUST NOT keep the view's other chats from syncing.
+
+#### Scenario: One note is lost
+
+- **WHEN** two chats sync and the note of one no longer exists
+- **THEN** the other chat's new messages are in its note and the view shows the error
+
+### Requirement: A synced chat whose note is gone
+
+When a synced chat's note is in the trash, the chat's sync SHALL turn off. When the note no longer exists, once the list of notes has loaded, the sync of that chat MUST fail with `A synced WhatsApp chat has lost its note. Turn its sync off and on to make a new one.`
+
+#### Scenario: The note is in the trash
+
+- **WHEN** a synced chat's note is moved to the trash and the view refreshes
+- **THEN** the chat is turned off and nothing is read for it
+
+### Requirement: One page syncs WhatsApp chats at a time
+
+The page that syncs SHALL hold a lease of 5 minutes in the view's config and renew it before every page it reads. Another tab or device MUST leave the sync to it until the lease runs out, except when the user turns a chat on there: it then takes the lease, and the first page stops before it writes.
+
+#### Scenario: A second tab
+
+- **WHEN** one tab has just synced and a second tab refreshes the view
+- **THEN** the second tab reads no messages for the notes
+
+#### Scenario: Turned on in the second tab
+
+- **WHEN** the user turns a chat on in a second tab while the first is reading
+- **THEN** only the second tab writes the messages, and each is in the note once
+
+### Requirement: A WhatsApp reader from before the sync is updated
+
+When a view's automation answers a sync in another mode, its code is older than the sync. The app SHALL save the server's current `whatsapp-chats` template as the automation's new version, deploy it to the view's device and read again, once per read. When the answer is still not a sync, it MUST fail with `The WhatsApp reader on the Mac can't sync chats to notes yet.`
+
+#### Scenario: A view added before this feature
+
+- **WHEN** the first sync gets an answer from an older reader
+- **THEN** the automation gets the current code, is deployed to the same device, and the sync goes on
 
 ### Requirement: The WhatsApp automation template
 
@@ -350,6 +428,15 @@ The server SHALL offer the template `whatsapp-chats`, a shell automation with a 
 - **WHEN** a run asks for messages of the chat `x"; rm -rf ~`
 - **THEN** it fails with an error matching `no chat picked` before any command runs
 
+### Requirement: The WhatsApp template's sync mode
+
+A run with `{mode: 'sync', chats: [{jid, after}], publicKey}` SHALL return `{mode: 'sync', sealed}`, a page of at most 1000 messages over all its chats. It MUST refuse a request with no chats, with a chat id that is not a WhatsApp id, or with a malformed cursor (`no chat picked…`).
+
+#### Scenario: A sync's chats
+
+- **WHEN** a run starts in `sync` mode with two chats, one with a cursor
+- **THEN** both reach the reader through the environment, not in the command
+
 ### Requirement: What the WhatsApp reader returns
 
 The reader SHALL return each chat's id, name (its number when it has none), group flag, time, unread count, archived flag, last message and its sender, newest chat first. It leaves out the status broadcast, removed chats and contacts with no messages. A chat's messages come oldest first. The user's own message is from `You`. A message with no text MUST be named by its kind, such as `Photo` or `Voice message`; a group event reads `Group event` and is never a chat's last message.
@@ -373,6 +460,15 @@ The reader SHALL return each chat's id, name (its number when it has none), grou
 
 - **WHEN** the Mac has no WhatsApp database
 - **THEN** the run fails with an error that starts `WhatsApp is not set up on this Mac`
+
+### Requirement: What the WhatsApp reader returns for a sync
+
+For each chat asked for, the reader SHALL return the messages that arrived on the Mac after the cursor, in the order they arrived, without group events and calls. With them come the ids of its latest 500 deleted messages, a new cursor, and whether more is left. A cursor made from another database MUST start the chat over. A page is halved until its sealed answer fits in 90,000 characters. A chat the Mac does not have comes back as `missing`.
+
+#### Scenario: An old message that arrives late
+
+- **WHEN** the phone sends the Mac a message dated before others that were already read
+- **THEN** the next sync returns it, since the cursor follows arrival and not the date
 
 ### Requirement: A view's error is shown for WhatsApp and web search only
 
