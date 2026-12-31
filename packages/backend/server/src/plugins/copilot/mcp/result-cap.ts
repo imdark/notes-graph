@@ -1,7 +1,7 @@
 /**
- * Keeps a tool result small enough for an MCP client to take. A client
- * refuses an oversized result as a whole, so the agent gets nothing; a cut one
- * gives it the start and says how to ask for less. After OpenWA's
+ * Keeps a tool result small enough for an MCP client to take. Claude Code puts
+ * an oversized result in a file and tells the agent it was too large; a cut
+ * one gives the agent the start and says how to ask for less. After OpenWA's
  * MCP_MAX_RESULT_BYTES (src/modules/mcp/tool-result.ts, MIT).
  */
 import type { WorkspaceMcpToolResult } from './provider';
