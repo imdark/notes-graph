@@ -75,6 +75,11 @@ export interface Job {
   model: string | null;
   status: string;
   title: string | null;
+  /**
+   * Which claim holds the job, sent back with each report so one from a
+   * claim since lost is refused (409). Absent from an older server.
+   */
+  claimSeq?: number;
   /** The agent's step limit; see turnLimit in run-job.ts for how it caps a run. */
   maxSteps?: number;
   /** Stop the run once it has spent this much (USD). */
@@ -158,6 +163,13 @@ export class NotesGraphError extends Error {
     super(message);
   }
 }
+
+/**
+ * The server refused a report: the job's lease lapsed and it was claimed
+ * again, so it is another run's now and this one is to stop.
+ */
+export const isLostClaim = (err: unknown) =>
+  err instanceof NotesGraphError && err.status === 409;
 
 /**
  * A device's "jobs at once" as the server sends it: null (or absent, from an
