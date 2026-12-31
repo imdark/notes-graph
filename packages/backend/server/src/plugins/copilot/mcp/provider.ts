@@ -263,9 +263,10 @@ function effectAnswer(effect: BlockEffect) {
   };
 }
 
-// Rules agents broke while they stood only in their instructions, said in the
-// reply where they apply. scripts/mcp-rule-breaks.mjs counts the breaks; add a
-// rule here only when it shows one, since every reply pays for the words.
+// Rules for agents, said in the reply of the tool they are about, where they
+// are followed more than in instructions read once at the start. Every reply
+// pays for the words: before adding a rule, count how often it is broken with
+// scripts/mcp-rule-breaks.mjs.
 const WRITE_LANDED = "This write landed, don't send it again.";
 const NO_NEED_TO_REREAD =
   "Don't read_document the whole note again either: revision is the baseRevision for your next update, and read_section shows one part.";
