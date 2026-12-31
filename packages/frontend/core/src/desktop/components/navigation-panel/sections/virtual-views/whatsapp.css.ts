@@ -89,4 +89,12 @@ export const noteSyncSwitch = style({
   fontSize: 14,
   color: cssVarV2.text.primary,
   cursor: 'pointer',
+  borderRadius: 8,
+  selectors: {
+    // The shared Switch hides its checkbox, so the label shows the focus.
+    '&:has(:focus-visible)': {
+      outline: `2px solid ${cssVarV2.button.primary}`,
+      outlineOffset: 4,
+    },
+  },
 });
