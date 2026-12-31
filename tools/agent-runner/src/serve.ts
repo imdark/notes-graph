@@ -87,15 +87,6 @@ const stepsAfterSuspend =
 
 type Report = (fields: Record<string, unknown>) => Promise<Job | null>;
 
-/** Reports on a claimed job, each with the claim it holds. */
-const reportsOn =
-  (api: NotesGraphApi, workspaceId: string, job: Job): Report =>
-  fields =>
-    api.report(workspaceId, job.id, {
-      ...fields,
-      ...(job.claimSeq === undefined ? {} : { claim: job.claimSeq }),
-    });
-
 /**
  * Ships a running job's transcript and renews its lease. Text goes out as it
  * arrives; with none, a bare report still goes every minute so a long quiet
@@ -169,10 +160,10 @@ async function runAutomation(
   workspaceId: string,
   job: Job
 ): Promise<'done' | 'error' | 'cancelled'> {
-  const { api } = opts;
   const stop = new AbortController();
   opts.signal?.addEventListener('abort', () => stop.abort());
-  const report = reportsOn(api, workspaceId, job);
+  const api = opts.api.withClaim(job.claimSeq, () => stop.abort());
+  const report: Report = fields => api.report(workspaceId, job.id, fields);
   const reporter = new Reporter(report, () => stop.abort());
   const ticker = setInterval(() => void reporter.tick(), opts.tickMs ?? 2000);
   try {
@@ -198,6 +189,7 @@ async function runAutomation(
               automationId: job.payload.automationId,
               runId: job.payload.runId,
               jobId: job.id,
+              claim: job.claimSeq,
             }
           : undefined,
       },
@@ -234,7 +226,8 @@ async function runAutomation(
  * Tell the server the run is suspended, so the answer queues it. 'answered'
  * when the answer came first, and 'ended' when the job did. A server that
  * can't be reached leaves it 'suspended' too: the lease runs out, the job is
- * claimed again, and that claim finds the run's saved state.
+ * claimed again, and that claim finds the run's saved state. Throws when that
+ * has already happened: the job and the saved state are the new claim's.
  */
 async function giveBack(
   opts: ServeOptions,
@@ -254,7 +247,7 @@ async function giveBack(
       if (suspended || jobStatus === 'queued') return 'suspended';
       return jobStatus === 'running' ? 'answered' : 'ended';
     } catch (err) {
-      if (!(err instanceof NotesGraphError)) throw err;
+      if (!(err instanceof NotesGraphError) || isLostClaim(err)) throw err;
       if (tries >= SUSPEND_TRIES || opts.signal?.aborted) {
         opts.log?.(`suspending ${jobId} failed: ${err}`);
         return 'suspended';
@@ -266,15 +259,17 @@ async function giveBack(
 
 /** Run a claimed job and report how it ended. */
 export async function runClaimed(
-  opts: ServeOptions,
+  served: ServeOptions,
   workspaceId: string,
   job: Job
 ): Promise<'done' | 'error' | 'cancelled' | 'suspended'> {
-  if (job.kind === 'automation') return runAutomation(opts, workspaceId, job);
-  const { api } = opts;
+  if (job.kind === 'automation') return runAutomation(served, workspaceId, job);
   const stop = new AbortController();
-  opts.signal?.addEventListener('abort', () => stop.abort());
-  const report = reportsOn(api, workspaceId, job);
+  served.signal?.addEventListener('abort', () => stop.abort());
+  // Everything below writes to the job through this one, with its claim.
+  const api = served.api.withClaim(job.claimSeq, () => stop.abort());
+  const opts: ServeOptions = { ...served, api };
+  const report: Report = fields => api.report(workspaceId, job.id, fields);
   const reporter = new Reporter(report, () => stop.abort());
   const startTicking = () =>
     setInterval(() => void reporter.tick(), opts.tickMs ?? 2000);
