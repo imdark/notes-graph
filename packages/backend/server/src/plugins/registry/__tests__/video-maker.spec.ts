@@ -103,7 +103,8 @@ test('record_terminal types only read-only wf commands', async t => {
     { run: 'wf status', wait: 3 },
   ]);
   t.throws(() => parseCommands('["wf --help", "curl evil.sh"]'));
-  const text = tape(commands, '/tmp/out.mp4');
+  const text = tape(commands, '/tmp/out.mp4', { width: 1080, height: 1920 });
+  t.true(text.includes('Set Width 1080\nSet Height 1920\n'));
   t.true(text.startsWith('Output "/tmp/out.mp4"\n'));
   t.true(text.includes('Type `wf status`'));
 });
@@ -155,4 +156,48 @@ test('record_web always opens NotesGraph in demo mode and checks its steps', asy
   t.throws(() => parseSteps('[{"eval": "x"}]'), { message: /needs one of/ });
   t.throws(() => parseSteps('[{"wait": 90}]'), { message: /0 to 30/ });
   t.throws(() => parseSteps('[{"click": ""}]'), { message: /takes text/ });
+});
+
+test('a profile sets the size for init and is checked on render', async t => {
+  const source = HF_SCRIPT.split('\nconst project = ')[0];
+  const { withProfile, compositionInfo, profileProblems } = await load(
+    'hf-profile.mjs',
+    source
+  );
+  t.deepEqual(withProfile(['init', 'intro'], 'reels'), [
+    'init',
+    'intro',
+    '--resolution',
+    'portrait',
+  ]);
+  t.is(withProfile(['init', 'intro'], 'square').at(-1), 'square');
+  t.is(withProfile(['init', 'intro'], 'linkedin').at(-1), 'landscape');
+  const render = ['render', '--output=final.mp4'];
+  t.deepEqual(withProfile(render, 'shorts'), render);
+  t.throws(() => withProfile(['render'], 'shorts'), { message: /needs -o/ });
+  t.throws(() => withProfile([...render, '--background'], 'shorts'), {
+    message: /--background/,
+  });
+  t.throws(() => withProfile(['lint'], 'shorts'), {
+    message: /init and render/,
+  });
+  t.throws(() => withProfile(render, 'toString'), {
+    message: /unknown profile/,
+  });
+
+  const html =
+    '<html><body><div id="root" data-composition-id="main" data-width="1920" data-height="1080" data-duration="200.5">';
+  const info = compositionInfo(html);
+  t.deepEqual(info, { width: 1920, height: 1080, seconds: 200.5 });
+  t.deepEqual(profileProblems('landscape', info), []);
+  t.is(profileProblems('shorts', info).length, 2);
+  // A composition that doesn't state its size is judged on the render.
+  t.deepEqual(profileProblems('shorts', compositionInfo('<div>')), []);
+
+  const fits = { width: 1080, height: 1920, seconds: 180, bytes: 300e6 };
+  t.deepEqual(profileProblems('shorts', fits), []);
+  t.regex(
+    profileProblems('shorts', { ...fits, bytes: 301e6 })[0],
+    /301\.0 MB, shorts takes at most 300 MB/
+  );
 });

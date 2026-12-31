@@ -11,6 +11,11 @@
  */
 
 import type { AgentHeadroom } from '../headroom';
+import {
+  MEDIA_PROFILE_LIST,
+  RENDER_PROFILE_PY,
+  SHORT_SIDE_720,
+} from './media-profiles';
 import type { ModelRoute } from './model-router';
 import { FFMPEG, type ToolRequirement, withRequires } from './profile-requires';
 import { shellCommands } from './shell-commands';
@@ -865,6 +870,15 @@ Hard rules, non-negotiable:
   and give its path.
 - Everything you write stays in this run's directory and the project note.
 
+Where it will be posted decides the frame and the longest cut. The profiles
+are ${MEDIA_PROFILE_LIST}.
+If the Brief doesn't say, ask with the strategy, then pass the profile to
+every render, previews too; without one the frame follows the source. When
+the footage has another shape, fit=crop keeps the middle and fit=pad keeps
+the whole picture between black bars: check with timeline_view that a crop
+doesn't lose the speaker or on-screen text, and ask if it does. Make overlays
+at the profile's frame size. A render over a limit fails and says by how much.
+
 When the person approves: render the final, upload it, and link it under
 the project note with mcp__notesgraph (update_document). Then append to the
 note's Edit log a "## Session N — <date>" section with the strategy, the
@@ -1096,7 +1110,8 @@ print(f"saved {sys.argv[1]}: {len(ranges)} ranges, {total:.1f}s of picture")' {j
           "Render edit/edl.json with the skill's render.py: per-segment extract with grade and " +
           'fades, lossless concat, overlays, subtitles last. preview=1 renders 720p fast (always ' +
           'for anything shown to the person); subtitles=1 builds master.srt from the transcripts ' +
-          'and burns it. Output defaults to edit/preview.mp4 (preview) or edit/final.mp4. ' +
+          'and burns it. profile frames it for a platform and fails when the cut is too long or the ' +
+          'file too large for it. Output defaults to edit/preview.mp4 (preview) or edit/final.mp4. ' +
           'Refused until the person has picked "Approve" on an ask_user question, and when the EDL ' +
           `cuts inside a word, pads an edge outside ${PAD_MS.min}-${PAD_MS.max} ms or uses a source outside footage/ (every ` +
           'problem is listed). A range that holds a longer pause on purpose says why in a "hold" ' +
@@ -1106,12 +1121,18 @@ print(f"saved {sys.argv[1]}: {len(ranges)} ranges, {total:.1f}s of picture")' {j
           'if [ "$ARG_PREVIEW" = 1 ]; then out="${ARG_OUTPUT:-{job_dir}/edit/preview.mp4}"; segs=clips_preview; ' +
           'else out="${ARG_OUTPUT:-{job_dir}/edit/final.mp4}"; segs=clips_graded; fi && ' +
           `"$P" -I -c '${EDL_LINT_SCRIPT}' "$edl" {job_dir} && ` +
-          '"$P" "$V/helpers/render.py" "$edl" -o "$out" ' +
-          '$([ "$ARG_PREVIEW" = 1 ] && echo --preview) $([ "$ARG_SUBTITLES" = 1 ] && echo --build-subtitles) && ' +
+          '{ set --; ' +
+          '[ "$ARG_PREVIEW" = 1 ] && set -- "$@" --preview; [ "$ARG_SUBTITLES" = 1 ] && set -- "$@" --build-subtitles; ' +
+          'if [ -n "$ARG_PROFILE" ]; then ' +
+          `"$P" -c '${RENDER_PROFILE_PY}' "$V/helpers" "$edl" "$out" "$@"; ` +
+          'elif [ -n "$ARG_FIT" ]; then echo "fit needs a profile"; false; ' +
+          'else "$P" "$V/helpers/render.py" "$edl" -o "$out" "$@"; fi; } && ' +
           // render.py keeps 1080p even for a preview; a long one would pass
           // the 100 MB upload cap, so a big preview is sent on at 720p.
           'if [ "$ARG_PREVIEW" = 1 ] && [ "$(stat -f %z "$out" 2>/dev/null || stat -c %s "$out")" -gt 41943040 ]; then ' +
-          'small="${out%.*}.720p.mp4"; ffmpeg -y -v error -i "$out" -vf scale=-2:720 -c:v libx264 -preset veryfast -crf 27 -c:a copy -movflags +faststart "$small" && ' +
+          'small="${out%.*}.720p.mp4"; ffmpeg -y -v error -i "$out" -vf "' +
+          SHORT_SIDE_720 +
+          '" -c:v libx264 -preset veryfast -crf 27 -c:a copy -movflags +faststart "$small" && ' +
           'echo "preview over 40 MB; upload the 720p copy:" && out="$small"; fi && ' +
           'echo && echo "rendered $out" && ffprobe -v error -show_entries format=duration,size -of default=nw=1 "$out" && ' +
           `{ "$P" -I -c '${CUT_REPORT_SCRIPT}' "$edl" "$out" "$(dirname "$edl")/$segs" {job_dir}/edit/verify "$V/helpers/timeline_view.py" || ` +
@@ -1119,6 +1140,13 @@ print(f"saved {sys.argv[1]}: {len(ranges)} ranges, {total:.1f}s of picture")' {j
         params: {
           preview: { description: '1 for a fast 720p preview.' },
           subtitles: { description: '1 to build and burn subtitles.' },
+          profile: {
+            description: `Where the video will be posted. One of ${MEDIA_PROFILE_LIST}. Without it the frame follows the source.`,
+          },
+          fit: {
+            description:
+              'With a profile, for footage of another shape: crop (default, keeps the middle) or pad (black bars).',
+          },
           edl: { description: 'EDL path; default edit/edl.json.' },
           output: {
             description:

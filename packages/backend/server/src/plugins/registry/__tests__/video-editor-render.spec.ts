@@ -305,3 +305,40 @@ test('the report marks what is off and does not fail the render', t => {
   t.regex(output, /duration: 0\.40 s, EDL 1\.93 s {2}CHECK/);
   t.regex(output, /loudness: -20\.0 LUFS.*CHECK: loudness/);
 });
+
+test('a platform profile keeps the cut-list check and the report', t => {
+  const { at, render, rendered } = setUp(t);
+  const env = { ARG_PROFILE: 'shorts' };
+  const bad = render([{ start: 1.2, end: 2.08 }], { env });
+  t.is(bad.code, 1);
+  t.regex(bad.output, /cuts inside "hello"/);
+  t.regex(render(GOOD, { env: { ARG_PROFILE: 'vhs' } }).output, /unknown/);
+  const noProfile = render(GOOD, { env: { ARG_FIT: 'pad' } });
+  t.is(noProfile.code, 1);
+  t.regex(noProfile.output, /fit needs a profile/);
+  t.false(rendered());
+
+  // The profile wraps render.py as a module, so this one has a main.
+  const body = RENDER_PY.trim().split('\n');
+  writeFileSync(
+    at('cache/video-use/helpers/render.py'),
+    [
+      body[0],
+      'def extract_segment(*a, **k): pass',
+      'def main():',
+      ...body.slice(1).map(line => `    ${line}`),
+    ].join('\n')
+  );
+  writeFileSync(
+    at('bin/ffprobe'),
+    FFPROBE.replace(
+      'case "$*" in\n',
+      `case "$*" in\n  *json*) printf '{"streams":[{"width":1080,"height":1920}],"format":{"duration":"1.97","size":"1000"}}';;\n`
+    ),
+    { mode: 0o755 }
+  );
+  const good = render(GOOD, { env });
+  t.is(good.code, 0, good.output);
+  t.regex(good.output, /shorts: 1080x1920/);
+  t.regex(good.output, /cut 1 at 1\.15 s/);
+});
