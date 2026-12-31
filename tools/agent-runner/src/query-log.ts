@@ -11,6 +11,7 @@ import { readFile } from 'node:fs/promises';
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 
 import { countFound } from './narrate';
+import { MAX_ROUNDS } from './verify-gate';
 
 export interface Lookup {
   kind: 'search' | 'fetch';
@@ -319,6 +320,36 @@ export function lookupsOf(
 export const isGap = (lookup: Lookup) =>
   lookup.failed !== undefined || lookup.hits === 0 || lookup.note !== undefined;
 
+/**
+ * A lookup outside the user's notes that got nothing. A note search with no
+ * hits is an answer (it isn't written down), and one slow source among many
+ * isn't worth another round.
+ */
+const isMiss = ({ source, failed, hits }: Lookup) =>
+  !source.startsWith('notes') && (failed !== undefined || hits === 0);
+
+/** Whether a lookup brought something back, so it can answer an earlier miss. */
+const isFind = ({ kind, failed, hits }: Lookup) =>
+  failed === undefined && (kind === 'fetch' || !!hits);
+
+const sameQuery = (a: Lookup, b: Lookup) =>
+  a.kind === b.kind && a.query.toLowerCase() === b.query.toLowerCase();
+
+/** A miss and the later lookup that answered it, by their numbers in the log. */
+export interface ClosedGap {
+  gap: number;
+  by: number;
+}
+
+/** Where the research loop stands (suspend.ts keeps it). */
+export interface ResearchLoop {
+  rounds: number;
+  closed: ClosedGap[];
+}
+
+/** Gaps named in one message; the rest are in the log. */
+const MAX_LISTED = 20;
+
 // A backslash first: one before a pipe would undo the pipe's own.
 const cell = (value: string) => value.replace(/[\\|]/g, '\\$&');
 
@@ -350,17 +381,107 @@ const plural = (n: number, one: string, many: string) =>
 
 export class QueryLog {
   readonly lookups: Lookup[];
+  /** Out of turns, writing its last answer: nothing is sent back any more. */
+  wrappingUp = false;
+  private rounds: number;
+  private readonly closed: ClosedGap[];
 
   /**
    * `moved`: the run began on another device, whose lookups aren't here.
-   * `before`: what it looked up before it was suspended.
+   * `before`, `loop`: what it looked up before it was suspended, and where
+   * its research loop stood.
    */
   constructor(
     private readonly moved = false,
-    before: Lookup[] = []
+    before: Lookup[] = [],
+    loop?: ResearchLoop
   ) {
     this.lookups = [...before];
+    this.rounds = loop?.rounds ?? 0;
+    this.closed = [...(loop?.closed ?? [])];
   }
+
+  loop(): ResearchLoop {
+    return { rounds: this.rounds, closed: this.closed };
+  }
+
+  /**
+   * The misses nothing has answered yet. A later lookup of the same query or
+   * URL answers one by itself; any other has to be named (`close`). The same
+   * query missed twice is one gap, its latest.
+   */
+  openGaps(): Array<{ n: number; lookup: Lookup }> {
+    return this.lookups
+      .map((lookup, i) => ({ n: i + 1, lookup }))
+      .filter(
+        ({ n, lookup }) =>
+          isMiss(lookup) &&
+          !this.lookups
+            .slice(n)
+            .some(
+              later =>
+                sameQuery(later, lookup) && (isFind(later) || isMiss(later))
+            ) &&
+          !this.closed.some(({ gap }) => gap === n)
+      );
+  }
+
+  /**
+   * Close gaps by the lookup that answered each. The log has to bear it out:
+   * the answer came after the miss and brought something back. Returns what
+   * was refused, and why.
+   */
+  close(pairs: ClosedGap[]): string[] {
+    return pairs.flatMap(({ gap, by }) => {
+      const miss = this.lookups[gap - 1];
+      const answer = this.lookups[by - 1];
+      if (!miss || !answer) return [`${gap} by ${by}: no such lookup`];
+      if (by <= gap) return [`${gap} by ${by}: ${by} came before the miss`];
+      if (!isFind(answer)) return [`${gap} by ${by}: ${by} found nothing`];
+      this.closed.push({ gap, by });
+      return [];
+    });
+  }
+
+  /** What to say at the end when gaps are still open; null when none are. */
+  leftOpen(): string | null {
+    const open = this.openGaps();
+    if (!open.length) return null;
+    const after = this.rounds
+      ? ` after ${plural(this.rounds, 'more round', 'more rounds')} of searching`
+      : '';
+    return `${plural(open.length, 'search or fetch', 'searches or fetches')} still unanswered${after} (see query-log.md)`;
+  }
+
+  private readonly beforeStop: HookCallback = async input => {
+    if (input.hook_event_name !== 'Stop') return {};
+    // Paused for helpers still searching, not done.
+    if (input.background_tasks?.length) return {};
+    const open = this.openGaps();
+    if (!open.length || this.wrappingUp || this.rounds >= MAX_ROUNDS) return {};
+    this.rounds += 1;
+    const listed = open
+      .slice(0, MAX_LISTED)
+      .map(
+        ({ n, lookup }) =>
+          `- ${n}. ${lookup.source}: ${lookup.query} (${found(lookup)})`
+      );
+    if (open.length > MAX_LISTED) {
+      listed.push(`- and ${open.length - MAX_LISTED} more in the query log`);
+    }
+    return {
+      decision: 'block',
+      reason:
+        `Before you stop (round ${this.rounds} of ${MAX_ROUNDS}): these ` +
+        `lookups got nothing and are still open:\n${listed.join('\n')}\n` +
+        'Try each again with other words, another source or another copy of ' +
+        'the page. When a later lookup answered one, close it: call ' +
+        'mcp__run__query_log with closed: [{gap, by}], the two numbers from ' +
+        'the log. Then bring the findings and the gap ledger up to date and ' +
+        'give your full answer again. Do not close a gap with a lookup that ' +
+        'does not answer it: a gap left open is reported, not a failure.',
+    };
+  };
 
   hooks(): Options['hooks'] {
     const record: HookCallback = async input => {
@@ -391,6 +512,7 @@ export class QueryLog {
     return {
       PostToolUse: [{ hooks: [record] }],
       PostToolUseFailure: [{ hooks: [record] }],
+      Stop: [{ hooks: [this.beforeStop] }],
     };
   }
 
@@ -415,6 +537,10 @@ export class QueryLog {
       parts.push(`## Found nothing, failed or incomplete\n\n${table(gaps)}`);
     }
     if (rest.length) parts.push(`## Returned something\n\n${table(rest)}`);
+    const open = this.openGaps();
+    if (open.length) {
+      parts.push(`Still open: ${open.map(({ n }) => n).join(', ')}.`);
+    }
     return parts.join('\n\n');
   }
 

@@ -22,6 +22,7 @@ import {
   Suspender,
   sweepSuspended,
 } from '../suspend';
+import { MAX_ROUNDS } from '../verify-gate';
 import { FakeNotesGraph, until } from './fake-notesgraph';
 
 let ng: FakeNotesGraph;
@@ -329,6 +330,43 @@ describe('suspending a run that waits', () => {
       });
       const log = ng.artifacts.find(a => a.name === 'query-log.md');
       expect(log?.body).toContain('early one');
+    });
+
+    /** Whether the resumed run's hooks send it back when it stops. */
+    const sentBack = async (options: Options) => {
+      for (const { hooks } of options.hooks!.Stop!) {
+        for (const hook of hooks) {
+          const out = (await hook(
+            {
+              hook_event_name: 'Stop',
+              last_assistant_message: 'Done.',
+            } as any,
+            undefined,
+            { signal: new AbortController().signal }
+          )) as { decision?: string };
+          if (out.decision === 'block') return true;
+        }
+      }
+      return false;
+    };
+    const missed = {
+      lookups: [
+        { kind: 'search', source: 'web', query: 'early one', hits: 0 },
+      ] as SuspendedRun['lookups'],
+    };
+
+    test('the research loop goes on where it was', async () => {
+      expect(await sentBack(await resumeWith({}, 'Go on', missed))).toBe(true);
+    });
+
+    test('rounds used before the question are not given again', async () => {
+      const spent = { ...missed, research: { rounds: MAX_ROUNDS, closed: [] } };
+      expect(await sentBack(await resumeWith({}, 'Go on', spent))).toBe(false);
+    });
+
+    test('a run resumed in its last turns is not sent back', async () => {
+      const last = { ...missed, wrappingUp: true };
+      expect(await sentBack(await resumeWith({}, 'Go on', last))).toBe(false);
     });
   });
 

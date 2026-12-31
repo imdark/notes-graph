@@ -947,7 +947,8 @@ describe('running a job', () => {
         signal: new AbortController().signal,
       }).catch(err => err);
       const { instance } = seen.options!.mcpServers!.run as any;
-      return { outcome, tools: Object.keys(instance._registeredTools) };
+      const registered = instance._registeredTools;
+      return { outcome, registered, tools: Object.keys(registered) };
     };
     const researchServers: Servers = ['notesgraph', 'run', 'omniseek'];
 
@@ -958,6 +959,18 @@ describe('running a job', () => {
       expect(ng.artifacts[0].body).toContain(
         '| 1 | web | lost film 1927 | 0 hits |'
       );
+    });
+
+    test('the tool says which gaps it would not close', async () => {
+      const { registered } = await searching(researchServers, success('done'));
+      const out = await registered.query_log.handler(
+        { closed: [{ gap: 1, by: 2 }] },
+        {}
+      );
+      const text = JSON.stringify(out);
+      expect(text).toContain('Not closed:');
+      expect(text).toContain('1 by 2: no such lookup');
+      expect(text).toContain('Still open: 1.');
     });
 
     test('is kept when the run fails', async () => {
@@ -975,11 +988,22 @@ describe('running a job', () => {
     test('never costs the run its answer when it cannot be sent', async () => {
       ng.refuseArtifacts = true;
       const { outcome } = await searching(researchServers, success('done'));
-      expect(outcome.result).toBe('done');
+      expect(outcome.result).toMatch(/^done\n/);
+    });
+
+    test('the answer says which gaps were left open, whatever the model says', async () => {
+      const { outcome } = await searching(researchServers, success('done'));
+      expect(outcome.result).toBe(
+        'done\n\nOpen gaps: 1 search or fetch still unanswered (see query-log.md).'
+      );
     });
 
     test('is not kept for other runs', async () => {
-      const { tools } = await searching(['notesgraph', 'run'], success('done'));
+      const { outcome, tools } = await searching(
+        ['notesgraph', 'run'],
+        success('done')
+      );
+      expect(outcome.result).toBe('done');
       expect(tools).toContain('log_decision');
       expect(tools).not.toContain('query_log');
       expect(ng.artifacts).toEqual([]);
