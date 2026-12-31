@@ -12,6 +12,7 @@
  * HyperFrames and not Remotion.
  */
 import type { AgentSkill, Automation } from './agent-profiles';
+import { MEDIA_PROFILE_LIST } from './media-profiles';
 import {
   BREW_PATH,
   FFMPEG,
@@ -91,7 +92,7 @@ Lexicon so the next run doesn't ask.
 
 Footage, real screens only (never a mockup of the app):
 - record_web records the NotesGraph web app, always in demo mode with
-  made-up notes, at 1920x1080 and 30 fps, with a visible cursor. It writes
+  made-up notes, at 30 fps, with a visible cursor. It writes
   a .clicks.json beside each video: use it to zoom in on each click. Plan
   the steps from what the script shows; if a selector misses, the tool says
   which step, and the video holds what came before.
@@ -103,6 +104,15 @@ Footage, real screens only (never a mockup of the app):
   phone): ask for one when the script needs a screen you can't record.
 Record into video/footage/; the compositions use the files from there.
 
+Where it will be posted decides the frame. The profiles are
+${MEDIA_PROFILE_LIST}.
+If the note doesn't say, ask. Pass the profile to the recorders, to
+hyperframes for init (it sets the frame size) and render, and to preview.
+A render that is the wrong size, too long or too large for its profile
+fails and says why: shorten the video, don't squeeze it. In shorts, keep text
+out of the bottom third, which the apps cover. A second platform with
+another frame is its own project.
+
 Show, don't describe: after lint and check pass and you have read the
 snapshots, run preview, upload the preview and the frame sheet with
 mcp__run__upload_artifact, and ask with both keys as attachments and options
@@ -112,7 +122,7 @@ preview again until they approve. If the note asks for more than one version
 for approval.
 
 When a version is approved: render it with ["render", "--quality",
-"delivery", "-o", "final.mp4"], check it with media_info (duration and size
+"delivery", "-o", "final.mp4"] and its profile, check it with media_info (duration and size
 match the composition's data-duration, data-width and data-height), upload it
 and link it in the note's Deliverables section (create it at the end if
 missing) with mcp__notesgraph (update_document). Over 100 MB, leave it on the
@@ -182,7 +192,7 @@ export function videoMakerAutomation(readCommands: string[]): Automation {
           'args is a JSON list such as ["init", "intro-polished"], ["lint"], ["check", "--json"], ' +
           '["snapshot", "--at", "1,4,8"], ["tts", "...", "-o", "voice.wav"] or ' +
           '["render", "--quality", "delivery", "-o", "final.mp4"]. Local commands only.',
-        run: `${ENV} node ${TOOLS_DIR}/hf.mjs --project "$ARG_PROJECT" --args "$ARG_ARGS"`,
+        run: `${ENV} node ${TOOLS_DIR}/hf.mjs --project "$ARG_PROJECT" --args "$ARG_ARGS" --profile "\${ARG_PROFILE:-}"`,
         params: {
           project: {
             description:
@@ -194,6 +204,9 @@ export function videoMakerAutomation(readCommands: string[]): Automation {
               'The command and its arguments, as a JSON list of strings.',
             required: true,
           },
+          profile: {
+            description: `For init and render, where the video will be posted: init makes the composition that size, render checks the file against the limits. One of: ${MEDIA_PROFILE_LIST}.`,
+          },
         },
         timeout: 1800,
       },
@@ -202,11 +215,14 @@ export function videoMakerAutomation(readCommands: string[]): Automation {
         description:
           'Render a draft of the project and make a 720p preview MP4 plus a frame sheet ' +
           '(one frame every 2 s). Prints both paths, to upload with mcp__run__upload_artifact.',
-        run: `${ENV} node ${TOOLS_DIR}/hf.mjs --project "$ARG_PROJECT" --preview`,
+        run: `${ENV} node ${TOOLS_DIR}/hf.mjs --project "$ARG_PROJECT" --preview --profile "\${ARG_PROFILE:-}"`,
         params: {
           project: {
             description: 'The project folder under video/.',
             required: true,
+          },
+          profile: {
+            description: `Check size and length against where it will be posted. One of: ${MEDIA_PROFILE_LIST}.`,
           },
         },
         timeout: 1800,
@@ -214,7 +230,7 @@ export function videoMakerAutomation(readCommands: string[]): Automation {
       {
         name: 'record_web',
         description:
-          'Record the NotesGraph web app in demo mode (made-up notes) at 1920x1080, 30 fps, ' +
+          'Record the NotesGraph web app in demo mode (made-up notes) at 30 fps, ' +
           'with a visible cursor, into video/footage/<name>.mp4 plus <name>.clicks.json. ' +
           'steps is a JSON list; each step is one of {"goto": "/path"}, {"click": "<selector>"}, ' +
           '{"hover": "<selector>"}, {"type": "text"}, {"press": "Enter"}, {"scroll": 400}, ' +
@@ -222,7 +238,7 @@ export function videoMakerAutomation(readCommands: string[]): Automation {
           'Playwright\'s: "text=Projects", "[data-testid=new-page-button]", "role=button[name=\\"New\\"]".',
         run:
           `${ENV} ${CHECK_NAME}node ${TOOLS_DIR}/record-web.mjs --steps "$ARG_STEPS" ` +
-          '--out "footage/$ARG_NAME.mp4" ${ARG_URL:+--url "$ARG_URL"}',
+          '--out "footage/$ARG_NAME.mp4" ${ARG_URL:+--url "$ARG_URL"} --profile "${ARG_PROFILE:-}"',
         params: {
           name: {
             description:
@@ -234,19 +250,22 @@ export function videoMakerAutomation(readCommands: string[]): Automation {
             description:
               'Where to start (default https://app.notesgraph.com/).',
           },
+          profile: {
+            description: `The frame to record for (default landscape; the narrow ones show the narrow layout). One of: ${MEDIA_PROFILE_LIST}.`,
+          },
         },
         timeout: 600,
       },
       {
         name: 'record_terminal',
         description:
-          'Record wf commands typed in a terminal (1920x1080, 30 fps) into ' +
+          'Record wf commands typed in a terminal (30 fps) into ' +
           'video/footage/<name>.mp4 with VHS. commands is a JSON list of strings or ' +
           '{"run": "wf task list", "wait": 3}. Only read-only wf commands, wf help screens ' +
           'and clear; no shell operators.',
         run:
           `${ENV} ${CHECK_NAME}node ${TOOLS_DIR}/record-terminal.mjs --commands "$ARG_COMMANDS" ` +
-          '--out "footage/$ARG_NAME.mp4"',
+          '--out "footage/$ARG_NAME.mp4" --profile "${ARG_PROFILE:-}"',
         params: {
           name: {
             description: 'File name for the clip, without extension.',
@@ -255,6 +274,9 @@ export function videoMakerAutomation(readCommands: string[]): Automation {
           commands: {
             description: 'The commands, as a JSON list.',
             required: true,
+          },
+          profile: {
+            description: `The frame to record for (default landscape). One of: ${MEDIA_PROFILE_LIST}.`,
           },
         },
         timeout: 600,

@@ -107,6 +107,11 @@ A fourth entry in `PROFILES`, keyed by the agent's `model`:
   `render --preview`, `render` (final), `grade`, `upload_artifact <path>`
   (section 3.3). Wrapping the helpers as tools keeps raw `Bash` out of the
   allowlist, so the access levels keep meaning what they mean.
+  `render` takes a `profile` (landscape, shorts or reels, square, linkedin)
+  that sets the frame and fails a cut that is too long or too large for the
+  platform, and a `fit` (crop or pad). The video maker's tools take the same
+  profiles; sizes and limits are in
+  `packages/backend/server/src/plugins/registry/media-profiles.ts`.
 - **allowedTools**: `CLAUDE_CODE_ALLOWED_TOOLS` + `mcp__automation`.
 - **toolTimeoutMs**: 24 h (a preview waits for a person).
 
