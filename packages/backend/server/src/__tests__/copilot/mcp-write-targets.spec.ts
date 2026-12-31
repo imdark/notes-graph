@@ -88,6 +88,9 @@ function store(jobs: Job[]) {
       writes.push(`replace_text ${docId}#${blockId}`);
       return { text: 'x', effect };
     },
+    deleteBlocks: async (_ws: string, docId: string, ids: string[]) => {
+      writes.push(`delete_blocks ${docId}#${ids.join()}`);
+    },
     editDoc: async (_ws: string, docId: string) => {
       writes.push(`file_task ${docId}`);
       return { blockId: 'filed-block', createdSection: false };
@@ -161,6 +164,7 @@ test('each in-place write tool is refused off target', async t => {
     ['update_task', { docId: 'other', blockId: 'b', status: 'done' }],
     ['update_block', block('other', 'b')],
     ['replace_text', { docId: 'other', blockId: 'b', find: 'a', replace: 'b' }],
+    ['delete_blocks', { docId: 'other', blockIds: ['b'] }],
     ['update_document_meta', { docId: 'other', title: 'New title' }],
     ['delete_document', { docId: 'other' }],
   ];
@@ -193,6 +197,25 @@ test('a run on a task block may change that block and its other tasks, not the p
   t.deepEqual(writes, [
     'update_task journal#task-block',
     'update_task journal#second-task',
+  ]);
+});
+
+test('a run may delete blocks of its own note or its own making, not its task', async t => {
+  const { serverFor, writes } = store([
+    job({ createdTargets: ['journal#made-line'] }),
+    job({ id: 'job-2', docId: 'brief', blockId: null }),
+  ]);
+  const remove = async (run: string, docId: string, ...blockIds: string[]) =>
+    !(await (await serverFor(run))('delete_blocks', { docId, blockIds }))
+      .isError;
+  t.true(await remove('job-1', 'journal', 'made-line'));
+  t.false(await remove('job-1', 'journal', 'task-block'));
+  // One block that isn't its own, and none of them go.
+  t.false(await remove('job-1', 'journal', 'made-line', 'other-line'));
+  t.true(await remove('job-2', 'brief', 'any'));
+  t.deepEqual(writes, [
+    'delete_blocks journal#made-line',
+    'delete_blocks brief#any',
   ]);
 });
 

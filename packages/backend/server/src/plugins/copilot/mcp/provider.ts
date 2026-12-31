@@ -3388,6 +3388,77 @@ export class WorkspaceMcpProvider {
         },
       });
 
+      const deleteBlocks = defineTool({
+        name: 'delete_blocks',
+        title: 'Delete Blocks',
+        description:
+          'Delete whole blocks (paragraphs, list items, headings, tables, embeds) from a document by id, leaving every other block untouched, unlike update_document. All or nothing. A block with others nested in it is refused unless they are listed too. To delete a whole document use delete_document.',
+        parser: z.object({
+          docId: z.string(),
+          blockIds: z.array(z.string().min(1)).min(1).max(100),
+          agent: z.string().optional(),
+        }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            docId: { type: 'string' },
+            blockIds: {
+              type: 'array',
+              items: { type: 'string' },
+              description:
+                'The blocks to delete (ids from read_document/search_blocks)',
+            },
+            agent: agentInputSchema,
+          },
+          required: ['docId', 'blockIds'],
+          additionalProperties: false,
+        },
+        execute: async ({ docId, blockIds, agent }, options) => {
+          const secret = guardSecrets(agent);
+          if (secret) return toolError(secret);
+
+          const accessible = await this.ac
+            .user(userId)
+            .workspace(workspaceId)
+            .doc(docId)
+            .can('Doc.Update');
+          if (!accessible) return toolError(`Doc with id ${docId} not found.`);
+          for (const blockId of blockIds) {
+            const refused = await guard?.check(
+              'delete_blocks',
+              'delete-block',
+              docId,
+              blockId
+            );
+            if (refused) return refused;
+          }
+
+          const aborted = abortIfNeeded(options.signal);
+          if (aborted) return aborted;
+
+          try {
+            await this.writer.deleteBlocks(
+              workspaceId,
+              docId,
+              blockIds,
+              { agent, links: stampLinks },
+              userId
+            );
+            return toolText(
+              JSON.stringify({
+                success: true,
+                docId,
+                removed: [...new Set(blockIds)],
+              })
+            );
+          } catch (error) {
+            return toolError(
+              `Failed to delete blocks: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+          }
+        },
+      });
+
       const appendToSection = defineTool({
         name: 'append_to_section',
         title: 'Append To Section',
@@ -5085,6 +5156,7 @@ export class WorkspaceMcpProvider {
         updateTask,
         updateBlock,
         replaceText,
+        deleteBlocks,
         appendToSection,
         proposeNoteEdits,
         noteEditStatus,

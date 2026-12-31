@@ -12,7 +12,7 @@
  */
 
 /** How a tool changes its target. */
-export type WriteKind = 'block' | 'doc' | 'rename' | 'delete';
+export type WriteKind = 'block' | 'delete-block' | 'doc' | 'rename' | 'delete';
 
 export interface WriteScope {
   /** The note the run was started on, and its task block when on one. */
@@ -43,10 +43,12 @@ export function ownTarget(
   // block (and the doc's other tasks it was given), not the page around it.
   const ownNote = docId === scope.docId && !scope.blockId;
   if (kind === 'delete') return false;
-  if (kind !== 'block') return ownNote;
+  if (kind !== 'block' && kind !== 'delete-block') return ownNote;
   if (ownNote) return true;
   if (!blockId) return false;
   if (scope.created.includes(createdBlock(docId, blockId))) return true;
+  // The task it works on is the person's line: to change, not to delete.
+  if (kind === 'delete-block') return false;
   return (
     docId === scope.docId &&
     (blockId === scope.blockId || scope.taskIds.includes(blockId))
