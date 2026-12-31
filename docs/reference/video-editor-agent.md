@@ -110,8 +110,8 @@ A fourth entry in `PROFILES`, keyed by the agent's `model`:
   allowlist, so the access levels keep meaning what they mean.
 - **allowedTools**: `CLAUDE_CODE_ALLOWED_TOOLS` + `mcp__automation`.
 - **toolTimeoutMs**: 24 h (a preview waits for a person).
-- **gates**: `[{ tool: 'mcp__automation__render', answer: 'Approve' }]`. The
-  runner refuses the tool (a PreToolUse hook) until an `ask_user` question to
+- **gates**: `mcp__automation__render` and `mcp__automation__render_clips`,
+  each with `answer: 'Approve'`. The runner refuses the tool (a PreToolUse hook) until an `ask_user` question to
   the user was answered with that option. One approval opens it for the rest
   of the run, so the strategy's "Approve" lets the preview render; waiting
   for the preview's own "Approve" before the final is still a prompt rule.
@@ -128,6 +128,37 @@ tool's command, so every runner has it):
 - After: `edit/verify/<output>_cut_NN.png` for each cut (1.5 s either side),
   the duration against the EDL's, and loudness and true peak against -14 LUFS
   and -1 dBFS, with `CHECK` on what is off.
+
+**Clips mode: teasers from a long cut** (`video-editor-clips.ts`). Asked for
+teasers, shorts or clips, the agent makes several 9:16 videos in place of one
+edit. The footage is the folder holding the finished long cut, or the footage
+it was cut from.
+
+- `find_clips` ranks passages of the transcripts that run from the start of a
+  sentence to the end of one, 12-45 s by default. The score is a rule of thumb
+  over the words: up for a question, a number, strong words, "you" or a short
+  first sentence, and for a full stop and a pause at the end; down for opening
+  on "so", "that", "it" and the like, slow speech and long pauses. The word
+  list is English; other languages are ranked on punctuation, pauses and pace.
+  The agent reads the passages and picks.
+- `save_clips` writes `edit/clips/<name>/edl.json` for each clip, and
+  `edit/clips/clips.txt`, the set `render_clips` works from.
+- `render_clips` runs the check above on every clip and renders none if one
+  fails. Each comes out as `<name>.mp4` (1080x1920) or `<name>-preview.mp4`
+  (720x1280), with a sheet of 8 frames to check the framing by, and the same
+  report as `render`. It runs video-use's `render.py` with the extract step
+  replaced, so the crop is taken from the full-size source and captions go on
+  after it.
+- The crop is a full-height 9:16 window. With a click log beside the source
+  (`<name>.clicks.json`, which the video maker's `record_web` writes) it
+  follows the clicks: it holds still while they land in the middle 60% of the
+  window, and otherwise pans for 0.6 s and is there 0.15 s before the click.
+  With none it is centred. `"crop": 0-1` on a range holds it on that share of
+  the width, for a speaker who sits to one side; faces are not detected.
+- A 1080p source gives a window 606 px wide, scaled up 1.8 times, so small
+  text looks soft. Record at a higher resolution when a clip needs it sharp.
+- Captions need an ffmpeg built with libass. Without it `render_clips`
+  refuses `subtitles=1` before rendering anything.
 
 **Runner support.** The cloud runner already runs profile automations
 (`tools/agent-runner/src/automation.ts`). The Mac runner (`wf agent serve`,

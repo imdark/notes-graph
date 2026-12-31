@@ -156,6 +156,7 @@ const GOOD: Range[] = [
 test('render waits for the "Approve" option', t => {
   t.deepEqual(profileFor('video-editor')!.gates, [
     { tool: `mcp__automation__${RENDER.name}`, answer: 'Approve' },
+    { tool: 'mcp__automation__render_clips', answer: 'Approve' },
   ]);
   t.deepEqual(
     profileFor('video-editor', [], 'read')!.gates,
