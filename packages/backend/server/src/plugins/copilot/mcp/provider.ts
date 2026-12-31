@@ -149,6 +149,14 @@ import {
   subtaskJobBody,
   type SubtaskKind,
 } from './subtask-runs';
+import {
+  AUTOMATION_TIER,
+  type McpToolName,
+  type ToolAnnotations,
+  toolAnnotations,
+  type ToolTier,
+  toolTier,
+} from './tool-tiers';
 import { unknownArgumentsError } from './unknown-arguments';
 import { untrusted } from './untrusted';
 import {
@@ -228,6 +236,8 @@ export type WorkspaceMcpToolDefinition = {
   title: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  tier: ToolTier['tier'];
+  annotations: ToolAnnotations;
   execute: (
     args: Record<string, unknown>,
     options: { signal: AbortSignal }
@@ -240,8 +250,7 @@ export type WorkspaceMcpServer = {
   tools: WorkspaceMcpToolDefinition[];
 };
 
-type ToolExecutorInput<T extends z.ZodTypeAny> = {
-  name: string;
+type ToolConfig<T extends z.ZodTypeAny> = {
   title: string;
   description: string;
   parser: T;
@@ -426,14 +435,25 @@ function abortIfNeeded(
   return;
 }
 
+/** A built-in tool: tool-tiers.ts says whether it reads or writes. */
 function defineTool<T extends z.ZodTypeAny>(
-  config: ToolExecutorInput<T>
+  config: ToolConfig<T> & { name: McpToolName }
+): WorkspaceMcpToolDefinition {
+  return buildTool(config.name, toolTier(config.name), config);
+}
+
+function buildTool<T extends z.ZodTypeAny>(
+  name: string,
+  tier: ToolTier,
+  config: ToolConfig<T>
 ): WorkspaceMcpToolDefinition {
   return {
-    name: config.name,
+    name,
     title: config.title,
     description: config.description,
     inputSchema: config.inputSchema,
+    tier: tier.tier,
+    annotations: toolAnnotations(tier),
     execute: async (args, options) => {
       const aborted = abortIfNeeded(options.signal);
       if (aborted) return aborted;
@@ -503,6 +523,16 @@ export class WorkspaceMcpProvider {
       next = job.continues ?? job.movedFrom;
     }
     return ids;
+  }
+
+  /**
+   * Whether `runId` is an agent run of this workspace at `read` access.
+   * "Allow all" doesn't lift it: jobs.ts refuses such a run's writes either way.
+   */
+  private async isReadRun(workspaceId: string, runId: string | undefined) {
+    if (!runId) return false;
+    const job = await this.models.registryJob.get(workspaceId, runId);
+    return job?.kind === 'agent' && parseAccess(job.access) === 'read';
   }
 
   /**
@@ -815,8 +845,7 @@ export class WorkspaceMcpProvider {
     ).filter(automation => automation !== null);
 
     return [...automationToolNames(runnable)].map(([name, automation]) =>
-      defineTool({
-        name,
+      buildTool(name, AUTOMATION_TIER, {
         title: `Run "${automation.name}"`,
         description: automationToolDescription(automation, automation.targets),
         parser: z.object({
@@ -930,14 +959,21 @@ export class WorkspaceMcpProvider {
    * The workspace's MCP server for `userId`. `run` is the agent run making
    * the calls, when its runner says so: its edits' stamps link to it.
    * `wholeNotes` makes read_document always answer with the whole note, for a
-   * script that doesn't know long notes come as an outline.
+   * script that doesn't know long notes come as an outline. `readOnly` offers
+   * only the tools that read; a run at `read` access gets that set whatever
+   * the caller asks for.
    */
   async for(
     userId: string,
     workspaceId: string,
-    { run, wholeNotes = false }: { run?: string; wholeNotes?: boolean } = {}
+    {
+      run,
+      wholeNotes = false,
+      readOnly: asksReadOnly = false,
+    }: { run?: string; wholeNotes?: boolean; readOnly?: boolean } = {}
   ): Promise<WorkspaceMcpServer> {
     await this.ac.user(userId).workspace(workspaceId).assert('Workspace.Read');
+    const readOnly = asksReadOnly || (await this.isReadRun(workspaceId, run));
     const stampLinks = await this.runLinks(workspaceId, run);
     const guard = await this.writeGuard(workspaceId, run);
 
@@ -5281,7 +5317,9 @@ export class WorkspaceMcpProvider {
         agentRunStatus,
         catchUpTool
       );
-      tools.push(...(await this.automationTools(userId, workspaceId, run)));
+      if (!readOnly) {
+        tools.push(...(await this.automationTools(userId, workspaceId, run)));
+      }
       tools.push(...this.libraryTools(userId, workspaceId));
       tools.push(
         defineTool({
@@ -5347,7 +5385,7 @@ export class WorkspaceMcpProvider {
     return {
       name: `NotesGraph MCP Server for Workspace ${workspaceId}`,
       version: '1.0.1',
-      tools,
+      tools: readOnly ? tools.filter(tool => tool.tier === 'read') : tools,
     };
   }
 
