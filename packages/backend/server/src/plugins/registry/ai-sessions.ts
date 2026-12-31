@@ -60,7 +60,7 @@ const HARNESS = /^[a-z0-9_-]{1,32}$/;
 
 const text = (value: unknown, max: number): string | null => {
   if (typeof value !== 'string') return null;
-
+  // eslint-disable-next-line no-control-regex
   const clean = value.replace(/[\x00-\x1f\x7f]/g, ' ').trim();
   return clean ? clean.slice(0, max) : null;
 };

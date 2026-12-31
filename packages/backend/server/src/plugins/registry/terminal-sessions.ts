@@ -192,6 +192,7 @@ export const parseCwd = (value: unknown): string | null => {
     typeof value !== 'string' ||
     !value.startsWith('/') ||
     value.length > 4096 ||
+    // eslint-disable-next-line no-control-regex
     /[\x00-\x1f]/.test(value)
   ) {
     throw new BadRequest('cwd must be an absolute path');

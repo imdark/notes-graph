@@ -133,6 +133,7 @@ describe('automation jobs', () => {
       started += 1;
       return (async function* () {
         await gate;
+        yield* [];
       })();
     }) as any;
     const agent: Job = {
