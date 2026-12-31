@@ -74,6 +74,19 @@ under `packages/frontend/core` needs about 3 GB, more than Node's default heap
 in a container, so it dies with "JavaScript heap out of memory". The script
 sets the heap from the memory limit.
 
+## Specs
+
+What the system does is specified in `openspec/specs`, one folder per
+capability. `openspec/README.md` lists them and says how they are written.
+
+- A PR that changes behaviour updates the matching `spec.md` in the same PR,
+  and its `sources.md` when files move. A new capability gets a new folder.
+- Specs say what the code does: add no requirement the code does not meet.
+- A small change edits the spec directly. A large feature can start with
+  `/opsx:propose`.
+- Check with `scripts/check-specs.sh`. `scripts/lint.sh` runs it when a file
+  under `openspec/` changed, and so does CI's Lint job.
+
 ## Working in a git worktree
 
 Start a task with `wf start <KEY> --base stage --worktree`. PRs go into
