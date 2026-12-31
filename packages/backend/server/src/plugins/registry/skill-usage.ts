@@ -13,6 +13,7 @@ import { Injectable } from '@nestjs/common';
 
 import { BadRequest, NotFound } from '../../base';
 import { Models, type SkillGapGroup } from '../../models';
+import { assertClaim, orConflict, parseClaim } from './claim';
 
 const MAX_SKILL_NAME = 200;
 const MAX_ID = 200;
@@ -144,24 +145,31 @@ export class SkillUsageService {
     if (!Number.isInteger(argsLen) || argsLen < 0) {
       throw new BadRequest('argsLen must be a whole number, 0 or more');
     }
+    const claim = parseClaim(body.claim);
     const job = await this.models.registryJob.get(workspaceId, jobId);
     if (!job) throw new NotFound(`No job '${jobId}' in this workspace`);
+    assertClaim(job, claim);
     const step = job.planStepId
       ? await this.models.planRun.findStepByJob(jobId)
       : null;
-    const row = await this.models.agentSkillUse.record({
-      workspaceId,
-      skill,
-      found: body.found,
-      argsLen,
-      agentId: job.agentId,
-      agentName: job.agentName,
-      role: step?.role ?? null,
-      category: job.model ?? null,
-      jobId,
-      taskId: job.blockId ?? null,
-      sessionId: optionalId(body.sessionId),
-    });
+    const row = await orConflict(
+      this.models.agentSkillUse.record(
+        {
+          workspaceId,
+          skill,
+          found: body.found,
+          argsLen,
+          agentId: job.agentId,
+          agentName: job.agentName,
+          role: step?.role ?? null,
+          category: job.model ?? null,
+          jobId,
+          taskId: job.blockId ?? null,
+          sessionId: optionalId(body.sessionId),
+        },
+        claim
+      )
+    );
     return { id: row.id };
   }
 

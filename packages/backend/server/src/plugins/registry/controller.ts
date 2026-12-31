@@ -983,11 +983,12 @@ export class RegistryController {
   async takeSteers(
     @CurrentUser() user: CurrentUserType,
     @Param('workspaceId') workspaceId: string,
-    @Param('jobId') jobId: string
+    @Param('jobId') jobId: string,
+    @Body() body: Record<string, unknown> | undefined
   ) {
     this.assertEnabled();
     await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
-    return this.jobs.takeSteers(workspaceId, jobId);
+    return this.jobs.takeSteers(workspaceId, jobId, body?.claim);
   }
 
   /**
@@ -1024,7 +1025,8 @@ export class RegistryController {
     return this.jobs.suspend(
       workspaceId,
       jobId,
-      String(body?.questionId ?? '')
+      String(body?.questionId ?? ''),
+      body?.claim
     );
   }
 
@@ -1130,6 +1132,7 @@ export class RegistryController {
     @Param('workspaceId') workspaceId: string,
     @Param('jobId') jobId: string,
     @Query('name') name: string | undefined,
+    @Query('claim') claim: string | undefined,
     @Body() body: unknown
   ) {
     this.assertEnabled();
@@ -1144,7 +1147,8 @@ export class RegistryController {
         workspaceId,
         jobId,
         name ?? 'artifact',
-        body
+        body,
+        claim
       ),
     };
   }
@@ -1160,6 +1164,7 @@ export class RegistryController {
     @Param('workspaceId') workspaceId: string,
     @Param('jobId') jobId: string,
     @Query('seq') seq: string | undefined,
+    @Query('claim') claim: string | undefined,
     @Body() body: unknown
   ) {
     this.assertEnabled();
@@ -1180,7 +1185,8 @@ export class RegistryController {
         workspaceId,
         jobId,
         typeof seq === 'string' ? seq : undefined,
-        body
+        body,
+        claim
       ),
     };
   }

@@ -47,8 +47,9 @@ export const MOVABLE = ['running', 'error'] as const;
 class MoveRaced extends Error {}
 
 /**
- * A report from a claim the runner no longer holds: its lease lapsed and the
- * job was claimed again, so the job is someone else's run now.
+ * A report, or another write to the job, from a claim the runner no longer
+ * holds: its lease lapsed and the job was claimed again, so the job is
+ * someone else's run now.
  */
 export class ReportRefused extends Error {
   override name = 'ReportRefused';
@@ -832,19 +833,44 @@ export class RegistryJobModel extends BaseModel {
   }
 
   /**
+   * Lock a job's row for the rest of the transaction, and refuse the write
+   * when `claim` is no longer the job's: a runner whose lease lapsed must not
+   * write to the run of the one that claimed the job since. The lock makes a
+   * claim landing now wait for the write, or the write see that claim. A
+   * runner that sends no claim (an older one) is let through.
+   *
+   * Call it first in a `@Transactional()` write, after only the row of a
+   * question that can be answered: `answer` locks that one before the job.
+   */
+  async holdClaim(id: string, claim: number | undefined): Promise<void> {
+    const [row] = await this.db.$queryRaw<{ claimSeq: number }[]>`
+      SELECT "claim_seq" AS "claimSeq" FROM "registry_jobs"
+      WHERE "id" = ${id}
+      FOR UPDATE`;
+    if (row && claim !== undefined && claim !== row.claimSeq) {
+      throw new ReportRefused(
+        await this.db.registryJob.findUniqueOrThrow({ where: { id } })
+      );
+    }
+  }
+
+  /**
    * Rename a job. Separate from `report`, which renews the lease: the agent
    * names its run from inside the job, not as the runner, and must not
    * shorten the lease the runner holds.
    */
+  @Transactional()
   async setTitle(
     workspaceId: string,
     id: string,
-    title: string
+    title: string,
+    claim?: number
   ): Promise<RegistryJob | null> {
     const job = await this.get(workspaceId, id);
     if (!job) {
       return null;
     }
+    await this.holdClaim(id, claim);
     return this.db.registryJob.update({ where: { id }, data: { title } });
   }
 
@@ -974,6 +1000,7 @@ export class RegistryJobModel extends BaseModel {
    * behalf (the run has "Allow all"), so the runner's first poll finds it
    * answered and the run's questions still show what it did.
    */
+  @Transactional()
   async ask(
     jobId: string,
     input: {
@@ -986,8 +1013,10 @@ export class RegistryJobModel extends BaseModel {
       allowedBy?: string | null;
       /** Refused on the spot, with this as the answer the runner sees. */
       refused?: string;
-    }
+    },
+    claim?: number
   ): Promise<RegistryJobQuestion> {
+    await this.holdClaim(jobId, claim);
     const allowed = input.allowedBy !== undefined;
     return this.db.registryJobQuestion.create({
       data: {
@@ -1070,13 +1099,15 @@ export class RegistryJobModel extends BaseModel {
   async suspend(
     jobId: string,
     questionId: string,
-    note: string
+    note: string,
+    claim?: number
   ): Promise<boolean> {
     const [question] = await this.db.$queryRaw<{ answered: boolean }[]>`
       SELECT "answered_at" IS NOT NULL AS "answered"
       FROM "registry_job_questions"
       WHERE "id" = ${questionId} AND "job_id" = ${jobId}
       FOR UPDATE`;
+    await this.holdClaim(jobId, claim);
     if (!question || question.answered) return false;
     const { count } = await this.db.registryJob.updateMany({
       where: { id: jobId, status: 'running', suspendedOn: null },
@@ -1250,14 +1281,19 @@ export class RegistryJobModel extends BaseModel {
   }
 
   /** Record a file the run sent back; the bytes are already in blob storage. */
-  async addArtifact(input: {
-    jobId: string;
-    workspaceId: string;
-    key: string;
-    name: string;
-    mime: string;
-    size: number;
-  }): Promise<RegistryJobArtifact> {
+  @Transactional()
+  async addArtifact(
+    input: {
+      jobId: string;
+      workspaceId: string;
+      key: string;
+      name: string;
+      mime: string;
+      size: number;
+    },
+    claim?: number
+  ): Promise<RegistryJobArtifact> {
+    await this.holdClaim(input.jobId, claim);
     return this.db.registryJobArtifact.create({ data: input });
   }
 
@@ -1318,6 +1354,7 @@ export class RegistryJobModel extends BaseModel {
    * Add a row to a run's decision log, and a line for it to the transcript,
    * where the log is later checked against what the run did.
    */
+  @Transactional()
   async addDecision(
     jobId: string,
     entry: {
@@ -1325,8 +1362,10 @@ export class RegistryJobModel extends BaseModel {
       why: string;
       evidence: string | null;
       result: string | null;
-    }
+    },
+    claim?: number
   ): Promise<RegistryJobQuestion> {
+    await this.holdClaim(jobId, claim);
     const row = await this.db.registryJobQuestion.create({
       data: {
         jobId,
@@ -1362,9 +1401,12 @@ export class RegistryJobModel extends BaseModel {
    * same statement so two hooks firing at once cannot both deliver one.
    * Each taken message is written into the transcript as its own line.
    */
+  @Transactional()
   async takeSteers(
-    jobId: string
+    jobId: string,
+    claim?: number
   ): Promise<{ id: string; text: string; createdAt: Date }[]> {
+    await this.holdClaim(jobId, claim);
     const taken = await this.db.$queryRaw<
       { id: string; text: string; created_at: Date }[]
     >`
@@ -1409,10 +1451,13 @@ export class RegistryJobModel extends BaseModel {
    * the key of the checkpoint it replaces, for its blob to be dropped, or
    * null when the job has stopped running and the upload is not kept.
    */
+  @Transactional()
   async saveCheckpoint(
     id: string,
-    checkpoint: JobCheckpoint
+    checkpoint: JobCheckpoint,
+    claim?: number
   ): Promise<{ replaced: string | null } | null> {
+    await this.holdClaim(id, claim);
     const job = await this.db.registryJob.findUnique({
       where: { id },
       select: { status: true, checkpointKey: true },

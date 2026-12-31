@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Transactional } from '@nestjs-cls/transactional';
 import type { AgentSkillUse } from '@prisma/client';
 
 import { BaseModel } from './base';
@@ -28,7 +29,13 @@ export interface SkillGapGroup {
 
 @Injectable()
 export class AgentSkillUseModel extends BaseModel {
-  async record(input: AgentSkillUseInput): Promise<AgentSkillUse> {
+  /** With `claim`, refused when `jobId` was claimed again since. */
+  @Transactional()
+  async record(
+    input: AgentSkillUseInput,
+    claim?: number
+  ): Promise<AgentSkillUse> {
+    if (input.jobId) await this.models.registryJob.holdClaim(input.jobId, claim);
     return this.db.agentSkillUse.create({ data: input });
   }
 
