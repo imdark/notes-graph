@@ -913,6 +913,13 @@ export type Verdict =
   /** No verdict the conductor can act on: what to tell the check. */
   | { problem: string };
 
+/**
+ * The line the runner ends a document with when the run stopped on a failing
+ * test, typecheck or lint (tools/agent-runner: verify-gate.ts, run-job.ts).
+ */
+const STILL_FAILING =
+  /\n\nNot verified: (.*failed and has not passed since.*)\s*$/;
+
 /** The verdict a check's document ends in. */
 export function readVerdict(document: string, check: StepCheck): Verdict {
   const lines = document.split(/\r?\n/);
@@ -953,6 +960,12 @@ export function readVerdict(document: string, check: StepCheck): Verdict {
     if (!fixes[stepId]) delete fixes[stepId];
   }
   if (said.toUpperCase() === 'PASS') {
+    const red = STILL_FAILING.exec(document)?.[1];
+    if (red) {
+      return {
+        problem: `Your verdict is PASS but a check you ran still fails: ${red} Get it to pass, or fail the work and say what it printed.`,
+      };
+    }
     return Object.keys(fixes).length
       ? {
           problem:
