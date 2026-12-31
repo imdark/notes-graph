@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { AutomationsService } from '../agents/services/automations';
 import { WorkspaceServerService } from '../cloud/services/workspace-server';
+import { DocsService } from '../doc';
 import { FeatureFlagService } from '../feature-flag';
 import type { CrawledItem } from './crawlers';
 import {
@@ -103,12 +104,14 @@ function setup(answer: () => Promise<unknown>, flag = true) {
     .service(FeatureFlagService, {
       flags: { enable_web_search_view: { value: flag } },
     } as any)
+    .service(DocsService, {} as any)
     .entity(VirtualViews, [VirtualViewsStore])
     .service(VirtualViewsService, [
       VirtualViewsStore,
       AutomationsService,
       WorkspaceServerService,
       FeatureFlagService,
+      DocsService,
     ]);
   const service = framework.provider().get(VirtualViewsService);
   return { service, views, searches, shared, items: () => items };
