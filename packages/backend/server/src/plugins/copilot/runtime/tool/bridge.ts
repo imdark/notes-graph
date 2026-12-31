@@ -131,7 +131,7 @@ async function executeToolCall(
 const SEARCH_TOOLS = new Set([
   'doc_semantic_search',
   'doc_keyword_search',
-  'web_search_exa',
+  'web_search',
 ]);
 
 const normalizeArg = (value: unknown): unknown =>

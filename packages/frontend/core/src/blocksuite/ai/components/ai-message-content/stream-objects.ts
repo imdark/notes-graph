@@ -74,14 +74,16 @@ export class ChatContentStreamObjects extends WithDisposable(
     }
 
     switch (streamObject.toolName) {
-      case 'web_crawl_exa':
+      case 'web_crawl':
+      case 'web_crawl_exa': // chats from before 2026-12-30
         return html`
           <web-crawl-tool
             .data=${streamObject}
             .width=${this.width}
           ></web-crawl-tool>
         `;
-      case 'web_search_exa':
+      case 'web_search':
+      case 'web_search_exa': // chats from before 2026-12-30
         return html`
           <web-search-tool
             .data=${streamObject}
@@ -169,14 +171,16 @@ export class ChatContentStreamObjects extends WithDisposable(
     }
 
     switch (streamObject.toolName) {
-      case 'web_crawl_exa':
+      case 'web_crawl':
+      case 'web_crawl_exa': // chats from before 2026-12-30
         return html`
           <web-crawl-tool
             .data=${streamObject}
             .width=${this.width}
           ></web-crawl-tool>
         `;
-      case 'web_search_exa':
+      case 'web_search':
+      case 'web_search_exa': // chats from before 2026-12-30
         return html`
           <web-search-tool
             .data=${streamObject}

@@ -64,7 +64,7 @@ export class WebCrawlTool extends WithDisposable(ShadowlessElement) {
           .results=${[
             {
               title: title,
-              icon: favicon,
+              icon: favicon || WebIcon(),
               content: content,
             },
           ]}
