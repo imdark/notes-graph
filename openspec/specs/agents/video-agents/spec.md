@@ -87,7 +87,7 @@ The `save_edl` tool SHALL write the cut list given as `json` to `edit/edl.json` 
 
 ### Requirement: Renders wait for the person's approval
 
-The profile SHALL declare `mcp__automation__render` and `mcp__automation__render_clips` as gated tools that proceed only on the answer `Approve`, and the gates MUST stay in place at the read access level.
+The profile SHALL declare `mcp__automation__render` and `mcp__automation__render_clips` as gated tools that proceed only on the answer `Approve`, and the gates MUST stay in place at the read access level. The runner opens a gate for one call at a time, so the preview, each re-render and the final each need an approval, and the instructions SHALL tell the agent to make the call first and ask after it is refused.
 
 #### Scenario: Render is gated
 

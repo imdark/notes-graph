@@ -690,19 +690,19 @@ describe('running a job', () => {
     ).rejects.toThrow();
   });
 
-  test('a gated tool opens once the person picks the approving option', async () => {
+  test('an approval opens the call it was asked about, once', async () => {
     const decisions: Array<string | undefined> = [];
     const query = ((params: { options: Options }) =>
       (async function* () {
         const { hooks, mcpServers } = params.options;
-        const tryRender = async () => {
+        const tryRender = async (input = {}) => {
           for (const { hooks: callbacks } of hooks!.PreToolUse!) {
             for (const callback of callbacks) {
               const out: any = await callback(
                 {
                   hook_event_name: 'PreToolUse',
                   tool_name: 'mcp__automation__render',
-                  tool_input: {},
+                  tool_input: input,
                 } as any,
                 'x',
                 { signal: new AbortController().signal }
@@ -720,7 +720,10 @@ describe('running a job', () => {
         const askUser = async (reply: string) => {
           const asked = client.callTool({
             name: 'ask_user',
-            arguments: { question: 'Cut it like this?' },
+            arguments: {
+              question: 'Cut it like this?',
+              options: ['Approve', 'Change something'],
+            },
           });
           const index = ng.questions.length;
           await until(() => ng.questions.length === index + 1);
@@ -733,6 +736,8 @@ describe('running a job', () => {
         await askUser('Change something');
         decisions.push(await tryRender());
         await askUser('Approve');
+        decisions.push(await tryRender({ preview: '1' }));
+        decisions.push(await tryRender());
         decisions.push(await tryRender());
         yield success('Cut.');
       })()) as any;
@@ -751,7 +756,8 @@ describe('running a job', () => {
         signal: new AbortController().signal,
       }
     );
-    expect(decisions).toEqual(['deny', 'deny', undefined]);
+    expect(decisions).toEqual(['deny', 'deny', 'deny', undefined, 'deny']);
+    expect(ng.questions[1].detail).toContain('mcp__automation__render');
   }, 20_000);
 
   test('a failed setup stops the run before any model runs', async () => {

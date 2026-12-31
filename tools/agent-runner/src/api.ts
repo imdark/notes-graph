@@ -50,7 +50,7 @@ export interface AgentProfile {
   gates?: ToolGate[];
 }
 
-/** `tool` is refused until an ask_user question was answered with `answer`. */
+/** Each call of `tool` is refused until the person answers `answer` to a question about it. */
 export interface ToolGate {
   tool: string;
   answer: string;

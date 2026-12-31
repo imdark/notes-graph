@@ -5,7 +5,7 @@
 - `tools/agent-runner/src/credential-proxy.ts`: the proxy: a run's credentials, `CONNECT`, the intercepted and tunnelled paths, the CA, the Keychain reader and its cache.
 - `tools/agent-runner/src/credential-policy.ts`: the policy file's form, host matching, setting the header, the placeholder variables, the hosts always allowed.
 - `tools/agent-runner/src/push-guard.ts`: the push question, what a yes covers, the plan step's push, the teardown filter and `not-pushed.patch`.
-- `tools/agent-runner/src/approval-gate.ts`: the profile's gates and how an answer is compared.
+- `tools/agent-runner/src/approval-gate.ts`: the profile's gates, the held call, how an answer is compared, and when an approval is spent or lapses.
 - `tools/agent-runner/src/wf-rules.ts`: asking the wf in the image which files a push sends and what a skill header may hold; the denied secret files.
 - `tools/agent-runner/src/run-job.ts`: where a run gets the proxy's environment, the denials, the push guard and the gate; the Headroom skip.
 - `tools/agent-runner/src/main.ts`: `RUNNER_CREDENTIAL_PROXY`, the start log and the warning off macOS.
@@ -65,6 +65,7 @@
 
 - `scripts/prod/agent-runner.md` describes the proxy as a first version for a Mac runner. The code starts it on any host and only warns: on Linux, where the image runs, every request to a host with a `header` rule gets 503.
 - A host's certificate is made once and reused from disk. Nothing renews it after its 397 days, or the CA after its 3,650.
+- An approval covers a gated call's input, not the files it reads: `render` with the same arguments renders whatever `edit/edl.json` holds by then.
 - The push guard takes only the exact answer `Push it`; `push it` or `Push it.` is a refusal, while the approval gate ignores case and end punctuation.
 - A run moved here from another device starts with no approvals on record and asks again (stated in the code's notes; no test).
 - The policy is read after the runner has registered its device, so a runner with a bad policy file registers as an agent target and then stops.
