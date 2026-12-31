@@ -165,6 +165,7 @@ export async function mcpOverMemory(
     }[];
 
   return {
+    provider,
     call,
     answer,
     readDocument,

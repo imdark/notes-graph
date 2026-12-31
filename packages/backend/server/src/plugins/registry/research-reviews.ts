@@ -67,7 +67,7 @@ const reviewerOf = (agentId: string) =>
 export function reviewInstructions(reviewer: Reviewer, docId: string): string {
   return `\
 Review a research note that another agent has just finished. Read it first:
-mcp__notesgraph__read_document with docId "${docId}".
+mcp__notesgraph__read_document with docId "${docId}" and full: true.
 
 ${reviewer.brief}
 

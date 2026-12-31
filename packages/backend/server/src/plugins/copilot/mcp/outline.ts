@@ -166,6 +166,97 @@ export function readSection(
   };
 }
 
+/** Case, runs of whitespace and spaces around "/" don't matter in a path. */
+const normalizePath = (path: string) =>
+  path
+    .replace(/\s+/g, ' ')
+    .replace(/ ?\/ ?/g, '/')
+    .trim()
+    .toLowerCase();
+
+const oneLine = (title: string) => title.replace(/\s+/g, ' ').trim();
+
+export type HeadingPath = {
+  blockId: string;
+  /** The titles from the top-level heading down to this one. */
+  titles: string[];
+};
+
+/** The heading's full path as read_section takes it. */
+export const formatHeadingPath = ({ titles }: HeadingPath) =>
+  `/${titles.map(oneLine).join('/')}`;
+
+export function headingPaths(outline: DocOutline): HeadingPath[] {
+  const byId = new Map<string, HeadingPath>();
+  for (const { blockId, title, parentBlockId } of outline.headings) {
+    const parent = parentBlockId === null ? null : byId.get(parentBlockId);
+    byId.set(blockId, { blockId, titles: [...(parent?.titles ?? []), title] });
+  }
+  return [...byId.values()];
+}
+
+/**
+ * The headings a path such as "Work/notes graph" names: those whose title,
+ * with as many enclosing headings as the path has, reads the same. A leading
+ * "/" starts the path at a top-level heading. Titles are compared joined, so
+ * a title with a "/" of its own matches too.
+ */
+export function findHeadings(
+  paths: HeadingPath[],
+  wanted: string
+): HeadingPath[] {
+  const path = normalizePath(wanted);
+  const fromTop = path.startsWith('/');
+  const target = fromTop ? path.slice(1) : path;
+  if (!target) return [];
+  return paths.filter(({ titles }) =>
+    (fromTop ? [titles] : titles.map((_, i) => titles.slice(i))).some(
+      tail => normalizePath(tail.join('/')) === target
+    )
+  );
+}
+
+/** A note longer than this many characters is read by its outline first. */
+export const LONG_NOTE_CHARS = 20_000;
+/** How much of a long note's intro is shown with its outline. */
+export const INTRO_CHARS = 4_000;
+
+/**
+ * What a long note is answered with instead of its body: the outline, one
+ * heading a line with its size and block id, and the text before the first
+ * heading. Null when that wouldn't save at least half of the note (few or no
+ * headings), so the note is better read whole.
+ */
+export function longNoteOverview({
+  title,
+  markdown,
+  headings,
+}: Pick<OutlineSource, 'title' | 'markdown' | 'headings'>): string | null {
+  const outline = buildOutline(markdown, headings);
+  if (!outline.headings.length) return null;
+
+  const depth = new Map<string, number>();
+  const lines = outline.headings.map(h => {
+    const level =
+      h.parentBlockId === null ? 0 : (depth.get(h.parentBlockId) ?? 0) + 1;
+    depth.set(h.blockId, level);
+    return `${'  '.repeat(level)}- ${oneLine(h.title) || '(empty heading)'} (${h.length} chars, blockId ${h.blockId})`;
+  });
+
+  const parts = [`Outline of "${oneLine(title)}":\n${lines.join('\n')}`];
+  if (outline.intro) {
+    const { blockId, length } = outline.intro;
+    const intro = readSection(markdown, headings, blockId)?.markdown ?? '';
+    parts.push(
+      intro.length <= INTRO_CHARS
+        ? `Intro, before the first heading:\n${intro}`
+        : `Intro, before the first heading (its start; ${length} chars in all, blockId ${blockId}):\n${intro.slice(0, INTRO_CHARS)}…`
+    );
+  }
+  const overview = parts.join('\n\n');
+  return overview.length * 2 <= outline.length ? overview : null;
+}
+
 export type OutlineSource = {
   title: string;
   markdown: string;
@@ -182,16 +273,20 @@ export async function loadOutlineSource(
 ): Promise<OutlineSource | null> {
   const doc = await reader.getDoc(workspaceId, docId);
   if (!doc?.bin?.length) return null;
+  return outlineSourceOf(workspaceId, docId, doc.bin);
+}
+
+/** The outline source of a doc whose binary is already loaded. */
+export function outlineSourceOf(
+  workspaceId: string,
+  docId: string,
+  bin: Uint8Array
+): OutlineSource {
   const { title, markdown } = parseDocToMarkdownFromDocSnapshot(
     workspaceId,
     docId,
-    doc.bin,
+    bin,
     true
   );
-  return {
-    title,
-    markdown,
-    headings: readHeadingBlocks(doc.bin),
-    bin: doc.bin,
-  };
+  return { title, markdown, headings: readHeadingBlocks(bin), bin };
 }

@@ -57,7 +57,10 @@ import * as styles from './styles.css';
  * enforces this same list at call time — this is the picker, not the gate.
  */
 const READ_TOOLS: { name: string; desc: string }[] = [
-  { name: 'read_document', desc: 'Read one note in full' },
+  {
+    name: 'read_document',
+    desc: 'Read one note (a long one as its outline first)',
+  },
   { name: 'list_blocks', desc: "List a note's blocks" },
   { name: 'list_documents', desc: 'List notes in the workspace' },
   { name: 'semantic_search', desc: 'Meaning-based search' },
