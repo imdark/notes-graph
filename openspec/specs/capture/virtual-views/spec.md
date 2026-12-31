@@ -31,7 +31,7 @@ A refresh that succeeds SHALL set the view's `lastCrawledAt` to now and clear `l
 
 ### Requirement: When views refresh by themselves
 
-When the sidebar section loads, the app SHALL refresh every view not refreshed in the last 30 minutes, or 2 minutes for a WhatsApp view; web search views follow their own rule. While a WhatsApp view exists and the page is visible, the same check MUST run every 2 minutes. There is no other timer: with no WhatsApp view, the other views refresh only on load or from the menu. Refresh in a view's menu runs at once whatever its age.
+When the sidebar section loads, the app SHALL refresh every view not refreshed in the last 30 minutes, or 1 minute for a WhatsApp view; web search views follow their own rule. While a WhatsApp view exists and the page is visible, the same check MUST run every 2 minutes, and so reads WhatsApp each time. There is no other timer: with no WhatsApp view, the other views refresh only on load or from the menu. Refresh in a view's menu runs at once whatever its age.
 
 #### Scenario: A hidden page
 
@@ -378,12 +378,17 @@ When a synced chat's note is in the trash, the chat's sync SHALL turn off. When 
 
 ### Requirement: One page syncs WhatsApp chats at a time
 
-The page that syncs SHALL hold a lease of 5 minutes in the view's config and renew it before every page it reads. Another tab or device MUST leave the sync to it until the lease runs out, except when the user turns a chat on there: it then takes the lease, and the first page stops before it writes.
+The page that syncs SHALL hold a lease of 5 minutes in the view's config and renew it before every page it reads, and give it up when the sync ends or fails. Another tab or device MUST leave the sync to it until then, or until the lease of a page closed in the middle runs out, except when the user turns a chat on there: it then takes the lease, and the first page stops before it writes.
 
 #### Scenario: A second tab
 
-- **WHEN** one tab has just synced and a second tab refreshes the view
+- **WHEN** a second tab refreshes the view while the first is syncing
 - **THEN** the second tab reads no messages for the notes
+
+#### Scenario: The page is reloaded
+
+- **WHEN** a sync has ended and the page is reloaded
+- **THEN** the next refresh syncs at once
 
 #### Scenario: Turned on in the second tab
 

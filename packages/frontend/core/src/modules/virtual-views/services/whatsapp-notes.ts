@@ -13,7 +13,6 @@ import type { VirtualView, VirtualViewsStore } from '../stores/virtual-views';
 import {
   OldWhatsAppReaderError,
   readSync,
-  WHATSAPP_REFRESH_MS,
   WHATSAPP_TEMPLATE_ID,
   type WhatsAppConfig,
   whatsAppConfig,
@@ -33,8 +32,11 @@ interface Lease {
   until: number;
 }
 
-/** Long enough to outlast a refresh and one slow read (3 minutes at most). */
-const LEASE_MS = WHATSAPP_REFRESH_MS + 3 * 60 * 1000;
+/**
+ * How long a page that was closed in the middle keeps the others waiting.
+ * It outlasts one slow read (3 minutes at most).
+ */
+const LEASE_MS = 5 * 60 * 1000;
 
 interface Gathered {
   /** The chat's entry when the read began. */
@@ -114,18 +116,22 @@ export class WhatsAppNotes {
       return;
     }
 
-    const gathered = await this.read(viewId, setup, notes);
-    if (!gathered) return;
-    const errors: unknown[] = [];
-    for (const [jid, chat] of gathered) {
-      if (!this.holdsLease(viewId)) return;
-      try {
-        await this.write(viewId, jid, chat);
-      } catch (error) {
-        errors.push(error);
+    try {
+      const gathered = await this.read(viewId, setup, notes);
+      if (!gathered) return;
+      const errors: unknown[] = [];
+      for (const [jid, chat] of gathered) {
+        if (!this.holdsLease(viewId)) return;
+        try {
+          await this.write(viewId, jid, chat);
+        } catch (error) {
+          errors.push(error);
+        }
       }
+      if (errors.length > 0) throw errors[0];
+    } finally {
+      this.dropLease(viewId);
     }
-    if (errors.length > 0) throw errors[0];
   }
 
   /** Read all pages; null when another page took over meanwhile. */
@@ -248,6 +254,14 @@ export class WhatsAppNotes {
     if (!view) return;
     const lease: Lease = { by: this.page, until: Date.now() + LEASE_MS };
     this.store.updateView(viewId, { config: { ...view.config, lease } });
+  }
+
+  /** Done: else a reload, which is a new page, waits for its own old lease. */
+  private dropLease(viewId: string) {
+    const view = this.store.getView(viewId);
+    if (!view || !this.holdsLease(viewId)) return;
+    const { lease: _, ...config } = view.config;
+    this.store.updateView(viewId, { config });
   }
 
   /** Change one chat's entry in the config as it is now; null removes it. */

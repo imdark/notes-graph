@@ -477,9 +477,11 @@ export class VirtualViewsService extends Service {
         return this.webSearchDue(view, now, maxAgeMs);
       }
       // WhatsApp is read from the Mac, so it is worth reading more often.
+      // Half the interval: a read is dated when it ends, a few seconds after
+      // the check that began it, so the next check finds it younger than that.
       const age =
         view.type === WHATSAPP_VIEW_TYPE
-          ? Math.min(maxAgeMs, WHATSAPP_REFRESH_MS)
+          ? Math.min(maxAgeMs, WHATSAPP_REFRESH_MS / 2)
           : maxAgeMs;
       return !view.lastCrawledAt || now - view.lastCrawledAt > age;
     });

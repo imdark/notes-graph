@@ -283,27 +283,50 @@ describe('syncing WhatsApp chats to notes', () => {
 });
 
 describe('two pages on one workspace', () => {
-  test('the second leaves the sync to the first', async () => {
+  test('while the first syncs, the second leaves it to it', async () => {
     const first = newPage();
     await first.turnOn('v1', CLUB, 'Go club');
+    vi.mocked(readSync).mockImplementationOnce(async (...args) => {
+      await newPage().sync('v1');
+      return answer(...args);
+    });
     await first.sync('v1');
-    vi.mocked(readSync).mockClear();
-    await newPage().sync('v1');
-    expect(readSync).not.toHaveBeenCalled();
+    expect(readSync).toHaveBeenCalledTimes(1);
   });
 
-  test('it takes over when the first is gone', async () => {
+  test('once the first is done, a page that was just loaded syncs at once', async () => {
     const first = newPage();
     const docId = await first.turnOn('v1', CLUB, 'Go club');
     await first.sync('v1');
     mac.get(CLUB)!.texts.push('second move');
+    await newPage().sync('v1');
+    expect(text(docId)).toHaveLength(3);
+  });
+
+  test('a sync that failed is not in the way of the next page', async () => {
+    const first = newPage();
+    const docId = await first.turnOn('v1', CLUB, 'Go club');
+    vi.mocked(readSync).mockRejectedValueOnce(new Error('the Mac is asleep'));
+    await expect(first.sync('v1')).rejects.toThrow('the Mac is asleep');
+    await newPage().sync('v1');
+    expect(text(docId)).toHaveLength(2);
+  });
+
+  test('it takes over when the first was closed in the middle', async () => {
+    const first = newPage();
+    const docId = await first.turnOn('v1', CLUB, 'Go club');
+    vi.mocked(readSync).mockImplementationOnce(() => new Promise(() => {}));
+    void first.sync('v1');
+    await vi.waitFor(() => expect(readSync).toHaveBeenCalledTimes(1));
+    await newPage().sync('v1');
+    expect(readSync).toHaveBeenCalledTimes(1);
     vi.useFakeTimers({ now: Date.now() + 10 * 60 * 1000, toFake: ['Date'] });
     try {
       await newPage().sync('v1');
     } finally {
       vi.useRealTimers();
     }
-    expect(text(docId)).toHaveLength(3);
+    expect(text(docId)).toHaveLength(2);
   });
 
   test('when the user turns a chat on in the second, the first stops before it writes', async () => {
