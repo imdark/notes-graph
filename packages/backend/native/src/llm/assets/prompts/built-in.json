@@ -557,7 +557,7 @@
   {
     "name": "Make it real",
     "action": "Make it real",
-    "model": "claude-sonnet-4-5@20250929",
+    "model": "claude-sonnet-4-6",
     "messages": [
       {
         "role": "system",
@@ -572,7 +572,7 @@
   {
     "name": "Make it real with text",
     "action": "Make it real with text",
-    "model": "claude-sonnet-4-5@20250929",
+    "model": "claude-sonnet-4-6",
     "messages": [
       {
         "role": "system",
@@ -632,7 +632,7 @@
   {
     "name": "Section Edit",
     "action": "Section Edit",
-    "model": "claude-sonnet-4@20250514",
+    "model": "claude-sonnet-4-6",
     "messages": [
       {
         "role": "system",
@@ -745,7 +745,7 @@
   },
   {
     "name": "Code Artifact",
-    "model": "claude-sonnet-4-5@20250929",
+    "model": "claude-sonnet-4-6",
     "messages": [
       {
         "role": "system",

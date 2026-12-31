@@ -2785,7 +2785,7 @@ export class WorkspaceMcpProvider {
       const agentInputSchema = {
         type: 'string',
         description:
-          "Name of the AI model/agent making this edit (e.g. 'claude-sonnet-5'). Used for the 'Edited via MCP' attribution stamp appended to the document.",
+          "Name of the AI model/agent making this edit: your own model ID or agent name. Used for the 'Edited via MCP' attribution stamp appended to the document.",
       } as const;
 
       // Notes read as the user's own voice, so an agent's bare "I" is
@@ -3752,7 +3752,7 @@ export class WorkspaceMcpProvider {
             agent: {
               type: 'string',
               description:
-                "Name of the AI model/agent proposing (e.g. 'claude-sonnet-5'), shown to the user.",
+                'Name of the AI model/agent proposing: your own model ID or agent name. Shown to the user.',
             },
           },
           required: ['title', 'edits'],

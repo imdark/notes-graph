@@ -445,7 +445,7 @@ export async function seedDemoContent(
       tokens: 41_200,
       summary: `Wrote "${title}". Decided on three onboarding screens, and on asking for location when the map first opens.`,
       harness: 'on-device',
-      model: 'claude-sonnet-5-5',
+      model: 'claude-sonnet-4-6',
       input: RUN_TODO,
     });
     await target.saveRunLog(DEMO_IDS.run, runLog(title));
@@ -837,7 +837,7 @@ function seedAgents(target: DemoSeedTarget, now: number) {
         'Explain the selected text in plain words, using the rest of the note for context.',
       kind: 'answer',
       harness: 'cloud',
-      model: 'claude-sonnet-5-5',
+      model: 'claude-sonnet-4-6',
       targets: ['selection', 'block'],
     },
   ];

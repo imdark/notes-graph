@@ -80,6 +80,7 @@
 - `packages/backend/server/src/__tests__/copilot/copilot.spec.ts`: sessions, reuse of a session and `reuseLatestChat: false`, forks with `latestMessageId`, titles, cleanup of empty sessions, model choice with pro models.
 - `packages/backend/server/src/__tests__/copilot/tool-call-loop.spec.ts`: `doc_semantic_search` with nothing matching, `blob_read` with no context.
 - `packages/backend/server/src/__tests__/copilot/host-services.spec.ts`: the zero quota limit, quota or workspace key per feature, replayed messages, stored assistant turns, action event projection.
+- `packages/backend/server/src/__tests__/copilot/model-ids.spec.ts`: every model ID in the built-in prompts and the source is in the model registry, and its file is listed in the `upgrade-model` skill.
 - `packages/backend/server/src/__tests__/copilot/byok.spec.ts`: who may manage keys, encrypted server keys, partial updates, leases, endpoints, key tests, route order, warnings, usage.
 - `packages/backend/server/src/__tests__/copilot/current-doc-host.spec.ts`: the open note in the prompt: readable, unreadable, missing, long, untitled.
 - `packages/backend/server/src/__tests__/copilot/web-tools.spec.ts`: search results, failures as errors, page and file reading, refused file paths, stopping, tools only when configured.
