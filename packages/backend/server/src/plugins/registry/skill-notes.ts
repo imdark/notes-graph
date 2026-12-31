@@ -18,6 +18,8 @@ const TITLE = /^\s*skill\s*:\s*(.*\S)\s*$/i;
 /** Claude Code's limits for a skill's frontmatter. */
 const MAX_NAME = 64;
 const MAX_DESCRIPTION = 1024;
+/** What its skill listing shows of `description` and `when_to_use` together. */
+const MAX_LISTING = 1536;
 const NOTE_REF = 'note:';
 
 /** What the note after "Skill:" is called, or null for any other note. */
@@ -79,25 +81,64 @@ function plain(text: string): string {
     .trim();
 }
 
-const DESCRIPTION_LINE =
-  /^\s*(?:[*_]{1,2})?description(?:[*_]{1,2})?\s*:(?:[*_]{1,2})?\s*(.*)$/i;
+/**
+ * A "<label>: …" line, its label bold or not. Emphasis after the colon is
+ * the label's only when it closes what opened before it: in "Paths:**.ts"
+ * it is the glob's.
+ */
+const fieldLine = (label: string) =>
+  new RegExp(
+    `^\\s*([*_]{0,2})${label}(?:\\1\\s*:|\\s*:\\1|\\s*:)\\s*(.*)$`,
+    'i'
+  );
+
+const DESCRIPTION_LINE = fieldLine('description');
+const WHEN_TO_USE_LINE = fieldLine('when to use');
+const PATHS_LINE = fieldLine('paths');
 
 /**
- * The description Claude Code shows for the skill and decides by when to
- * use it: a "Description: …" line if the note has one, otherwise its first
- * paragraph. Returns it with the body left once a description line is
- * taken out of it.
+ * Takes the first line of the note that matches `pattern`, outside code,
+ * out of `lines` and returns what `read` makes of its text. A line `read`
+ * makes nothing of stays where it is.
  */
-function describe(body: string, fallback: string) {
-  const lines = body.split('\n');
-  const at = lines.findIndex(line => DESCRIPTION_LINE.test(line));
-  if (at >= 0) {
-    const description = plain(DESCRIPTION_LINE.exec(lines[at])?.[1] ?? '');
-    if (description) {
-      lines.splice(at, 1);
-      return { description, body: lines.join('\n') };
-    }
+function takeField<T>(
+  lines: string[],
+  pattern: RegExp,
+  read: (value: string) => T | null
+): T | null {
+  let fence = false;
+  for (const [at, line] of lines.entries()) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    const match = fence ? null : pattern.exec(line);
+    if (!match) continue;
+    const value = read(match[2]);
+    if (value === null) continue;
+    lines.splice(at, 1);
+    return value;
   }
+  return null;
+}
+
+/**
+ * The globs of a "Paths:" line, split at the commas outside braces. Null
+ * for a line that is prose ("Paths: see below"), told by a space inside an
+ * entry: Claude Code offers a skill with `paths` only for files that match,
+ * so prose read as a glob would hide the skill for good.
+ */
+function readPaths(value: string): string[] | null {
+  const globs = value
+    .replace(/`/g, '')
+    .split(/,(?![^{}]*\})/)
+    .map(glob => glob.trim())
+    .filter(Boolean);
+  return globs.length && !globs.some(glob => /\s/.test(glob)) ? globs : null;
+}
+
+const clip = (text: string, max: number) =>
+  text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+
+/** The note's first paragraph as plain text; empty when it has none. */
+function firstParagraph(lines: string[]): string {
   let fence = false;
   const paragraph: string[] = [];
   for (const line of lines) {
@@ -121,12 +162,19 @@ function describe(body: string, fallback: string) {
       text.replace(/^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s?)/, '')
     );
   }
-  return { description: plain(paragraph.join(' ')) || fallback, body };
+  return plain(paragraph.join(' '));
 }
 
 /**
- * A skill note as a Claude Code SKILL.md: frontmatter with its name and
- * description, then the note. Null for a note that isn't a skill.
+ * A skill note as a Claude Code SKILL.md: frontmatter, then the note. Null
+ * for a note that isn't a skill.
+ *
+ * The frontmatter has the skill's name and its description, by which Claude
+ * Code decides when to use it: a "Description: …" line if the note has one,
+ * otherwise its first paragraph. A "When to use: …" line becomes
+ * `when_to_use` and a "Paths: …" line `paths`. Those lines leave the body.
+ * `allowed-tools` is never written: a skill describes work, it doesn't widen
+ * what a run may do.
  */
 export function renderSkillMd(note: {
   title: string;
@@ -135,9 +183,8 @@ export function renderSkillMd(note: {
   const name = skillNoteName(note.title);
   const shown = skillNoteTitle(note.title);
   if (!name || !shown) return null;
-  let body = note.markdown.replace(/\r\n?/g, '\n');
+  const lines = note.markdown.replace(/\r\n?/g, '\n').split('\n');
   // The note's own title, if the markdown repeats it, is the heading below.
-  const lines = body.split('\n');
   const first = lines.findIndex(line => line.trim());
   if (
     first >= 0 &&
@@ -145,20 +192,29 @@ export function renderSkillMd(note: {
     lines[first].replace(/^#\s+/, '').trim() === note.title.trim()
   ) {
     lines.splice(first, 1);
-    body = lines.join('\n');
   }
-  const { description, body: rest } = describe(
-    body,
-    `${shown}, from a NotesGraph note.`
+  const text = (value: string) => plain(value) || null;
+  const paths = takeField(lines, PATHS_LINE, readPaths);
+  const whenToUse = takeField(lines, WHEN_TO_USE_LINE, text);
+  const description = clip(
+    takeField(lines, DESCRIPTION_LINE, text) ||
+      firstParagraph(lines) ||
+      `${shown}, from a NotesGraph note.`,
+    MAX_DESCRIPTION
   );
-  const clipped =
-    description.length > MAX_DESCRIPTION
-      ? `${description.slice(0, MAX_DESCRIPTION - 1).trimEnd()}…`
-      : description;
-  // A JSON string is a YAML double-quoted scalar, so any text is safe here.
+  // JSON strings and arrays are YAML too, so any text is safe here.
+  const header = [
+    `name: ${name}`,
+    `description: ${JSON.stringify(description)}`,
+  ];
+  if (whenToUse) {
+    const left = MAX_LISTING - description.length;
+    header.push(`when_to_use: ${JSON.stringify(clip(whenToUse, left))}`);
+  }
+  if (paths) header.push(`paths: ${JSON.stringify(paths)}`);
   return (
-    `---\nname: ${name}\ndescription: ${JSON.stringify(clipped)}\n---\n\n` +
-    `# ${shown}\n\n${rest.trim()}\n`
+    `---\n${header.join('\n')}\n---\n\n` +
+    `# ${shown}\n\n${lines.join('\n').trim()}\n`
   );
 }
 

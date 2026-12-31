@@ -375,6 +375,25 @@ The server SHALL render a skill note as frontmatter with `name` and a quoted `de
 - **WHEN** the note "Skill: Empty" has no text
 - **THEN** the description is "Empty, from a NotesGraph note."
 
+### Requirement: A skill note says when it applies
+
+A `When to use:` line SHALL become a quoted `when_to_use`, and a `Paths:` line SHALL become `paths`, a list of its globs as written, split at the commas outside braces. The first such line outside code counts, its label bold or not, and leaves the body; one with nothing after its label, or a `Paths:` line with a space inside an entry, SHALL stay as text. `allowed-tools` SHALL NOT be written.
+
+#### Scenario: Paths and When to use lines
+
+- **WHEN** the note holds "Paths: `db/**/*.sql`, src/*.{ts,tsx}" and "**When to use:** any schema change." before its first paragraph
+- **THEN** the file has `paths: ["db/**/*.sql","src/*.{ts,tsx}"]` and `when_to_use: "any schema change."`, the first paragraph is the description, and neither line is in the body
+
+#### Scenario: a Paths line that is prose
+
+- **WHEN** the note holds "Paths: see the table below."
+- **THEN** the file has no `paths` and the line stays in the body
+
+#### Scenario: a long When to use line
+
+- **WHEN** the description and the `When to use:` text together pass 1,536 characters
+- **THEN** `when_to_use` is cut, ending in `…`, so that the two hold at most 1,536
+
 ### Requirement: Skill notes are listed and served to those who can read them
 
 `GET /api/registry/workspaces/:workspaceId/skills` SHALL list, for a workspace member, the skill notes that member can read, each with `ref`, `name`, `title` and `docId`, sorted by name. `GET …/skills/:docId/SKILL.md` SHALL answer the rendered file as an attachment named `<name>-SKILL.md` to a caller who may read the note, and 404 for a note that is missing or not a skill.
