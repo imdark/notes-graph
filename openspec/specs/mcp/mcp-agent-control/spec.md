@@ -81,7 +81,7 @@ The task's text SHALL be `task` (at most 4,000 characters) when it is not blank,
 
 ### Requirement: The run's context says where the task is and who started it
 
-The run's context SHALL be, in lines: "Note: <note title>" ("Untitled" when it cannot be read); "Task: docId <docId>, blockId <blockId>."; "Started by <starter>, which follows this run with agent_run_status.", the starter being `the agent "<agent>"` or "another agent", then "(run <parentJobId>)" when one is given; and the task's text, or "Read the task with read_document (docId <docId>) and find block <blockId>." when there is none.
+The run's context SHALL be, in lines: "Note: <note title>" ("Untitled" when it cannot be read); "Task: docId <docId>, blockId <blockId>."; "Started by <starter>, which follows this run with agent_run_status.", the starter being `the agent "<agent>"` or "another agent", then "(run <starter's job id>)" when it is known; and the task's text, or "Read the task with read_document (docId <docId>) and find block <blockId>." when there is none.
 
 #### Scenario: a starter that names itself
 
@@ -109,12 +109,36 @@ The instructions of a run queued by `start_agent_run` SHALL start with "WORKER C
 
 ### Requirement: parentJobId records which run started this one
 
-`start_agent_run` SHALL pass `parentJobId` (at most 100 characters) to the queue as the run that asked for this one. The queue keeps it only when it names a run of this workspace, and it is what `catch_up` lists under the starter.
+`start_agent_run` SHALL pass to the queue, as the run that asked for this one, the run the `x-notesgraph-run` header names when that is a run of this workspace, else `parentJobId` (at most 100 characters). The queue keeps it only when it names a run of this workspace, and it is what `catch_up` lists under the starter.
 
 #### Scenario: a run names itself as the starter
 
 - **WHEN** `start_agent_run` is called with `parentJobId: "job-parent"`
 - **THEN** the run is queued with `job-parent` as the run that started it
+
+#### Scenario: the header and the argument disagree
+
+- **WHEN** a call whose `x-notesgraph-run` names run `b` passes `parentJobId: "root"`
+- **THEN** the run is queued with `b` as the run that started it
+
+### Requirement: Runs start runs at most three deep
+
+`start_agent_run` SHALL refuse, queuing nothing, a start whose run would have more than 3 runs above it: the run that starts it, the one that started that, and so on. A follow-up or a moved run SHALL count as the run it goes on from. A plan's step SHALL count as the top of its chain, since its parent is the step it follows. The error SHALL name the chain, oldest first. A start by no known run is not limited.
+
+#### Scenario: a run that keeps starting itself
+
+- **WHEN** run `run-0` starts `run-1`, which starts `run-2`, which starts `run-3`, and `run-3` calls `start_agent_run`
+- **THEN** the error says runs may start runs at most 3 deep and names `run-0 → run-1 → run-2 → run-3`, and no run is queued
+
+#### Scenario: a run higher in the chain
+
+- **WHEN** `run-2` of that chain calls `start_agent_run` again
+- **THEN** the run is queued
+
+#### Scenario: a late step of a plan
+
+- **WHEN** the fifth step of a plan calls `start_agent_run`
+- **THEN** the run is queued
 
 ### Requirement: outputSchema must be a self-contained JSON Schema with an object at the top
 

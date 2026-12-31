@@ -571,6 +571,11 @@ const MAX_RATING_NOTE = 2000;
 const MAX_DECISION_FIELD = 2000;
 /** Most runs one catch-up reads besides its own: each comes with its log. */
 const MAX_CATCH_UP_RUNS = 20;
+/**
+ * Most runs above one started with start_agent_run: the run that started it,
+ * the one that started that, and so on. It stops a run that starts itself.
+ */
+export const MAX_START_DEPTH = 3;
 
 // The run's own tools only talk back to NotesGraph: naming the run, asking
 // the person something, logging a decision. A runner that still puts them to
@@ -856,6 +861,44 @@ export class RegistryJobService {
         `Only a server admin can run agents on '${device.name}'.`
       );
     }
+  }
+
+  /**
+   * Why run `jobId` may not start another with start_agent_run: the new run
+   * would have more than MAX_START_DEPTH runs above it. Null when it may, or
+   * when it is no run of this workspace.
+   */
+  async startRefusal(
+    workspaceId: string,
+    jobId: string
+  ): Promise<string | null> {
+    // The calling run and the runs above it, one id for each start.
+    const chain: string[] = [];
+    const seen = new Set<string>();
+    let next: string | null = jobId;
+    let started = true;
+    while (next && !seen.has(next) && chain.length <= MAX_START_DEPTH) {
+      seen.add(next);
+      const job: RegistryJob | null = await this.models.registryJob.get(
+        workspaceId,
+        next
+      );
+      if (!job) break;
+      if (started) chain.unshift(job.id);
+      // A follow-up or a moved run goes on as the run before it, which is the
+      // one that says who started it. A plan step's parent is the step it
+      // follows, not a run that started it.
+      const goesOnFrom: string | null = job.continues ?? job.movedFrom;
+      started = !goesOnFrom;
+      next = goesOnFrom ?? (job.planRunId ? null : job.parentJobId);
+    }
+    if (chain.length <= MAX_START_DEPTH) return null;
+    return (
+      `Runs may start runs at most ${MAX_START_DEPTH} deep, and this run is ` +
+      `already that deep (${chain.join(' → ')}). Nothing was started. Do ` +
+      'the work in this run, or say in your result what is left, for the ' +
+      'run that started you.'
+    );
   }
 
   /** Push without holding up the request it rides on, or failing it. */

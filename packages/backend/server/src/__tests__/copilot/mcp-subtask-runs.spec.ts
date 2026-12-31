@@ -1,7 +1,10 @@
 import test from 'ava';
 
 import { WorkspaceMcpProvider } from '../../plugins/copilot/mcp/provider';
-import { RegistryJobService } from '../../plugins/registry/jobs';
+import {
+  MAX_START_DEPTH,
+  RegistryJobService,
+} from '../../plugins/registry/jobs';
 
 /**
  * start_agent_run and agent_run_status of the MCP provider, over a job
@@ -18,6 +21,7 @@ async function subtaskTools(
     origin?: { parentJobId?: string | null; output?: unknown };
   }[] = [];
   const jobs = {
+    startRefusal: async () => null,
     enqueue: async (
       _ws: string,
       _user: string,
@@ -292,4 +296,148 @@ test('agent_run_status reports how the run ended', async t => {
   });
 
   t.true((await status({ jobId: 'nope' })).isError);
+});
+
+/**
+ * start_agent_run over the real job service and jobs kept in memory, called
+ * as the run `as` (the run header its runner sends).
+ */
+function runsInMemory() {
+  process.env.NOTESGRAPH_MCP_WRITE_TOOLS = 'true';
+  const jobs = new Map<string, any>();
+  const add = (id: string, fields: Record<string, unknown> = {}) => {
+    const job = {
+      id,
+      workspaceId: 'ws',
+      deviceKey: 'cloud',
+      kind: 'agent',
+      agentId: 'a1',
+      status: 'running',
+      log: '',
+      logDropped: 0,
+      createdAt: new Date(0),
+      ...fields,
+    };
+    jobs.set(id, job);
+    return job;
+  };
+  const models: any = {
+    registryDevice: {
+      get: async () => ({ key: 'cloud', name: 'cloud', agentTarget: true }),
+    },
+    registryJob: {
+      get: async (ws: string, id: string) =>
+        ws === 'ws' ? (jobs.get(id) ?? null) : null,
+      heldUntil: async () => null,
+      getBudget: async () => null,
+      spentSince: async () => 0,
+      createInLine: async (input: any) => ({
+        outcome: 'created',
+        job: add(`run-${jobs.size}`, { ...input, status: 'queued' }),
+      }),
+    },
+  };
+  const service = new RegistryJobService(models);
+  const provider = new WorkspaceMcpProvider(
+    {
+      user: () => ({
+        workspace: () => ({
+          assert: async () => {},
+          can: async () => false,
+          doc: () => ({ can: async () => true }),
+        }),
+      }),
+    } as any,
+    { getDocContent: async () => ({ title: 'Tasks' }) } as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    models,
+    undefined,
+    { get: () => service } as any
+  );
+  const start = async (
+    as: string | undefined,
+    args: Record<string, unknown> = {}
+  ) => {
+    const server = await provider.for('user', 'ws', { run: as });
+    const found = server.tools.find(item => item.name === 'start_agent_run');
+    const result: any = await found!.execute(
+      { docId: 'd', blockId: 'b', task: 'Do it', ...args },
+      { signal: new AbortController().signal }
+    );
+    const body = String(result.content[0].text);
+    return result.isError
+      ? { error: body, jobId: null }
+      : { error: null, jobId: String(JSON.parse(body).jobId) };
+  };
+  return { jobs, add, start };
+}
+
+test('a run that keeps starting itself is stopped at the depth limit', async t => {
+  // Whether each run says who it is or only its runner does.
+  for (const says of [true, false]) {
+    const { jobs, add, start } = runsInMemory();
+    add('run-0');
+    let current = 'run-0';
+    let error: string | null = null;
+    for (let i = 0; i < 10 && !error; i++) {
+      const next = await start(current, says ? { parentJobId: current } : {});
+      error = next.error;
+      current = next.jobId ?? current;
+    }
+    t.is(jobs.size, 1 + MAX_START_DEPTH);
+    t.is(current, 'run-3');
+    t.regex(String(error), /run-0 → run-1 → run-2 → run-3/);
+    t.regex(String(error), /at most 3 deep/);
+    // A run higher up may still start others beside it.
+    t.is((await start('run-2')).error, null);
+  }
+});
+
+test('the depth is counted from the calling run, whatever parentJobId says', async t => {
+  const { jobs, add, start } = runsInMemory();
+  add('root');
+  add('a', { parentJobId: 'root' });
+  add('b', { parentJobId: 'a' });
+  add('c', { parentJobId: 'b' });
+  t.regex(String((await start('c', { parentJobId: 'root' })).error), /deep/);
+  t.is(jobs.size, 4);
+
+  // Without a run's header the argument is all there is to go by.
+  t.regex(String((await start(undefined, { parentJobId: 'c' })).error), /deep/);
+  t.regex(String((await start('gone', { parentJobId: 'c' })).error), /deep/);
+
+  const { jobId } = await start('b', { parentJobId: 'root' });
+  t.is(jobs.get(jobId!).parentJobId, 'b');
+  t.regex(jobs.get(jobId!).context, /\(run b\)/);
+});
+
+test('a moved or followed-up run is as deep as the run it goes on from', async t => {
+  const { add, start } = runsInMemory();
+  add('root');
+  add('a', { parentJobId: 'root' });
+  add('a-moved', { movedFrom: 'a' });
+  add('b', { parentJobId: 'a-moved' });
+  add('b-again', { continues: 'b' });
+  const last = await start('b-again');
+  t.is(last.error, null);
+  t.regex(String((await start(last.jobId!)).error), /deep/);
+});
+
+test('the steps of a plan follow each other; they are not a chain of starts', async t => {
+  const { add, start } = runsInMemory();
+  add('s1', { planRunId: 'p' });
+  add('s2', { planRunId: 'p', parentJobId: 's1' });
+  add('s3', { planRunId: 'p', parentJobId: 's2' });
+  add('s4', { planRunId: 'p', parentJobId: 's3' });
+  add('s5', { planRunId: 'p', parentJobId: 's4' });
+  t.is((await start('s5')).error, null);
+});
+
+test('counting a chain ends even when its links go round', async t => {
+  const { add, start } = runsInMemory();
+  add('x', { continues: 'y' });
+  add('y', { continues: 'x' });
+  t.is((await start('x')).error, null);
 });

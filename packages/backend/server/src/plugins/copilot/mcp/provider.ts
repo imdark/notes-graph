@@ -5052,7 +5052,7 @@ export class WorkspaceMcpProvider {
         name: 'start_agent_run',
         title: 'Start Agent Run',
         description:
-          "Start another agent on a task block and get its jobId to follow it with agent_run_status. Use it to hand off a task you refiled under another project (file_task gives its docId and blockId), or to run a subtask in parallel while you go on. kind 'workflow' (default) is a code task in a repo, worked as a wf task on its own branch, ending with a pull request; 'claude-code' is Claude Code in a fresh checkout; 'research' reads and cites sources. It runs on device 'cloud' (the server's runner) unless you name another. It starts at once and does not wait: poll agent_run_status, every minute or two, until ended is true, then read its result. A run you start shows on the Agents page, and its questions go to the person under Needs you. You coordinate it: its kickoff opens with a worker contract ahead of your instructions (keep to the brief, don't ask the person, back each finding, leave writing outside its own task and pull request to you), so you alone write what follows from its result to other notes, tasks, tickets and Slack; if you file a ticket and the post meant to follow it fails, cancel the ticket. Before starting one, check that no open pull request, task or run already covers the work. For research, say in instructions the objective, the universe to search, the coverage target and any dates as exact dates. To get data back rather than prose, pass outputSchema: agent_run_status then answers output with the structured rows, an evidence URL per field, and what failed the check. previousRunId goes on from an ended run; exclusion lists what you already have. Asking again for a run that is still waiting or running gives you that run, with shared: true: follow it and start no other. The run waits for a free slot on its device; one that waits too long (a day, by default) ends as an error without starting, and a device with too many runs waiting refuses new ones. Returns {jobId, status, device}." +
+          "Start another agent on a task block and get its jobId to follow it with agent_run_status. Use it to hand off a task you refiled under another project (file_task gives its docId and blockId), or to run a subtask in parallel while you go on. kind 'workflow' (default) is a code task in a repo, worked as a wf task on its own branch, ending with a pull request; 'claude-code' is Claude Code in a fresh checkout; 'research' reads and cites sources. It runs on device 'cloud' (the server's runner) unless you name another. It starts at once and does not wait: poll agent_run_status, every minute or two, until ended is true, then read its result. A run you start shows on the Agents page, and its questions go to the person under Needs you. You coordinate it: its kickoff opens with a worker contract ahead of your instructions (keep to the brief, don't ask the person, back each finding, leave writing outside its own task and pull request to you), so you alone write what follows from its result to other notes, tasks, tickets and Slack; if you file a ticket and the post meant to follow it fails, cancel the ticket. Before starting one, check that no open pull request, task or run already covers the work. For research, say in instructions the objective, the universe to search, the coverage target and any dates as exact dates. To get data back rather than prose, pass outputSchema: agent_run_status then answers output with the structured rows, an evidence URL per field, and what failed the check. previousRunId goes on from an ended run; exclusion lists what you already have. Asking again for a run that is still waiting or running gives you that run, with shared: true: follow it and start no other. The run waits for a free slot on its device; one that waits too long (a day, by default) ends as an error without starting, and a device with too many runs waiting refuses new ones. Runs may start runs at most 3 deep; past that the start is refused, so do the work yourself or report what is left. Returns {jobId, status, device}." +
           firstPersonGuidance,
         parser: z.object({
           docId: z.string(),
@@ -5100,7 +5100,7 @@ export class WorkspaceMcpProvider {
             parentJobId: {
               type: 'string',
               description:
-                "Your own run's job id, when you know it, so the run says who started it.",
+                "Your own run's job id, when you know it, so the run says who started it. A run whose runner names it is recorded as the starter whatever this says.",
             },
             outputSchema: {
               type: 'object',
@@ -5162,6 +5162,13 @@ export class WorkspaceMcpProvider {
           const aborted = abortIfNeeded(options.signal);
           if (aborted) return aborted;
           try {
+            // The run its runner names, over the one the agent says it is.
+            const caller =
+              run && (await this.models.registryJob.get(workspaceId, run));
+            const parentId = caller ? caller.id : parentJobId?.trim() || null;
+            const tooDeep =
+              parentId && (await jobs.startRefusal(workspaceId, parentId));
+            if (tooDeep) return toolError(tooDeep);
             const previousId = previousRunId?.trim();
             const previous = previousId
               ? await jobs.get(workspaceId, previousId, 0)
@@ -5192,7 +5199,7 @@ export class WorkspaceMcpProvider {
               task: text,
               noteTitle: content?.title ?? null,
               instructions,
-              parentJobId,
+              parentJobId: parentId ?? undefined,
               startedBy: agent,
               output,
               previous,
@@ -5202,7 +5209,7 @@ export class WorkspaceMcpProvider {
               userId,
               device?.trim() || 'cloud',
               body,
-              { parentJobId: parentJobId?.trim() || null, output }
+              { parentJobId: parentId, output }
             );
             return toolText(
               JSON.stringify({

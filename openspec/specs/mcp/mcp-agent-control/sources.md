@@ -9,7 +9,7 @@
 - `packages/backend/server/src/plugins/copilot/mcp/automation-tools.ts`: which automations are runnable (`notRunnableReason`), tool names and descriptions, the run's answer (`automationRunAnswer`) and the wait (`waitForRun`).
 - `packages/backend/server/src/plugins/registry/catch-up.ts`: the catch-up: waiting decisions, thread tags and details, the next move and the text.
 - `packages/backend/server/src/plugins/registry/run-progress.ts`: side effects read from a transcript (`sideEffects`), kinds of run, `minutes` and quiet limits.
-- `packages/backend/server/src/plugins/registry/jobs.ts`: `enqueue` (what the queue keeps and refuses), `get`, `quietLimits` and `catchUp` (the run and at most 20 runs it started, `MAX_CATCH_UP_RUNS`).
+- `packages/backend/server/src/plugins/registry/jobs.ts`: `enqueue` (what the queue keeps and refuses), `startRefusal` and `MAX_START_DEPTH` (how deep runs may start runs), `get`, `quietLimits` and `catchUp` (the run and at most 20 runs it started, `MAX_CATCH_UP_RUNS`).
 - `packages/backend/server/src/plugins/registry/duplicate-starts.ts`: which starts may share a run already going (`mayShareRun`): not one that carries a payload, such as an output schema.
 - `packages/backend/server/src/models/registry-job.ts`: `list` (newest first, the title and transcript search) and `latestStates`.
 - `packages/backend/server/src/plugins/automations/describe-run.ts`: `cleanDescription` and the 600 character limit.
@@ -18,7 +18,7 @@
 
 ## Tests
 
-- `packages/backend/server/src/__tests__/copilot/mcp-subtask-runs.spec.ts`: `start_agent_run`, `agent_run_status` and `catch_up` through the provider, over a stubbed job service.
+- `packages/backend/server/src/__tests__/copilot/mcp-subtask-runs.spec.ts`: `start_agent_run`, `agent_run_status` and `catch_up` through the provider, over a stubbed job service; the depth limit over the real job service with jobs in memory.
 - `packages/backend/server/src/plugins/copilot/mcp/__tests__/subtask-runs.spec.ts`: the queued body, the worker contract, and the status answer: `since`, counts, `stuck`, `next`.
 - `packages/backend/server/src/plugins/copilot/mcp/__tests__/run-output.spec.ts`: the schema check, the output check, coverage, and the brief given to the run.
 - `packages/backend/server/src/plugins/copilot/mcp/__tests__/agent-runs.spec.ts`: a run's summary, clipping, and the days window.
@@ -81,3 +81,4 @@
 - The server builds the tool list again on every request. An automation deleted or renamed after a client listed the tools is therefore answered by the endpoint with "Tool not found: <name>", and the tool's own `"<name>" no longer exists.` refusal is reached only if the automation goes between the start of that request and the call. `docs/reference/automations.md` says the tools "are made when a session lists them" and that a deleted one "is refused when called": the refusal holds, but it is the endpoint's, with another message. Which is meant?
 - `set_automation_description` accepts up to 4,000 characters and stores 600. The answer returns the stored text, but nothing says it was cut. Should the limit on the argument be 600?
 - An automation tool's schema lists the deployed devices as the allowed values of `target`, but the tool passes any text of up to 100 characters on, and the automation service refuses a device it is not deployed to. Should the tool check `target` itself?
+- A run that starts an automation whose code starts an agent run begins a new chain: the automation's job does not record the run that started it, so the limit of 3 does not reach across it. An automation cannot be started again by a run it started itself, but two automations could take turns. Should the automation's job record its starter?
