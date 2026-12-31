@@ -1448,6 +1448,39 @@ describe('credential proxy', () => {
     expect(Object.values(env)).not.toContain('sk-test');
     expect(disposed).toBe(1);
   });
+
+  test('on, a run asking for Headroom goes without it', async () => {
+    // Headroom is local and plain HTTP, so the run would reach it directly
+    // and it would pass the placeholder key on to the API.
+    const seen: { options?: Options } = {};
+    const lines: string[] = [];
+    const hits: string[] = [];
+    const credentialProxy = {
+      register: () => ({
+        env: { ANTHROPIC_API_KEY: 'credential-proxy-placeholder' },
+        dispose: () => {},
+      }),
+    } as unknown as CredentialProxy;
+    await runJob(
+      job({ profile: profile({ headroom: { compressContext: true } }) }),
+      {
+        api: api(),
+        workspaceId: 'ws-1',
+        settings: settings(),
+        query: fakeQuery([success('done')], seen),
+        say: line => lines.push(line),
+        signal: new AbortController().signal,
+        fetchImpl: (async (url: string) => {
+          hits.push(url);
+          return new Response('ok');
+        }) as unknown as typeof fetch,
+        credentialProxy,
+      }
+    );
+    expect(hits).toEqual([]);
+    expect(seen.options!.env!.ANTHROPIC_BASE_URL).toBeUndefined();
+    expect(lines.some(l => l.includes('Headroom: skipped'))).toBe(true);
+  });
 });
 
 describe('Headroom', () => {
