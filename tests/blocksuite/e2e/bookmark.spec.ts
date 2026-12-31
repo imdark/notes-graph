@@ -395,6 +395,8 @@ test('bookmark card should show banner in edgeless mode', async ({ page }) => {
 test.describe('embed youtube card', () => {
   test(scoped`create youtube card by slash menu`, async ({ page }) => {
     expectConsoleMessage(page, /Unrecognized feature/, 'warning');
+    // YouTube's player asks for WebGPU, which a CI machine doesn't have.
+    expectConsoleMessage(page, /No available adapters/, 'warning');
     expectConsoleMessage(page, /Failed to load resource/);
     await createBookmarkBlockBySlashMenu(page, YOUTUBE_URL);
     const snapshot = (await getPageSnapshot(page)) as BlockSnapshot;
@@ -403,6 +405,8 @@ test.describe('embed youtube card', () => {
 
   test(scoped`change youtube card style`, async ({ page }) => {
     expectConsoleMessage(page, /Unrecognized feature/, 'warning');
+    // YouTube's player asks for WebGPU, which a CI machine doesn't have.
+    expectConsoleMessage(page, /No available adapters/, 'warning');
     expectConsoleMessage(page, /Failed to load resource/);
 
     await createBookmarkBlockBySlashMenu(page, YOUTUBE_URL);
