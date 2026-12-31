@@ -35,6 +35,8 @@ type JsonRpcResponse = JsonRpcErrorResponse | JsonRpcSuccessResponse;
 const JSON_RPC_VERSION = '2.0';
 /** The registry job id of the agent run calling, set by its runner. */
 export const RUN_HEADER = 'x-notesgraph-run';
+/** `true` offers only the tools that read, for a client that should not write. */
+export const READ_ONLY_HEADER = 'x-notesgraph-read-only';
 const PROTOCOL_VERSION_HEADER = 'mcp-protocol-version';
 const MAX_BATCH_SIZE = 20;
 const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
@@ -81,6 +83,7 @@ export class WorkspaceMcpController {
       const server = await this.provider.for(user.id, workspaceId, {
         run,
         wholeNotes,
+        readOnly: req.header(READ_ONLY_HEADER)?.trim().toLowerCase() === 'true',
       });
       const body = req.body as unknown;
       const isBatch = Array.isArray(body);
@@ -194,6 +197,7 @@ export class WorkspaceMcpController {
             title: tool.title,
             description: tool.description,
             inputSchema: tool.inputSchema,
+            annotations: tool.annotations,
           })),
         });
       }
