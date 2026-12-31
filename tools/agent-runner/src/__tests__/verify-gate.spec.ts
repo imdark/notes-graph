@@ -6,13 +6,19 @@ import type { HookCallback, HookInput } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { checksIn, covers, isCheckCommand } from '../check-command';
-import { isCodeFile, MAX_ROUNDS, mergeHooks, VerifyGate } from '../verify-gate';
+import {
+  type GateState,
+  isCodeFile,
+  MAX_ROUNDS,
+  mergeHooks,
+  VerifyGate,
+} from '../verify-gate';
 
 const cwd = '/work/repo';
 const base = { session_id: 's', transcript_path: '/tmp/t.jsonl', cwd };
 
-function gate() {
-  const g = new VerifyGate(cwd);
+function gate(before?: Partial<GateState>) {
+  const g = new VerifyGate(cwd, before);
   const hooks = g.hooks()!;
   const at = { transcript_path: base.transcript_path };
   const call = (cb: HookCallback, input: HookInput) =>
@@ -374,6 +380,52 @@ describe('verify gate', () => {
     await ok('Edit', edit);
     await ok('Bash', { command }, green);
     expect(await stop()).toEqual({});
+  });
+
+  const PASS = 'Looks good.\n\nVERDICT: PASS';
+
+  test('a review passing code it never saw a check pass on is sent back MAX_ROUNDS times', async () => {
+    const { g, ok, stop } = gate({ reviews: true });
+    await ok('Read', edit);
+    const said = [PASS, `Not verified: no docker here.\n\n${PASS}`];
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      const answer = said[round % said.length];
+      const { reason } = await stop(answer);
+      expect(reason).toContain(`round ${round + 1} of ${MAX_ROUNDS}`);
+      expect(reason).toContain('your verdict is PASS but no test');
+      expect(g.unbackedPass(answer)).toBe(true);
+    }
+    expect(await stop(PASS)).toEqual({});
+    expect(g.unverified).toContain('your verdict is PASS but no test');
+  });
+
+  test('a review may pass once a check of its own passed, in the background too', async () => {
+    const run = gate({ reviews: true });
+    const ends = await background(run, 'yarn test');
+    expect((await run.stop(PASS)).decision).toBe('block');
+    await ends('completed', 'completed (exit code 0)');
+    expect(await run.stop(PASS)).toEqual({});
+    expect(run.g.unbackedPass(PASS)).toBe(false);
+  });
+
+  test("a review's last verdict is the one that counts, as the server reads it", async () => {
+    const { g, stop } = gate({ reviews: true });
+    const failed =
+      'I first wrote:\nVERDICT: PASS\nbut it breaks.\n\n**VERDICT: FAIL**';
+    expect(await stop(failed)).toEqual({});
+    expect(g.unbackedPass(failed)).toBe(false);
+    const passed = 'My last one was\nVERDICT: FAIL\n\n**VERDICT: PASS**';
+    expect((await stop(passed)).decision).toBe('block');
+  });
+
+  test('a review keeps across a suspension what it is and what passed', async () => {
+    const { g, ok, stop } = gate({ reviews: true });
+    await stop(PASS);
+    const again = gate(JSON.parse(JSON.stringify(g.state())));
+    expect((await again.stop(PASS)).reason).toContain('round 2 of');
+    await ok('Bash', { command: 'yarn test' }, green);
+    const checked = gate(JSON.parse(JSON.stringify(g.state())));
+    expect(await checked.stop(PASS)).toEqual({});
   });
 
   test('a run stopped from NotesGraph is not sent back', async () => {

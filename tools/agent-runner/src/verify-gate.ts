@@ -6,11 +6,14 @@
  *     command that failed has not passed since;
  *   - it edited code in its checkout and no such command passed after the
  *     last edit;
+ *   - it reviews a plan's code and passes it, and no such command passed in
+ *     the run at all;
  *   - its last tool call that changes something failed (once only).
  *
- * After MAX_ROUNDS the stop is let through and the run is marked unverified.
- * "Not verified: <why>" ends it sooner only when it was already sent back and
- * no check is failing: that is for checks that can't run here. Adapted from
+ * After MAX_ROUNDS the stop is let through and the run is marked unverified,
+ * or fails when it is such a review (run-job.ts). "Not verified: <why>" ends
+ * it sooner only when it was already sent back, no check is failing and it
+ * passes no work unchecked: that is for checks that can't run here. Adapted from
  * LifeOS's VerificationGate (danielmiessler/LifeOS hooks/VerificationGate.hook.ts).
  *
  * A check left running in the background counts when it ends, with the exit
@@ -68,8 +71,11 @@ const CHECK_TOOL = /__(run_tests|typecheck|lint|test)$/;
 /** The answer the send-back asks for when a check can't run here. */
 const NOT_VERIFIED = /\bnot verified\b\W*:/i;
 
-/** A plan's check step passing the work (plans/spec.ts reads the same line). */
-const PASSES_REVIEW = /^\W*VERDICT:\s*PASS\b/im;
+const VERDICT = /^\W*VERDICT:\s*(PASS|FAIL)\b/gim;
+
+/** A plan's check step passing the work: its last verdict, as plans/spec.ts reads it. */
+const passesReview = (answer: string) =>
+  [...answer.matchAll(VERDICT)].at(-1)?.[1].toUpperCase() === 'PASS';
 
 /** The check never ran: its tool isn't installed here. */
 const NOT_INSTALLED = /\bcommand not found\b|\bexit code 127\b/i;
@@ -175,6 +181,10 @@ export interface GateState {
   failing: Check[];
   /** Times it was sent back. */
   rounds: number;
+  /** Whether it reviews code: a plan step that only reads what others changed. */
+  reviews: boolean;
+  /** Whether a check has passed in it at all. */
+  checked: boolean;
 }
 
 export class VerifyGate {
@@ -188,6 +198,8 @@ export class VerifyGate {
   private edited = false;
   private failing: Check[] = [];
   private rounds = 0;
+  private readonly reviews: boolean;
+  private checked: boolean;
   /**
    * Checks still running, by task, and whether code was edited meanwhile. Not
    * in the state: they end with the process a suspended run leaves behind.
@@ -199,7 +211,7 @@ export class VerifyGate {
 
   constructor(
     private readonly cwd: string,
-    /** Where a suspended run's gate stood (suspend.ts). */
+    /** Where a suspended run's gate stood (suspend.ts), or what a new run is. */
     before?: Partial<GateState>
   ) {
     // Partial: a run suspended by an older runner lacks the newer fields.
@@ -208,6 +220,8 @@ export class VerifyGate {
     this.edited = before?.edited ?? !!this.editedSinceCheck;
     this.failing = before?.failing ?? [];
     this.rounds = before?.rounds ?? 0;
+    this.reviews = before?.reviews ?? false;
+    this.checked = before?.checked ?? false;
   }
 
   state(): GateState {
@@ -217,7 +231,14 @@ export class VerifyGate {
       edited: this.edited,
       failing: this.failing,
       rounds: this.rounds,
+      reviews: this.reviews,
+      checked: this.checked,
     };
+  }
+
+  /** Whether `answer` passes code no check of this run has passed on. */
+  unbackedPass(answer: string): boolean {
+    return this.reviews && !this.checked && passesReview(answer);
   }
 
   /**
@@ -226,7 +247,7 @@ export class VerifyGate {
    * tests has done its job.
    */
   private red(answer: string): Check[] {
-    return this.edited || PASSES_REVIEW.test(answer) ? this.failing : [];
+    return this.edited || passesReview(answer) ? this.failing : [];
   }
 
   /** What is unchecked right now, worded for the model; [] when nothing is. */
@@ -238,6 +259,11 @@ export class VerifyGate {
     if (this.editedSinceCheck) {
       found.push(
         `you edited ${this.editedSinceCheck} and no test, typecheck or lint command has passed since your last code edit`
+      );
+    }
+    if (this.unbackedPass(answer)) {
+      found.push(
+        'your verdict is PASS but no test, typecheck or lint command has passed in this run'
       );
     }
     if (this.lastFailure) {
@@ -257,6 +283,7 @@ export class VerifyGate {
 
   private passed(checks: Check[]) {
     this.editedSinceCheck = null;
+    this.checked = true;
     this.failing = this.failing.filter(
       old => !checks.some(now => covers(now, old))
     );
@@ -351,8 +378,10 @@ export class VerifyGate {
     if (!problems.length) return {};
     const summary = problems.join('; ');
     const red = this.red(answer).length > 0;
-    const cap = red || this.editedSinceCheck ? MAX_ROUNDS : 1;
-    const cannotCheck = !red && this.rounds > 0 && NOT_VERIFIED.test(answer);
+    const unbacked = this.unbackedPass(answer);
+    const cap = red || unbacked || this.editedSinceCheck ? MAX_ROUNDS : 1;
+    const cannotCheck =
+      !red && !unbacked && this.rounds > 0 && NOT_VERIFIED.test(answer);
     if (this.wrappingUp || this.rounds >= cap || cannotCheck) {
       this.unverified = summary;
       return {};
@@ -367,9 +396,14 @@ export class VerifyGate {
             'another check passing does not count for it. Do not weaken or ' +
             'skip a test to get there. If you cannot fix it, your answer ' +
             'must say what still fails.'
-          : 'Run the tests or typecheck for what you changed and fix what ' +
-            "fails, or retry the failed step. If it can't be checked here, " +
-            'say so plainly in your answer ("Not verified: <why>") and stop.'),
+          : unbacked
+            ? 'Run the checks for this work yourself and wait for them to ' +
+              'end. If one fails because of the work, the verdict is FAIL. If ' +
+              'none can run here, do not pass the work: say why. Then give ' +
+              'your full answer again.'
+            : 'Run the tests or typecheck for what you changed and fix what ' +
+              "fails, or retry the failed step. If it can't be checked here, " +
+              'say so plainly in your answer ("Not verified: <why>") and stop.'),
     };
   };
 
