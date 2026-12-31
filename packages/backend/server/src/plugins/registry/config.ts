@@ -19,6 +19,11 @@ export interface RegistryConfig {
    */
   agentMemory: boolean;
   /**
+   * After a run writes a research note, have three short read-only runs review
+   * it and add their findings to the note. Each run costs up to $0.90.
+   */
+  researchReviews: boolean;
+  /**
    * GitHub token the Deployments screen's releases use when a workspace has
    * no GITHUB_TOKEN secret of its own. Empty: only the secret is used.
    */
@@ -47,6 +52,7 @@ declare global {
       maxDevicesPerWorkspace: ConfigItem<number>;
       fcmServiceAccount: ConfigItem<string>;
       agentMemory: ConfigItem<boolean>;
+      researchReviews: ConfigItem<boolean>;
       githubToken: ConfigItem<string>;
       maxWaitingRuns: ConfigItem<number>;
       maxWaitMinutes: ConfigItem<number>;
@@ -97,6 +103,12 @@ defineModuleConfig('registry', {
     default: true,
     schema: z.boolean(),
     env: ['NOTESGRAPH_AGENT_MEMORY', 'boolean'],
+  },
+  researchReviews: {
+    desc: 'After an agent run writes a research note, start three short read-only runs that review it (sources, new to us, already in code) and add their findings to the note.',
+    default: true,
+    schema: z.boolean(),
+    env: ['NOTESGRAPH_RESEARCH_REVIEWS', 'boolean'],
   },
   githubToken: {
     desc: "GitHub token (Contents, Actions and Pull requests: read and write) the Deployments screen uses to read and release a workspace's repo when the workspace has no GITHUB_TOKEN secret. Empty: the secret only.",
