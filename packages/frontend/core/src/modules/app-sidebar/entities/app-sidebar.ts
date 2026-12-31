@@ -17,9 +17,9 @@ enum APP_SIDEBAR_STATE {
 
 /**
  * Sidebar buttons a user can hide from Settings → Appearance. The operations
- * buttons (agents, automations, deployments, monitoring, secrets) go in the
- * Operations section when it is on, and in the top list with the others when
- * it is off.
+ * buttons (agents, automations, deployments, specs, monitoring, secrets) go in
+ * the Operations section when it is on, and in the top list with the others
+ * when it is off.
  */
 export const SIDEBAR_BUTTONS = [
   'graph',
@@ -28,6 +28,7 @@ export const SIDEBAR_BUTTONS = [
   'agents',
   'automations',
   'deployments',
+  'specs',
   'monitoring',
   'secrets',
 ] as const;
@@ -36,6 +37,7 @@ export const OPERATIONS_BUTTONS: readonly SidebarButton[] = [
   'agents',
   'automations',
   'deployments',
+  'specs',
   'monitoring',
   'secrets',
 ];

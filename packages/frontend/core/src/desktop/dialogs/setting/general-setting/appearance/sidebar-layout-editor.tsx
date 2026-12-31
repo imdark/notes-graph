@@ -1,6 +1,7 @@
 import {
   ArrowDownSmallIcon,
   ArrowUpSmallIcon,
+  BookPanelIcon,
   CloseIcon,
   ComputerPanelIcon,
   FlashPanelIcon,
@@ -80,6 +81,7 @@ const LINK_ICONS: Record<SidebarButton, ComponentType> = {
   agents: ToolIcon,
   automations: FlashPanelIcon,
   deployments: PublishIcon,
+  specs: BookPanelIcon,
   monitoring: ComputerPanelIcon,
   secrets: LockIcon,
 };
@@ -735,6 +737,7 @@ export const SidebarLayoutEditor = () => {
       agents: 'Agents',
       automations: 'Automations',
       deployments: 'Deployments',
+      specs: 'Specs',
       monitoring: 'Monitoring',
       secrets: 'Secrets',
     }),

@@ -248,7 +248,7 @@ const SidebarButtonsSetting = () => {
   const appSidebar = useService(AppSidebarService).sidebar;
   const hiddenButtons = useLiveData(appSidebar.hiddenButtons$);
 
-  // Agents, Deployments, Monitoring and Secrets have no translations in the
+  // Agents, Deployments, Specs, Monitoring and Secrets have no translations in the
   // sidebar either, so they use the same English labels here.
   const labels: Record<SidebarButton, string> = {
     graph: t['com.notesgraph.workspaceSubPath.graph'](),
@@ -257,6 +257,7 @@ const SidebarButtonsSetting = () => {
     agents: 'Agents',
     automations: 'Automations',
     deployments: 'Deployments',
+    specs: 'Specs',
     monitoring: 'Monitoring',
     secrets: 'Secrets',
   };
