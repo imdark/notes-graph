@@ -26,6 +26,7 @@ import {
   type NotesGraphApi,
   NotesGraphError,
 } from './api';
+import { ApprovalGate } from './approval-gate';
 import {
   automationServer,
   emptyAutomation,
@@ -609,6 +610,11 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       ? (before.base ?? undefined)
       : (moved?.base ?? (await gitBase(cwd)));
 
+    const approvals = new ApprovalGate(profile.gates ?? [], before?.approvals);
+    // Its answer came while the run was suspended, so ask_user never got it.
+    if (before?.question.kind === 'question') {
+      approvals.answered(answer?.answer ?? null, before.question.to);
+    }
     const mcpServers: Record<string, McpServerConfig> = {};
     if (profile.mcpServers.includes('notesgraph')) {
       mcpServers.notesgraph = {
@@ -623,7 +629,9 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       };
     }
     if (profile.mcpServers.includes('run')) {
-      mcpServers.run = runServer(ctx, queryLog);
+      mcpServers.run = runServer(ctx, queryLog, (answer, to) =>
+        approvals.answered(answer, to)
+      );
     }
     if (seek) {
       mcpServers.omniseek = {
@@ -718,11 +726,12 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       allowedTools,
       canUseTool: permissionPrompt(ctx),
       // What the person sends the run from NotesGraph while it works, no
-      // more fetches from a site that keeps failing, and no stopping on
-      // unchecked code once.
+      // more fetches from a site that keeps failing, no gated tool before
+      // the person approves, and no stopping on unchecked code once.
       hooks: mergeHooks(
         steerHooks(ctx),
         fetchGuardHooks(),
+        approvals.hooks(),
         gate.hooks(),
         queryLog?.hooks() ?? {},
         work && top ? laneHooks(cwd, top, work) : {}
@@ -796,6 +805,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
         decisions: ctx.decisions ?? 0,
         paidApproved: [...(ctx.paidApproved ?? [])],
         lookups: queryLog?.lookups,
+        approvals: approvals.state(),
         changes: recorder.state(),
         gate: gate.state(),
         teardown: { steps: automation.teardown, values },

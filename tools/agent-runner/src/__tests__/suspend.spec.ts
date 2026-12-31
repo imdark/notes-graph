@@ -18,6 +18,7 @@ import {
   jobPath,
   readSuspended,
   sameCall,
+  type SuspendedRun,
   Suspender,
   sweepSuspended,
 } from '../suspend';
@@ -238,6 +239,97 @@ describe('suspending a run that waits', () => {
     expect(ng.log).toContain('▶ resumed · model claude-x');
     expect(await lines(join(root, 'teardowns'))).toBe(1);
     expect(await readdir(join(root, 'jobs'))).toEqual([]);
+  });
+
+  describe('what a run was told lasts through it', () => {
+    const GATED = 'mcp__automation__render';
+    const gated = () => {
+      const base = job();
+      return {
+        ...base,
+        profile: {
+          ...base.profile!,
+          mcpServers: ['run', 'omniseek'],
+          gates: [{ tool: GATED, answer: 'Approve' }],
+        },
+      } as Job;
+    };
+    const saveWith = async (change: (run: SuspendedRun) => SuspendedRun) => {
+      const file = join(jobPath(root, ID), 'suspended.json');
+      const run = JSON.parse(await readFile(file, 'utf8')) as SuspendedRun;
+      await writeFile(file, JSON.stringify(change(run)));
+    };
+    /** Whether the resumed run's hooks refuse the gated tool. */
+    const refused = async (options: Options) => {
+      for (const { hooks } of options.hooks!.PreToolUse!) {
+        for (const hook of hooks) {
+          const out = (await hook(
+            {
+              hook_event_name: 'PreToolUse',
+              tool_name: GATED,
+              tool_input: {},
+            } as any,
+            't',
+            { signal: new AbortController().signal }
+          )) as { hookSpecificOutput?: { permissionDecision?: string } };
+          if (out.hookSpecificOutput?.permissionDecision === 'deny')
+            return true;
+        }
+      }
+      return false;
+    };
+    const resumeWith = async (
+      question: Partial<SuspendedRun['question']>,
+      answer: string,
+      more: Partial<SuspendedRun> = {}
+    ) => {
+      const seen: Conversation[] = [];
+      const opts = serving(claude(seen));
+      await runClaimed(opts, 'ws', gated());
+      await saveWith(run => ({
+        ...run,
+        ...more,
+        question: {
+          id: 'q1',
+          text: 'Render it?',
+          kind: 'question',
+          ...question,
+        },
+      }));
+      ng.answer(0, { answer });
+      await runClaimed(opts, 'ws', gated());
+      return seen[1].options;
+    };
+
+    test('an approval that answers the open question opens the gate', async () => {
+      expect(await refused(await resumeWith({}, 'Approve'))).toBe(false);
+    });
+
+    test('another answer does not', async () => {
+      expect(await refused(await resumeWith({}, 'Change it'))).toBe(true);
+    });
+
+    test("a role's Approve is not the person's", async () => {
+      expect(await refused(await resumeWith({ to: 'editor' }, 'Approve'))).toBe(
+        true
+      );
+    });
+
+    test('an approval from before still counts', async () => {
+      expect(
+        await refused(await resumeWith({}, 'Blue', { approvals: ['approve'] }))
+      ).toBe(false);
+    });
+
+    test('the query log has the lookups from both halves', async () => {
+      await resumeWith({}, 'Go on', {
+        lookups: [
+          { kind: 'search', source: 'web', query: 'early one', hits: 0 },
+        ],
+      });
+      const log = ng.artifacts.find(a => a.name === 'query-log.md');
+      expect(log?.body).toContain('early one');
+    });
   });
 
   test('setup ran once over both halves', async () => {

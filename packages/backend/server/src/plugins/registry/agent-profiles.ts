@@ -15,6 +15,11 @@ import type { ModelRoute } from './model-router';
 import { FFMPEG, type ToolRequirement, withRequires } from './profile-requires';
 import { shellCommands } from './shell-commands';
 import {
+  CUT_REPORT_SCRIPT,
+  EDL_LINT_SCRIPT,
+  PAD_MS,
+} from './video-editor-scripts';
+import {
   HYPERFRAMES_SKILLS,
   VIDEO_MAKER_SYSTEM_PROMPT,
   videoMakerAutomation,
@@ -124,6 +129,20 @@ export interface AgentProfile {
    * claimed (model-router.ts). A runner that predates it uses its default.
    */
   routing?: ModelRoute;
+  /**
+   * Tools the runner refuses until the person has approved, whatever
+   * allowedTools says. A runner that predates it runs them ungated. (Not
+   * job-gates.ts, which holds a whole job back before it starts.)
+   */
+  gates?: ToolGate[];
+}
+
+/** `tool` is refused until an ask_user question was answered with `answer`. */
+export interface ToolGate {
+  /** The tool's full name, e.g. mcp__automation__render. */
+  tool: string;
+  /** The option that opens it, as the person picks it. */
+  answer: string;
 }
 
 export interface AgentSkill {
@@ -820,16 +839,20 @@ here or the user asks for it.
 
 Hard rules, non-negotiable:
 - Propose the strategy in plain English and WAIT for confirmation before
-  any cut. Do not write to the note before that either.
+  any cut: ask with options ["Approve", "Change something"]. render is
+  refused until the person has picked "Approve". Do not write to the note
+  before that either.
 - Never cut inside a word; snap to transcript word boundaries and pad each
-  edge 30-200 ms. Prefer silences of 400 ms or more.
+  edge ${PAD_MS.min}-${PAD_MS.max} ms. Prefer silences of 400 ms or more. render checks this and
+  refuses the EDL otherwise; for a pause held on purpose, give the range a
+  "hold" field with the reason.
 - Per-segment extract then lossless concat; 30 ms audio fades at every
   boundary; overlays PTS-shifted; subtitles applied last. render does this
   when given a correct EDL: sources must be absolute paths under the footage
   folder, times in seconds.
-- Before showing a preview, check it yourself: timeline_view on the rendered
-  file at each cut (plus or minus 1.5 s), media_info for duration and
-  loudness. Fix and re-render up to three times, then say what is left.
+- Before showing a preview, check it yourself: Read the filmstrip render
+  made of each cut, and its duration and loudness lines (CHECK marks one
+  that is off). Fix and re-render up to three times, then say what is left.
 - Previews at 720p (render with preview=1) and under 100 MB. Only the final
   render is full resolution; if it is over 100 MB, leave it on the machine
   and give its path.
@@ -1000,8 +1023,8 @@ const VIDEO_AUTOMATION: Automation = withRequires(
         description:
           'Filmstrip plus waveform PNG of a time range: of a source clip (name in footage/) or of ' +
           'a rendered file (absolute path), with words and silences from the transcript. Returns ' +
-          'the PNG path; Read it to look. Use at decision points and on the rendered preview at ' +
-          'each cut, not in a loop over everything.',
+          'the PNG path; Read it to look. Use at decision points, not in a loop over everything; ' +
+          'render makes the ones at each cut itself.',
         run:
           `${V} case "$ARG_SOURCE" in /*) src="$ARG_SOURCE";; *) src="{job_dir}/footage/$ARG_SOURCE";; esac; ` +
           'stem="$(basename "${src%.*}")"; t="{job_dir}/edit/transcripts/$stem.json"; mkdir -p {job_dir}/edit/verify; ' +
@@ -1047,17 +1070,26 @@ print(f"saved {sys.argv[1]}: {len(ranges)} ranges, {total:.1f}s of picture")' {j
           "Render edit/edl.json with the skill's render.py: per-segment extract with grade and " +
           'fades, lossless concat, overlays, subtitles last. preview=1 renders 720p fast (always ' +
           'for anything shown to the person); subtitles=1 builds master.srt from the transcripts ' +
-          'and burns it. Output defaults to edit/preview.mp4 (preview) or edit/final.mp4.',
+          'and burns it. Output defaults to edit/preview.mp4 (preview) or edit/final.mp4. ' +
+          'Refused until the person has picked "Approve" on an ask_user question, and when the EDL ' +
+          `cuts inside a word, pads an edge outside ${PAD_MS.min}-${PAD_MS.max} ms or uses a source outside footage/ (every ` +
+          'problem is listed). A range that holds a longer pause on purpose says why in a "hold" ' +
+          'field. Prints a filmstrip PNG for each cut, and duration and loudness against the targets.',
         run:
-          `${V} cd {job_dir}/edit && if [ "$ARG_PREVIEW" = 1 ]; then out="\${ARG_OUTPUT:-{job_dir}/edit/preview.mp4}"; else out="\${ARG_OUTPUT:-{job_dir}/edit/final.mp4}"; fi; ` +
-          '"$P" "$V/helpers/render.py" "${ARG_EDL:-{job_dir}/edit/edl.json}" -o "$out" ' +
+          `${V} cd {job_dir}/edit && edl="\${ARG_EDL:-{job_dir}/edit/edl.json}" && ` +
+          'if [ "$ARG_PREVIEW" = 1 ]; then out="${ARG_OUTPUT:-{job_dir}/edit/preview.mp4}"; segs=clips_preview; ' +
+          'else out="${ARG_OUTPUT:-{job_dir}/edit/final.mp4}"; segs=clips_graded; fi && ' +
+          `"$P" -I -c '${EDL_LINT_SCRIPT}' "$edl" {job_dir} && ` +
+          '"$P" "$V/helpers/render.py" "$edl" -o "$out" ' +
           '$([ "$ARG_PREVIEW" = 1 ] && echo --preview) $([ "$ARG_SUBTITLES" = 1 ] && echo --build-subtitles) && ' +
           // render.py keeps 1080p even for a preview; a long one would pass
           // the 100 MB upload cap, so a big preview is sent on at 720p.
           'if [ "$ARG_PREVIEW" = 1 ] && [ "$(stat -f %z "$out" 2>/dev/null || stat -c %s "$out")" -gt 41943040 ]; then ' +
           'small="${out%.*}.720p.mp4"; ffmpeg -y -v error -i "$out" -vf scale=-2:720 -c:v libx264 -preset veryfast -crf 27 -c:a copy -movflags +faststart "$small" && ' +
           'echo "preview over 40 MB; upload the 720p copy:" && out="$small"; fi && ' +
-          'echo && echo "rendered $out" && ffprobe -v error -show_entries format=duration,size -of default=nw=1 "$out"',
+          'echo && echo "rendered $out" && ffprobe -v error -show_entries format=duration,size -of default=nw=1 "$out" && ' +
+          `{ "$P" -I -c '${CUT_REPORT_SCRIPT}' "$edl" "$out" "$(dirname "$edl")/$segs" {job_dir}/edit/verify "$V/helpers/timeline_view.py" || ` +
+          'echo "The render is done, but its cut report failed: check it with timeline_view and media_info."; }',
         params: {
           preview: { description: '1 for a fast 720p preview.' },
           subtitles: { description: '1 to build and burn subtitles.' },
@@ -1088,8 +1120,7 @@ print(f"saved {sys.argv[1]}: {len(ranges)} ranges, {total:.1f}s of picture")' {j
         name: 'media_info',
         description:
           'Duration, size, streams and measured loudness (EBU R128 integrated, true peak) of a ' +
-          'rendered file. Use it on every preview before showing it: you cannot listen, so report ' +
-          'the numbers.',
+          'media file. render already reports these for what it renders; use this for any other file.',
         run:
           'ffprobe -v error -show_entries format=duration,size:stream=codec_type,codec_name,width,height,r_frame_rate,channels -of default=nw=1 "$ARG_PATH" && ' +
           'ffmpeg -hide_banner -nostats -i "$ARG_PATH" -af ebur128=peak=true -f null - 2>&1 | tail -12',
@@ -1175,6 +1206,7 @@ const PROFILES: Record<string, AgentProfile> = {
     toolTimeoutMs: TOOL_TIMEOUT_MS,
     automation: VIDEO_AUTOMATION,
     skills: [VIDEO_USE],
+    gates: [{ tool: 'mcp__automation__render', answer: 'Approve' }],
   },
   // Makes a video from a note's brief with HyperFrames, recording its own
   // footage; previews come back as question attachments (video-maker.ts).

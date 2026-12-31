@@ -104,7 +104,13 @@ export async function ask(
     }
     if (
       ctx.suspender?.suspend(
-        { id: question.id, kind, text, ...(tool ? { tool } : {}) },
+        {
+          id: question.id,
+          kind,
+          text,
+          ...(extra.to ? { to: extra.to } : {}),
+          ...(tool ? { tool } : {}),
+        },
         Date.now() - askedAt
       )
     ) {
@@ -222,8 +228,13 @@ export async function logDecision(
 /**
  * The `run` MCP server: mcp__run__ask_user, set_title, upload_artifact,
  * verify_sources and log_decision, plus query_log on a run that keeps one.
+ * `onAnswer` hears each answer to ask_user and whom it was put to.
  */
-export function runServer(ctx: RunContext, queryLog?: QueryLog) {
+export function runServer(
+  ctx: RunContext,
+  queryLog?: QueryLog,
+  onAnswer?: (answer: string | null, to?: string) => void
+) {
   return createSdkMcpServer({
     name: 'run',
     version: '1',
@@ -277,6 +288,7 @@ export function runServer(ctx: RunContext, queryLog?: QueryLog) {
                 : {}),
               ...(to?.trim() ? { to: to.trim() } : {}),
             });
+            onAnswer?.(answer.answer, to);
             return await withSteers(ctx, answer.answer ?? '');
           } catch (err) {
             return stopOr(err);

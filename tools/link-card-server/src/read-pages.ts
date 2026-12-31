@@ -67,7 +67,9 @@ export class PageError extends Error {}
 
 function fetchReason(err: unknown): string {
   if (err instanceof RefusedError) {
-    return /^(a|not a) /.test(err.message) ? `it is ${err.message}` : err.message;
+    return /^(a|not a) /.test(err.message)
+      ? `it is ${err.message}`
+      : err.message;
   }
   if (err instanceof TooLargeError) {
     return `it is larger than ${READ_MAX_BYTES / 1_000_000} MB`;
@@ -199,9 +201,7 @@ export function readPages(
         // Only a reason written for the reader; anything else is ours.
         if (!(err instanceof PageError)) console.error(err);
         const reason =
-          err instanceof PageError
-            ? err.message
-            : 'the page could not be read';
+          err instanceof PageError ? err.message : 'the page could not be read';
         return { url, error: `Error fetching ${url}: ${reason}` };
       })
     )

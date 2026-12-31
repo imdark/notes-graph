@@ -30,6 +30,8 @@ export interface OpenQuestion {
   id: string;
   kind: 'question' | 'permission';
   text: string;
+  /** Whom it was put to, when not simply the person: a role in a plan. */
+  to?: string;
   /** For a permission: the call it is about. */
   tool?: ToolCall;
 }
@@ -62,6 +64,8 @@ export interface SuspendedRun {
   paidApproved?: string[];
   /** A research run's searches and fetches so far. */
   lookups?: Lookup[];
+  /** Answers to ask_user the approval gate counts (approval-gate.ts). */
+  approvals?: string[];
   changes: RecordedChanges;
   gate: GateState;
   /** To clean up after a job that is stopped while suspended. */

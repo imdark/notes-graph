@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { type AgentProfile, type Job, NotesGraphApi } from '../api';
@@ -680,6 +682,70 @@ describe('running a job', () => {
       stat(join(root, 'jobs', 'job-1234abcd-ffff'))
     ).rejects.toThrow();
   });
+
+  test('a gated tool opens once the person picks the approving option', async () => {
+    const decisions: Array<string | undefined> = [];
+    const query = ((params: { options: Options }) =>
+      (async function* () {
+        const { hooks, mcpServers } = params.options;
+        const tryRender = async () => {
+          for (const { hooks: callbacks } of hooks!.PreToolUse!) {
+            for (const callback of callbacks) {
+              const out: any = await callback(
+                {
+                  hook_event_name: 'PreToolUse',
+                  tool_name: 'mcp__automation__render',
+                  tool_input: {},
+                } as any,
+                'x',
+                { signal: new AbortController().signal }
+              );
+              const decision = out.hookSpecificOutput?.permissionDecision;
+              if (decision) return decision;
+            }
+          }
+          return undefined;
+        };
+        const [here, there] = InMemoryTransport.createLinkedPair();
+        await (mcpServers!.run as any).instance.connect(there);
+        const client = new Client({ name: 'test', version: '1' });
+        await client.connect(here);
+        const askUser = async (reply: string) => {
+          const asked = client.callTool({
+            name: 'ask_user',
+            arguments: { question: 'Cut it like this?' },
+          });
+          const index = ng.questions.length;
+          await until(() => ng.questions.length === index + 1);
+          ng.answer(index, { answer: reply });
+          await asked;
+        };
+
+        yield init;
+        decisions.push(await tryRender());
+        await askUser('Change something');
+        decisions.push(await tryRender());
+        await askUser('Approve');
+        decisions.push(await tryRender());
+        yield success('Cut.');
+      })()) as any;
+    await runJob(
+      job({
+        profile: profile({
+          gates: [{ tool: 'mcp__automation__render', answer: 'Approve' }],
+        }),
+      }),
+      {
+        api: api(),
+        workspaceId: 'ws-1',
+        settings: settings(),
+        query,
+        say: () => {},
+        signal: new AbortController().signal,
+      }
+    );
+    expect(decisions).toEqual(['deny', 'deny', undefined]);
+  }, 20_000);
 
   test('a failed setup stops the run before any model runs', async () => {
     const seen: { options?: Options } = {};
