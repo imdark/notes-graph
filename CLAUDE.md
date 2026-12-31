@@ -50,6 +50,11 @@ in other classes' methods, use `node scripts/code-refs.mjs DocsService/createDoc
 it prints the exact references as `file:line`. It takes about 20 s and up to
 5 GB of memory, so run it on a local computer only, one at a time.
 
+The same script renames a symbol (`--rename addDoc` prints the diff,
+`--rename addDoc --write` applies it) and says whether one can be deleted
+(`--unused`: "Yes", "No" with the references, or "Not certain" with what to
+check). Read the places a rename lists as left alone, then typecheck.
+
 ## Typechecking
 
 **Always typecheck with `scripts/typecheck.sh <dir-or-tsconfig>`** — e.g.
