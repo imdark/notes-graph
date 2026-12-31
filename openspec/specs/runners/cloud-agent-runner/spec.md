@@ -501,23 +501,89 @@ The runner SHALL count a note as created from a `create_document` call that answ
 - **WHEN** a `create_document` call fails and a `read_document` call succeeds
 - **THEN** neither adds anything to `changes`
 
-### Requirement: A run that edited code without a passing check is sent back once
+### Requirement: A run that edited code is sent back until its checks pass, 3 times at most
 
-When the agent stops after editing a code file with no passing test, typecheck or lint since, or after its last write-type call failed, the runner SHALL send it back once with the reason. A second stop is let through, the result ends with "Not verified: <why>." and the transcript holds "! Not verified: <why>". A final message that says plainly it could not verify is not sent back. Files such as `.md` and `.txt` do not count as code.
+When the agent stops after editing a code file, and no test, typecheck or lint has passed since the last edit or one that failed has not passed since, the runner SHALL send it back with the reason, up to 3 times. The next stop is let through: the result ends with "Not verified: <why>." and the transcript holds "! Not verified: <why>". A run writing its answer past its turn limit is not sent back, only marked. Files such as `.md` and `.txt` do not count as code.
 
 #### Scenario: code edited after the last passing test
 
-- **WHEN** the agent runs `npx vitest run` (passing), edits `src/a.ts` and stops
-- **THEN** it is sent back with a reason that names `src/a.ts`; when it stops again it is let through and the run is marked not verified
+- **WHEN** the agent runs `npx vitest run` (passing), edits `src/a.ts` and stops four times with no further check
+- **THEN** the first three stops are sent back, with a reason that names `src/a.ts`, and the fourth is let through with the run marked not verified
 
 #### Scenario: a check that printed failures
 
 - **WHEN** the check after the edit prints "Tests  1 failed | 4 passed" with exit code 0
 - **THEN** it does not count, and the agent is sent back
 
+#### Scenario: checks that pass after a send-back
+
+- **WHEN** `yarn test` failed, the run was sent back, and `yarn test` then passes after the last edit
+- **THEN** the next stop is let through and the run is not marked
+
 #### Scenario: only a note file was edited
 
 - **WHEN** the agent edits `notes.md` and stops
+- **THEN** it is let through
+
+#### Scenario: a run that was suspended in between
+
+- **WHEN** a run is sent back once, waits on a question long enough to be suspended, and is resumed
+- **THEN** the round it used and its failing checks still count
+
+### Requirement: A failed check is made good only by the same check
+
+A failed check SHALL stay open until a check of the same kind (`vitest`, `tsc`, `yarn test`) passes on the same targets or wider ones, with no filter the failed one did not have. Another kind passing, or the same one on other files, MUST NOT close it. A command that only names a check, such as `rg vitest` or a commit message, is not a run of it, and a check that is not installed is not a failed one.
+
+#### Scenario: other checks pass
+
+- **WHEN** `npx vitest run src/a.spec.ts` fails, then a typecheck and `npx vitest run src/b.spec.ts` pass, and the agent stops with "Done, all tests pass."
+- **THEN** it is sent back with a reason that names `npx vitest run src/a.spec.ts`
+
+#### Scenario: the whole suite passes
+
+- **WHEN** `npx vitest run` with no file named then passes
+- **THEN** the failed check is closed
+
+#### Scenario: a narrower run passes
+
+- **WHEN** `npx vitest run a.ts` fails and `npx vitest run a.ts -t one` passes
+- **THEN** the failed check stays open
+
+### Requirement: Saying "Not verified" does not end a run whose check is failing
+
+An answer that holds "Not verified: <why>" SHALL let a run end only when it was already sent back and none of its checks is failing: that is for checks that cannot run on this machine. While a check is failing the run SHALL be sent back whatever the answer says, until its 3 times are used.
+
+#### Scenario: a check that cannot run here
+
+- **WHEN** a run that edited code and ran no check stops twice with "Not verified: there's no docker here."
+- **THEN** the first stop is sent back and the second is let through, marked not verified
+
+#### Scenario: a failing test called flaky
+
+- **WHEN** `yarn test` failed after an edit and the answers say "Done.", "Not verified: flaky." and "I could not test it."
+- **THEN** all three are sent back
+
+### Requirement: A failed last write is sent back once
+
+When a run with no open check stops and its last call that changes something failed, the runner SHALL send it back, unless it was sent back before. A second stop is let through and the run is marked not verified. A failed lookup, such as an `rg` with no match, does not count.
+
+#### Scenario: a note edit that failed
+
+- **WHEN** the run's last call is an `update_block` that failed, and it stops twice
+- **THEN** the first stop is sent back with the error, and the second is let through, marked not verified
+
+### Requirement: A PASS verdict is sent back while a check the run made is failing
+
+An answer with the line "VERDICT: PASS" SHALL be sent back, up to the same 3 times, while a check the run made is failing, even when the run edited nothing. An answer that says "VERDICT: FAIL" SHALL NOT be sent back for that check: reporting it is the work.
+
+#### Scenario: a reviewer whose test run failed
+
+- **WHEN** a run that edited nothing has a failed `yarn test`, then reads a file, and ends "VERDICT: PASS"
+- **THEN** it is sent back with a reason that names `yarn test`
+
+#### Scenario: the reviewer reports the failure
+
+- **WHEN** the same run ends "It breaks." and "VERDICT: FAIL"
 - **THEN** it is let through
 
 ### Requirement: A site that failed twice is not fetched again in the run

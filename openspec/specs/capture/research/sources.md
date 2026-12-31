@@ -14,7 +14,7 @@
 - `packages/backend/server/src/plugins/registry/agent-profiles.ts`: `RESEARCH_SYSTEM_PROMPT`, the method a research run on a runner is told, and `WEB_READING_MODELS`.
 - `packages/backend/server/src/plugins/registry/web-read.ts`: `readsPublicWeb`, `readOnlyCurlHosts`, `shellWords`, `CURL_SWITCHES`, `SHORT_SWITCHES`, `CURL_OPTIONS`, `JQ_UNSEEN`, `publicHost`, `PRIVATE_RANGES`, `LOCAL_NAME`.
 - `packages/backend/server/src/plugins/registry/jobs.ts`: `ask`, where a research run's `Allow Bash?` question is checked with `readsPublicWeb`.
-- `tools/agent-runner/src/query-log.ts`: `QueryLog`, `lookupsOf`, `isGap`, the rendered table and `query-log.md`.
+- `tools/agent-runner/src/query-log.ts`: `QueryLog`, `lookupsOf`, `isGap`, open and closed gaps, the rounds of searching again, the rendered table and `query-log.md`.
 - `tools/agent-runner/src/run-job.ts`: makes the query log for a profile that names `omniseek`, hooks it to tool calls, keeps its rows over a wait and saves it at the end.
 - `tools/agent-runner/src/run-tools.ts`: the `query_log` tool.
 - `tools/agent-runner/src/narrate.ts`: `countFound`, the hit count of a note search.
@@ -30,9 +30,9 @@
 - `packages/frontend/core/src/modules/agents/services/executor.spec.ts`: "AgentExecutorService research runs": the tool loop, the run without a server model, unknown tools, searches run together and not repeated.
 - `packages/backend/server/src/plugins/registry/__tests__/web-read.spec.ts`: which curl commands are a read of a public page.
 - `packages/backend/server/src/plugins/registry/__tests__/jobs.spec.ts`: the research method in the profile's instructions, and a research run's curl in the question path.
-- `tools/agent-runner/src/__tests__/query-log.spec.ts`: rows for each kind of look-up and the rendered log.
+- `tools/agent-runner/src/__tests__/query-log.spec.ts`: rows for each kind of look-up, the rendered log, the research loop and what closes a gap.
 - `tools/agent-runner/src/__tests__/runner.spec.ts`: "the query log": the tool and the file on a research run, kept when the run fails, not kept for other runs.
-- `tools/agent-runner/src/__tests__/suspend.spec.ts`: the query log has the rows from before a wait.
+- `tools/agent-runner/src/__tests__/suspend.spec.ts`: the query log has the rows from before a wait, and the research loop goes on where it was.
 - `packages/backend/server/src/plugins/registry/__tests__/research-reviews.spec.ts`: when reviews are queued, the title rule, the sections added.
 - `packages/backend/server/src/core/doc/__tests__/append-section.spec.ts`: the added section: last in the note, its headings lowered, not added twice for one link.
 
@@ -68,7 +68,7 @@
 - A research run on a runner is told the research method: the confidence tags.
 - A research run is told to keep a gap ledger and a list of dropped ideas: the words on `mcp__run__query_log`.
 - A research run is told how to read pages and check its sources.
-- A jq that could read the environment or load a file is not a read: `import`, `include`, `-L`, `--from-file` and `--library-path` are in no tested command, and no test passes a file to a filter.
+- A jq that could read the environment or load a file is not a read: `import`, `include`, `-L`, `--from-file` and `--library-path` are in no tested command.
 - A reading curl uses only switches that send and write nothing: only `--silent`, `--head` and `--compressed` are in a tested command.
 - One-letter switches may be joined in one word: only `-s`, `-S` and `-I` are in a tested command.
 - A reading curl may shape its request only as a GET or HEAD: `-e`, and the header names other than `X-HTTP-Method-Override`.
@@ -94,5 +94,6 @@
 - `scripts/prod/omniseek-sidecar.md` quotes the app's message as "Research isn't set up on this server"; the app's full message is "Research isn't set up on this server: it needs OmniSeek (NOTESGRAPH_OMNISEEK_URL)."
 - In the app the tool list is read with the default request limit, not the 3 minutes a tool call gets, so a slow OmniSeek fails the run at the start.
 - The 20 minute clock of a run in the app has code to pause while a question waits, but only a run on a device raises a question, and such a run has no clock. Whether a run in the app was meant to ask questions is not stated.
+- The runner checks that the lookup named in `closed` came later and found something, not that it answers the gap.
 - The query log reads only `http` and `https` addresses out of a `curl` or `wget` command with a pattern; an address built by the shell is not recorded.
 - The research API cuts a result to 40,000 characters, but the chat's web tools read the uncapped JSON of the same client.

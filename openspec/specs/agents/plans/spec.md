@@ -460,6 +460,20 @@ A check step SHALL be told to end its document with a line "VERDICT: PASS" or "V
 - **WHEN** the run of a check whose role is `writes: none` changed a file and ends "VERDICT: PASS"
 - **THEN** it is sent back for the change, whatever its verdict
 
+### Requirement: A PASS does not stand on a check that still fails
+
+A check's document that says PASS but ends with the runner's line "Not verified: ... failed and has not passed since ..." SHALL count as a failed try of the check, told which command still fails. Any other "Not verified:" line, and one the check wrote itself above its verdict, SHALL NOT change a PASS.
+
+#### Scenario: a test the runner saw fail
+
+- **WHEN** the document ends "VERDICT: PASS", then "Not verified: `yarn test` failed and has not passed since."
+- **THEN** it is a failed try, told that "a check you ran still fails: `yarn test`"
+
+#### Scenario: something else left unverified
+
+- **WHEN** the document says "Not verified: Safari." and then ends "VERDICT: PASS"
+- **THEN** it is a PASS
+
 ### Requirement: A failed check sends each problem to the step that owns it
 
 On a FAIL the server SHALL set each step named in a Fix section to run again, given only its own section and going on from its branch, and SHALL reset every step that waits on those steps, the check included, cancelling any still running. When the check runs again its context SHALL hold its last verdict, to retest first. After `rounds` send-backs a further FAIL SHALL fail the check with "Still failing after <n> rounds of fixes (<steps>). Its last verdict is its document."
