@@ -1,7 +1,7 @@
 import { PrismaClient, User, Workspace } from '@prisma/client';
 import ava, { TestFn } from 'ava';
 
-import { RegistryJobModel } from '../../models/registry-job';
+import { RegistryJobModel, ReportRefused } from '../../models/registry-job';
 import { UserModel } from '../../models/user';
 import { WorkspaceModel } from '../../models/workspace';
 import { createTestingModule, type TestingModule } from '../utils';
@@ -80,7 +80,7 @@ test('a report from a runner whose job was claimed again is refused', async t =>
       logAppend: 'from A\n',
       claim: a.claimSeq,
     }),
-    { name: 'ReportRefused' }
+    { instanceOf: ReportRefused }
   );
 
   const job = await jobs.get(workspace.id, id);
@@ -101,7 +101,7 @@ test('a runner that claims its own job again holds only the new claim', async t 
 
   await t.throwsAsync(
     jobs.report(workspace.id, id, { status: 'error', claim: first.claimSeq }),
-    { name: 'ReportRefused' }
+    { instanceOf: ReportRefused }
   );
   await jobs.report(workspace.id, id, {
     status: 'done',

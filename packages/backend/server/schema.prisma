@@ -1873,6 +1873,10 @@ model RegistryJob {
   /// tmux session on the device the run is attached to, if any.
   tmuxSession    String?   @map("tmux_session") @db.VarChar
   claimedBy      String?   @map("claimed_by") @db.VarChar
+  /// Counts the claims; a runner reports with the one it holds, so a report
+  /// from a claim since lost (its lease lapsed, the job was claimed again)
+  /// is refused.
+  claimSeq       Int       @default(0) @map("claim_seq")
   leaseExpiresAt DateTime? @map("lease_expires_at") @db.Timestamptz(3)
   createdBy      String?   @map("created_by") @db.VarChar
   /// Set by "Allow all" on a permission: every later tool in this run is

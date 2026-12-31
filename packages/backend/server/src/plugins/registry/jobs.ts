@@ -20,6 +20,7 @@ import {
   BadRequest,
   Config,
   EventBus,
+  HttpRequestError,
   NotFound,
   OneMB,
 } from '../../base';
@@ -35,6 +36,7 @@ import {
   leaseLapseMarker,
   QUESTION_KINDS,
   type QuestionKind,
+  ReportRefused,
   STEER_KIND,
 } from '../../models/registry-job';
 import { withHeadroom } from '../headroom';
@@ -161,6 +163,8 @@ export interface JobDto {
   /** Device-side tmux session the run is in, for `tmux attach -t`. */
   tmuxSession: string | null;
   claimedBy: string | null;
+  /** Which claim holds the job; its runner sends it back with each report. */
+  claimSeq: number;
   /** A queued job waits until this (the session limit's reset), if set. */
   runAfter: number | null;
   /**
@@ -416,6 +420,7 @@ export function toJobDto(
     access: job.access,
     tmuxSession: job.tmuxSession,
     claimedBy: job.claimedBy,
+    claimSeq: job.claimSeq,
     runAfter: job.runAfter ? job.runAfter.getTime() / 1000 : null,
     leaseExpiresAt: job.leaseExpiresAt
       ? job.leaseExpiresAt.getTime() / 1000
@@ -1832,7 +1837,48 @@ export class RegistryJobService {
     const error =
       body.error === undefined ? undefined : String(body.error ?? '');
     const logAppend = body.logAppend ? String(body.logAppend) : undefined;
+    const claim = body.claim == null ? undefined : Number(body.claim);
+    if (claim !== undefined && !Number.isInteger(claim)) {
+      throw new BadRequest('claim must be an integer');
+    }
+    try {
+      return await this.reportAs(workspaceId, id, body, {
+        status,
+        result,
+        error,
+        logAppend,
+        claim,
+      });
+    } catch (err) {
+      // Its lease lapsed and the job was claimed again: the run is someone
+      // else's now, and this runner is to stop.
+      if (err instanceof ReportRefused) {
+        const conflict = new HttpRequestError({ message: err.message });
+        conflict.status = 409;
+        throw conflict;
+      }
+      throw err;
+    }
+  }
 
+  private async reportAs(
+    workspaceId: string,
+    id: string,
+    body: Record<string, unknown>,
+    {
+      status,
+      result,
+      error,
+      logAppend,
+      claim,
+    }: {
+      status?: string;
+      result?: string;
+      error?: string;
+      logAppend?: string;
+      claim?: number;
+    }
+  ): Promise<JobDto | null> {
     // Claude stopped at the device's session limit: nothing was done, so the
     // job goes back in the queue until the limit resets, and so does
     // everything else waiting for that device, rather than failing in turn.
@@ -1854,7 +1900,8 @@ export class RegistryJobService {
         runAfter,
         (logAppend ?? '') +
           (logAppend && !logAppend.endsWith('\n') ? '\n' : '') +
-          note
+          note,
+        claim
       );
       if (requeued?.status === 'queued') {
         const held = await this.models.registryJob.holdQueued(
@@ -1894,6 +1941,7 @@ export class RegistryJobService {
       leaseSeconds:
         body.leaseSeconds === undefined ? undefined : Number(body.leaseSeconds),
       changes: capChanges(body.changes) as Prisma.InputJsonValue | undefined,
+      claim,
     });
     const job = !reported
       ? null
