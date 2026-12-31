@@ -35,6 +35,7 @@ type JsonRpcResponse = JsonRpcErrorResponse | JsonRpcSuccessResponse;
 const JSON_RPC_VERSION = '2.0';
 /** The registry job id of the agent run calling, set by its runner. */
 export const RUN_HEADER = 'x-notesgraph-run';
+const PROTOCOL_VERSION_HEADER = 'mcp-protocol-version';
 const MAX_BATCH_SIZE = 20;
 const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
 const SUPPORTED_PROTOCOL_VERSIONS = new Set([
@@ -72,7 +73,15 @@ export class WorkspaceMcpController {
     try {
       // An agent run's runner names the run, so its edits' stamps link to it.
       const run = req.header(RUN_HEADER)?.trim() || undefined;
-      const server = await this.provider.for(user.id, workspaceId, { run });
+      // Every MCP client sends its protocol version after the handshake. A
+      // call without one is a script posting tools/call itself, such as
+      // `wf notes edit --append`, which writes back what it read: an outline
+      // in place of a long note would then overwrite the note.
+      const wholeNotes = !req.header(PROTOCOL_VERSION_HEADER);
+      const server = await this.provider.for(user.id, workspaceId, {
+        run,
+        wholeNotes,
+      });
       const body = req.body as unknown;
       const isBatch = Array.isArray(body);
       const messages = isBatch ? body : [body];

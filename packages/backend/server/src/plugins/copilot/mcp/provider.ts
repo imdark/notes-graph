@@ -110,8 +110,15 @@ import {
 } from './notes-health';
 import {
   buildOutline,
+  findHeadings,
+  formatHeadingPath,
+  type HeadingPath,
+  headingPaths,
   loadOutlineSource,
+  LONG_NOTE_CHARS,
+  longNoteOverview,
   type OutlineSource,
+  outlineSourceOf,
   readSection,
 } from './outline';
 import {
@@ -293,6 +300,47 @@ function toolMarkdown(
       },
     ],
   };
+}
+
+/**
+ * A long note's outline and intro in place of its body. It carries no
+ * revision: an update_document needs the whole note, and this isn't it.
+ */
+function toolOverview(
+  overview: string,
+  length: number
+): WorkspaceMcpToolResult {
+  const envelope = untrusted('note');
+  return {
+    content: [
+      {
+        type: 'text',
+        text: `This note is long (${length} characters), so this is its outline and intro, not its text. Read the parts you need with read_section (heading: a path from the outline such as "Work/notes graph", or blockId), or call read_document again with full: true for the whole note. Never write this outline back with update_document: it would replace the note.\n${envelope.header}`,
+      },
+      { type: 'text', text: envelope.wrap(overview) },
+    ],
+  };
+}
+
+/** Headings a failed read_section lists to choose from. */
+const MAX_LISTED_HEADINGS = 50;
+
+/** An error that lists headings to choose from, their titles wrapped. */
+function headingChoiceError(
+  message: string,
+  paths: HeadingPath[]
+): WorkspaceMcpToolResult {
+  if (!paths.length) return toolError(message);
+  const envelope = untrusted('note');
+  const lines = paths
+    .slice(0, MAX_LISTED_HEADINGS)
+    .map(path => `${formatHeadingPath(path)} (blockId ${path.blockId})`);
+  if (paths.length > lines.length) {
+    lines.push(`and ${paths.length - lines.length} more, see doc_outline`);
+  }
+  return toolError(
+    `${message}\n${envelope.header}\n${envelope.wrap(lines.join('\n'))}`
+  );
 }
 
 function toInputError(error: z.ZodError) {
@@ -871,11 +919,13 @@ export class WorkspaceMcpProvider {
   /**
    * The workspace's MCP server for `userId`. `run` is the agent run making
    * the calls, when its runner says so: its edits' stamps link to it.
+   * `wholeNotes` makes read_document always answer with the whole note, for a
+   * script that doesn't know long notes come as an outline.
    */
   async for(
     userId: string,
     workspaceId: string,
-    { run }: { run?: string } = {}
+    { run, wholeNotes = false }: { run?: string; wholeNotes?: boolean } = {}
   ): Promise<WorkspaceMcpServer> {
     await this.ac.user(userId).workspace(workspaceId).assert('Workspace.Read');
     const stampLinks = await this.runLinks(workspaceId, run);
@@ -884,18 +934,22 @@ export class WorkspaceMcpProvider {
     const readDocument = defineTool({
       name: 'read_document',
       title: 'Read Document',
-      description:
-        "Read a document with given ID, as markdown followed by the document's revision. Pass that revision as baseRevision when you update_document, so the write is refused if the note changed after you read it.",
-      parser: z.object({ docId: z.string() }),
+      description: `Read a document with given ID, as markdown followed by the document's revision. Pass that revision as baseRevision when you update_document, so the write is refused if the note changed after you read it. A note over ${LONG_NOTE_CHARS} characters with headings comes back as its outline (each heading's size and blockId) and intro instead: read_section the parts you need, or pass full: true for all of it, as you must before an update_document.`,
+      parser: z.object({ docId: z.string(), full: z.boolean().optional() }),
       inputSchema: {
         type: 'object',
         properties: {
           docId: { type: 'string' },
+          full: {
+            type: 'boolean',
+            description:
+              'Return the whole note however long it is (default false).',
+          },
         },
         required: ['docId'],
         additionalProperties: false,
       },
-      execute: async ({ docId }, options) => {
+      execute: async ({ docId, full = wholeNotes }, options) => {
         const notFoundError = toolError(`Doc with id ${docId} not found.`);
 
         const accessible = await this.ac
@@ -923,6 +977,13 @@ export class WorkspaceMcpProvider {
 
         const abortedAfterRead = abortIfNeeded(options.signal);
         if (abortedAfterRead) return abortedAfterRead;
+
+        if (!full && content.markdown.length > LONG_NOTE_CHARS) {
+          const overview = longNoteOverview(
+            outlineSourceOf(workspaceId, docId, doc.bin)
+          );
+          if (overview) return toolOverview(overview, content.markdown.length);
+        }
 
         return toolMarkdown(content.markdown, revision);
       },
@@ -2063,8 +2124,12 @@ export class WorkspaceMcpProvider {
       name: 'read_section',
       title: 'Read Document Section',
       description:
-        "Read one section of a document as markdown: the heading at blockId (from doc_outline) with its text and sub-sections, up to the next heading of the same or a higher level. Pass the outline's intro blockId to read the content before the first heading. Each block is preceded by a `<!-- block_id=… flavour=… -->` comment, so you can target a block with update_block / update_task. The section is followed by the whole document's revision, for update_document's baseRevision.",
-      parser: z.object({ docId: z.string(), blockId: z.string() }),
+        "Read one section of a document as markdown: a heading with its text and sub-sections, up to the next heading of the same or a higher level. Name it by heading, a path such as `Work/notes graph` (no doc_outline call needed), or by blockId (from doc_outline); pass one of the two. Pass the outline's intro blockId to read the content before the first heading. Each block is preceded by a `<!-- block_id=… flavour=… -->` comment, so you can target a block with update_block / update_task. The section is followed by the whole document's revision, for update_document's baseRevision.",
+      parser: z.object({
+        docId: z.string(),
+        blockId: z.string().optional(),
+        heading: z.string().optional(),
+      }),
       inputSchema: {
         type: 'object',
         properties: {
@@ -2074,13 +2139,41 @@ export class WorkspaceMcpProvider {
             description:
               "A heading's blockId from doc_outline (or its intro blockId)",
           },
+          heading: {
+            type: 'string',
+            description:
+              'The heading\'s title, after as many of its enclosing headings as tell it apart, joined by "/": `notes graph` or `Work/notes graph`. A leading "/" starts at a top-level heading. Case is ignored.',
+          },
         },
-        required: ['docId', 'blockId'],
+        required: ['docId'],
         additionalProperties: false,
       },
-      execute: async ({ docId, blockId }, options) => {
+      execute: async ({ docId, blockId: id, heading }, options) => {
+        if ((id === undefined) === (heading === undefined)) {
+          return toolError('read_section needs either heading or blockId.');
+        }
         const loaded = await loadOutline(docId, options.signal);
         if (!('markdown' in loaded)) return loaded;
+        let blockId = id ?? '';
+        if (heading !== undefined) {
+          const paths = headingPaths(
+            buildOutline(loaded.markdown, loaded.headings)
+          );
+          const found = findHeadings(paths, heading);
+          if (found.length !== 1) {
+            const asked = JSON.stringify(heading);
+            return found.length
+              ? headingChoiceError(
+                  `${found.length} headings of doc ${docId} match ${asked}; pass a longer path or a blockId:`,
+                  found
+                )
+              : headingChoiceError(
+                  `Doc ${docId} has no heading ${asked}${paths.length ? '; it has:' : ' (it has no headings at all).'}`,
+                  paths
+                );
+          }
+          blockId = found[0].blockId;
+        }
         const section = readSection(loaded.markdown, loaded.headings, blockId);
         if (!section) {
           return toolError(
@@ -2898,7 +2991,7 @@ export class WorkspaceMcpProvider {
           'This does NOT update the document title. This tool not support insert or update database block and image yet. ' +
           'A database block reads as a `### <title>` heading followed by a table: write that heading and table back unchanged where they were. The database is kept; changes to its rows are ignored. ' +
           'To file a task in a journal use file_task, not this. To change one line of a long note, prefer update_block on that line over rewriting the whole note. ' +
-          'Always pass baseRevision, the revision read_document (or read_section) gave you. The content replaces the note as it is now, so a block a person added after your read is deleted unless the update knows your read was stale: with baseRevision it is refused with "Note changed since you read it", and you read the note again and redo your edit. The answer carries the revision of the note as written, to pass to your next update, and the ids of the blocks added, removed and changed (or "no change"): check them against the edit you meant.' +
+          'Start from the whole note: read_document with full: true, since a long note otherwise comes back as an outline. Always pass baseRevision, the revision read_document (or read_section) gave you. The content replaces the note as it is now, so a block a person added after your read is deleted unless the update knows your read was stale: with baseRevision it is refused with "Note changed since you read it", and you read the note again and redo your edit. The answer carries the revision of the note as written, to pass to your next update, and the ids of the blocks added, removed and changed (or "no change"): check them against the edit you meant.' +
           firstPersonGuidance,
         parser: z.object({
           docId: z.string(),
