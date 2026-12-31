@@ -44,6 +44,27 @@ container, holding none of the server's secrets.
   branch and open a PR. Setup steps and automation tools never see the Claude
   token or key.
 
+## What a run may not do by itself
+
+The same limits as runs on a Mac (imdark/workflow#137). What counts as such a
+file or header is asked of the wf in the image, so raise `WF_REF` to change it.
+
+- **Push files that run by themselves** (`.github/workflows`, `.claude/`,
+  `.mcp.json`, `hooks.json`, an editor's tasks): the run asks first, with the
+  diff, as a question, so "Allow all" doesn't answer it. A yes covers those
+  versions of the files, for that run. A plan step asks as it ends.
+  Work a run leaves unpushed is pushed when it is over, except with such files
+  in it: then it is on the run as `not-pushed.patch`.
+- **Read secret files:** `.env` files (not `.env.example`), `~/.ssh`, `~/.aws`,
+  Claude's sign-in, the terminals' MCP config, `/proc/*/environ`. The run's
+  own `GH_TOKEN` stays in its environment.
+- **Take grants from a skill:** `allowed-tools` and `hooks` are left out of a
+  skill's header, so its tools ask like any other. A repo's Claude settings
+  were never loaded.
+
+It reads a command's words, so a push hidden in a script gets past it. It
+stops a run that was misled, not one built to get out.
+
 ## 1. `/opt/notesgraph/compose.yml`
 
 ```yaml

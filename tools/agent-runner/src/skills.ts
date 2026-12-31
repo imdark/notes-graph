@@ -11,9 +11,14 @@
  * A skill from the workspace's library also lists the other files of its
  * folder (scripts, references); each is written beside the SKILL.md at its
  * path. A file that can't be fetched is said and skipped, as a skill is.
+ *
+ * A skill describes work; it doesn't widen what the run may do. Header
+ * fields that would (`allowed-tools`, `hooks`) are left out.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+
+import { wfRules } from './wf-rules';
 
 const MAX_SKILL_BYTES = 512 * 1024;
 const MAX_FILE_BYTES = 256 * 1024;
@@ -39,7 +44,8 @@ export async function skillsPlugin(
   jobDir: string,
   fetchImpl: typeof fetch,
   say: (line: string) => void,
-  server?: { url: string; token: string }
+  server?: { url: string; token: string },
+  withoutGrants: (text: string) => Promise<string> = wfRules.withoutGrants
 ): Promise<string | null> {
   if (!skills.length) return null;
   const root = join(jobDir, '.skills-plugin');
@@ -51,9 +57,10 @@ export async function skillsPlugin(
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const text = await response.text();
       if (text.length > MAX_SKILL_BYTES) throw new Error('too large');
+      const clean = await withoutGrants(text);
       const folder = join(root, 'skills', name);
       await mkdir(folder, { recursive: true });
-      await writeFile(join(folder, 'SKILL.md'), text);
+      await writeFile(join(folder, 'SKILL.md'), clean);
       loaded += 1;
       let files = 0;
       for (const file of skill.files ?? []) {
@@ -73,9 +80,7 @@ export async function skillsPlugin(
       }
       say(`⚙ skill · ${name} ✓${files ? ` (+${files} files)` : ''}`);
     } catch (err) {
-      say(
-        `⚙ skill · ${name} ✗ couldn't fetch it (${err}); going on without it`
-      );
+      say(`⚙ skill · ${name} ✗ couldn't load it (${err}); going on without it`);
     }
   }
   if (!loaded) return null;

@@ -12,6 +12,8 @@ import {
 } from './api';
 import { CodeCancelled, CodeFailed, runCode } from './code-runner';
 import type { CredentialProxy } from './credential-proxy';
+import { gitWith } from './plan-work';
+import { PushGuard, teardownWithin } from './push-guard';
 import {
   RunFailed,
   runJob,
@@ -20,7 +22,13 @@ import {
   shellFor,
 } from './run-job';
 import { JobCancelled } from './run-tools';
-import { discardSuspended, RunSuspended, sweepSuspended } from './suspend';
+import {
+  discardSuspended,
+  RunSuspended,
+  type SuspendedRun,
+  sweepSuspended,
+} from './suspend';
+import { type WfRules, wfRules } from './wf-rules';
 
 export const LEASE_SECONDS = 300;
 const HEARTBEAT_MS = 60_000;
@@ -53,7 +61,28 @@ export interface ServeOptions {
   findSession?: (sessionId: string, cwd: string) => Promise<boolean>;
   /** The credential proxy agent runs go out through, when it is on. */
   credentialProxy?: CredentialProxy;
+  /** What a run may push and what a skill may say; a stand-in in tests. */
+  rules?: WfRules;
 }
+
+/** The teardown of a run stopped while suspended: it pushes nothing unapproved. */
+const stepsAfterSuspend =
+  (opts: ServeOptions, say: (line: string) => void) =>
+  (run: SuspendedRun, shell: ReturnType<typeof shellFor>) =>
+    teardownWithin(
+      run.teardown.steps,
+      [run.cwd],
+      new PushGuard(
+        { api: opts.api, workspaceId: run.workspaceId, jobId: run.jobId },
+        opts.rules ?? wfRules,
+        shell.env,
+        run.pushes
+      ),
+      gitWith({ ...process.env, ...shell.env }),
+      (name, bytes) =>
+        opts.api.uploadArtifact(run.workspaceId, run.jobId, name, bytes),
+      say
+    );
 
 /**
  * Ships a running job's transcript and renews its lease. Text goes out as it
@@ -248,6 +277,7 @@ export async function runClaimed(
           findSession: opts.findSession,
           pollMs: opts.pollMs,
           credentialProxy: opts.credentialProxy,
+          rules: opts.rules,
         });
       } catch (err) {
         if (!(err instanceof RunSuspended)) throw err;
@@ -267,7 +297,8 @@ export async function runClaimed(
             opts.settings.workRoot,
             job.id,
             (id, dir) => shellFor(opts.settings, id, dir),
-            say
+            say,
+            stepsAfterSuspend(opts, say)
           );
           throw new JobCancelled('the run ended while it waited');
         }
@@ -406,7 +437,8 @@ export async function serve(opts: ServeOptions): Promise<void> {
         opts.settings.workRoot,
         opts.api,
         (id, dir) => shellFor(opts.settings, id, dir),
-        log
+        log,
+        stepsAfterSuspend(opts, log)
       ).catch(err => log(`cleaning up suspended jobs failed: ${err}`));
     }
     let claimed = false;

@@ -22,7 +22,12 @@ import {
 } from './api';
 import { localOnlyReason } from './local-only';
 import type { QueryLog } from './query-log';
-import { sameCall, type Suspender, type ToolCall } from './suspend';
+import {
+  type OpenQuestion,
+  sameCall,
+  type Suspender,
+  type ToolCall,
+} from './suspend';
 import { report, verifyClaims } from './verify-urls';
 
 /** Matches the server's cap on a question's detail (registry jobs.ts MAX_DETAIL). */
@@ -74,8 +79,12 @@ export async function ask(
     /** In a plan: the role to ask, or 'user'. */
     to?: string;
   } = {},
-  tool?: ToolCall
+  about: Pick<OpenQuestion, 'tool' | 'push'> & {
+    /** Asked as the agent ends its turn, so no tool call is open. */
+    atEnd?: boolean;
+  } = {}
 ): Promise<Question> {
+  const { atEnd, ...kept } = about;
   const askedAt = Date.now();
   const question = await ctx.api.ask(ctx.workspaceId, ctx.jobId, {
     kind,
@@ -109,9 +118,10 @@ export async function ask(
           kind,
           text,
           ...(extra.to ? { to: extra.to } : {}),
-          ...(tool ? { tool } : {}),
+          ...kept,
         },
-        Date.now() - askedAt
+        Date.now() - askedAt,
+        atEnd ? 0 : 1
       )
     ) {
       return await new Promise<never>(() => {});
@@ -482,7 +492,7 @@ export function permissionPrompt(ctx: RunContext): CanUseTool {
           // show an edit as a diff, and clipped JSON does not parse.
           detail: JSON.stringify(input).slice(0, MAX_DETAIL),
         },
-        call
+        { tool: call }
       );
     } catch (err) {
       return {
