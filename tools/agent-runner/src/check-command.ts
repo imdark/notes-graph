@@ -42,10 +42,13 @@ const SUBCOMMAND = new Set(['run', 'test', 'check', 'lint', '--']);
 /**
  * The simple commands in a shell line, as words: split at pipes, `&&`, `;`
  * and newlines outside quotes, without redirects. Stops at a heredoc, whose
- * body is data.
+ * body is data. What a single `&` detaches is left out: the shell never tells
+ * how it ended.
  */
 function commandsIn(line: string): string[][] {
   const commands: string[][] = [[]];
+  /** The first command an `&` here would detach. */
+  let began = 0;
   let word: string | null = null;
   const endWord = () => {
     if (word !== null) commands.at(-1)!.push(word);
@@ -75,7 +78,12 @@ function commandsIn(line: string): string[][] {
       endWord();
     } else if ('|;&\n()'.includes(char)) {
       endWord();
+      const and = char === '&' && line[i + 1] === '&';
+      const pipe = char === '&' && line[i - 1] === '|'; // `|&`
+      if (and) i++;
+      else if (char === '&' && !pipe) commands.length = began;
       commands.push([]);
+      if (';&\n'.includes(char) && !and && !pipe) began = commands.length - 1;
     } else if (/\s/.test(char)) {
       endWord();
     } else {

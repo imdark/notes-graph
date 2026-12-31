@@ -12,7 +12,13 @@
  * "Not verified: <why>" ends it sooner only when it was already sent back and
  * no check is failing: that is for checks that can't run here. Adapted from
  * LifeOS's VerificationGate (danielmiessler/LifeOS hooks/VerificationGate.hook.ts).
+ *
+ * A check left running in the background counts when it ends, with the exit
+ * code Claude Code gives it, not when it starts.
+ *
+ * wf keeps the same rules for runs on a device (workflow/deploy/loop_gate.py).
  */
+import { readFile } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve } from 'node:path';
 
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
@@ -96,6 +102,44 @@ const responseText = (response: unknown): string => {
   return JSON.stringify(response ?? '');
 };
 
+/** The background task a shell command was left running as, if it was. */
+const backgroundTask = (response: unknown) => {
+  const id = (response as { backgroundTaskId?: unknown } | null)
+    ?.backgroundTaskId;
+  return typeof id === 'string' ? id : '';
+};
+
+/**
+ * What Claude Code said of each background task that ended, by its id. It
+ * queues a notice for the model, and the transcript has it whether the run was
+ * waiting or at work.
+ */
+async function endedTasks(transcript: string): Promise<Map<string, string>> {
+  const ended = new Map<string, string>();
+  const lines = (await readFile(transcript, 'utf8').catch(() => '')).split(
+    '\n'
+  );
+  for (const line of lines) {
+    if (!line.includes('<task-notification>')) continue;
+    let row: { type?: unknown; content?: unknown };
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue; // half written
+    }
+    if (row.type !== 'queue-operation' || typeof row.content !== 'string') {
+      continue;
+    }
+    const id = /<task-id>([^<]+)<\/task-id>/.exec(row.content)?.[1];
+    if (id) ended.set(id, row.content);
+  }
+  return ended;
+}
+
+const TASK_PASSED = /<status>completed<\/status>[\s\S]*\(exit code 0\)/;
+const TASK_FAILED = /<status>failed<\/status>/;
+const TASK_OUTPUT = /<output-file>([^<]+)<\/output-file>/;
+
 /** The checks a tool call ran: none for most calls. */
 function checksOf(tool: string, input: unknown): Check[] {
   if (tool === 'Bash') return checksIn(commandOf(input));
@@ -144,6 +188,14 @@ export class VerifyGate {
   private edited = false;
   private failing: Check[] = [];
   private rounds = 0;
+  /**
+   * Checks still running, by task, and whether code was edited meanwhile. Not
+   * in the state: they end with the process a suspended run leaves behind.
+   */
+  private readonly background = new Map<
+    string,
+    { checks: Check[]; edited: boolean }
+  >();
 
   constructor(
     private readonly cwd: string,
@@ -203,24 +255,59 @@ export class VerifyGate {
     ];
   }
 
+  private passed(checks: Check[]) {
+    this.editedSinceCheck = null;
+    this.failing = this.failing.filter(
+      old => !checks.some(now => covers(now, old))
+    );
+  }
+
+  /** Count the background checks that have ended since the last hook. */
+  private async settle(transcript: string) {
+    if (!this.background.size) return;
+    for (const [task, told] of await endedTasks(transcript)) {
+      if (!this.background.has(task)) continue;
+      const output = TASK_OUTPUT.exec(told)?.[1];
+      const printed = output
+        ? await readFile(output, 'utf8').catch(() => '')
+        : '';
+      // Taken after the read: a hook running beside this one may have had it.
+      const run = this.background.get(task);
+      if (!run) continue;
+      this.background.delete(task);
+      const passed = TASK_PASSED.test(told);
+      if (
+        (passed && FAILED_OUTPUT.test(printed)) ||
+        (TASK_FAILED.test(told) && !NOT_INSTALLED.test(told))
+      ) {
+        this.failed(run.checks);
+      } else if (passed && !run.edited) {
+        this.passed(run.checks);
+      }
+    }
+  }
+
   private readonly afterTool: HookCallback = async input => {
     if (input.hook_event_name !== 'PostToolUse') return {};
+    await this.settle(input.transcript_path);
     const { tool_name: tool, tool_input: toolInput } = input;
     const checks = checksOf(tool, toolInput);
+    const task = backgroundTask(input.tool_response);
     if (FILE_TOOLS.has(tool)) {
       const path = fileOf(toolInput);
       if (isCodeFile(path, this.cwd)) {
         this.editedSinceCheck = relative(this.cwd, resolve(this.cwd, path));
         this.edited = true;
+        // Each may have read the code before this edit.
+        for (const run of this.background.values()) run.edited = true;
       }
+    } else if (checks.length && task) {
+      this.background.set(task, { checks, edited: false });
     } else if (checks.length) {
       if (FAILED_OUTPUT.test(responseText(input.tool_response))) {
         this.failed(checks);
       } else {
-        this.editedSinceCheck = null;
-        this.failing = this.failing.filter(
-          old => !checks.some(now => covers(now, old))
-        );
+        this.passed(checks);
       }
     }
     // A subagent's calls don't say how the main run's last step went.
@@ -231,6 +318,7 @@ export class VerifyGate {
   private readonly afterFailure: HookCallback = async input => {
     if (input.hook_event_name !== 'PostToolUseFailure') return {};
     if (input.is_interrupt) return {};
+    await this.settle(input.transcript_path);
     const checks = checksOf(input.tool_name, input.tool_input);
     if (checks.length && !NOT_INSTALLED.test(input.error)) {
       this.failed(checks);
@@ -255,6 +343,7 @@ export class VerifyGate {
     if (input.hook_event_name !== 'Stop') return {};
     // Paused for background work, not done.
     if (input.background_tasks?.length) return {};
+    await this.settle(input.transcript_path);
     // An earlier stop may have been turned down by another hook since.
     this.unverified = null;
     const answer = input.last_assistant_message ?? '';
