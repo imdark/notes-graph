@@ -15,6 +15,8 @@ export interface AutomationStep {
 export interface AutomationTool extends AutomationStep {
   description: string;
   params?: Record<string, { description: string; required?: boolean }>;
+  /** Costs money: the run's first call asks, with an estimate (paid.ts). */
+  paid?: { usdPerMin: number; minutes: string };
 }
 
 export interface Automation {

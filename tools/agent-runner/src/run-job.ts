@@ -50,6 +50,7 @@ import { type ClaudeLogin, isOutOfCredit, LoginRouter } from './login-router';
 import { billingDrift, modelDrift } from './model-check';
 import { restoreMoved } from './moved';
 import { Narrator } from './narrate';
+import { paidGate } from './paid';
 import {
   commitLeftovers,
   gitWith,
@@ -516,14 +517,15 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       };
     }
     // The automation's tools are the profile owner's own commands: allowed
-    // without asking, like NotesGraph's.
+    // without asking, like NotesGraph's. A paid one asks from inside.
     const allowedTools = [...profile.allowedTools];
     if (automation.tools.length) {
       mcpServers.automation = automationServer(
         automation.tools,
         values,
         shell,
-        say
+        say,
+        paidGate(ctx, say)
       );
       allowedTools.push('mcp__automation');
     }
