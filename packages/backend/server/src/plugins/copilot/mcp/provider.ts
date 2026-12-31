@@ -263,6 +263,14 @@ function effectAnswer(effect: BlockEffect) {
   };
 }
 
+// Rules agents broke while they stood only in their instructions, said in the
+// reply where they apply. scripts/mcp-rule-breaks.mjs counts the breaks; add a
+// rule here only when it shows one, since every reply pays for the words.
+const WRITE_LANDED = "This write landed, don't send it again.";
+const NO_NEED_TO_REREAD =
+  "Don't read_document the whole note again either: revision is the baseRevision for your next update, and read_section shows one part.";
+const NOTHING_TO_WRITE = "so nothing was written. Don't send it again.";
+
 function toolError(message: string): WorkspaceMcpToolResult {
   return {
     isError: true,
@@ -2976,9 +2984,13 @@ export class WorkspaceMcpProvider {
               JSON.stringify({
                 success: true,
                 docId,
+                // Without a baseRevision the write may have dropped someone's
+                // words, and reading the note again is how to find out.
                 message: isNoChange(effect)
-                  ? 'No change: the note already holds this content, so nothing was written.'
-                  : 'Document updated successfully',
+                  ? `No change: the note already holds this content, ${NOTHING_TO_WRITE}`
+                  : baseRevision === undefined
+                    ? WRITE_LANDED
+                    : `${WRITE_LANDED} ${NO_NEED_TO_REREAD}`,
                 ...effectAnswer(effect),
                 revision,
                 ...(baseRevision === undefined && {
@@ -3292,6 +3304,9 @@ export class WorkspaceMcpProvider {
                 success: true,
                 docId,
                 blockId,
+                message: isNoChange(effect)
+                  ? `No change: the block already holds this text, ${NOTHING_TO_WRITE}`
+                  : WRITE_LANDED,
                 ...effectAnswer(effect),
               })
             );
