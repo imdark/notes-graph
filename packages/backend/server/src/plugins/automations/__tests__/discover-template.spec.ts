@@ -26,6 +26,8 @@ async function run(opts: {
   topicsNote?: string;
   /** What the user picked on the Discover page; null when never saved. */
   picked?: string[] | null;
+  /** Topics a "Web search" view covers; absent on an older server. */
+  webTopics?: string[];
 }) {
   const sidecar: string[] = [];
   const log: string[] = [];
@@ -40,7 +42,7 @@ async function run(opts: {
       workspaceId: 'ws1',
       fetch: async (path: string) => {
         if (path === '/api/notes/discover/topics') {
-          return { topics: opts.picked ?? null };
+          return { topics: opts.picked ?? null, webTopics: opts.webTopics };
         }
         if (path.startsWith('/api/notes/workspaces/ws1/docs?q=')) {
           return {
@@ -161,6 +163,19 @@ test('the topics picked on the Discover page replace the defaults', async t => {
     output.topics.map((r: { topic: string }) => r.topic),
     ['Climbing', 'Rust', 'Chess']
   );
+});
+
+test('a topic covered by a web search is left out', async t => {
+  const { output, sidecar } = await run({
+    feeds: {},
+    picked: ['Climbing', 'Rust'],
+    webTopics: ['rust', 'Something else'],
+  });
+  t.deepEqual(
+    output.topics.map((r: { topic: string }) => r.topic),
+    ['Climbing']
+  );
+  t.false(sidecar.some(p => p.includes('Rust')));
 });
 
 test('an empty saved selection leaves only the note topics', async t => {

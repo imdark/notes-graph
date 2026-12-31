@@ -10360,6 +10360,29 @@ export function useNotesGraphI18N(): {
       */
     ["com.notesgraph.timeline.note-date"](): string;
     /**
+      * `Web search`
+      */
+    ["com.notesgraph.virtualViews.add-web-search"](): string;
+    /**
+      * `Web search: {{count}} of {{total}} topics`
+      */
+    ["com.notesgraph.discover.webSearch.summary"](options: Readonly<{
+        count: string;
+        total: string;
+    }>): string;
+    /**
+      * `Searching…`
+      */
+    ["com.notesgraph.discover.webSearch.searching"](): string;
+    /**
+      * `Topics switched on here get their news from a web search about twice a day, with links to the publisher and the matching passages, instead of from Google News.`
+      */
+    ["com.notesgraph.discover.webSearch.description"](): string;
+    /**
+      * `Web search didn't work`
+      */
+    ["com.notesgraph.discover.webSearch.failed"](): string;
+    /**
       * `An internal error occurred.`
       */
     ["error.INTERNAL_SERVER_ERROR"](): string;

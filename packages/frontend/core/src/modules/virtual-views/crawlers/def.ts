@@ -22,6 +22,17 @@ export interface CrawlSample {
   unit?: string;
 }
 
+/** What the service gives a crawler besides the view's config. */
+export interface CrawlContext {
+  /** Fetch on the signed-in server; absent in a local workspace. */
+  serverFetch?: (
+    path: string,
+    init?: RequestInit & { timeout?: number }
+  ) => Promise<Response>;
+  /** When the view was last crawled successfully. */
+  lastCrawledAt?: number | null;
+}
+
 /**
  * A crawler fetches the current contents of an external resource. Crawlers are
  * pure fetch+parse — persistence, scheduling, alerts and indexing live in the
@@ -44,7 +55,15 @@ export interface Crawler {
     input: string
   ): Promise<{ config: Record<string, unknown>; name?: string }>;
   /** For `list` crawlers. */
-  crawl?(config: Record<string, unknown>): Promise<CrawlResult>;
+  crawl?(
+    config: Record<string, unknown>,
+    context?: CrawlContext
+  ): Promise<CrawlResult>;
+  /**
+   * For a `list` crawler whose crawl returns only what is new: the view's
+   * items from the ones kept and the ones found. Without it they are replaced.
+   */
+  merge?(kept: CrawledItem[], found: CrawledItem[]): CrawledItem[];
   /** For `timeseries` crawlers. */
   sample?(config: Record<string, unknown>): Promise<CrawlSample>;
 }

@@ -5,7 +5,12 @@ import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { JournalService } from '@notesgraph/core/modules/journal';
 import { GlobalCacheService } from '@notesgraph/core/modules/storage';
 import { TagService } from '@notesgraph/core/modules/tag';
-import { VirtualViewsService } from '@notesgraph/core/modules/virtual-views';
+import {
+  type VirtualView,
+  VirtualViewsService,
+  WEB_SEARCH_VIEW_TYPE,
+  webSearchQuery,
+} from '@notesgraph/core/modules/virtual-views';
 import { WorkbenchService } from '@notesgraph/core/modules/workbench';
 import { WorkspaceService } from '@notesgraph/core/modules/workspace';
 import { useI18n } from '@notesgraph/i18n';
@@ -30,9 +35,11 @@ import {
   loadCachedFeed,
   loadSavedTopics,
   loadTopics,
+  mergeNews,
   saveCachedFeed,
   saveServerTopics,
   saveTopics,
+  uniqueTopics,
 } from './feed';
 import {
   addInterest,
@@ -54,10 +61,12 @@ import {
 } from './interests';
 import {
   appendNewToFeed,
+  coveredTopics,
   interleaveFeed,
   nextShownFeed,
   type ShownFeed,
   virtualItemsToFeed,
+  webSearchNews,
 } from './records';
 import {
   type Dismissal,
@@ -72,6 +81,7 @@ import {
   whyShown,
 } from './relevance';
 import { TopicsPicker } from './topics-picker';
+import { WebSearchRow } from './web-search-row';
 
 /** How long the picker waits after the last change before refetching. */
 const TOPICS_COMMIT_DELAY_MS = 700;
@@ -381,6 +391,8 @@ const InterestsRow = ({
   );
 };
 
+const NO_VIEWS: VirtualView[] = [];
+
 const DiscoverPage = () => {
   const t = useI18n();
   const docsService = useService(DocsService);
@@ -531,20 +543,6 @@ const DiscoverPage = () => {
     });
   }, []);
 
-  const topicsKey = useMemo(() => topics.join('|'), [topics]);
-  // What the user chose: changing it starts the feed over. Interests re-read
-  // in the background change `topicsKey` but not this, so their news is
-  // appended instead.
-  const selection = useMemo(
-    () => JSON.stringify([manualTopics, useInterests, edits, regenerations]),
-    [manualTopics, useInterests, edits, regenerations]
-  );
-  const selectionRef = useRef(selection);
-  selectionRef.current = selection;
-
-  // Records from the virtual folders (email, Slack…), mixed in with the news.
-  // They are already stored locally, so they come from the store, not the
-  // news cache, and update live as the folders re-crawl.
   const virtualViewsService = useService(VirtualViewsService);
   const views = useLiveData(virtualViewsService.views.views$);
   const virtualItems = useLiveData(
@@ -553,13 +551,75 @@ const DiscoverPage = () => {
       [virtualViewsService]
     )
   );
+
+  // Saved web searches bring their topics' news themselves (records.ts), so
+  // Google News is asked only for the other topics.
+  const webSearchOn = useLiveData(
+    useService(FeatureFlagService).flags.enable_web_search_view.$
+  );
+  const webViews = useMemo(
+    () =>
+      webSearchOn && views
+        ? views.filter(view => view.type === WEB_SEARCH_VIEW_TYPE)
+        : NO_VIEWS,
+    [webSearchOn, views]
+  );
+  useEffect(() => {
+    virtualViewsService.refreshWebSearches().catch(console.error);
+  }, [virtualViewsService]);
+  const webNews = useMemo(
+    () => webSearchNews(virtualItems ?? [], webViews),
+    [virtualItems, webViews]
+  );
+  const coveredKey = useMemo(
+    () => [...coveredTopics(virtualItems ?? [], webViews)].sort().join('|'),
+    [virtualItems, webViews]
+  );
+  const newsTopics = useMemo(() => {
+    const covered = new Set(coveredKey.split('|'));
+    return topics.filter(topic => !covered.has(topic.trim().toLowerCase()));
+  }, [topics, coveredKey]);
+  const webTopicChoices = useMemo(
+    () =>
+      uniqueTopics([
+        ...topics,
+        ...webViews.map(view => webSearchQuery(view.config)),
+      ]),
+    [topics, webViews]
+  );
+
+  const topicsKey = useMemo(() => newsTopics.join('|'), [newsTopics]);
+  // What the user chose: changing it starts the feed over. Interests re-read
+  // in the background change `topicsKey` but not this, so their news is
+  // appended instead.
+  const selection = useMemo(
+    () =>
+      JSON.stringify([
+        manualTopics,
+        useInterests,
+        edits,
+        regenerations,
+        coveredKey,
+      ]),
+    [manualTopics, useInterests, edits, regenerations, coveredKey]
+  );
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+
+  // Records from the virtual folders (email, Slack…), mixed in with the news.
+  // They are already stored locally, so they come from the store, not the
+  // news cache, and update live as the folders re-crawl.
   const records = useMemo(
     () => virtualItemsToFeed(virtualItems ?? [], views ?? []),
     [virtualItems, views]
   );
   const latestFeed = useMemo(
-    () => interleaveFeed(topics.length ? items : [], records),
-    [items, records, topics.length]
+    () =>
+      interleaveFeed(
+        mergeNews(webNews, newsTopics.length ? items : []),
+        records
+      ),
+    [items, webNews, records, newsTopics.length]
   );
   // What is on screen. Updates that arrive while the user reads (a background
   // refresh, a re-crawled email) go at the end rather than reshuffling it.
@@ -698,10 +758,10 @@ const DiscoverPage = () => {
   // "Load more": pull a fresh feed on demand and append any items we haven't
   // shown yet, with a spinner on the button while it runs.
   const loadMore = useCallback(async () => {
-    if (topics.length === 0 || loadingMore) return;
+    if (newsTopics.length === 0 || loadingMore) return;
     setLoadingMore(true);
     try {
-      const fresh = await fetchDiscoverFeed(topics);
+      const fresh = await fetchDiscoverFeed(newsTopics);
       setNews(prev => ({
         ...prev,
         items: appendNewToFeed(prev.items, fresh),
@@ -711,7 +771,7 @@ const DiscoverPage = () => {
     } finally {
       setLoadingMore(false);
     }
-  }, [topics, loadingMore]);
+  }, [newsTopics, loadingMore]);
 
   useEffect(() => {
     if (draftTopics.join('|') === manualTopics.join('|')) return;
@@ -781,6 +841,9 @@ const DiscoverPage = () => {
             onAdd={onAddInterest}
             onReset={onResetInterests}
           />
+          {webSearchOn && webTopicChoices.length ? (
+            <WebSearchRow topics={webTopicChoices} views={webViews} />
+          ) : null}
           {toDrop ? (
             <div
               className={styles.dropSuggestion}

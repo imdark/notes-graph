@@ -781,6 +781,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_web_search_view: {
+    commit: '2e9f910afdbc7aa6a1f93aca08cc65e1486c347b',
+    category: 'notesgraph',
+    displayName: 'Web search view',
+    description:
+      'Virtual views can add a Web search: a saved search for news that runs about twice a day while the app is open and asks for what was published since the last run. On Discover, each topic can be switched to it, so its stories come with the publisher\u2019s own link and the matching passages instead of from Google News. It uses the server\u2019s Exa key, and each run is billed to it.',
+    configurable: true,
+    defaultState: true,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

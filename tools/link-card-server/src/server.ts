@@ -18,7 +18,7 @@ import { renderScreenshot } from '@notesgraph/link-card/screenshot';
 import { ImapFlow } from 'imapflow';
 
 import { proxyFetch, proxyImage } from './clip-proxy';
-import { NewsFeedCache } from './news-feed';
+import { directArticleUrl, NewsFeedCache } from './news-feed';
 import { publicProxyUrl } from './public-proxy';
 import { CORS, isHttpUrl, readBody, sendJson } from './respond';
 import { hasSession } from './session';
@@ -148,7 +148,8 @@ async function preview(url: string) {
 // ---- news article image resolution (Discover feed) ----
 // Aggregator links (e.g. Google News) hide the real article URL. Decode it from
 // the Google News link itself; failing that, search Perplexity for the headline
-// + source (only when a key is configured). Then read that article's og:image.
+// + source (only when a key is configured). A link that is already the article's
+// needs neither. Then read that article's og:image.
 // Resolved once and cached here so every client shares the result.
 const PERPLEXITY_KEY =
   process.env.PERPLEXITY_API_KEY ?? process.env.COPILOT_PERPLEXITY_API_KEY;
@@ -282,7 +283,10 @@ async function newsImage(
   source: string,
   link: string
 ): Promise<string | null> {
-  const key = `${title}\0${source}`;
+  // A direct link is part of the key: the caller names the page, so its image
+  // must not become the one other clients get for the same headline.
+  const direct = directArticleUrl(link);
+  const key = `${title}\0${source}${direct ? `\0${direct}` : ''}`;
   const hit = newsImageCache.get(key);
   if (
     hit &&
@@ -296,6 +300,7 @@ async function newsImage(
       let image: string | null = null;
       try {
         const url =
+          direct ??
           (await decodeGoogleNewsUrl(link).catch(() => null)) ??
           (await resolveNewsUrl(title, source));
         if (url) {

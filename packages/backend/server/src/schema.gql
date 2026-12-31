@@ -30,6 +30,12 @@ input AddContextFileInput {
   contextId: String!
 }
 
+input AddProjectMemberInput {
+  projectId: String!
+  role: ProjectMemberRole
+  userId: String!
+}
+
 type AdminAllSharedLink {
   docId: String!
   docUpdatedAt: DateTime
@@ -89,20 +95,6 @@ type AdminDashboardMinutePoint {
 type AdminDashboardValueDayPoint {
   date: DateTime!
   value: SafeInt!
-}
-
-type AdminLicensePreview {
-  endAt: DateTime!
-  entity: String!
-  expiresAt: DateTime!
-  id: String!
-  issuedAt: DateTime!
-  issuer: String!
-  plan: SubscriptionPlan!
-  quantity: Int!
-  recurring: SubscriptionRecurring!
-  valid: Boolean!
-  workspaceId: String!
 }
 
 type AdminSharedLinkTopItem {
@@ -235,12 +227,24 @@ type AlreadyInSpaceDataType {
   spaceId: String!
 }
 
+input AnonymousCommentCreateInput {
+  content: JSONObject!
+  docId: ID!
+  workspaceId: ID!
+}
+
 type AppConfigValidateResult {
   error: String
   key: String!
   module: String!
   valid: Boolean!
   value: JSON!
+}
+
+input AssignDocToProjectInput {
+  docId: String!
+  projectId: String!
+  workspaceId: String!
 }
 
 input AudioSliceManifestItemInput {
@@ -433,12 +437,6 @@ type CommentChangeObjectTypeEdge {
   node: CommentChangeObjectType!
 }
 
-input AnonymousCommentCreateInput {
-  content: JSONObject!
-  docId: ID!
-  workspaceId: ID!
-}
-
 input CommentCreateInput {
   content: JSONObject!
   docId: ID!
@@ -490,6 +488,12 @@ input CommentUpdateInput {
   id: ID!
 }
 
+input ConnectDirectoryAccountInput {
+  provider: DirectoryProviderType!
+  redirectUri: String
+  workspaceId: String!
+}
+
 enum ContextCategories {
   Collection
   Tag
@@ -521,6 +525,13 @@ type ContextMatchedFileChunk {
 type ContextWorkspaceEmbeddingStatus {
   embedded: SafeInt!
   total: SafeInt!
+}
+
+input ConvertDocToProjectInput {
+  docId: String!
+  name: String!
+  relatedDocIds: [String!]!
+  workspaceId: String!
 }
 
 type Copilot {
@@ -779,6 +790,20 @@ input CreateCheckoutSessionInput {
   variant: SubscriptionVariant
 }
 
+input CreateDirectorySyncScopeInput {
+  directoryAccountId: String!
+  externalId: String!
+  label: String
+  projectId: String!
+  scopeType: String!
+}
+
+input CreateProjectInput {
+  name: String!
+  parentId: String
+  workspaceId: String!
+}
+
 input CreateUserInput {
   email: String!
   name: String
@@ -822,6 +847,53 @@ input DeleteSessionInput {
   docId: String
   sessionIds: [String!]!
   workspaceId: String!
+}
+
+type DirectoryAccountObjectType {
+  availableGroups: [DirectoryGroupObjectType!]!
+  availableOrgUnits: [DirectoryOrgUnitObjectType!]!
+  createdAt: DateTime!
+  domain: String!
+  id: String!
+  lastError: String
+  lastSyncAt: DateTime
+  provider: DirectoryProviderType!
+  status: String!
+  syncScopes: [DirectorySyncScopeObjectType!]!
+}
+
+type DirectoryGroupObjectType {
+  email: String!
+  externalId: String!
+  name: String
+}
+
+type DirectoryOrgUnitObjectType {
+  externalId: String!
+  name: String
+  path: String!
+}
+
+type DirectoryProviderRequestErrorDataType {
+  message: String!
+  status: Int!
+}
+
+enum DirectoryProviderType {
+  Google
+}
+
+type DirectorySyncScopeObjectType {
+  directoryAccountId: String!
+  externalId: String!
+  id: String!
+  label: String
+  lastError: String
+  lastSyncAt: DateTime
+  memberCount: Int!
+  projectId: String!
+  scopeType: String!
+  status: String!
 }
 
 type DocActionDeniedDataType {
@@ -950,7 +1022,9 @@ type DocType {
   permissions: DocPermissions!
   public: Boolean!
 
-  """Role granted by the public share link (Reader or Commenter); null when not shared"""
+  """
+  Role granted by the public share link (Reader or Commenter); null when not shared
+  """
   publicRole: DocRole
   summary: String
   title: String
@@ -973,7 +1047,7 @@ type EditorType {
   name: String!
 }
 
-union ErrorDataUnion = AlreadyInSpaceDataType | BlobNotFoundDataType | CalendarProviderRequestErrorDataType | CopilotContextFileNotSupportedDataType | CopilotDocNotFoundDataType | CopilotFailedToAddWorkspaceFileEmbeddingDataType | CopilotFailedToGenerateEmbeddingDataType | CopilotFailedToMatchContextDataType | CopilotFailedToMatchGlobalContextDataType | CopilotFailedToModifyContextDataType | CopilotInvalidContextDataType | CopilotMessageNotFoundDataType | CopilotPromptNotFoundDataType | CopilotProviderNotSupportedDataType | CopilotProviderSideErrorDataType | DocActionDeniedDataType | DocHistoryNotFoundDataType | DocNotFoundDataType | DocUpdateBlockedDataType | ExpectToGrantDocUserRolesDataType | ExpectToRevokeDocUserRolesDataType | ExpectToUpdateDocUserRoleDataType | GraphqlBadRequestDataType | HttpRequestErrorDataType | ImageFormatNotSupportedDataType | InvalidAppConfigDataType | InvalidAppConfigInputDataType | InvalidEmailDataType | InvalidHistoryTimestampDataType | InvalidIndexerInputDataType | InvalidLicenseToActivateDataType | InvalidLicenseUpdateParamsDataType | InvalidOauthCallbackCodeDataType | InvalidOauthResponseDataType | InvalidPasswordLengthDataType | InvalidRuntimeConfigTypeDataType | InvalidSearchProviderRequestDataType | MemberNotFoundInSpaceDataType | MentionUserDocAccessDeniedDataType | MissingOauthQueryParameterDataType | NoCopilotProviderAvailableDataType | NoMoreSeatDataType | NotInSpaceDataType | QueryTooLongDataType | ResponseTooLargeErrorDataType | RuntimeConfigNotFoundDataType | SameSubscriptionRecurringDataType | SpaceAccessDeniedDataType | SpaceNotFoundDataType | SpaceOwnerNotFoundDataType | SpaceShouldHaveOnlyOneOwnerDataType | SsrfBlockedErrorDataType | SubscriptionAlreadyExistsDataType | SubscriptionNotExistsDataType | SubscriptionPlanNotFoundDataType | UnknownOauthProviderDataType | UnsupportedClientVersionDataType | UnsupportedSubscriptionPlanDataType | ValidationErrorDataType | VersionRejectedDataType | WorkspacePermissionNotFoundDataType | WrongSignInCredentialsDataType
+union ErrorDataUnion = AlreadyInSpaceDataType | BlobNotFoundDataType | CalendarProviderRequestErrorDataType | CopilotContextFileNotSupportedDataType | CopilotDocNotFoundDataType | CopilotFailedToAddWorkspaceFileEmbeddingDataType | CopilotFailedToGenerateEmbeddingDataType | CopilotFailedToMatchContextDataType | CopilotFailedToMatchGlobalContextDataType | CopilotFailedToModifyContextDataType | CopilotInvalidContextDataType | CopilotMessageNotFoundDataType | CopilotPromptNotFoundDataType | CopilotProviderNotSupportedDataType | CopilotProviderSideErrorDataType | DirectoryProviderRequestErrorDataType | DocActionDeniedDataType | DocHistoryNotFoundDataType | DocNotFoundDataType | DocUpdateBlockedDataType | ExpectToGrantDocUserRolesDataType | ExpectToRevokeDocUserRolesDataType | ExpectToUpdateDocUserRoleDataType | GraphqlBadRequestDataType | HttpRequestErrorDataType | ImageFormatNotSupportedDataType | InvalidAppConfigDataType | InvalidAppConfigInputDataType | InvalidEmailDataType | InvalidHistoryTimestampDataType | InvalidIndexerInputDataType | InvalidLicenseToActivateDataType | InvalidLicenseUpdateParamsDataType | InvalidOauthCallbackCodeDataType | InvalidOauthResponseDataType | InvalidPasswordLengthDataType | InvalidRuntimeConfigTypeDataType | InvalidSearchProviderRequestDataType | MemberNotFoundInSpaceDataType | MentionUserDocAccessDeniedDataType | MissingOauthQueryParameterDataType | NoCopilotProviderAvailableDataType | NoMoreSeatDataType | NotInSpaceDataType | QueryTooLongDataType | ResponseTooLargeErrorDataType | RuntimeConfigNotFoundDataType | SameSubscriptionRecurringDataType | SpaceAccessDeniedDataType | SpaceNotFoundDataType | SpaceOwnerNotFoundDataType | SpaceShouldHaveOnlyOneOwnerDataType | SsrfBlockedErrorDataType | SubscriptionAlreadyExistsDataType | SubscriptionNotExistsDataType | SubscriptionPlanNotFoundDataType | UnknownOauthProviderDataType | UnsupportedClientVersionDataType | UnsupportedSubscriptionPlanDataType | ValidationErrorDataType | VersionRejectedDataType | WorkspacePermissionNotFoundDataType | WrongSignInCredentialsDataType
 
 enum ErrorNames {
   ACCESS_DENIED
@@ -1023,6 +1097,7 @@ enum ErrorNames {
   COPILOT_TRANSCRIPTION_JOB_EXISTS
   COPILOT_TRANSCRIPTION_JOB_NOT_FOUND
   CUSTOMER_PORTAL_CREATE_FAILED
+  DIRECTORY_PROVIDER_REQUEST_ERROR
   DOC_ACTION_DENIED
   DOC_DEFAULT_ROLE_CAN_NOT_BE_OWNER
   DOC_HISTORY_NOT_FOUND
@@ -1433,15 +1508,6 @@ The `JSONObject` scalar type represents JSON objects as specified by [ECMA-404](
 """
 scalar JSONObject @specifiedBy(url: "http://www.ecma-international.org/publications/files/ECMA-ST/ECMA-404.pdf")
 
-type License {
-  expiredAt: DateTime
-  installedAt: DateTime!
-  quantity: Int!
-  recurring: SubscriptionRecurring!
-  validatedAt: DateTime!
-  variant: SubscriptionVariant
-}
-
 type LimitedUserType {
   """User email"""
   email: String!
@@ -1566,7 +1632,6 @@ type MissingOauthQueryParameterDataType {
 type Mutation {
   abortBlobUpload(key: String!, uploadId: String!, workspaceId: String!): Boolean!
   acceptInviteById(inviteId: String!, sendAcceptMail: Boolean @deprecated(reason: "never used"), workspaceId: String @deprecated(reason: "never used")): Boolean!
-  activateLicense(license: String!, workspaceId: String!): License!
 
   """add a blob to context"""
   addContextBlob(options: AddContextBlobInput!): CopilotContextBlob!
@@ -1579,6 +1644,7 @@ type Mutation {
 
   """add a file to context"""
   addContextFile(content: Upload!, options: AddContextFileInput!): CopilotContextFile!
+  addProjectMember(input: AddProjectMemberInput!): Boolean!
 
   """Update workspace embedding files"""
   addWorkspaceEmbeddingFiles(blob: Upload!, workspaceId: String!): CopilotWorkspaceFile!
@@ -1586,6 +1652,7 @@ type Mutation {
   """Update workspace flags for admin"""
   adminUpdateWorkspace(input: AdminUpdateWorkspaceInput!): AdminWorkspace
   approveMember(userId: String!, workspaceId: String!): Boolean!
+  assignDocToProject(input: AssignDocToProjectInput!): Boolean!
 
   """Ban an user"""
   banUser(id: String!): UserType!
@@ -1597,6 +1664,9 @@ type Mutation {
   cleanupCopilotSession(options: DeleteSessionInput!): [String!]!
   clearWorkspaceByokConfigs(provider: ByokProvider, workspaceId: String!): Boolean!
   completeBlobUpload(key: String!, parts: [BlobUploadPartInput!], uploadId: String, workspaceId: String!): String!
+  connectDirectoryAccount(input: ConnectDirectoryAccountInput!): String!
+  convertDocToProject(input: ConvertDocToProjectInput!): ProjectType!
+  createAnonymousComment(input: AnonymousCommentCreateInput!): CommentObjectType!
   createBlobUpload(key: String!, mime: String!, size: Int!, workspaceId: String!): BlobUploadInit!
 
   """Create change password url"""
@@ -1604,7 +1674,6 @@ type Mutation {
 
   """Create a subscription checkout link of stripe"""
   createCheckoutSession(input: CreateCheckoutSessionInput!): String!
-  createAnonymousComment(input: AnonymousCommentCreateInput!): CommentObjectType!
   createComment(input: CommentCreateInput!): CommentObjectType!
 
   """Create a context session"""
@@ -1621,39 +1690,24 @@ type Mutation {
 
   """Create a stripe customer portal to manage payment methods"""
   createCustomerPortal: String!
+  createDirectorySyncScope(input: CreateDirectorySyncScopeInput!): DirectorySyncScopeObjectType!
   createInviteLink(expireTime: WorkspaceInviteLinkExpireTime!, workspaceId: String!): InviteLink!
+  createProject(input: CreateProjectInput!): ProjectType!
   createReply(input: ReplyCreateInput!): ReplyObjectType!
-  createSelfhostWorkspaceCustomerPortal(workspaceId: String!): String!
 
   """Create a new user"""
   createUser(input: CreateUserInput!): UserType!
 
   """Create a new workspace"""
   createWorkspace(init: Upload): WorkspaceType!
-  createProject(input: CreateProjectInput!): ProjectType!
-  convertDocToProject(input: ConvertDocToProjectInput!): ProjectType!
-  deleteWorkspaceSecret(name: String!, workspaceId: String!): Boolean!
-  renameProject(id: String!, name: String!): ProjectType!
-  setProjectParent(input: SetProjectParentInput!): ProjectType!
-  deleteProject(id: String!): Boolean!
-  addProjectMember(input: AddProjectMemberInput!): Boolean!
-  removeProjectMember(projectId: String!, userId: String!): Boolean!
-  assignDocToProject(input: AssignDocToProjectInput!): Boolean!
-  removeDocFromProject(projectId: String!, docId: String!): Boolean!
-  connectDirectoryAccount(input: ConnectDirectoryAccountInput!): String!
-  disconnectDirectoryAccount(accountId: String!): Boolean!
-  createDirectorySyncScope(input: CreateDirectorySyncScopeInput!): DirectorySyncScopeObjectType!
-  deleteDirectorySyncScope(scopeId: String!): Boolean!
-  renameWorkspaceSecret(name: String!, newName: String!, workspaceId: String!): WorkspaceSecretType!
-  setWorkspaceSecret(input: SetWorkspaceSecretInput!): WorkspaceSecretType!
-  syncDirectoryScopeNow(scopeId: String!): Boolean!
   createWorkspaceByokLocalLease(input: CreateWorkspaceByokLocalLeaseInput!): CreateWorkspaceByokLocalLeaseResultType!
-  deactivateLicense(workspaceId: String!): Boolean!
   deleteAccount: DeleteAccount!
   deleteBlob(hash: String @deprecated(reason: "use parameter [key]"), key: String, permanently: Boolean! = false, workspaceId: String!): Boolean!
 
   """Delete a comment"""
   deleteComment(id: String!): Boolean!
+  deleteDirectorySyncScope(scopeId: String!): Boolean!
+  deleteProject(id: String!): Boolean!
 
   """Delete a reply"""
   deleteReply(id: String!): Boolean!
@@ -1662,6 +1716,8 @@ type Mutation {
   deleteUser(id: String!): DeleteAccount!
   deleteWorkspace(id: String!): Boolean!
   deleteWorkspaceByokConfig(id: ID!, workspaceId: String!): Boolean!
+  deleteWorkspaceSecret(name: String!, workspaceId: String!): Boolean!
+  disconnectDirectoryAccount(accountId: String!): Boolean!
 
   """Reenable an banned user"""
   enableUser(id: String!): UserType!
@@ -1676,7 +1732,6 @@ type Mutation {
 
   """import users"""
   importUsers(input: ImportUsersInput!): [UserImportResultType!]!
-  installLicense(license: Upload!, workspaceId: String!): License!
   inviteMembers(emails: [String!]!, role: WorkspaceRole, workspaceId: String!): [InviteResult!]!
   leaveWorkspace(sendLeaveMail: Boolean @deprecated(reason: "no used anymore"), workspaceId: String!, workspaceName: String @deprecated(reason: "no longer used")): Boolean!
   linkCalDAVAccount(input: LinkCalDAVAccountInput!): CalendarAccountObjectType!
@@ -1684,12 +1739,13 @@ type Mutation {
 
   """mention user in a doc"""
   mentionUser(input: MentionInput!): ID!
-  previewLicense(license: Upload!): AdminLicensePreview!
   publishDoc(
     docId: String!
     mode: PublicDocMode = Page
 
-    """Role granted to anyone opening the share link: Reader (read only) or Commenter (read and comment)"""
+    """
+    Role granted to anyone opening the share link: Reader (read only) or Commenter (read and comment)
+    """
     publicRole: DocRole = Reader
     workspaceId: String!
   ): DocType!
@@ -1722,9 +1778,13 @@ type Mutation {
 
   """remove a file from context"""
   removeContextFile(options: RemoveContextFileInput!): Boolean!
+  removeDocFromProject(docId: String!, projectId: String!): Boolean!
+  removeProjectMember(projectId: String!, userId: String!): Boolean!
 
   """Remove workspace embedding files"""
   removeWorkspaceEmbeddingFiles(fileId: String!, workspaceId: String!): Boolean!
+  renameProject(id: String!, name: String!): ProjectType!
+  renameWorkspaceSecret(name: String!, newName: String!, workspaceId: String!): WorkspaceSecretType!
   reorderWorkspaceByokConfigs(input: ReorderWorkspaceByokConfigsInput!): [WorkspaceByokKeyConfigType!]!
 
   """Request to apply the subscription in advance"""
@@ -1747,8 +1807,11 @@ type Mutation {
   sendVerifyChangeEmail(callbackUrl: String!, email: String!, token: String!): Boolean!
   sendVerifyEmail(callbackUrl: String!): Boolean!
   setBlob(blob: Upload!, workspaceId: String!): String!
+  setProjectParent(input: SetProjectParentInput!): ProjectType!
+  setWorkspaceSecret(input: SetWorkspaceSecretInput!): WorkspaceSecretType!
   settleTranscriptTask(taskId: String!, workspaceId: String!): TranscriptionResultType
   submitTranscriptTask(blob: Upload, blobId: String!, blobs: [Upload!], input: SubmitAudioTranscriptionInput, workspaceId: String!): TranscriptionResultType
+  syncDirectoryScopeNow(scopeId: String!): Boolean!
   testWorkspaceByokConfig(input: TestWorkspaceByokConfigInput!): TestWorkspaceByokConfigResultType!
   unlinkCalendarAccount(accountId: String!): Boolean!
 
@@ -1793,7 +1856,9 @@ type Mutation {
   upsertWorkspaceByokConfig(input: UpsertWorkspaceByokConfigInput!): WorkspaceByokKeyConfigType!
   verifyEmail(token: String!): Boolean!
 
-  """mark notifications as viewed, returns the count of unviewed notifications left"""
+  """
+  mark notifications as viewed, returns the count of unviewed notifications left
+  """
   viewNotifications(ids: [String!]!): Int!
 }
 
@@ -1981,21 +2046,26 @@ enum Permission {
   Owner
 }
 
-"""User role in workspace"""
-input SetWorkspaceSecretInput {
-  description: String
-  name: String!
-
-  """Leave out to keep the stored value."""
-  value: String
-  workspaceId: String!
+enum ProjectMemberRole {
+  admin
+  member
 }
 
-enum WorkspaceRole {
-  Admin
-  Collaborator
-  External
-  Owner
+type ProjectMemberType {
+  createdAt: DateTime!
+  role: ProjectMemberRole!
+  userId: String!
+}
+
+type ProjectType {
+  createdAt: DateTime!
+  createdBy: String!
+  docIds: [ID!]!
+  id: ID!
+  members: [ProjectMemberType!]!
+  name: String!
+  parentId: String
+  workspaceId: String!
 }
 
 """The mode which the public doc default in"""
@@ -2036,8 +2106,7 @@ type Query {
   """get workspace invitation info"""
   getInviteInfo(inviteId: String!): InvitationType!
   prices: [SubscriptionPrice!]!
-
-  """Comments of a public doc, readable without an account."""
+  project(id: String!): ProjectType
   publicDocComments(docId: String!, pagination: PaginationInput, workspaceId: String!): PaginatedCommentObjectType!
 
   """Get public user by id"""
@@ -2070,7 +2139,6 @@ type Query {
 
   """Get workspace by id"""
   workspace(id: String!): WorkspaceType!
-  project(id: String!): ProjectType
 
   """Get workspace role permissions"""
   workspaceRolePermissions(id: String!): WorkspaceRolePermissions! @deprecated(reason: "use WorkspaceType[permissions] instead")
@@ -2316,7 +2384,9 @@ type ServerConfigType {
   calendarCalDAVProviders: [CalendarCalDAVProviderPresetObjectType!]!
   calendarProviders: [CalendarProviderType!]!
 
-  """Uppy Companion server url for remote-source file uploads (Google Drive, Dropbox, ...); null when not configured"""
+  """
+  Uppy Companion server url for remote-source file uploads (Google Drive, Dropbox, ...); null when not configured
+  """
   companionUrl: String
 
   """credentials requirement"""
@@ -2353,6 +2423,20 @@ enum ServerFeature {
   LocalWorkspace
   OAuth
   Payment
+}
+
+input SetProjectParentInput {
+  parentId: String
+  projectId: String!
+}
+
+input SetWorkspaceSecretInput {
+  description: String
+  name: String!
+
+  """Leave out to keep the stored value."""
+  value: String
+  workspaceId: String!
 }
 
 type SpaceAccessDeniedDataType {
@@ -2907,6 +2991,14 @@ type WorkspaceQuotaType {
   usedStorageQuota: SafeInt!
 }
 
+"""User role in workspace"""
+enum WorkspaceRole {
+  Admin
+  Collaborator
+  External
+  Owner
+}
+
 type WorkspaceRolePermissions {
   permissions: WorkspacePermissions!
   role: Permission!
@@ -2975,9 +3067,6 @@ type WorkspaceType {
   invoiceCount: Int!
   invoices(skip: Int, take: Int = 8): [InvoiceType!]!
 
-  """The selfhost license of the workspace"""
-  license: License
-
   """member count of workspace"""
   memberCount: Int!
 
@@ -3040,113 +3129,4 @@ type tokenType {
   refresh: String!
   sessionToken: String
   token: String!
-}
-
-"""User role in a project"""
-enum ProjectMemberRole {
-  admin
-  member
-}
-
-type ProjectMemberType {
-  userId: String!
-  role: ProjectMemberRole!
-  createdAt: DateTime!
-}
-
-type ProjectType {
-  id: ID!
-  workspaceId: String!
-  name: String!
-  createdBy: String!
-  createdAt: DateTime!
-  parentId: String
-  members: [ProjectMemberType!]!
-  docIds: [ID!]!
-}
-
-input CreateProjectInput {
-  workspaceId: String!
-  name: String!
-  parentId: String
-}
-
-input SetProjectParentInput {
-  projectId: String!
-  parentId: String
-}
-
-input ConvertDocToProjectInput {
-  workspaceId: String!
-  name: String!
-  docId: String!
-  relatedDocIds: [String!]!
-}
-
-input AddProjectMemberInput {
-  projectId: String!
-  userId: String!
-  role: ProjectMemberRole
-}
-
-input AssignDocToProjectInput {
-  workspaceId: String!
-  docId: String!
-  projectId: String!
-}
-
-enum DirectoryProviderType {
-  google
-}
-
-type DirectoryAccountObjectType {
-  id: ID!
-  provider: DirectoryProviderType!
-  domain: String!
-  status: String!
-  lastError: String
-  lastSyncAt: DateTime
-  createdAt: DateTime!
-  syncScopes: [DirectorySyncScopeObjectType!]!
-  availableGroups: [DirectoryGroupObjectType!]!
-  availableOrgUnits: [DirectoryOrgUnitObjectType!]!
-}
-
-type DirectoryGroupObjectType {
-  externalId: String!
-  email: String!
-  name: String
-}
-
-type DirectoryOrgUnitObjectType {
-  externalId: String!
-  path: String!
-  name: String
-}
-
-type DirectorySyncScopeObjectType {
-  id: ID!
-  directoryAccountId: String!
-  projectId: String!
-  scopeType: String!
-  externalId: String!
-  label: String
-  status: String!
-  lastError: String
-  lastSyncAt: DateTime
-  memberCount: Int!
-}
-
-input ConnectDirectoryAccountInput {
-  workspaceId: String!
-  provider: DirectoryProviderType!
-  redirectUri: String
-}
-
-input CreateDirectorySyncScopeInput {
-  directoryAccountId: String!
-  projectId: String!
-  scopeType: String!
-  externalId: String!
-  label: String
 }
