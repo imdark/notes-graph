@@ -46,6 +46,15 @@ export function taskLine(text: string): { text: string; checked: boolean } {
   return { text: line.replace(/^[-*+]\s+/, ''), checked: false };
 }
 
+/** The repo a task line says its work is in: `notes-graph` of `#repo:notes-graph`. */
+export function repoTag(text: string): string | null {
+  return (
+    /(?<![\p{L}\p{N}_/&])#repo:([\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*)/iu.exec(
+      text
+    )?.[1] ?? null
+  );
+}
+
 const childIds = (block: Y.Map<unknown>): string[] => {
   const children = block.get('sys:children');
   return children instanceof Y.Array ? (children.toArray() as string[]) : [];

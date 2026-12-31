@@ -169,6 +169,19 @@ const SMALL_CODE_WORDS = [
   'lint',
 ];
 
+export interface RouteWords {
+  hard: readonly string[];
+  light: readonly string[];
+  smallCode: readonly string[];
+}
+
+/** The lists as they are, for the audit to try them with a word left out. */
+export const ROUTE_WORDS: RouteWords = {
+  hard: HARD_WORDS,
+  light: LIGHT_WORDS,
+  smallCode: SMALL_CODE_WORDS,
+};
+
 /** Where a word starts in text, not inside another word. */
 const mentions = (text: string, word: string) => {
   for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
@@ -177,7 +190,7 @@ const mentions = (text: string, word: string) => {
   return false;
 };
 
-const hits = (text: string, words: string[]) =>
+const hits = (text: string, words: readonly string[]) =>
   words.filter(word => mentions(text, word)).map(word => word.trim());
 
 const MODEL_TAG = /(?:^|\s)#model:([a-z0-9.-]+)/i;
@@ -217,13 +230,17 @@ const FALLBACK: Record<RouterModel, RouterModel | undefined> = {
 // A budget this small can't carry an Opus-sized code run to the end.
 const SMALL_BUDGET_USD = 1;
 
-export function routeModel(input: RouteInput): ModelRoute {
+/** The kind of run a job is, and why, before any model is chosen for it. */
+export function routeKind(
+  input: Pick<RouteInput, 'agent' | 'workdir' | 'context' | 'title'>,
+  words: RouteWords = ROUTE_WORDS
+): { kind: RouteKind; reasons: string[] } {
   const task = `${input.title ?? ''}\n${input.context}`.toLowerCase();
   const reasons: string[] = [];
   const code = input.workdir === 'repo';
   const items = itemCount(input.context);
   const length = input.context.trim().length;
-  const hard = hits(task, HARD_WORDS);
+  const hard = hits(task, words.hard);
 
   let kind: RouteKind;
 
@@ -232,7 +249,7 @@ export function routeModel(input: RouteInput): ModelRoute {
     kind = 'research';
     reasons.push('research agent');
   } else if (code) {
-    const small = hits(task, SMALL_CODE_WORDS);
+    const small = hits(task, words.smallCode);
     if (hard.length || items >= 5 || length > 1500) {
       kind = 'code-hard';
       if (hard.length)
@@ -247,7 +264,7 @@ export function routeModel(input: RouteInput): ModelRoute {
       reasons.push('code task');
     }
   } else {
-    const light = hits(task, LIGHT_WORDS);
+    const light = hits(task, words.light);
     if (hard.length || length > 1500) {
       kind = 'notes-hard';
       reasons.push(
@@ -263,6 +280,11 @@ export function routeModel(input: RouteInput): ModelRoute {
       reasons.push('notes task');
     }
   }
+  return { kind, reasons };
+}
+
+export function routeModel(input: RouteInput): ModelRoute {
+  const { kind, reasons } = routeKind(input);
 
   const saved = validChoice(input.saved?.[kind]);
   let { model, effort } = saved ?? DEFAULT_ROUTES[kind];
@@ -308,6 +330,23 @@ function validChoice(choice: unknown): RouteChoice | null {
     (ROUTER_EFFORTS as readonly unknown[]).includes(effort)
     ? { model: model as RouterModel, effort: effort as RouterEffort }
     : null;
+}
+
+/** A route as recorded on a job, or null when it isn't one we know. */
+export function parseRoute(value: unknown): ModelRoute | null {
+  const choice = validChoice(value);
+  if (!choice) return null;
+  const { kind, fallbackModel, reasons } = value as Partial<ModelRoute>;
+  if (!kind || !ROUTE_KINDS.includes(kind)) return null;
+  return {
+    ...choice,
+    ...(fallbackModel && ROUTER_MODELS.includes(fallbackModel)
+      ? { fallbackModel }
+      : {}),
+    kind,
+    tier: KIND_TIER[kind],
+    reasons: Array.isArray(reasons) ? reasons.map(String) : [],
+  };
 }
 
 export type SavedRoutes = Partial<Record<RouteKind, RouteChoice>>;

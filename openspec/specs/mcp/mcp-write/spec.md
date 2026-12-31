@@ -153,6 +153,20 @@ A note body given as markdown to `create_document` or `update_document` MUST be 
 - **WHEN** a caller files `loose end` with no project in a journal that holds only the section `Work`
 - **THEN** an `Inbox` heading is added after `Work`, followed by a list of tasks with no project
 
+### Requirement: A repo tag decides the project a task is filed under
+
+When the text given to `file_task` has a `#repo:<name>` tag that names a project of the workspace, matched as `project` is, the task SHALL go under that project, whatever `project` says or when it is left out. A tag that names no project SHALL change nothing. The answer's `section` SHALL name the section the task went to.
+
+#### Scenario: A run started from another project
+
+- **WHEN** a caller files `Cap each result #personal #repo:notes-graph` with `project` `Personal` in a workspace with the projects `Personal` and `notes graph`
+- **THEN** the task goes under `notes graph` and the answer's `section` is `notes graph`
+
+#### Scenario: A repo that is no project
+
+- **WHEN** a caller files `Fix the parser #repo:some-library` with `project` `Personal`, and no project is named `some-library`
+- **THEN** the task goes under `Personal`
+
 ### Requirement: Rewrite a note's body
 
 `update_document` takes `docId`, the whole body as markdown `content`, and optionally `baseRevision` and `agent`. It SHALL compare the content with the note block by block and write only the difference, so unchanged blocks keep their ids and a block someone else adds meanwhile is kept. The title MUST NOT change. Blocks markdown cannot express, such as a database or task list, are kept in place.

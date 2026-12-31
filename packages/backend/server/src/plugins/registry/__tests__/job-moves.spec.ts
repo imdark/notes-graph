@@ -284,6 +284,15 @@ test('the runner reporting moved queues the continuation on the cloud, carrying 
   );
 });
 
+test('the model and effort a run was routed to go with it', async t => {
+  const route = { kind: 'code', model: 'opus', effort: 'medium' };
+  const { service, jobs } = makeService({
+    e: makeJob('e', { status: 'error', route }),
+  });
+  await move(service, 'e');
+  t.deepEqual(jobs[jobs.e.movedTo].route, route);
+});
+
 test('a run whose laptop went to sleep moves at once, from the checkpoint the server has', async t => {
   const { service, jobs } = makeService({
     r: makeJob('r', { leaseExpiresAt: new Date(NOW - 120_000) }),

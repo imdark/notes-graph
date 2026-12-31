@@ -1925,6 +1925,10 @@ model RegistryJob {
   movedTo        String?   @map("moved_to") @db.VarChar
   /// The job this one goes on from, restored from that job's checkpoint.
   movedFrom      String?   @map("moved_from") @db.VarChar
+  /// The model and effort the router chose at the first claim, with the kind
+  /// of run and why (model-router.ts ModelRoute). Later claims and the job a
+  /// move makes keep it; the router audit compares it with how the run went.
+  route          Json?     @db.JsonB
   /// How the person who started the run rated it once it ended: 'up' or
   /// 'down', with what they said. wf learn reads a 'down' as a complaint.
   rating         String?   @db.VarChar

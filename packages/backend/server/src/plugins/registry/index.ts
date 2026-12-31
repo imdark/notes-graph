@@ -26,6 +26,7 @@ import { ReleaseController } from './releases/controller';
 import { ReleaseCronJobs } from './releases/cron';
 import { ReleaseService } from './releases/service';
 import { ResearchReviewService } from './research-reviews';
+import { RouterAuditService } from './router-audit-service';
 import { RegistryService } from './service';
 import { SessionNumbers } from './session-numbers';
 import { RegistryJobShareController, RegistryJobShareService } from './share';
@@ -66,6 +67,7 @@ import { WaitingLineCron } from './waiting-line-cron';
     SkillNoteService,
     SkillTextService,
     SkillUsageService,
+    RouterAuditService,
     LibraryService,
     JobGates,
     SessionNumbers,

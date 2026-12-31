@@ -4,11 +4,41 @@ import {
   agentRoutesDto,
   DEFAULT_ROUTES,
   overridesIn,
+  parseRoute,
   parseSavedRoutes,
   ROUTE_KINDS,
+  ROUTE_WORDS,
   type RouteInput,
+  routeKind,
   routeModel,
 } from '../model-router';
+
+test('a kept route reads back whole, and anything else as none', t => {
+  const route = code('Fix the typo in the README');
+  t.deepEqual(parseRoute(JSON.parse(JSON.stringify(route))), route);
+  for (const bad of [
+    null,
+    'opus',
+    {},
+    { ...route, model: 'gpt' },
+    { ...route, effort: 'heroic' },
+    { ...route, kind: 'poetry' },
+  ]) {
+    t.is(parseRoute(bad), null);
+  }
+});
+
+test('the kind without one of the words is the kind the rest give', t => {
+  const input = {
+    agent: 'workflow',
+    workdir: 'repo' as const,
+    title: null,
+    context: 'Research a share button',
+  };
+  t.is(routeKind(input).kind, 'code-hard');
+  const hard = ROUTE_WORDS.hard.filter(word => word !== 'research');
+  t.is(routeKind(input, { ...ROUTE_WORDS, hard }).kind, 'code');
+});
 
 const code = (context: string, over: Partial<RouteInput> = {}) =>
   routeModel({
