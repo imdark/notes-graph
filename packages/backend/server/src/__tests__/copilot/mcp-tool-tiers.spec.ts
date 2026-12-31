@@ -127,6 +127,14 @@ test('a run at read access is offered the tools that read, and no other, "Allow 
     const { result } = await post(t, { 'x-notesgraph-run': run }, 'tools/list');
     t.deepEqual(sorted(names(result.tools)), sorted(READ_TOOL_NAMES), run);
     t.true(result.tools.every((tool: any) => tool.annotations.readOnlyHint));
+    // Marking a write tool as reading would hand it to every read run.
+    t.false(
+      names(result.tools).some(name =>
+        /^(create|update|delete|append|replace|draw|file|attach|import|set|save|start|withdraw|propose|link|reply|comment|report|ensure|automation(?!_run_status))_/.test(
+          name
+        )
+      )
+    );
   }
   const call = await post(t, { 'x-notesgraph-run': 'reader' }, 'tools/call', {
     name: 'create_document',
