@@ -87,6 +87,14 @@ declare global {
   }
 }
 
+/** What a run's answer must be, when whoever started it said. */
+export interface JobOutputSpec {
+  /** JSON Schema of the structured answer. */
+  schema?: Record<string, unknown>;
+  /** Names or URLs already known, to leave out of the answer. */
+  exclusion?: string[];
+}
+
 /** Wire shape for a job. Epoch seconds, matching the device DTO. */
 /** The server's own runner's device: it runs each job afresh. */
 export const CLOUD_RUNNER_KEY = 'cloud';
@@ -878,6 +886,8 @@ export class RegistryJobService {
        * is the answer. Kept in the job's payload; only the conductor says so.
        */
       answers?: { jobId: string; questionId: string };
+      /** What start_agent_run asked of the answer; kept in the payload. */
+      output?: JobOutputSpec | null;
     } = {}
   ): Promise<JobDto> {
     const device = await this.models.registryDevice.get(workspaceId, deviceKey);
@@ -978,7 +988,9 @@ export class RegistryJobService {
         ? { payload: { answers: origin.answers } }
         : forked
           ? { payload: { forkOf: forked.id } }
-          : {}),
+          : origin.output
+            ? { payload: { output: origin.output as Prisma.InputJsonObject } }
+            : {}),
     };
     const placed = await this.models.registryJob.createInLine(input, {
       maxWaiting: this.limit('maxWaitingRuns'),
@@ -2693,6 +2705,8 @@ export class RegistryJobService {
     const from = job.checkpointSeq
       ? `checkpoint #${job.checkpointSeq} (${job.checkpointAt?.toISOString() ?? 'time unknown'})`
       : 'no checkpoint, so it starts over and is told what this run did';
+    const output = (job.payload as { output?: Prisma.InputJsonObject } | null)
+      ?.output;
     const moved = await this.models.registryJob.moveJob(
       job.id,
       {
@@ -2718,6 +2732,8 @@ export class RegistryJobService {
         movedFrom: job.id,
         startedByAutomation: job.startedByAutomation,
         startedTaskIds: job.startedTaskIds,
+        // Its answer is still checked against what was asked of it.
+        ...(output ? { payload: { output } } : {}),
       },
       toId => ({
         from: `↪ Moved to ${deviceKey} (${why}). It goes on there as job ${toId}, from ${from}.\n`,

@@ -122,9 +122,15 @@ import {
   readUrls,
 } from './read-url';
 import { applyBudget, fuseRanked } from './rrf';
+import {
+  MAX_EXCLUSION_CHARS,
+  MAX_EXCLUSIONS,
+  outputSchemaProblem,
+} from './run-output';
 import { findSecret, guardSecrets, secretRefusal } from './secret-guard';
 import { searchSlack, SLACK_NOT_CONNECTED, SLACK_TOKEN_SECRET } from './slack';
 import {
+  hasEnded,
   runStatusAnswer,
   SUBTASK_KINDS,
   subtaskJobBody,
@@ -4785,7 +4791,7 @@ export class WorkspaceMcpProvider {
         name: 'start_agent_run',
         title: 'Start Agent Run',
         description:
-          "Start another agent on a task block and get its jobId to follow it with agent_run_status. Use it to hand off a task you refiled under another project (file_task gives its docId and blockId), or to run a subtask in parallel while you go on. kind 'workflow' (default) is a code task in a repo, worked as a wf task on its own branch, ending with a pull request; 'claude-code' is Claude Code in a fresh checkout; 'research' reads and cites sources. It runs on device 'cloud' (the server's runner) unless you name another. It starts at once and does not wait: poll agent_run_status, every minute or two, until ended is true, then read its result. A run you start shows on the Agents page, and its questions go to the person under Needs you. You coordinate it: its kickoff opens with a worker contract ahead of your instructions (keep to the brief, don't ask the person, back each finding, leave writing outside its own task and pull request to you), so you alone write what follows from its result to other notes, tasks, tickets and Slack; if you file a ticket and the post meant to follow it fails, cancel the ticket. Before starting one, check that no open pull request, task or run already covers the work. Asking again for a run that is still waiting or running gives you that run, with shared: true: follow it and start no other. The run waits for a free slot on its device; one that waits too long (a day, by default) ends as an error without starting, and a device with too many runs waiting refuses new ones. Returns {jobId, status, device}." +
+          "Start another agent on a task block and get its jobId to follow it with agent_run_status. Use it to hand off a task you refiled under another project (file_task gives its docId and blockId), or to run a subtask in parallel while you go on. kind 'workflow' (default) is a code task in a repo, worked as a wf task on its own branch, ending with a pull request; 'claude-code' is Claude Code in a fresh checkout; 'research' reads and cites sources. It runs on device 'cloud' (the server's runner) unless you name another. It starts at once and does not wait: poll agent_run_status, every minute or two, until ended is true, then read its result. A run you start shows on the Agents page, and its questions go to the person under Needs you. You coordinate it: its kickoff opens with a worker contract ahead of your instructions (keep to the brief, don't ask the person, back each finding, leave writing outside its own task and pull request to you), so you alone write what follows from its result to other notes, tasks, tickets and Slack; if you file a ticket and the post meant to follow it fails, cancel the ticket. Before starting one, check that no open pull request, task or run already covers the work. For research, say in instructions the objective, the universe to search, the coverage target and any dates as exact dates. To get data back rather than prose, pass outputSchema: agent_run_status then answers output with the structured rows, an evidence URL per field, and what failed the check. previousRunId goes on from an ended run; exclusion lists what you already have. Asking again for a run that is still waiting or running gives you that run, with shared: true: follow it and start no other. The run waits for a free slot on its device; one that waits too long (a day, by default) ends as an error without starting, and a device with too many runs waiting refuses new ones. Returns {jobId, status, device}." +
           firstPersonGuidance,
         parser: z.object({
           docId: z.string(),
@@ -4795,6 +4801,12 @@ export class WorkspaceMcpProvider {
           device: z.string().max(100).optional(),
           instructions: z.string().max(8000).optional(),
           parentJobId: z.string().max(100).optional(),
+          outputSchema: z.record(z.unknown()).optional(),
+          previousRunId: z.string().max(100).optional(),
+          exclusion: z
+            .array(z.string().trim().min(1).max(MAX_EXCLUSION_CHARS))
+            .max(MAX_EXCLUSIONS)
+            .optional(),
           agent: z.string().optional(),
         }),
         inputSchema: {
@@ -4829,6 +4841,23 @@ export class WorkspaceMcpProvider {
               description:
                 "Your own run's job id, when you know it, so the run says who started it.",
             },
+            outputSchema: {
+              type: 'object',
+              description:
+                'JSON Schema (draft 7) of the answer you want back: an object at the top, lists in its properties with maxItems, and null allowed for what may not be found. No $ref to other documents. Don\'t add fields for sources: each value comes back with its evidence URL anyway. E.g. {"type":"object","required":["rows"],"properties":{"rows":{"type":"array","maxItems":20,"items":{"type":"object","required":["name","founded"],"properties":{"name":{"type":"string"},"founded":{"type":["integer","null"]}}}}}}.',
+            },
+            previousRunId: {
+              type: 'string',
+              description:
+                'The job id of an ended run in this workspace to go on from: the new run is given its result to build on. It does not inherit its outputSchema or exclusion; pass them again.',
+            },
+            exclusion: {
+              type: 'array',
+              items: { type: 'string', maxLength: MAX_EXCLUSION_CHARS },
+              maxItems: MAX_EXCLUSIONS,
+              description:
+                'Names or URLs you already have, for the run to leave out of its answer. Checked afterwards only with an outputSchema.',
+            },
             agent: agentInputSchema,
           },
           required: ['docId', 'blockId'],
@@ -4843,12 +4872,23 @@ export class WorkspaceMcpProvider {
             device,
             instructions,
             parentJobId,
+            outputSchema,
+            previousRunId,
+            exclusion,
             agent,
           },
           options
         ) => {
-          const secret = guardSecrets(task, instructions, agent);
+          const secret = guardSecrets(
+            task,
+            instructions,
+            agent,
+            outputSchema && JSON.stringify(outputSchema),
+            exclusion?.join('\n')
+          );
           if (secret) return toolError(secret);
+          const badSchema = outputSchema && outputSchemaProblem(outputSchema);
+          if (badSchema) return toolError(badSchema);
           const jobs = this.registryJobs();
           if (!jobs)
             return toolError('Agent runs are not available on this server.');
@@ -4861,6 +4901,25 @@ export class WorkspaceMcpProvider {
           const aborted = abortIfNeeded(options.signal);
           if (aborted) return aborted;
           try {
+            const previousId = previousRunId?.trim();
+            const previous = previousId
+              ? await jobs.get(workspaceId, previousId, 0)
+              : null;
+            if (previousId && !previous) {
+              return toolError(`No run '${previousId}' in this workspace.`);
+            }
+            if (previous && !hasEnded(previous)) {
+              return toolError(
+                `Run '${previous.id}' hasn't ended (${previous.status}); wait for it before going on from it.`
+              );
+            }
+            const output =
+              outputSchema || exclusion?.length
+                ? {
+                    ...(outputSchema && { schema: outputSchema }),
+                    ...(exclusion?.length && { exclusion }),
+                  }
+                : null;
             const content = await this.reader.getDocContent(workspaceId, docId);
             const text =
               task?.trim() ||
@@ -4874,13 +4933,15 @@ export class WorkspaceMcpProvider {
               instructions,
               parentJobId,
               startedBy: agent,
+              output,
+              previous,
             });
             const job = await jobs.enqueue(
               workspaceId,
               userId,
               device?.trim() || 'cloud',
               body,
-              { parentJobId: parentJobId?.trim() || null }
+              { parentJobId: parentJobId?.trim() || null, output }
             );
             return toolText(
               JSON.stringify({
@@ -4904,7 +4965,7 @@ export class WorkspaceMcpProvider {
         name: 'agent_run_status',
         title: 'Agent Run Status',
         description:
-          "Follow an agent run you started with start_agent_run (or any run, by job id): its status, whether it has ended, what it waits for a person to answer, its result or error, and the end of its log. Judge it by what it did, not by what its log says: pass the cursor of your last answer as since, and sinceLastCheck counts the tool calls, commits, note writes and questions in between. When nothing changed, there is nothing to tell the person. stuck is true once it has gone past its kind's quiet limit (from how long past runs of that kind took) with none of them. Check every minute or two until ended is true; don't wait on it in a tight loop. It only reads.",
+          "Follow an agent run you started with start_agent_run (or any run, by job id): its status, whether it has ended, what it waits for a person to answer, its result or error, and the end of its log. An ended run that was given an outputSchema also answers output: {structured, grounding: [{field, url, confidence}], coverage, problems}; problems is empty when structured matches the schema, every field has an evidence URL and nothing excluded came back. Judge it by what it did, not by what its log says: pass the cursor of your last answer as since, and sinceLastCheck counts the tool calls, commits, note writes and questions in between. When nothing changed, there is nothing to tell the person. stuck is true once it has gone past its kind's quiet limit (from how long past runs of that kind took) with none of them. Check every minute or two until ended is true; don't wait on it in a tight loop. It only reads.",
         parser: z.object({
           jobId: z.string(),
           since: z.number().int().min(0).optional(),

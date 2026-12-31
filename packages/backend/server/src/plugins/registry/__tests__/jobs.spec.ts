@@ -1745,6 +1745,17 @@ test('a research run briefs helpers with a hit line and NO HIT, and lists droppe
   );
 });
 
+test('a research run writes its brief first and owns up to its coverage', t => {
+  const prompt = profileFor('research')!.systemPrompt.replace(/\s+/g, ' ');
+  t.regex(
+    prompt,
+    /Before the first search.*Objective:.*Universe:.*Coverage target:.*Output fields:/
+  );
+  t.regex(prompt, /"best-effort, not exhaustive" unless you checked/);
+  t.regex(prompt, /same fields for many items.*one batch script/);
+  t.notRegex(profileFor('claude-code')!.systemPrompt, /Coverage target/);
+});
+
 test('ponytail’s skills are opt-in, pinned to a release', t => {
   t.false(
     profileFor('claude-code')!.skills.some(s => s.name.startsWith('ponytail'))
@@ -2027,6 +2038,16 @@ test('a run started from another keeps its parent, only when it is a run here', 
     created.map(job => job.parentJobId),
     ['job-parent', null]
   );
+});
+
+test('what a run’s answer must be is kept in its payload', async t => {
+  const { service, created } = makeService({ device: agentTarget });
+  const output = { schema: { type: 'object' }, exclusion: ['Acme'] };
+  const body = { agentId: 'a1', instructions: 'go' };
+  await service.enqueue(workspaceId, userId, 'laptop', body, { output });
+  await service.enqueue(workspaceId, userId, 'laptop', body, { output: null });
+  t.deepEqual(created[0].payload, { output });
+  t.is(created[1].payload, undefined);
 });
 
 test('a catch-up reads a run and the runs it started, oldest first', async t => {

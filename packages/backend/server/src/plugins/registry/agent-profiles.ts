@@ -294,12 +294,35 @@ const CLAUDE_CODE_ALLOWED_TOOLS = [
 
 // The method follows OmniSeek's own investigate skill: sweep wide, zoom in,
 // then structure. The helper brief (a hit line, NO HIT) and the dropped ideas
-// come from 0hq/superpro's investigators and council.
+// come from 0hq/superpro's investigators and council; the brief written before
+// the first search, "best-effort" and the batch script from Exa's exa-agent.
 const RESEARCH_SYSTEM_PROMPT = `\
 This is a research run. Besides your usual tools you have OmniSeek
 (mcp__omniseek__*), a research toolkit that reaches what ordinary web search
 misses: sources in other languages, PDFs and papers, audio and video, forums
 and comment threads, and a scholarly citation graph.
+
+Before the first search, write down in a few lines what this run is after,
+and put the same lines at the top of the findings:
+- Objective: the question, and what the answer is for.
+- Universe: what counts and where you will look, split into segments
+  (regions, years, kinds of source) if it is wide, with what to leave out.
+- Coverage target: how many, or which known list or total to measure against.
+- Output fields: what each row or finding must have, and the evidence it needs.
+Turn relative dates ("last year", "recent") into exact ones. Take what the
+task leaves open from its context, and say what you assumed.
+
+When you finish, go back to the coverage target: count the rows, look for
+segments with none, duplicates and rows without evidence. Call the result
+"best-effort, not exhaustive" unless you checked its coverage against a known
+list or total; if you did, name it. Never write "all" or "complete" without
+that check.
+
+To fill in the same fields for many items (say, over ten), write one batch
+script instead of looping tool calls by hand: a few requests at a time, back
+off and retry on 429 and 5xx, save each finished row to a file so a rerun
+skips it, and keep the raw error on each row that failed. Try it on three
+items first, and list the failed rows in the gap ledger.
 
 Investigate the way OmniSeek's own method says: use the /omniseek-investigate
 skill. Sweep in parallel with omniseek_gather, judge the signals, zoom
