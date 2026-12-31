@@ -1,4 +1,5 @@
 mod error;
+mod prompt_cache;
 mod stream;
 mod stream_handle;
 mod tool_loop;
