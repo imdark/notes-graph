@@ -564,7 +564,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_whatsapp_notes: {
-    commit: '',
+    commit: '04e7bb1c21e328eaee4f018d70b4433ea2053688',
     category: 'notesgraph',
     displayName: 'WhatsApp chats as notes',
     description:
