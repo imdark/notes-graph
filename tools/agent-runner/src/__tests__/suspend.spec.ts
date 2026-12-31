@@ -500,7 +500,8 @@ describe('cleaning up', () => {
       root,
       opts.api,
       (_id, dir) => ({ cwd: dir, env: { PATH: process.env.PATH } }),
-      line => log.push(line)
+      line => log.push(line),
+      async run => run.teardown.steps
     );
     expect(await readdir(join(root, 'jobs'))).toEqual([other]);
     expect(await lines(join(root, 'teardowns'))).toBe(1);

@@ -34,6 +34,7 @@ import {
   steerNote,
 } from '../run-tools';
 import { runClaimed, serve } from '../serve';
+import type { WfRules } from '../wf-rules';
 import { FakeNotesGraph, until } from './fake-notesgraph';
 
 let ng: FakeNotesGraph;
@@ -99,6 +100,12 @@ function fakeQuery(
     })();
   }) as any;
 }
+
+/** wf's rules where there is no wf: nothing to ask about. */
+const noPushes: WfRules = {
+  pushed: async () => ({ files: {}, diff: '' }),
+  withoutGrants: async text => text,
+};
 
 const init = {
   type: 'system',
@@ -1249,6 +1256,7 @@ describe('skills', () => {
     ];
     await runJob(job({ profile: profile({ skills }) }), {
       api: api(),
+      rules: noPushes,
       workspaceId: 'ws-1',
       settings: settings(),
       query: fakeQuery([success('done')], seen),
@@ -1259,7 +1267,7 @@ describe('skills', () => {
     const plugin = join(root, 'jobs', 'job-1234abcd-ffff', '.skills-plugin');
     expect(seen.options!.plugins).toEqual([{ type: 'local', path: plugin }]);
     expect(lines).toContain('⚙ skill · good ✓');
-    expect(lines.some(l => /skill · gone ✗ couldn't fetch it/.test(l))).toBe(
+    expect(lines.some(l => /skill · gone ✗ couldn't load it/.test(l))).toBe(
       true
     );
   });

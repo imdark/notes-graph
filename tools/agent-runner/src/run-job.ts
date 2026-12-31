@@ -66,6 +66,7 @@ import {
   pushWork,
   workOf,
 } from './plan-work';
+import { PushGuard, teardownWithin } from './push-guard';
 import { QueryLog } from './query-log';
 import {
   permissionPrompt,
@@ -85,6 +86,7 @@ import {
   Suspender,
 } from './suspend';
 import { mergeHooks, VerifyGate } from './verify-gate';
+import { SECRET_DENIES, type WfRules, wfRules } from './wf-rules';
 import { jobDir } from './workdir';
 
 export interface RunnerSettings {
@@ -139,6 +141,8 @@ export interface RunDeps {
    * Code goes out through it and holds placeholders for the keys it injects.
    */
   credentialProxy?: CredentialProxy;
+  /** What a run may push and what a skill may say; a stand-in in tests. */
+  rules?: WfRules;
 }
 
 /** What a run spent, reported with its end whichever way it ended. */
@@ -561,6 +565,11 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
   const queryLog = profile.mcpServers.includes('omniseek')
     ? new QueryLog(!!job.movedFrom, before?.lookups)
     : undefined;
+  const rules = deps.rules ?? wfRules;
+  const pushes = new PushGuard(ctx, rules, shell.env, before?.pushes);
+  if (before?.question.push) {
+    pushes.answered(before.question.push, answer?.answer);
+  }
   let proxied: ProxyRun | null = null;
   let suspended = false;
   try {
@@ -571,7 +580,8 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       workdir.path,
       fetchImpl,
       say,
-      api
+      api,
+      rules.withoutGrants
     );
     const plugins = [...(handed.plugins ?? []), ...(skills ? [skills] : [])];
     let cwd =
@@ -599,6 +609,9 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     // Before the base is taken, so the run's changes are its own alone.
     const work = workOf(job.work);
     const git = gitWith({ ...process.env, ...shell.env });
+    // A bare mirror's worktree doesn't know the default branch, which is what
+    // a push is measured against.
+    if (!before) await git(cwd, ['remote', 'set-head', 'origin', '--auto']);
     const top = before
       ? before.top
       : work
@@ -612,7 +625,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
 
     const approvals = new ApprovalGate(profile.gates ?? [], before?.approvals);
     // Its answer came while the run was suspended, so ask_user never got it.
-    if (before?.question.kind === 'question') {
+    if (before?.question.kind === 'question' && !before.question.push) {
       approvals.answered(answer?.answer ?? null, before.question.to);
     }
     const mcpServers: Record<string, McpServerConfig> = {};
@@ -734,12 +747,14 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
         approvals.hooks(),
         gate.hooks(),
         queryLog?.hooks() ?? {},
-        work && top ? laneHooks(cwd, top, work) : {}
+        work && top ? laneHooks(cwd, top, work) : {},
+        pushes.hooks(work?.branch ? cwd : null)
       ),
       mcpServers,
       strictMcpConfig: true,
       // Nothing from the runner's own settings or CLAUDE.md files; the profile is the agent.
       settingSources: [],
+      settings: { permissions: { deny: SECRET_DENIES } },
       abortController,
       ...(suspender.afterMs === null
         ? {}
@@ -806,6 +821,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
         paidApproved: [...(ctx.paidApproved ?? [])],
         lookups: queryLog?.lookups,
         approvals: approvals.state(),
+        pushes: pushes.state(),
         changes: recorder.state(),
         gate: gate.state(),
         teardown: { steps: automation.teardown, values },
@@ -879,6 +895,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     const changes = await collectChanges(recorder, cwd, base);
     if (narrator.result !== null) {
       // The next step gets this work from the branch, so it has to be up.
+      if (work?.branch) await pushes.mayPush(cwd);
       if (work) await pushWork(cwd, work, git, say);
       const unverified = gate.unverified;
       if (unverified) say(`! Not verified: ${unverified}`);
@@ -910,7 +927,16 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       );
       await runSteps(
         'teardown',
-        automation.teardown,
+        await teardownWithin(
+          automation.teardown,
+          [shell.env.AGENT_CWD, join(workdir.path, 'repo')].filter(
+            (folder): folder is string => !!folder
+          ),
+          pushes,
+          gitWith({ ...process.env, ...shell.env }),
+          (name, bytes) => api.uploadArtifact(workspaceId, job.id, name, bytes),
+          say
+        ),
         values,
         { ...shell, signal: undefined },
         say

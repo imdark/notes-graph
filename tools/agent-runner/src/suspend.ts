@@ -34,6 +34,8 @@ export interface OpenQuestion {
   to?: string;
   /** For a permission: the call it is about. */
   tool?: ToolCall;
+  /** For a push held back: the file versions it is about (push-guard.ts). */
+  push?: string[];
 }
 
 export interface ToolCall {
@@ -66,6 +68,8 @@ export interface SuspendedRun {
   lookups?: Lookup[];
   /** Answers to ask_user the approval gate counts (approval-gate.ts). */
   approvals?: string[];
+  /** File versions the person agreed to push (push-guard.ts). */
+  pushes?: string[];
   changes: RecordedChanges;
   gate: GateState;
   /** To clean up after a job that is stopped while suspended. */
@@ -139,9 +143,10 @@ export class Suspender {
   }
 
   /** Close the run on `question` if it has waited long enough and can be. */
-  suspend(question: OpenQuestion, waitedMs: number): boolean {
+  suspend(question: OpenQuestion, waitedMs: number, openCalls = 1): boolean {
     if (this.afterMs === null || waitedMs < this.afterMs) return false;
-    if (this.question || this.open.size !== 1 || this.background) return false;
+    if (this.question || this.open.size !== openCalls || this.background)
+      return false;
     this.question = question;
     this.close().catch(() => {});
     return true;
@@ -187,7 +192,9 @@ export async function discardSuspended(
   workRoot: string,
   jobId: string,
   shellFor: (jobId: string, dir: string) => ShellEnv,
-  say: (line: string) => void
+  say: (line: string) => void,
+  /** Which of its teardown steps may run (push-guard.ts). */
+  stepsFor: (run: SuspendedRun, shell: ShellEnv) => Promise<AutomationStep[]>
 ): Promise<void> {
   const run = await readSuspended(workRoot, jobId);
   if (!run) return;
@@ -196,7 +203,7 @@ export async function discardSuspended(
   shell.env.AGENT_CWD = run.cwd;
   await runSteps(
     'teardown',
-    run.teardown.steps,
+    await stepsFor(run, shell),
     run.teardown.values,
     shell,
     say
@@ -214,7 +221,8 @@ export async function sweepSuspended(
   workRoot: string,
   api: NotesGraphApi,
   shellFor: (jobId: string, dir: string) => ShellEnv,
-  log: (line: string) => void
+  log: (line: string) => void,
+  stepsFor: Parameters<typeof discardSuspended>[4]
 ): Promise<void> {
   const ids = await readdir(join(workRoot, 'jobs')).catch(() => []);
   for (const id of ids) {
@@ -227,7 +235,7 @@ export async function sweepSuspended(
       ended = err instanceof NotesGraphError && err.status === 404;
     }
     if (!ended) continue;
-    await discardSuspended(workRoot, id, shellFor, log);
+    await discardSuspended(workRoot, id, shellFor, log, stepsFor);
     log(`removed ${id}: it ended while suspended`);
   }
 }
@@ -245,6 +253,15 @@ const howLong = (ms: number) => {
 
 /** The question and what came of it, for a run that goes on. */
 export function answerNote(open: OpenQuestion, answer: Question): string {
+  if (open.push) {
+    return (
+      `A push was held for the user. ${open.text}\n` +
+      `The answer: ${answer.answer ?? '(empty)'}\n` +
+      'Nothing has been pushed yet. If they agreed, push again, or just ' +
+      'finish if the runner pushes this branch for you. If not, take those ' +
+      'changes out or do what they say.'
+    );
+  }
   if (open.kind === 'question') {
     return (
       `You asked: ${open.text}\n` +

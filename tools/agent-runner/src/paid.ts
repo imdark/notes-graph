@@ -72,7 +72,7 @@ export function paidGate(
               description: `First paid use of ${spec.name} in this run: ${estimate}. A yes covers its later calls in this run too.`,
             }),
           },
-          { name: tool, input: args }
+          { tool: { name: tool, input: args } }
         );
       }
     } catch (err) {
