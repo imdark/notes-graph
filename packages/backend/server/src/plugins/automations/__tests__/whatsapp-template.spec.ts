@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
+import { gzipSync } from 'node:zlib';
 
 import test from 'ava';
 
@@ -121,6 +122,37 @@ test('a chat that is not a WhatsApp id is refused before anything runs', async t
   t.regex(error!.message, /no chat picked/);
 });
 
+test('a sync gives its chats and cursors through the environment', async t => {
+  const chats = [
+    { jid: '222@g.us', after: 'DB-1:4' },
+    { jid: '111@s.whatsapp.net' },
+  ];
+  const { output, sh } = await run({
+    input: { mode: 'sync', chats, publicKey: PEM },
+  });
+  t.deepEqual(output, { mode: 'sync', sealed: SEALED });
+  const [read] = reads(sh);
+  t.true(read.command.endsWith(' sync --limit 1000'));
+  t.deepEqual(JSON.parse(read.env!.WA_CHATS), [
+    { jid: '222@g.us', after: 'DB-1:4' },
+    { jid: '111@s.whatsapp.net', after: '' },
+  ]);
+});
+
+test('a sync with no chats, a bad chat or a bad cursor is refused', async t => {
+  for (const chats of [
+    undefined,
+    [],
+    [{ jid: 'x"; rm -rf ~' }],
+    [{ jid: '222@g.us', after: '$(id)' }],
+  ]) {
+    const error = await t.throwsAsync(() =>
+      run({ input: { mode: 'sync', chats, publicKey: PEM } })
+    );
+    t.regex(error!.message, /no chat picked/);
+  }
+});
+
 test("the reader's own error is the run's error", async t => {
   const error = await t.throwsAsync(() =>
     run({
@@ -160,7 +192,12 @@ create table ZWACHATSESSION (Z_PK integer primary key, ZCONTACTJID text, ZPARTNE
   ZSESSIONTYPE integer, ZLASTMESSAGEDATE real, ZUNREADCOUNT integer, ZARCHIVED integer,
   ZLASTMESSAGETEXT text, ZREMOVED integer);
 create table ZWAMESSAGE (Z_PK integer primary key, ZCHATSESSION integer, ZMESSAGEDATE real,
-  ZISFROMME integer, ZGROUPMEMBER integer, ZTEXT text, ZMESSAGETYPE integer);
+  ZISFROMME integer, ZGROUPMEMBER integer, ZTEXT text, ZMESSAGETYPE integer,
+  ZSTANZAID text, ZMEDIAITEM integer);
+create table ZWAMEDIAITEM (Z_PK integer primary key, ZTITLE text);
+create table Z_METADATA (Z_VERSION integer primary key, Z_UUID text);
+insert into Z_METADATA values (1, 'DB-1');
+insert into ZWAMEDIAITEM values (1, 'the board');
 create table ZWAGROUPMEMBER (Z_PK integer primary key, ZCONTACTNAME text, ZFIRSTNAME text, ZMEMBERJID text);
 create table ZWAPROFILEPUSHNAME (Z_PK integer primary key, ZJID text, ZPUSHNAME text);
 insert into ZWACHATSESSION values
@@ -173,12 +210,12 @@ insert into ZWACHATSESSION values
 insert into ZWAGROUPMEMBER values (1, 'Lee', null, '999@s.whatsapp.net'), (2, null, null, '888@s.whatsapp.net');
 insert into ZWAPROFILEPUSHNAME values (1, '888@s.whatsapp.net', 'Sam');
 insert into ZWAMESSAGE values
-  (1, 1, 799999000, 0, null, 'hello', 0),
-  (2, 1, 799999500, 1, null, null, 1),
-  (3, 1, 800000000, 0, null, 'see you', 0),
-  (4, 2, 800000100, 0, 1, 'first move', 0),
-  (5, 2, 800000200, 0, 2, null, 3),
-  (6, 2, 800000300, 0, null, null, 6);
+  (1, 1, 799999000, 0, null, 'hello', 0, 'S1', null),
+  (2, 1, 799999500, 1, null, null, 1, 'S2', 1),
+  (3, 1, 800000000, 0, null, 'see you', 0, 'S3', null),
+  (4, 2, 800000100, 0, 1, 'first move', 0, 'S4', null),
+  (5, 2, 800000200, 0, 2, null, 3, 'S5', null),
+  (6, 2, 800000300, 0, null, null, 6, 'S6', null);
 ''')
 con.commit()
 `;
@@ -189,10 +226,39 @@ function readerIn(dir: string) {
   writeFileSync(join(dir, 'fixture.py'), FIXTURE_PY);
   const db = join(dir, 'ChatStorage.sqlite');
   execFileSync('python3', [join(dir, 'fixture.py'), db]);
-  return (...args: string[]) =>
+  const read = (...args: string[]) =>
     JSON.parse(
       execFileSync('python3', ['-I', py, '--db', db, ...args]).toString()
     );
+  return Object.assign(read, {
+    sync: (
+      chats: { jid: string; after?: string }[],
+      ...args: string[]
+    ): { chats: any[] } =>
+      JSON.parse(
+        execFileSync('python3', ['-I', py, '--db', db, 'sync', ...args], {
+          env: { ...process.env, WA_CHATS: JSON.stringify(chats) },
+        }).toString()
+      ),
+    /** Change the made-up database, as WhatsApp would. */
+    sql: (statements: string) =>
+      execFileSync('python3', [
+        '-c',
+        'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.executescript(sys.argv[2]); c.commit()',
+        db,
+        statements,
+      ]),
+  });
+}
+
+/** Run `use` with a reader on a fresh made-up database. */
+function withReader(use: (reader: ReturnType<typeof readerIn>) => void) {
+  const dir = mkdtempSync(join(tmpdir(), 'wa-'));
+  try {
+    use(readerIn(dir));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 const maybe = canRead ? test : test.skip;
@@ -245,6 +311,102 @@ maybe(
     }
   }
 );
+
+const DANA = '111@s.whatsapp.net';
+const CLUB = '222@g.us';
+const ids = (chat: any) => chat.messages.map((m: any) => m.id);
+
+maybe('a sync pages through whole chats, then gives only what is new', t => {
+  withReader(reader => {
+    const first = reader.sync([{ jid: DANA }, { jid: CLUB }], '--limit', '2');
+    t.deepEqual(first.chats.map(ids), [['S1', 'S2'], []]);
+    t.deepEqual(
+      first.chats.map(c => [c.cursor, c.more]),
+      [
+        ['DB-1:2', true],
+        ['DB-1:0', true],
+      ]
+    );
+    t.like(first.chats[0].messages[1], {
+      from: 'You',
+      text: 'Photo',
+      media: true,
+      caption: 'the board',
+    });
+
+    const rest = reader.sync(
+      first.chats.map(c => ({ jid: c.jid, after: c.cursor }))
+    );
+    // The group event is passed over, and the cursor moves beyond it.
+    t.deepEqual(rest.chats.map(ids), [['S3'], ['S4', 'S5']]);
+    t.deepEqual(
+      rest.chats.map(c => [c.cursor, c.more]),
+      [
+        ['DB-1:3', false],
+        ['DB-1:6', false],
+      ]
+    );
+
+    // An old message the phone sent over late: older date, newer row.
+    reader.sql(
+      "insert into ZWAMESSAGE values (7, 1, 700000000, 0, null, 'from before', 0, 'S7', null)"
+    );
+    const late = reader.sync([{ jid: DANA, after: 'DB-1:3' }]);
+    t.deepEqual(ids(late.chats[0]), ['S7']);
+  });
+});
+
+maybe('a sync names messages deleted after they were read', t => {
+  withReader(reader => {
+    reader.sql(
+      "update ZWAMESSAGE set ZMESSAGETYPE = 14, ZTEXT = 'left over' where Z_PK = 1"
+    );
+    const [seen] = reader.sync([{ jid: DANA, after: 'DB-1:3' }]).chats;
+    t.deepEqual([ids(seen), seen.deleted], [[], ['S1']]);
+    // Read for the first time, it says so and not what it said.
+    const [fresh] = reader.sync([{ jid: DANA }]).chats;
+    t.like(fresh.messages[0], { id: 'S1', text: 'Deleted message' });
+  });
+});
+
+maybe('a sync starts over when WhatsApp made a new database', t => {
+  withReader(reader => {
+    const [chat] = reader.sync([{ jid: DANA, after: 'OLD-DB:900' }]).chats;
+    t.deepEqual(ids(chat), ['S1', 'S2', 'S3']);
+    t.is(chat.cursor, 'DB-1:3');
+  });
+});
+
+maybe('a chat gone from WhatsApp does not stop the others', t => {
+  withReader(reader => {
+    const { chats } = reader.sync([{ jid: '000@g.us' }, { jid: DANA }]);
+    t.deepEqual(chats[0], { jid: '000@g.us', missing: true });
+    t.is(chats[1].messages.length, 3);
+  });
+});
+
+maybe('a page never seals to more than the device passes on', t => {
+  withReader(reader => {
+    // 300 messages of 1,000 random hex characters: about 200 KB sealed.
+    reader.sql(
+      "with recursive n(i) as (select 100 union all select i + 1 from n where i < 399) insert into ZWAMESSAGE select i, 1, 800000000 + i, 0, null, hex(randomblob(500)), 0, 'B' || i, null from n"
+    );
+    let after: string | undefined;
+    const seen: string[] = [];
+    let pages = 0;
+    for (let more = true; more; pages++) {
+      const answer = reader.sync([{ jid: DANA, after }]);
+      const packed = gzipSync(JSON.stringify(answer)).length;
+      t.true((packed * 4) / 3 < 95_000);
+      seen.push(...ids(answer.chats[0]));
+      after = answer.chats[0].cursor;
+      more = answer.chats[0].more;
+    }
+    t.true(pages > 1);
+    t.is(new Set(seen).size, 303);
+    t.is(seen.length, 303);
+  });
+});
 
 maybe('what the reader seals, only the key holder opens', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'wa-'));
