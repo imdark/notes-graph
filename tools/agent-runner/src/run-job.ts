@@ -563,7 +563,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
   );
   // Research runs only, with or without OmniSeek up.
   const queryLog = profile.mcpServers.includes('omniseek')
-    ? new QueryLog(!!job.movedFrom, before?.lookups)
+    ? new QueryLog(!!job.movedFrom, before?.lookups, before?.research)
     : undefined;
   const rules = deps.rules ?? wfRules;
   const pushes = new PushGuard(ctx, rules, shell.env, before?.pushes);
@@ -740,7 +740,8 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       canUseTool: permissionPrompt(ctx),
       // What the person sends the run from NotesGraph while it works, no
       // more fetches from a site that keeps failing, no gated tool before
-      // the person approves, and no stopping on unchecked code once.
+      // the person approves, and no stopping on failing checks or open
+      // research gaps until MAX_ROUNDS.
       hooks: mergeHooks(
         steerHooks(ctx),
         fetchGuardHooks(),
@@ -784,6 +785,12 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       await forgetSuspended(settings.workRoot, job.id);
     }
     let wrappingUp = before?.wrappingUp ?? false;
+    // Sent back in its last few turns, a run would end with no answer at all.
+    const endLoops = () => {
+      gate.wrappingUp = true;
+      if (queryLog) queryLog.wrappingUp = true;
+    };
+    if (wrappingUp) endLoops();
     /** One conversation; throws RunSuspended if it was closed on a question. */
     const talk = async (
       text: string,
@@ -820,6 +827,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
         decisions: ctx.decisions ?? 0,
         paidApproved: [...(ctx.paidApproved ?? [])],
         lookups: queryLog?.lookups,
+        research: queryLog?.loop(),
         approvals: approvals.state(),
         pushes: pushes.state(),
         changes: recorder.state(),
@@ -875,6 +883,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       );
       narrator.wrapUp();
       wrappingUp = true;
+      endLoops();
       await talk(wrapUpPrompt(maxTurns), {
         ...options,
         resume: narrator.sessionId,
@@ -899,10 +908,15 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       if (work) await pushWork(cwd, work, git, say);
       const unverified = gate.unverified;
       if (unverified) say(`! Not verified: ${unverified}`);
-      const result = cutShort
-        ? `${narrator.result}\n\nCut short: the run reached its ${maxTurns}-turn ` +
-          'limit, so this answer covers what it found by then.'
-        : narrator.result;
+      const open = queryLog?.leftOpen();
+      if (open) say(`! Open gaps: ${open}`);
+      const result =
+        narrator.result +
+        (cutShort
+          ? `\n\nCut short: the run reached its ${maxTurns}-turn ` +
+            'limit, so this answer covers what it found by then.'
+          : '') +
+        (open ? `\n\nOpen gaps: ${open}.` : '');
       return {
         result: unverified
           ? `${result}\n\nNot verified: ${unverified}.`

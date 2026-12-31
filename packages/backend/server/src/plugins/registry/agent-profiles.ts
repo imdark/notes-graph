@@ -375,6 +375,12 @@ line in the ledger, with the query as it was sent, unless a later lookup in
 the log got the answer. Group lines about the same gap. For a gap you never
 searched for, say so. A hit count is not proof that the hits were relevant.
 
+The log also decides when the research is over, not your sense of being
+done. A run that stops with open gaps is sent back to search again, a few
+rounds at most. So before you write the findings, try each gap again with
+other words or another source, and close the ones a later lookup answered by
+passing their numbers to mcp__run__query_log as closed.
+
 After the gap ledger, add a short section titled "Dropped ideas", under 200
 words: ideas, angles or sources you found but left out of the findings, each
 with its URL and why it was left out, or "None".

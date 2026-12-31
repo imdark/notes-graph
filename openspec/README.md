@@ -2,7 +2,7 @@
 
 NotesGraph is a local-first notes app (web, desktop, Android) with a server, agents that work on notes, and a cloud agent runner. The parts inherited from AFFiNE are specified coarsely, under `inherited/`; what was built here is specified in depth.
 
-These specs say what the code does today. They were written from the code and its tests at `5f334ecf` (2026-12-30), brought up to date with `stage` through #713, and are kept current by the rule in `CLAUDE.md`: a change to behaviour updates the matching spec in the same PR.
+These specs say what the code does today. They were written from the code and its tests at `5f334ecf` (2026-12-30), brought up to date with `stage` through #714, and are kept current by the rule in `CLAUDE.md`: a change to behaviour updates the matching spec in the same PR.
 
 ## Layout
 

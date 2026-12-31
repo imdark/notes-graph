@@ -14,7 +14,8 @@
 - `tools/agent-runner/src/code-runner.ts`: automation code in a worker, its limits and the `notesgraph` helper.
 - `tools/agent-runner/src/suspend.ts`: suspending a waiting run, `suspended.json`, resuming, the clean-up sweep.
 - `tools/agent-runner/src/changes.ts`: what a run changed in notes, files and git.
-- `tools/agent-runner/src/verify-gate.ts`: sending back a run that edited code without a passing check.
+- `tools/agent-runner/src/verify-gate.ts`: sending back a run whose checks are failing or missing, the 3 rounds, the verdict of a review.
+- `tools/agent-runner/src/check-command.ts`: which checks a shell command runs, and when one passing makes up for another that failed.
 - `tools/agent-runner/src/verify-urls.ts`: fetching and judging the pages `verify_sources` checks.
 - `tools/agent-runner/src/fetch-guard.ts`: refusing a site that failed twice.
 - `tools/agent-runner/src/skills.ts`: fetching the profile's skills into one plugin.
@@ -41,7 +42,7 @@
 - `tools/agent-runner/src/__tests__/code-runner.spec.ts`: automation code, its limits and the `notesgraph` helper.
 - `tools/agent-runner/src/__tests__/suspend.spec.ts`: suspending, resuming and cleaning up.
 - `tools/agent-runner/src/__tests__/changes.spec.ts`: the record of what a run changed.
-- `tools/agent-runner/src/__tests__/verify-gate.spec.ts`: the verify gate.
+- `tools/agent-runner/src/__tests__/verify-gate.spec.ts`: the verify gate, which commands are checks and which check covers which.
 - `tools/agent-runner/src/__tests__/verify-urls.spec.ts`: page text, dead pages, redirects.
 - `tools/agent-runner/src/__tests__/fetch-guard.spec.ts`: the fetch guard.
 - `tools/agent-runner/src/__tests__/github.spec.ts`: Deployments requests and the workflow permission check.
@@ -121,6 +122,9 @@
 - On a stop signal the log says "finishing running jobs", but the runs are stopped and reported with no end; each is claimed again only after its lease of up to 300 seconds runs out. Whether runs should finish first is undecided.
 - The claim loop's own default for agent runs at once is 2, while the entry point always passes `RUNNER_MAX_JOBS` or 1, so the 2 is never used.
 - `ask_user` tells the agent "at most 10" options and "at most 6" attachments, but the runner does not enforce either number.
+- A test run started in the background counts as passed at once, before its result is known.
+- An edit made by a shell command (`sed`, a here-document) is not seen, so such a run is not sent back for it.
+- Only the cloud runner sends a run back. wf's own runner has no such gate, so the same agent on a wf device can end on a failing test.
 - `verify_sources` checks the first 30 claims and drops the rest without saying so.
 - Only a setup step that names `{repo}` triggers the "no repo" error; tools and teardown steps are not looked at.
 - The Claude sign-in is checked last at start: a runner with neither `ANTHROPIC_API_KEY` nor `CLAUDE_CODE_OAUTH_TOKEN` first registers its device as an agent target in every workspace, and only then exits with code 2.

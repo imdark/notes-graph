@@ -1,12 +1,8 @@
 import type { HookCallback, HookInput } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, test } from 'vitest';
 
-import {
-  isCheckCommand,
-  isCodeFile,
-  mergeHooks,
-  VerifyGate,
-} from '../verify-gate';
+import { checksIn, covers, isCheckCommand } from '../check-command';
+import { isCodeFile, MAX_ROUNDS, mergeHooks, VerifyGate } from '../verify-gate';
 
 const cwd = '/work/repo';
 const base = { session_id: 's', transcript_path: '/tmp/t.jsonl', cwd };
@@ -61,10 +57,27 @@ describe('verify gate', () => {
     expect(isCheckCommand('yarn test')).toBe(true);
     expect(isCheckCommand('cargo test -p y-octo')).toBe(true);
     expect(isCheckCommand('git status')).toBe(false);
+    expect(isCheckCommand('rg -n "jest|vitest" src')).toBe(false);
+    expect(isCheckCommand('git commit -m "fix vitest; yarn test"')).toBe(false);
+    expect(isCheckCommand("cat > a.sh <<'EOF'\nyarn test\nEOF")).toBe(false);
+    expect(isCheckCommand('CI=1 yarn test')).toBe(true);
     expect(isCodeFile('/work/repo/src/a.ts', cwd)).toBe(true);
     expect(isCodeFile('src/a.ts', cwd)).toBe(true);
     expect(isCodeFile('/work/repo/README.md', cwd)).toBe(false);
     expect(isCodeFile('/tmp/scratch.ts', cwd)).toBe(false);
+  });
+
+  test.each([
+    ['npx vitest run a.ts 2>&1 | tail -5', 'npx vitest run a.ts', true],
+    ['npx vitest run src/a.ts', 'npx vitest run src', true],
+    ['pytest t/a.py::test_x', 'pytest t/a.py', true],
+    ['npx vitest run a.ts b.ts', 'npx vitest run a.ts', false],
+    ['npx vitest run', 'npx vitest run a.ts', false],
+    ['npx vitest run a.ts', 'npx vitest run a.ts -t one', false],
+    ['npx vitest run a.ts -t one', 'npx vitest run a.ts', true],
+    ['yarn test', 'yarn lint', false],
+  ])('after `%s` fails, `%s` passing covers it: %s', (red, green, expected) => {
+    expect(covers(checksIn(green)[0], checksIn(red)[0])).toBe(expected);
   });
 
   test('a run that stops without editing code is let through', async () => {
@@ -74,7 +87,80 @@ describe('verify gate', () => {
     expect(await stop()).toEqual({});
   });
 
-  test('code edited with no passing check since is sent back once, then marked unverified', async () => {
+  const edit = { file_path: '/work/repo/src/a.ts' };
+  const green = { stdout: 'Tests 3 passed' };
+
+  test('a failed test is not made good by another check passing', async () => {
+    const { g, ok, fail, stop } = gate();
+    await ok('Edit', edit);
+    await fail('Bash', { command: 'npx vitest run src/a.spec.ts 2>&1' });
+    await ok('Bash', { command: 'scripts/typecheck.sh packages/x' });
+    await ok('Bash', { command: 'npx vitest run src/b.spec.ts' }, green);
+    const out = await stop('Done, all tests pass.');
+    expect(out.decision).toBe('block');
+    expect(out.reason).toContain('npx vitest run src/a.spec.ts');
+    // The whole suite passing covers the file that failed.
+    await ok('Bash', { command: 'npx vitest run | tail -5' }, green);
+    expect(await stop()).toEqual({});
+    expect(g.unverified).toBeNull();
+  });
+
+  test('a red run is sent back MAX_ROUNDS times whatever it says, then ends unverified', async () => {
+    const { g, ok, fail, stop } = gate();
+    await ok('Edit', edit);
+    await fail('Bash', { command: 'yarn test' });
+    const said = ['Done.', 'Not verified: flaky.', 'I could not test it.'];
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      const out = await stop(said[round % said.length]);
+      expect(out.reason).toContain(`round ${round + 1} of ${MAX_ROUNDS}`);
+      expect(g.unverified).toBeNull();
+    }
+    expect(await stop()).toEqual({});
+    expect(g.unverified).toContain('`yarn test` failed');
+  });
+
+  test('checks that pass after a send-back end the loop verified', async () => {
+    const { g, ok, fail, stop } = gate();
+    await ok('Edit', edit);
+    await fail('Bash', { command: 'yarn test' });
+    expect((await stop()).decision).toBe('block');
+    await ok('Edit', edit);
+    await ok('Bash', { command: 'yarn test' }, green);
+    expect(await stop()).toEqual({});
+    expect(g.unverified).toBeNull();
+  });
+
+  test('a reviewer may report a failing test but not pass the work on it', async () => {
+    const { fail, ok, stop } = gate();
+    await fail('Bash', { command: 'yarn test' });
+    await ok('Read', edit);
+    expect(await stop('It breaks.\n\nVERDICT: FAIL')).toEqual({});
+    const out = await stop('Looks good.\n\nVERDICT: PASS');
+    expect(out.decision).toBe('block');
+    expect(out.reason).toContain('yarn test');
+  });
+
+  test('a run out of turns is not sent back, only marked', async () => {
+    const { g, ok, fail, stop } = gate();
+    await ok('Edit', edit);
+    await fail('Bash', { command: 'yarn test' });
+    g.wrappingUp = true;
+    expect(await stop()).toEqual({});
+    expect(g.unverified).toContain('yarn test');
+  });
+
+  test('the rounds and failing checks survive a suspension', async () => {
+    const { g, ok, fail, stop } = gate();
+    await ok('Edit', edit);
+    await fail('Bash', { command: 'yarn test' });
+    await stop();
+    const again = new VerifyGate(cwd, JSON.parse(JSON.stringify(g.state())));
+    expect(again.state()).toEqual(g.state());
+    expect(again.state()).toMatchObject({ rounds: 1, edited: true });
+    expect(again.problems()).toHaveLength(2);
+  });
+
+  test('code edited with no passing check since is sent back, then marked unverified', async () => {
     const { g, ok, stop } = gate();
     await ok(
       'Bash',
@@ -85,6 +171,9 @@ describe('verify gate', () => {
     const first = await stop();
     expect(first.decision).toBe('block');
     expect(first.reason).toContain('src/a.ts');
+    for (let round = 1; round < MAX_ROUNDS; round++) {
+      expect((await stop()).decision).toBe('block');
+    }
     expect(await stop()).toEqual({});
     expect(g.unverified).toContain('src/a.ts');
   });
@@ -153,12 +242,12 @@ describe('verify gate', () => {
     expect((await stop()).decision).toBe('block');
   });
 
-  test('an honest "not verified" answer is not sent back', async () => {
+  test('"Not verified" ends it once it was sent back and no check is failing', async () => {
     const { g, ok, stop } = gate();
     await ok('Edit', { file_path: '/work/repo/src/a.ts' });
-    expect(
-      await stop("Built it. Not verified: there's no docker here.")
-    ).toEqual({});
+    const answer = "Built it. Not verified: there's no docker here.";
+    expect((await stop(answer)).decision).toBe('block');
+    expect(await stop(answer)).toEqual({});
     expect(g.unverified).toContain('src/a.ts');
   });
 

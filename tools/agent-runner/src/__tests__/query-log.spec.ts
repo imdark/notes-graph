@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { lookupsOf, QueryLog } from '../query-log';
+import { MAX_ROUNDS } from '../verify-gate';
 
 /** An omniseek result as hooks get it: the tool's dict as a JSON string. */
 const seek = (value: unknown) => JSON.stringify(value);
@@ -184,6 +185,115 @@ describe('lookups', () => {
   });
 });
 
+describe('the research loop', () => {
+  const search = (log: QueryLog, query: string, hits: number) =>
+    fire(log, {
+      tool_name: 'WebSearch',
+      tool_input: { query },
+      tool_response: {
+        results: [{ content: Array.from({ length: hits }, () => ({})) }],
+      },
+    });
+  const stop = async (log: QueryLog, more: object = {}) =>
+    (await fire(log, {
+      hook_event_name: 'Stop',
+      last_assistant_message: 'Done, everything is covered.',
+      ...more,
+    })) as { decision?: string; reason?: string };
+
+  test('a run with an open gap is sent back MAX_ROUNDS times, then ends saying so', async () => {
+    const log = new QueryLog();
+    await search(log, 'nothing', 0);
+    for (let round = 1; round <= MAX_ROUNDS; round++) {
+      const out = await stop(log);
+      expect(out.decision).toBe('block');
+      expect(out.reason).toContain(`round ${round} of ${MAX_ROUNDS}`);
+      expect(out.reason).toContain('1. web: nothing (0 hits)');
+    }
+    expect(await stop(log)).toEqual({});
+    expect(log.leftOpen()).toContain('1 search or fetch still unanswered');
+  });
+
+  test('it ends as soon as no gap is open', async () => {
+    const log = new QueryLog();
+    await search(log, 'same words', 0);
+    expect((await stop(log)).decision).toBe('block');
+    await search(log, 'Same words', 2);
+    expect(await stop(log)).toEqual({});
+    expect(log.leftOpen()).toBeNull();
+  });
+
+  test('a gap is closed only by a later lookup that found something', async () => {
+    const log = new QueryLog();
+    await search(log, 'early hit', 1);
+    await search(log, 'miss', 0);
+    await search(log, 'another miss', 0);
+    await search(log, 'other words', 3);
+    expect(
+      log.close([
+        { gap: 2, by: 1 },
+        { gap: 2, by: 3 },
+        { gap: 2, by: 9 },
+      ])
+    ).toEqual([
+      '2 by 1: 1 came before the miss',
+      '2 by 3: 3 found nothing',
+      '2 by 9: no such lookup',
+    ]);
+    expect(log.openGaps().map(({ n }) => n)).toEqual([2, 3]);
+    expect(
+      log.close([
+        { gap: 2, by: 4 },
+        { gap: 3, by: 4 },
+      ])
+    ).toEqual([]);
+    expect(await stop(log)).toEqual({});
+  });
+
+  test('the same query missed twice is one gap', async () => {
+    const log = new QueryLog();
+    await search(log, 'q', 0);
+    await search(log, 'q', 0);
+    expect(log.openGaps().map(({ n }) => n)).toEqual([2]);
+  });
+
+  test('a note search with no hits is an answer, not a gap', async () => {
+    const log = new QueryLog();
+    await fire(log, {
+      tool_name: 'mcp__notesgraph__keyword_search',
+      tool_input: { query: 'q' },
+      tool_response: [{ type: 'text', text: 'No matching notes found.' }],
+    });
+    expect(log.lookups[0].hits).toBe(0);
+    expect(await stop(log)).toEqual({});
+  });
+
+  test('waiting for helpers or out of turns, it is not sent back', async () => {
+    const log = new QueryLog();
+    await search(log, 'q', 0);
+    expect(await stop(log, { background_tasks: [{}] })).toEqual({});
+    log.wrappingUp = true;
+    expect(await stop(log)).toEqual({});
+    expect(log.leftOpen()).not.toBeNull();
+  });
+
+  test('the rounds and closed gaps survive a suspension', async () => {
+    const log = new QueryLog();
+    await search(log, 'a', 0);
+    await search(log, 'b', 0);
+    await search(log, 'c', 1);
+    log.close([{ gap: 1, by: 3 }]);
+    await stop(log);
+    const again = new QueryLog(
+      false,
+      log.lookups,
+      JSON.parse(JSON.stringify(log.loop()))
+    );
+    expect(again.openGaps().map(({ n }) => n)).toEqual([2]);
+    expect((await stop(again)).reason).toContain('round 2 of');
+  });
+});
+
 describe('the log', () => {
   test("lists gaps first, numbered as they ran, helpers' marked", async () => {
     const log = new QueryLog();
@@ -214,6 +324,8 @@ describe('the log', () => {
         '| # | Source | Query or URL | Result |',
         '| --- | --- | --- | --- |',
         '| 1 | web | found \\| this | 1 hit |',
+        '',
+        'Still open: 2.',
       ].join('\n')
     );
   });

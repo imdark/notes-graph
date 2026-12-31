@@ -567,6 +567,24 @@ test('readVerdict: pass, fail with fixes, and what it cannot act on', t => {
   );
 });
 
+test('readVerdict: a PASS does not stand on a check the runner saw fail', t => {
+  const check = { sendsBack: ['build-backend'], rounds: 2 };
+  const red =
+    'Fine.\n\nVERDICT: PASS\n\nNot verified: `yarn test` failed and has not passed since.';
+  t.regex((readVerdict(red, check) as any).problem, /still fails: `yarn test`/);
+  // Other things the runner could not verify, or the reviewer's own words.
+  t.deepEqual(
+    readVerdict(
+      'VERDICT: PASS\n\nNot verified: your last Bash call failed (x).',
+      check
+    ),
+    { pass: true }
+  );
+  t.deepEqual(readVerdict('Not verified: Safari.\n\nVERDICT: PASS', check), {
+    pass: true,
+  });
+});
+
 const BATON = /End your document with a section headed "## OPEN QUESTION"/;
 const SETTLE = /settle each OPEN QUESTION they end with/;
 

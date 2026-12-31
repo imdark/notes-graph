@@ -453,9 +453,28 @@ export function runServer(
                 "agents' included: the source, the query or URL, and how many " +
                 'hits came back or why it failed. The ones that found nothing ' +
                 'or failed come first. Recorded as they happen, so read it ' +
-                'before you write the gap ledger and build the ledger from it.',
-              {},
-              async () => withSteers(ctx, queryLog.render())
+                'before you write the gap ledger and build the ledger from it. ' +
+                'A lookup that got nothing stays an open gap until a later ' +
+                'one of the same query or URL works, or you name the later ' +
+                'lookup that answered it in `closed`.',
+              {
+                closed: z
+                  .array(
+                    z.object({ gap: z.number().int(), by: z.number().int() })
+                  )
+                  .optional()
+                  .describe(
+                    'Gaps answered since: the number of the lookup that got ' +
+                      'nothing, and of the later one that answered it.'
+                  ),
+              },
+              async ({ closed }) => {
+                const refused = queryLog.close(closed ?? []);
+                const note = refused.length
+                  ? `Not closed:\n${refused.map(r => `- ${r}`).join('\n')}\n\n`
+                  : '';
+                return withSteers(ctx, note + queryLog.render());
+              }
             ),
           ]
         : []),

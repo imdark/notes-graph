@@ -444,6 +444,48 @@ The `query_log` tool SHALL answer "N searches and M fetches, numbered in the ord
 - **WHEN** the run continues a job moved from another device
 - **THEN** the log says "This run was moved here from another device; what it looked up before the move is not listed."
 
+### Requirement: A research run is sent back while a gap is open, 3 times at most
+
+A lookup outside the user's notes that failed or found 0 hits SHALL be an open gap until a later one of the same query or address works, or the run closes it. When a research run stops with open gaps the runner SHALL send it back to search again, naming up to 20 of them, 3 times at most; the `research` profile tells the run so. A run waiting for helpers, or past its turn limit, is not sent back. The rounds and closed gaps are kept when the run is suspended.
+
+#### Scenario: a search that never finds anything
+
+- **WHEN** a research run's only web search found nothing and it stops four times with "Done, everything is covered."
+- **THEN** three stops are sent back, each naming the search, and the fourth is let through
+
+#### Scenario: the same words work later
+
+- **WHEN** a search for "same words" finds nothing and a later one for "Same words" finds 2 hits
+- **THEN** no gap is open and the run may end
+
+#### Scenario: a search of the user's notes
+
+- **WHEN** `mcp__notesgraph__keyword_search` finds nothing and the run stops
+- **THEN** it is let through: no hits is an answer there
+
+### Requirement: A gap is closed by naming the later lookup that answered it
+
+`query_log` takes `closed`, a list of `{gap, by}` with two row numbers of the log. It SHALL close the gap when row `by` came after it and brought something back. Any other pair MUST be refused, and the answer then starts with "Not closed:" and the reason for each. While gaps are open the log ends with "Still open: <their numbers>.".
+
+#### Scenario: answers that do not count
+
+- **WHEN** row 2 found nothing, and the run closes it by row 1, by row 3 which found nothing, and by row 9 which does not exist
+- **THEN** all three are refused ("1 came before the miss", "3 found nothing", "no such lookup") and row 2 stays open
+
+#### Scenario: other words found it
+
+- **WHEN** the run closes row 2 by row 4, a later search with 3 hits
+- **THEN** row 2 is no longer open
+
+### Requirement: A research run's answer says which gaps were left open
+
+When a research run ends with open gaps, its result SHALL say "Open gaps: <n> searches or fetches still unanswered (see query-log.md).", with "after <n> more rounds of searching" when it was sent back, whatever the agent's own answer says, and the transcript SHALL hold "! Open gaps: ...".
+
+#### Scenario: one gap left
+
+- **WHEN** a research run with one empty web search ends with the answer "done" and was not sent back
+- **THEN** its result is "done", then "Open gaps: 1 search or fetch still unanswered (see query-log.md)."
+
 ### Requirement: The query log is kept with the run as query-log.md
 
 When a research run ends, done or failed, the runner SHALL save the log to the run as the file `query-log.md`, starting with "# Query log". A log with no rows SHALL NOT be saved, and nothing SHALL be saved when the run is suspended to wait for an answer. A failure to save SHALL NOT change the run's outcome. A run that waited for an answer and was resumed SHALL keep the rows from before the wait.
@@ -461,7 +503,7 @@ When a research run ends, done or failed, the runner SHALL save the log to the r
 #### Scenario: the file cannot be sent
 
 - **WHEN** the server refuses the file
-- **THEN** the run still ends with its answer "done"
+- **THEN** the run still ends with its answer, which starts "done"
 
 #### Scenario: a run that is not research
 
