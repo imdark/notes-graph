@@ -62,4 +62,15 @@ export class CopilotExecutionMetrics {
     metrics.ai.counter('execution_dispatch_total').add(1, attrs);
     metrics.ai.histogram('execution_dispatch_routes').record(routeCount, attrs);
   }
+
+  recordPromptTokens(
+    kind: ExecutionRequestKind,
+    model: string,
+    promptTokens: number,
+    cachedTokens: number
+  ) {
+    const attrs = { kind, model };
+    metrics.ai.counter('prompt_tokens_total').add(promptTokens, attrs);
+    metrics.ai.counter('prompt_cached_tokens_total').add(cachedTokens, attrs);
+  }
 }
