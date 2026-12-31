@@ -990,6 +990,26 @@
             "vendor": "zod"
           }
         },
+        "suspendWaitingMinutes": {
+          "type": "number",
+          "description": "Minutes an agent run waits on an unanswered question before its runner closes the session and frees the slot; answering resumes it. 0 never suspends.\n@default 10\n@environment `NOTESGRAPH_AGENT_SUSPEND_WAITING_MINUTES`",
+          "_def": {
+            "checks": [
+              {
+                "kind": "min",
+                "value": 0,
+                "inclusive": true
+              }
+            ],
+            "typeName": "ZodNumber",
+            "coerce": false
+          },
+          "default": 10,
+          "~standard": {
+            "version": 1,
+            "vendor": "zod"
+          }
+        },
         "githubToken": {
           "type": "string",
           "description": "GitHub token (Contents, Actions and Pull requests: read and write) the Deployments screen uses to read and release a workspace's repo when the workspace has no GITHUB_TOKEN secret. Empty: the secret only.\n@default \"\"\n@environment `NOTESGRAPH_GITHUB_TOKEN`",
@@ -1655,6 +1675,40 @@
         }
       }
     },
+    "research": {
+      "type": "object",
+      "description": "Configuration for research module",
+      "properties": {
+        "omniseekUrl": {
+          "type": "string",
+          "description": "Base URL of the OmniSeek MCP service, e.g. http://omniseek:8765. Empty disables research.\n@default \"\"\n@environment `NOTESGRAPH_OMNISEEK_URL`",
+          "_def": {
+            "checks": [],
+            "typeName": "ZodString",
+            "coerce": false
+          },
+          "default": "",
+          "~standard": {
+            "version": 1,
+            "vendor": "zod"
+          }
+        },
+        "omniseekToken": {
+          "type": "string",
+          "description": "Bearer token for OmniSeek (its ~/.omniseek/credentials/omniseek_http.json 'token').\n@default \"\"\n@environment `NOTESGRAPH_OMNISEEK_TOKEN`",
+          "_def": {
+            "checks": [],
+            "typeName": "ZodString",
+            "coerce": false
+          },
+          "default": "",
+          "~standard": {
+            "version": 1,
+            "vendor": "zod"
+          }
+        }
+      }
+    },
     "directory": {
       "type": "object",
       "description": "Configuration for directory module",
@@ -1801,40 +1855,6 @@
             "webhookAuth": "",
             "environment": "production",
             "productMap": {}
-          }
-        }
-      }
-    },
-    "research": {
-      "type": "object",
-      "description": "Configuration for research module",
-      "properties": {
-        "omniseekUrl": {
-          "type": "string",
-          "description": "Base URL of the OmniSeek MCP service, e.g. http://omniseek:8765. Empty disables research.\n@default \"\"\n@environment `NOTESGRAPH_OMNISEEK_URL`",
-          "_def": {
-            "checks": [],
-            "typeName": "ZodString",
-            "coerce": false
-          },
-          "default": "",
-          "~standard": {
-            "version": 1,
-            "vendor": "zod"
-          }
-        },
-        "omniseekToken": {
-          "type": "string",
-          "description": "Bearer token for OmniSeek (its ~/.omniseek/credentials/omniseek_http.json 'token').\n@default \"\"\n@environment `NOTESGRAPH_OMNISEEK_TOKEN`",
-          "_def": {
-            "checks": [],
-            "typeName": "ZodString",
-            "coerce": false
-          },
-          "default": "",
-          "~standard": {
-            "version": 1,
-            "vendor": "zod"
           }
         }
       }

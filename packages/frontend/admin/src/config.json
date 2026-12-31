@@ -524,6 +524,18 @@
       "desc": "The config for the storage provider."
     }
   },
+  "research": {
+    "omniseekUrl": {
+      "type": "String",
+      "desc": "Base URL of the OmniSeek MCP service, e.g. http://omniseek:8765. Empty disables research.",
+      "env": "NOTESGRAPH_OMNISEEK_URL"
+    },
+    "omniseekToken": {
+      "type": "String",
+      "desc": "Bearer token for OmniSeek (its ~/.omniseek/credentials/omniseek_http.json 'token').",
+      "env": "NOTESGRAPH_OMNISEEK_TOKEN"
+    }
+  },
   "directory": {
     "google": {
       "type": "Object",
@@ -571,18 +583,6 @@
       "type": "Object",
       "desc": "RevenueCat integration configs",
       "link": "https://www.revenuecat.com/docs/"
-    }
-  },
-  "research": {
-    "omniseekUrl": {
-      "type": "String",
-      "desc": "Base URL of the OmniSeek MCP service, e.g. http://omniseek:8765. Empty disables research.",
-      "env": "NOTESGRAPH_OMNISEEK_URL"
-    },
-    "omniseekToken": {
-      "type": "String",
-      "desc": "Bearer token for OmniSeek (its ~/.omniseek/credentials/omniseek_http.json 'token').",
-      "env": "NOTESGRAPH_OMNISEEK_TOKEN"
     }
   },
   "worker": {
