@@ -574,6 +574,34 @@ When code is saved at creation, or a save answers version 1, and the automation 
 - **WHEN** the list is read
 - **THEN** its ids are, in order, `title-untitled-notes`, `learn-from-runs`, `living-answers`, `interview-events`, `preseed-discover`, `youtube-transcripts`, `go-board-from-media`, `whatsapp-chats`, `fail-tasks-on-error` and `require-instructions`
 
+### Requirement: The learn template lists repeated mistakes by the time they cost
+
+The `learn-from-runs` template SHALL list at most 10 findings, sorted by time lost, then by runs, then by count, each with its time lost. Time lost SHALL come from the stamps in a run's log and the times of its questions, count calls made side by side once, and count one call or wait for 15 minutes at most.
+
+#### Scenario: a slow mistake in one run, a quick one in four
+
+- **WHEN** one run failed the same way three times at 2 minutes each, and four runs each hit another error for 3 seconds
+- **THEN** the first is listed first with "6 min", and the second after it with "12 s"
+
+#### Scenario: no times to go by
+
+- **WHEN** a finding was seen only in conversation notes, which carry no times
+- **THEN** it is listed after the timed ones and says its time lost was not measured
+
+### Requirement: The learn template reports invented names and calls resent unchanged
+
+Beside stuck runs, recurring errors, repeated questions and rereads, the `learn-from-runs` template SHALL report a name that does not exist (a tool, option, argument or method) called 2 or more times, and one call failing 2 or more times in a run with nothing changed in between.
+
+#### Scenario: a failing call sent again
+
+- **WHEN** a call fails, and the same call fails again after nothing, or after only a file read
+- **THEN** it is reported as a repeated failure; after an edit, a successful command or a question to the person in between, it is not
+
+#### Scenario: an option that does not exist
+
+- **WHEN** two runs give a command `--fast` and it answers that there is no such option
+- **THEN** one finding names `--fast`, and the same failures are not reported again as another kind
+
 ### Requirement: The Automations page lets only owners and admins change things
 
 The app's Automations page SHALL show every member who can read the workspace the automations with their triggers, devices and runs. Only workspace owners and admins SHALL get "New automation" (blank or from a template), "Run now" (disabled while nothing is deployed), "Edit" and the More menu; others SHALL be told "Only workspace owners and admins can add or change them." In a local workspace the page SHALL say that automations run on the server and offer none.
