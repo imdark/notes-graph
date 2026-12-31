@@ -9,7 +9,7 @@
 - `packages/backend/server/src/core/doc/text-edit.ts`: `replace_text` and `delete_blocks`: matching, `occurrence`, kept formatting, the refusals, the stamp block.
 - `packages/backend/server/src/core/doc/blocksuite-headless.ts`: inserting to-dos under a heading, the heading match, where a section ends, the link block of `link_document`.
 - `packages/backend/server/src/plugins/copilot/mcp/journal.ts`: the journal date format, today in UTC, the outline of a new journal page.
-- `packages/backend/server/src/plugins/copilot/mcp/journal-file.ts`: filing a task under a journal section, making a missing section and its `todos:` list, the task-line marker rules, the project name match.
+- `packages/backend/server/src/plugins/copilot/mcp/journal-file.ts`: filing a task under a journal section, making a missing section and its `todos:` list, the task-line marker rules, the project name match, the `#repo` tag.
 - `packages/backend/server/src/plugins/copilot/mcp/attribution.ts`: the stamp put at the end of a created or rewritten note.
 - `packages/common/native/src/doc_parser/write/update.rs`: the block-by-block diff of `update_document`, the title left alone, blocks markdown cannot express kept, the block limit on both sides and the limit on their product.
 - `packages/common/native/src/doc_parser/write/create.rs`: building a new note from markdown.
@@ -30,6 +30,7 @@
 - `packages/backend/server/src/core/doc/__tests__/insert-under-heading.spec.ts`: where appended lines go: an empty to-do filled, after a section's items, a missing heading before Inbox or at the end, links, journal sections, the block ids returned.
 - `packages/backend/server/src/core/doc/__tests__/blocksuite-headless.spec.ts`: the link paragraph that `link_document` adds, with the note's other paragraphs untouched.
 - `packages/backend/server/src/plugins/copilot/mcp/__tests__/journal.spec.ts`: the outline of a new journal page, the date format, today in UTC.
+- `packages/backend/server/src/__tests__/copilot/mcp-file-task.spec.ts`: the section `file_task` picks from a `#repo` tag, a project or neither, and the refusal of an unknown project.
 - `packages/backend/server/src/plugins/copilot/mcp/__tests__/journal-file.spec.ts`: a task under its project, nothing else changed, the heading match, a missing section, Inbox, the task-line markers.
 - `packages/common/native/src/doc_parser/write/update.rs`: the tests in the file: the diff, the title left alone, databases kept when a journal is written back, a block another client adds meanwhile, the size and unsupported-markdown refusals.
 - `packages/common/native/src/doc_parser/write/task.rs`: the tests in the file: status changes, `@agent`, `STARTED` and `CLOSED` dates, notes, a single `STARTED` date, `update_block` and its stamp.
@@ -58,7 +59,6 @@
 - Markdown limits: the native limits are tested; the `can't represent yet` message is not.
 - Size limits of a rewrite: neither the limit on a note that already holds more than 2 000 blocks nor the limit on the product is tested.
 - Get or make a day's journal: the tool is not tested; the page outline and the date are.
-- Projects and missing sections when filing: the unknown-project refusal is not tested.
 - Rename a note: only its write-target check is tested, over a stand-in writer.
 - Move a task's status on: the native change is tested for `in-progress`, `done` and `todo`; the other names for in-progress and the custom keyword rules are not.
 - What update_task takes and answers: the tool's answer and its refusals are not tested; a test calls the tool over a stand-in writer.
