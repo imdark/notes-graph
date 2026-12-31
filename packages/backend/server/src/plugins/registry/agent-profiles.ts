@@ -50,6 +50,35 @@ export interface AutomationStep {
 export interface AutomationTool extends AutomationStep {
   description: string;
   params?: Record<string, { description: string; required?: boolean }>;
+  /**
+   * Set on a tool whose calls cost money; make one with `paidTool`. The
+   * runner puts a run's first call to the user with the estimate, and logs
+   * the estimate and their answer as a decision.
+   */
+  paid?: PaidUse;
+}
+
+export interface PaidUse {
+  /** The provider's price for a minute of input, in US dollars. */
+  usdPerMin: number;
+  /**
+   * A command, run with the call's params, that prints how many minutes the
+   * call would be billed for. 0 runs without asking; a failure stops the call.
+   */
+  minutes: string;
+}
+
+/**
+ * A tool that costs money. Its command refuses to run unless the runner says
+ * the user approved it, so one that predates `paid` can't spend unasked.
+ */
+function paidTool(tool: AutomationTool & { paid: PaidUse }): AutomationTool {
+  return {
+    ...tool,
+    run:
+      `[ "$PAID_APPROVED" = 1 ] || { echo "not run: ${tool.name} costs money and this device's runner can't ask first; update it"; exit 1; }; ` +
+      tool.run,
+  };
 }
 
 /**
@@ -739,8 +768,8 @@ const VIDEO_EDITOR_SYSTEM_PROMPT = `\
 This is a video editing run. Follow the /video-use skill; its helpers are at
 $VIDEO_USE/helpers (python at $VIDEO_USE/.venv/bin/python), but call them
 through the run's own tools (mcp__automation__*) rather than the shell:
-link_footage, inventory, transcribe, timeline_view, save_edl, render, grade,
-media_info. Everything you make goes under this run's directory in edit/
+link_footage, inventory, transcribe, transcribe_hosted, timeline_view,
+save_edl, render, grade, media_info. Everything you make goes under this run's directory in edit/
 (transcripts/, takes_packed.md, edl.json, verify/, preview.mp4, final.mp4).
 
 The note you were started from is the project: its Footage section names a
@@ -754,8 +783,9 @@ terminal. Ask with mcp__run__ask_user, one short question at a time, with
 options when the answer is one of a few. Show, don't describe: upload every
 preview and filmstrip with mcp__run__upload_artifact and pass its key in the
 question's attachments, with options like ["Approve", "Revise", "Try another
-take"]. Transcription needs no API key on this machine (transcribe uses the
-local models).
+take"]. Transcribe with transcribe: it is free and needs no API key (local
+models). transcribe_hosted costs money; use it only when transcribe can't run
+here or the user asks for it.
 
 Hard rules, non-negotiable:
 - Propose the strategy in plain English and WAIT for confirmation before
@@ -785,6 +815,38 @@ edl.json in a code block. Finish with one line: what was delivered and where.
 const VIDEO_USE_DIR = '{cache}/video-use';
 // The helpers run with the skill's own venv; every tool starts from here.
 const V = `V="${VIDEO_USE_DIR}"; P="$V/.venv/bin/python"; export VIDEO_USE="$V";`;
+
+// ElevenLabs Scribe v2, batch: $0.20 an hour on every plan, billed by the
+// second (https://elevenlabs.io/pricing/api, read 2026-12-30).
+const SCRIBE_USD_PER_MIN = 0.2 / 60;
+
+// Prints the minutes of footage Scribe would be sent: clips the batch helper
+// takes that have no transcript yet. Fails without a key, before anyone is asked.
+const SCRIBE_MINUTES_SCRIPT = `import subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from transcribe import load_api_key, transcript_path
+from transcribe_batch import find_videos
+footage, edit = Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve()
+if not footage.is_dir(): sys.exit("no footage yet: call link_footage first")
+clips = find_videos(footage)
+if not clips: sys.exit("no clips Scribe can take in footage/")
+todo = [c for c in clips if not transcript_path(edit, c).exists()]
+if todo: load_api_key()
+seconds = sum(float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(c)], check=True, capture_output=True, text=True).stdout) for c in todo)
+print(f"{seconds / 60:.4f}")`;
+
+// Runs the batch helper with scribe_v2: the pinned helper names scribe_v1,
+// which ElevenLabs has deprecated and no longer lists a price for.
+const SCRIBE_SCRIPT = `import sys
+sys.path.insert(0, sys.argv.pop(1))
+import requests, transcribe_batch
+post = requests.post
+def post_v2(*args, **kwargs):
+    kwargs["data"] = {**kwargs["data"], "model_id": "scribe_v2"}
+    return post(*args, **kwargs)
+requests.post = post_v2
+transcribe_batch.main()`;
 
 /**
  * Footage comes from a folder on the device; outputs go under the job
@@ -816,10 +878,10 @@ const VIDEO_AUTOMATION: Automation = withRequires(
           "(.venv/bin/python -c 'import librosa, PIL, numpy, requests' 2>/dev/null || " +
           '(command -v uv >/dev/null && uv pip install -q --python .venv/bin/python -e . || .venv/bin/pip install -q -e .)) && ' +
           // The key-free transcriber's models; an upstream checkout without the
-          // `local` extra falls back to transcribe.py (ElevenLabs key).
+          // `local` extra has only transcribe_hosted (ElevenLabs key).
           "(.venv/bin/python -c 'import crisperwhisper, pyannote.audio' 2>/dev/null || " +
           "(command -v uv >/dev/null && uv pip install -q --python .venv/bin/python -e '.[local]' 'transformers<5' || " +
-          ".venv/bin/pip install -q -e '.[local]' 'transformers<5') || echo \"note: local transcription models not installed; transcribe needs ELEVENLABS_API_KEY\") && " +
+          ".venv/bin/pip install -q -e '.[local]' 'transformers<5') || echo \"note: local transcription models not installed; only transcribe_hosted (paid, needs ELEVENLABS_API_KEY) works here\") && " +
           'mkdir -p {job_dir}/edit && echo "video-use ready at $d"',
         timeout: 1800,
       },
@@ -875,6 +937,33 @@ const VIDEO_AUTOMATION: Automation = withRequires(
         },
         timeout: 3600,
       },
+      paidTool({
+        name: 'transcribe_hosted',
+        description:
+          'Transcribe the clips in footage/ with ElevenLabs Scribe, which costs money: the first ' +
+          'call in a run asks the user, with the estimated price. Only for when transcribe (free, ' +
+          'local) cannot run on this machine or the user asks for it. Same output as transcribe; ' +
+          'clips that already have a transcript are skipped and cost nothing. Needs ' +
+          'ELEVENLABS_API_KEY in the video-use .env.',
+        paid: {
+          usdPerMin: SCRIBE_USD_PER_MIN,
+          minutes: `${V} "$P" -c '${SCRIBE_MINUTES_SCRIPT}' "$V/helpers" {job_dir}/footage {job_dir}/edit`,
+        },
+        run:
+          `${V} "$P" -c '${SCRIBE_SCRIPT}' "$V/helpers" {job_dir}/footage --edit-dir {job_dir}/edit ` +
+          '${ARG_NUM_SPEAKERS:+--num-speakers "$ARG_NUM_SPEAKERS"} ${ARG_LANGUAGE:+--language "$ARG_LANGUAGE"}; code=$?; ' +
+          // Pack what did come back even when a clip failed: it was paid for.
+          '"$P" "$V/helpers/pack_transcripts.py" --edit-dir {job_dir}/edit && echo && cat {job_dir}/edit/takes_packed.md; exit $code',
+        params: {
+          num_speakers: {
+            description: 'How many people speak, if known (helps diarization).',
+          },
+          language: {
+            description: 'ISO language code; left out, it is detected.',
+          },
+        },
+        timeout: 3600,
+      }),
       {
         name: 'timeline_view',
         description:
@@ -1383,8 +1472,18 @@ const SENDING_WORDS = new Set([
 // reply_to_comment and note writes are covered by "Allow all".
 const OWN_SERVERS = new Set(['notesgraph', 'run']);
 
+// The profiles' tools that cost money, as the runner's ask names them.
+const PAID_TOOLS: ReadonlySet<string> = new Set(
+  Object.values(PROFILES).flatMap(profile =>
+    profile.automation.tools
+      .filter(tool => tool.paid)
+      .map(tool => `mcp__automation__${tool.name}`)
+  )
+);
+
 /** Whether an MCP tool ("mcp__gmail__send_email") always asks. */
 function toolAlwaysAsks(tool: string): boolean {
+  if (PAID_TOOLS.has(tool)) return true;
   const parts = tool.split('__');
   const name = parts.pop() ?? '';
   if (ALWAYS_ASK_TOOL.test(name)) return true;

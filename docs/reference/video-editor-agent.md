@@ -103,6 +103,8 @@ A fourth entry in `PROFILES`, keyed by the agent's `model`:
      attachment blobs with the runner token).
 - **automation.tools** (become `mcp__automation__*`; params via `$ARG_*`):
   `inventory` (ffprobe every source), `transcribe` (local ASR, cached),
+  `transcribe_hosted` (ElevenLabs Scribe, tagged `paid`: a run's first call
+  asks with the estimated price, and the runner logs it as a decision),
   `pack` (`takes_packed.md`), `timeline_view <src> <start> <end>`,
   `render --preview`, `render` (final), `grade`, `upload_artifact <path>`
   (section 3.3). Wrapping the helpers as tools keeps raw `Bash` out of the

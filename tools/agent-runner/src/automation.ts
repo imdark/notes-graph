@@ -11,8 +11,11 @@ import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 
 import type { Automation, AutomationStep, AutomationTool } from './api';
+import type { PaidGate } from './paid';
 
 const DEFAULT_TIMEOUT_SECONDS = 600;
+/** For a paid tool's `minutes` command, which only measures. */
+const COUNT_TIMEOUT_SECONDS = 120;
 /** What of a command's output goes back to the agent or into the log. */
 const OUTPUT_CHARS = 20_000;
 const LOG_TAIL_CHARS = 2_000;
@@ -142,19 +145,39 @@ export const argVar = (name: string) =>
 
 /**
  * Run one tool call: its command with each param as $ARG_<NAME>. Returns
- * what goes back to the agent: the exit status, then the output.
+ * what goes back to the agent: the exit status, then the output. A paid tool
+ * runs only once `gate` lets it.
  */
 export async function runTool(
   spec: AutomationTool,
   args: Record<string, string | undefined>,
   values: Placeholders,
   shell: ShellEnv,
-  say: (line: string) => void
+  say: (line: string) => void,
+  gate?: PaidGate
 ): Promise<{ text: string; ok: boolean }> {
   const env = { ...shell.env };
   for (const name of Object.keys(spec.params ?? {})) {
     const value = args[name];
     if (value !== undefined) env[argVar(name)] = String(value);
+  }
+  if (spec.paid) {
+    const refusal = gate
+      ? await gate(spec, args, async command => {
+          const counted = await runCommand(
+            render(command, values),
+            COUNT_TIMEOUT_SECONDS,
+            { ...shell, env }
+          );
+          return { ok: counted.code === 0, output: counted.output };
+        })
+      : `Not run: ${spec.name} costs money and this run has no way to ask.`;
+    if (refusal !== null) {
+      say(`⚙ tool · ${spec.name} ✗ not run`);
+      return { text: refusal, ok: false };
+    }
+    // The server's command refuses without it, for runners that don't ask.
+    env.PAID_APPROVED = '1';
   }
   const timeout = spec.timeout ?? DEFAULT_TIMEOUT_SECONDS;
   const started = Date.now();
@@ -176,7 +199,8 @@ export function automationServer(
   tools: AutomationTool[],
   values: Placeholders,
   shell: ShellEnv,
-  say: (line: string) => void
+  say: (line: string) => void,
+  gate?: PaidGate
 ) {
   return createSdkMcpServer({
     name: 'automation',
@@ -193,7 +217,8 @@ export function automationServer(
           args as Record<string, string | undefined>,
           values,
           shell,
-          say
+          say,
+          gate
         );
         return { content: [{ type: 'text' as const, text }], isError: !ok };
       });

@@ -37,6 +37,8 @@ export interface RunContext {
   /** How often to look for an answer. */
   pollMs?: number;
   signal?: AbortSignal;
+  /** Rows in the decision log so far, the agent's and the paid gate's. */
+  decisions?: number;
 }
 
 const sleep = (ms: number, signal?: AbortSignal) =>
@@ -200,7 +202,6 @@ export async function logDecision(
  * verify_sources and log_decision.
  */
 export function runServer(ctx: RunContext) {
-  let decisions = 0;
   return createSdkMcpServer({
     name: 'run',
     version: '1',
@@ -395,8 +396,8 @@ export function runServer(ctx: RunContext) {
             .describe('What came of it, once known.'),
         },
         async row => {
-          const reply = await logDecision(ctx, row, decisions);
-          if (!reply.isError) decisions += 1;
+          const reply = await logDecision(ctx, row, ctx.decisions ?? 0);
+          if (!reply.isError) ctx.decisions = (ctx.decisions ?? 0) + 1;
           return reply;
         }
       ),
