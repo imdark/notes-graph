@@ -808,6 +808,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_specs_page: {
+    commit: '03b3a26c085faa1154f2b70fa2c4d27ca199b425',
+    category: 'notesgraph',
+    displayName: 'Specs page',
+    description:
+      'A Specs link in the sidebar opens the specs of the release the server runs: what each part of NotesGraph does, one page per capability, shown as read-only notes.',
+    configurable: true,
+    defaultState: true,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare

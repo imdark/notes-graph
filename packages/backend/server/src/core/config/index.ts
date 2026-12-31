@@ -10,6 +10,7 @@ import {
   ServerFeatureConfigResolver,
 } from './resolver';
 import { ServerService } from './service';
+import { SpecsController } from './specs';
 
 @Module({
   providers: [ServerService],
@@ -23,7 +24,7 @@ export class ServerConfigModule {}
     ServerFeatureConfigResolver,
     AppConfigResolver,
   ],
-  controllers: [DeployInfoController, FeatureFlagsController],
+  controllers: [DeployInfoController, FeatureFlagsController, SpecsController],
 })
 export class ServerConfigResolverModule {}
 export type { DeployInfo } from './deploy-info';

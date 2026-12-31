@@ -3,7 +3,8 @@
 // and the pull requests merged into it ("Merge pull request #N" on the
 // first-parent line), and the feature flags in it by the commit that added
 // each. Written to packages/backend/server/deploy-info.json,
-// which the server image copies to /app (core/config/deploy-info.ts).
+// which the server image copies to /app (core/config/deploy-info.ts). The
+// commit's OpenSpec specs go beside it in specs.json (core/config/specs.ts).
 //
 // Run from the repo root, before the server is built: by redeploy.sh on the
 // box, and by the deploy workflow before it builds the image.
@@ -11,6 +12,7 @@ import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 import { FLAGS_FILE, readFlags } from '../lib/feature-flags.mjs';
+import { readSpecs } from '../lib/specs.mjs';
 
 const git = args => execSync(`git ${args}`, { encoding: 'utf8' }).trim();
 
@@ -65,4 +67,8 @@ const record = {
 writeFileSync(
   'packages/backend/server/deploy-info.json',
   JSON.stringify(record, null, 2)
+);
+writeFileSync(
+  'packages/backend/server/specs.json',
+  JSON.stringify({ commit: record.commit, ...readSpecs('.') })
 );

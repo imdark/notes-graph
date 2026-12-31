@@ -70,6 +70,7 @@ import { configSearchMenuModule } from './search-menu';
 import { configureShareDocsModule } from './share-doc';
 import { configureShareSettingModule } from './share-setting';
 import { configureSpecialTagsModule } from './special-tags';
+import { configureSpecsModule } from './specs';
 import {
   configureCommonGlobalStorageImpls,
   configureStorageModule,
@@ -112,6 +113,7 @@ export function configureCommonModules(framework: Framework) {
   configureFolderSyncModule(framework);
   configureDirectoryModule(framework);
   configureVirtualViewsModule(framework);
+  configureSpecsModule(framework);
   configureDocModeRegistryModule(framework);
   configurePluginModule(framework);
   configureEdgelessPluginModule(framework);

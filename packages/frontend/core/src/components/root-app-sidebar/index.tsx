@@ -2,6 +2,7 @@
 import {
   AiOutlineIcon,
   AllDocsIcon,
+  BookPanelIcon,
   ComputerPanelIcon,
   DuplicateIcon,
   ExportIcon,
@@ -346,6 +347,27 @@ const DeploymentsButton = () => {
   );
 };
 
+/** What the running release does, spec by spec; see SpecsView. */
+const SpecsButton = () => {
+  const enabled = useLiveData(
+    useService(FeatureFlagService).flags.enable_specs_page.$
+  );
+  const workbench = useService(WorkbenchService).workbench;
+  const active = useLiveData(
+    workbench.location$.selector(
+      location =>
+        location.pathname === '/specs' ||
+        location.pathname.startsWith('/specs/')
+    )
+  );
+  if (!enabled) return null;
+  return (
+    <MenuLinkItem icon={<BookPanelIcon />} active={active} to={'/specs'}>
+      <span data-testid="specs">Specs</span>
+    </MenuLinkItem>
+  );
+};
+
 /** Registry machines' health and monitors; see MonitoringView. */
 const MonitoringButton = () => {
   const workbench = useService(WorkbenchService).workbench;
@@ -428,6 +450,7 @@ const LINK_BUTTONS: Record<SidebarButton, ComponentType> = {
   agents: AgentsButton,
   automations: AutomationsButton,
   deployments: DeploymentsButton,
+  specs: SpecsButton,
   monitoring: MonitoringButton,
   secrets: SecretsButton,
 };

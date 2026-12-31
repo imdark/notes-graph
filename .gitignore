@@ -134,3 +134,4 @@ __pycache__/
 
 # Written by scripts/prod/redeploy.sh on the prod box for each deploy.
 packages/backend/server/deploy-info.json
+packages/backend/server/specs.json

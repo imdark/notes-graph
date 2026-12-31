@@ -51,6 +51,7 @@ describe('layoutFromLegacy', () => {
       'agents',
       'automations',
       'deployments',
+      'specs',
       'monitoring',
       'secrets',
     ]);
@@ -73,6 +74,7 @@ describe('layoutFromLegacy', () => {
       'agents',
       'automations',
       'deployments',
+      'specs',
       'monitoring',
     ]);
     expect(ids(layout)).toEqual(['tags', 'projects']);
@@ -88,6 +90,7 @@ describe('layoutFromLegacy', () => {
           'agents',
           'automations',
           'deployments',
+          'specs',
           'monitoring',
           'secrets',
         ],
@@ -183,7 +186,7 @@ describe('editing', () => {
     const operations = layout.sections[0];
     expect(
       operations.kind === 'custom' && operations.items.map(i => i.id)
-    ).toEqual(['automations', 'deployments', 'monitoring', 'secrets']);
+    ).toEqual(['automations', 'deployments', 'specs', 'monitoring', 'secrets']);
   });
 
   test('moveItem will not put the same page twice in a section', () => {
@@ -193,7 +196,7 @@ describe('editing', () => {
     const before = layout;
     layout = moveItem(
       layout,
-      { container: OPERATIONS_SECTION_ID, index: 5 },
+      { container: OPERATIONS_SECTION_ID, index: 6 },
       { container: 's1', index: 0 }
     );
     expect(layout).toBe(before);
@@ -356,6 +359,7 @@ describe('sections inside the top links', () => {
         { type: 'link', id: 'agents' },
         { type: 'link', id: 'automations' },
         { type: 'link', id: 'deployments' },
+        { type: 'link', id: 'specs' },
         { type: 'link', id: 'monitoring' },
         { type: 'link', id: 'secrets' },
       ],

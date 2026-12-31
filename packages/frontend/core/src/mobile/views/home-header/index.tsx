@@ -1,4 +1,5 @@
 import {
+  BookPanelIcon,
   ComputerPanelIcon,
   NotificationIcon,
   PublishIcon,
@@ -12,6 +13,7 @@ import {
 } from '@notesgraph/component';
 import { NotificationList } from '@notesgraph/core/components/notification/list';
 import { WorkspaceDialogService } from '@notesgraph/core/modules/dialogs';
+import { FeatureFlagService } from '@notesgraph/core/modules/feature-flag';
 import { NotificationCountService } from '@notesgraph/core/modules/notification';
 import { WorkbenchService } from '@notesgraph/core/modules/workbench';
 import { useI18n } from '@notesgraph/i18n';
@@ -74,6 +76,13 @@ export const HomeHeader = () => {
     workbench.open('/monitoring');
   }, [workbench]);
 
+  const specsEnabled = useLiveData(
+    useService(FeatureFlagService).flags.enable_specs_page.$
+  );
+  const openSpecs = useCallback(() => {
+    workbench.open('/specs');
+  }, [workbench]);
+
   return (
     <>
       <SafeArea top className={styles.root}>
@@ -126,6 +135,16 @@ export const HomeHeader = () => {
           aria-label="Monitoring"
           data-testid="monitoring-button"
         />
+        {specsEnabled ? (
+          <IconButton
+            style={{ transition: 'none' }}
+            onClick={openSpecs}
+            size={28}
+            icon={<BookPanelIcon />}
+            aria-label="Specs"
+            data-testid="specs-button"
+          />
+        ) : null}
         <IconButton
           style={{ transition: 'none' }}
           onClick={openSetting}
