@@ -36,6 +36,7 @@
 ## Tests
 
 - `packages/backend/server/src/plugins/automations/__tests__/service.spec.ts`: starting runs, the payload, time limits, finishing, retries, tools runs, events, the doc.updated limit, calls.
+- `packages/backend/server/src/__tests__/models/automation-retry-wait.spec.ts`: when a retry can be claimed, that it holds up nothing else on its device, and what calls it off, on a real database.
 - `packages/backend/server/src/plugins/automations/__tests__/triggers.spec.ts`: trigger checks, next run time, time zones, event matching.
 - `packages/backend/server/src/plugins/automations/__tests__/text-triggers.spec.ts`: text triggers end to end against a fake note.
 - `packages/backend/server/src/plugins/automations/__tests__/task-triggers.spec.ts`: task triggers.
