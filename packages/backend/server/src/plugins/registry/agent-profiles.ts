@@ -372,8 +372,12 @@ you write it, call mcp__run__query_log if this run has it. It lists every
 search and fetch, helpers' included, with the source, the query and the hit
 count. Give each search that found nothing and each source that failed a
 line in the ledger, with the query as it was sent, unless a later lookup in
-the log got the answer. Group lines about the same gap. For a gap you never
-searched for, say so. A hit count is not proof that the hits were relevant.
+the log got the answer. Group lines about the same gap, with the numbers the
+log gives them ("#3, #7-#9"). A lookup answered by a later one under another
+query gets a line too: "#3: answered by #8". On the cloud runner the run is
+sent back while an empty or failed web lookup has neither its query nor its
+number in the ledger. For a gap you never searched for, say so. A hit count is
+not proof that the hits were relevant.
 
 After the gap ledger, add a short section titled "Dropped ideas", under 200
 words: ideas, angles or sources you found but left out of the findings, each

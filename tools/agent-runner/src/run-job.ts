@@ -44,6 +44,7 @@ import {
 import { ClaudeProcess } from './claude-process';
 import type { CredentialProxy, ProxyRun } from './credential-proxy';
 import { fetchGuardHooks } from './fetch-guard';
+import { GapCheck } from './gap-check';
 import {
   answerGitHubRequest,
   type Gh,
@@ -62,6 +63,7 @@ import {
   commitLeftovers,
   gitWith,
   laneHooks,
+  mergedCode,
   prepareWork,
   pushWork,
   workOf,
@@ -612,11 +614,20 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     // A bare mirror's worktree doesn't know the default branch, which is what
     // a push is measured against.
     if (!before) await git(cwd, ['remote', 'set-head', 'origin', '--auto']);
+    const start = work && !before ? await gitBase(cwd) : undefined;
     const top = before
       ? before.top
       : work
         ? await prepareWork(cwd, work, git, say)
         : null;
+    // A plan step that only reads the code, and has some to judge. A resumed
+    // run's gate remembers.
+    const reviews =
+      !!work &&
+      !before &&
+      !work.branch &&
+      work.merge.length > 0 &&
+      (await mergedCode(cwd, top ?? cwd, start, git));
     // Where the run starts from, to say later what it committed and changed:
     // for a moved run, where the first device started it.
     const base = before
@@ -682,7 +693,14 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     if (route) say(routeLine(route));
 
     const maxTurns = turnLimit(job);
-    const gate = new VerifyGate(cwd, before?.gate);
+    const gaps = queryLog && new GapCheck(queryLog.lookups, before?.gapLedger);
+    const gate = new VerifyGate(cwd, {
+      before: before?.gate,
+      reviews,
+      gaps: gaps && (answer => gaps.problem(answer)),
+      say,
+    });
+    if (before?.wrappingUp) gate.endRounds();
     // The conversation a suspended run goes on in, if it is still there.
     const session =
       before?.sessionId &&
@@ -740,13 +758,14 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       canUseTool: permissionPrompt(ctx),
       // What the person sends the run from NotesGraph while it works, no
       // more fetches from a site that keeps failing, no gated tool before
-      // the person approves, and no stopping on unchecked code once.
+      // the person approves, and no stopping while its check is open.
       hooks: mergeHooks(
         steerHooks(ctx),
         fetchGuardHooks(),
         approvals.hooks(),
         gate.hooks(),
         queryLog?.hooks() ?? {},
+        gaps?.hooks() ?? {},
         work && top ? laneHooks(cwd, top, work) : {},
         pushes.hooks(work?.branch ? cwd : null)
       ),
@@ -820,6 +839,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
         decisions: ctx.decisions ?? 0,
         paidApproved: [...(ctx.paidApproved ?? [])],
         lookups: queryLog?.lookups,
+        gapLedger: gaps?.state(),
         approvals: approvals.state(),
         pushes: pushes.state(),
         changes: recorder.state(),
@@ -875,6 +895,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       );
       narrator.wrapUp();
       wrappingUp = true;
+      gate.endRounds();
       await talk(wrapUpPrompt(maxTurns), {
         ...options,
         resume: narrator.sessionId,
@@ -899,6 +920,14 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       if (work) await pushWork(cwd, work, git, say);
       const unverified = gate.unverified;
       if (unverified) say(`! Not verified: ${unverified}`);
+      // The plan would take the PASS as it stands and go on to ship.
+      if (gate.unbackedPass) {
+        throw new RunFailed(
+          `its verdict is PASS, but its own checks don't back it: ${unverified}`,
+          usageOf(narrator),
+          changes
+        );
+      }
       const result = cutShort
         ? `${narrator.result}\n\nCut short: the run reached its ${maxTurns}-turn ` +
           'limit, so this answer covers what it found by then.'

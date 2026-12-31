@@ -11,6 +11,8 @@ import { isAbsolute, relative, resolve } from 'node:path';
 
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 
+import { isCodeFile } from './verify-gate';
+
 export interface StepWork {
   /** The branch the run's commits go on; null for a step that only reads. */
   branch: string | null;
@@ -168,6 +170,22 @@ export async function prepareWork(
     say(`  Merged ${branch}.`);
   }
   return top.out.split('\n')[0];
+}
+
+/**
+ * Whether the work merged in since `start` changed code, so a step that
+ * judges it has checks to run. Yes when git can't say.
+ */
+export async function mergedCode(
+  cwd: string,
+  top: string,
+  start: string | undefined,
+  git: Git
+): Promise<boolean> {
+  if (!start) return true;
+  const changed = await git(cwd, ['diff', '--name-only', start, 'HEAD']);
+  if (changed.code !== 0) return true;
+  return changed.out.split('\n').some(path => isCodeFile(path, top));
 }
 
 /**

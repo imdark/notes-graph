@@ -66,6 +66,8 @@ export interface SuspendedRun {
   paidApproved?: string[];
   /** A research run's searches and fetches so far. */
   lookups?: Lookup[];
+  /** The gap ledger it has written into notes so far (gap-check.ts). */
+  gapLedger?: string[];
   /** Answers to ask_user the approval gate counts (approval-gate.ts). */
   approvals?: string[];
   /** File versions the person agreed to push (push-guard.ts). */
