@@ -23,10 +23,22 @@ export function isHttpUrl(value: string | null | undefined): value is string {
   }
 }
 
-export function readBody(req: http.IncomingMessage): Promise<string> {
+export class BodyTooLargeError extends Error {}
+
+export function readBody(
+  req: http.IncomingMessage,
+  maxBytes = Infinity
+): Promise<string> {
   return new Promise((resolve, reject) => {
     let data = '';
-    req.on('data', chunk => (data += chunk));
+    let size = 0;
+    req.setEncoding('utf8');
+    req.on('data', (chunk: string) => {
+      size += Buffer.byteLength(chunk);
+      // Past the limit the rest is read and dropped, so the reply gets out.
+      if (size > maxBytes) reject(new BodyTooLargeError());
+      else data += chunk;
+    });
     req.on('end', () => resolve(data));
     req.on('error', reject);
   });

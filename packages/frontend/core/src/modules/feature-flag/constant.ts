@@ -644,6 +644,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_discover_save_article: {
+    commit: '796ba324c1692db8e755ae13ac6a7e78cabeeb17',
+    category: 'notesgraph',
+    displayName: 'Save the article, not only its link',
+    description:
+      'On Discover, Save as note puts the article’s text under its link, with its headings, lists and links. A story whose page can’t be read as an article is saved as its link, as before.',
+    configurable: true,
+    defaultState: true,
+  },
   enable_approve_all_button: {
     commit: 'f17ba6aafbf71b846c6e42b258c1055fbe8550a7',
     category: 'notesgraph',

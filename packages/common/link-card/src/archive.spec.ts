@@ -71,4 +71,48 @@ describe('extractArchive', () => {
     const a = extractArchive(html, base);
     expect(a.text).toContain('hello world');
   });
+
+  test('an article comes as markdown, without the page round it', () => {
+    const para = 'Some words that make up a sentence, and then some. '.repeat(
+      8
+    );
+    const html = `<html><head><title>News</title></head><body>
+      <nav><a href="/home">Home</a></nav>
+      <article><h2>Part one</h2><p>${para}</p><p><a href="/src">source</a></p>
+      <img src="/pic.jpg" alt="A picture"><p>${para}</p><p>${para}</p></article>
+      </body></html>`;
+    const a = extractArchive(html, base, { markdownImages: true });
+    expect(a.isArticle).toBe(true);
+    expect(a.markdown).toContain('## Part one\n\nSome words');
+    expect(a.markdown).toContain('[source](https://www.linkedin.com/src)');
+    expect(a.markdown).toContain(
+      '![A picture](https://www.linkedin.com/pic.jpg)'
+    );
+    expect(a.markdown).not.toContain('Home');
+    expect(extractArchive(html, base).markdown).not.toContain('![');
+  });
+
+  test('a page with no article gives its body as markdown', () => {
+    const a = extractArchive(
+      '<html><body><h1>Login</h1><p>Please sign in</p></body></html>',
+      base
+    );
+    expect(a.isArticle).toBe(false);
+    expect(a.markdown).toContain('Please sign in');
+  });
+
+  test('keeps headings and code blocks Readability takes for widgets', () => {
+    const para = 'Some words that make up a sentence, and then some. '.repeat(
+      6
+    );
+    const html = `<html><body><article><p>${para}</p>
+      <h2 class="flex scroll-m-28" id="run"><a href="#run">Run it</a></h2>
+      <p>${para}</p><p>To start, run:</p>
+      <div class="border"><div class="toolbar"><span>Terminal</span><button><svg></svg>Copy</button></div>
+      <div><pre><code class="language-sh"><span>pnpm</span><span> dev</span></code></pre></div></div>
+      <p>${para}</p></article></body></html>`;
+    const { markdown } = extractArchive(html, base);
+    expect(markdown).toContain('## Run it');
+    expect(markdown).toContain('To start, run:\n\n```sh\npnpm dev\n```');
+  });
 });

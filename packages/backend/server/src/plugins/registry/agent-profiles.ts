@@ -1204,6 +1204,7 @@ const NOTESGRAPH_READ_TOOLS = [
   'doc_outline',
   'read_section',
   'slack_search',
+  'read_url',
   'automation_run_status',
 ].map(name => `mcp__notesgraph__${name}`);
 
