@@ -44,6 +44,8 @@ export class FakeNotesGraph {
   refuseAutomations = false;
   /** What a report hears back as the job's status (a stopped run says cancelled). */
   status = 'running';
+  /** Refuse every report (409), as for a job claimed again by another run. */
+  claimLost = false;
   /** What a read of a single job says its status is. */
   jobStatuses: Record<string, string> = {};
   /** Question ids of the suspend calls that came in. */
@@ -100,6 +102,9 @@ export class FakeNotesGraph {
         }
         if ((m = path.match(/\/jobs\/([^/]+)\/report$/))) {
           this.reports.push({ jobId: m[1], fields: data });
+          if (this.claimLost) {
+            return reply({ message: 'claimed again' }, 409);
+          }
           return reply({
             job: {
               id: m[1],

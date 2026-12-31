@@ -46,6 +46,19 @@ export const MOVABLE = ['running', 'error'] as const;
 /** Another move, or the job's end, got there first. */
 class MoveRaced extends Error {}
 
+/**
+ * A report from a claim the runner no longer holds: its lease lapsed and the
+ * job was claimed again, so the job is someone else's run now.
+ */
+export class ReportRefused extends Error {
+  override name = 'ReportRefused';
+  constructor(readonly job: RegistryJob) {
+    super(
+      `job ${job.id} was claimed again (claim ${job.claimSeq}, by ${job.claimedBy ?? '?'})`
+    );
+  }
+}
+
 /** The job fields an open question is listed with. */
 const OPEN_QUESTION_JOB = {
   id: true,
@@ -204,6 +217,11 @@ export interface ReportRegistryJobInput {
   leaseSeconds?: number;
   /** What the run changed; kept only with the report that ends it. */
   changes?: Prisma.InputJsonValue;
+  /**
+   * The claim the runner holds (`claimSeq` as its claim returned it). A
+   * report from an older claim is refused; an older runner sends none.
+   */
+  claim?: number;
 }
 
 /**
@@ -554,6 +572,7 @@ export class RegistryJobModel extends BaseModel {
       data: {
         status: 'running',
         claimedBy: runnerId,
+        claimSeq: { increment: 1 },
         leaseExpiresAt: lease,
         startedAt: candidate.startedAt ?? now,
       },
@@ -601,6 +620,14 @@ export class RegistryJobModel extends BaseModel {
     if (job.status === 'cancelled' || job.status === 'moved') {
       return job;
     }
+    if (input.claim !== undefined && input.claim !== job.claimSeq) {
+      throw new ReportRefused(job);
+    }
+
+    // Every write below holds only while the job is as read: a cancel, or a
+    // new claim, landing in between wins, and nothing of this report is kept.
+    const asRead = Prisma.sql`AND "claim_seq" = ${job.claimSeq}
+      AND "status" = ${job.status}`;
 
     // Its log said contact was lost; this report is the runner back, so say
     // so before what it sent. Guarded on the lapsed lease, so two reports
@@ -610,20 +637,20 @@ export class RegistryJobModel extends BaseModel {
       await this.appendLog(
         id,
         back,
-        Prisma.sql`AND "lease_expires_at" = ${job.leaseExpiresAt}
+        Prisma.sql`${asRead} AND "lease_expires_at" = ${job.leaseExpiresAt}
           AND POSITION(${backInContactMarker(job.deviceKey, job.leaseExpiresAt)}::text IN "log") = 0`,
         true
       );
     }
 
     if (input.logAppend) {
-      await this.appendLog(id, input.logAppend);
+      await this.appendLog(id, input.logAppend, asRead);
     }
 
     const status = input.status ?? job.status;
     const terminal = (JOB_TERMINAL as readonly string[]).includes(status);
-    return this.db.registryJob.update({
-      where: { id },
+    const { count } = await this.db.registryJob.updateMany({
+      where: { id, claimSeq: job.claimSeq, status: job.status },
       data: {
         status,
         result: input.result ?? job.result,
@@ -648,17 +675,44 @@ export class RegistryJobModel extends BaseModel {
             : new Date(Date.now() + (input.leaseSeconds ?? 300) * 1000),
       },
     });
+    return count
+      ? this.db.registryJob.findUnique({ where: { id } })
+      : this.afterLostRace(id, input.claim);
+  }
+
+  /**
+   * A runner's write found the job changed since it read it. Cancelled or
+   * moved, the runner is told so and stops; claimed again, its report is
+   * refused. Otherwise another report from the same claim got there first.
+   */
+  private async afterLostRace(
+    id: string,
+    claim: number | undefined
+  ): Promise<RegistryJob | null> {
+    const now = await this.db.registryJob.findUnique({ where: { id } });
+    if (
+      now &&
+      claim !== undefined &&
+      claim !== now.claimSeq &&
+      now.status !== 'cancelled' &&
+      now.status !== 'moved'
+    ) {
+      throw new ReportRefused(now);
+    }
+    return now;
   }
 
   /**
    * Put a job that ended without doing its work back in the queue, not to be
-   * handed out before `runAfter`. A cancelled job stays cancelled.
+   * handed out before `runAfter`. A cancelled job stays cancelled. With
+   * `claim`, as for a report: refused when the job was claimed again since.
    */
   async requeue(
     workspaceId: string,
     id: string,
     runAfter: Date,
-    logAppend?: string
+    logAppend?: string,
+    claim?: number
   ): Promise<RegistryJob | null> {
     const job = await this.get(workspaceId, id);
     // Nor does a moved one: it goes on elsewhere, and its old runner hitting
@@ -666,11 +720,18 @@ export class RegistryJobModel extends BaseModel {
     if (!job || job.status === 'cancelled' || job.status === 'moved') {
       return job;
     }
-    if (logAppend) {
-      await this.appendLog(id, logAppend);
+    if (claim !== undefined && claim !== job.claimSeq) {
+      throw new ReportRefused(job);
     }
-    return this.db.registryJob.update({
-      where: { id },
+    if (logAppend) {
+      await this.appendLog(
+        id,
+        logAppend,
+        Prisma.sql`AND "claim_seq" = ${job.claimSeq} AND "status" = ${job.status}`
+      );
+    }
+    const { count } = await this.db.registryJob.updateMany({
+      where: { id, claimSeq: job.claimSeq, status: job.status },
       data: {
         status: 'queued',
         runAfter,
@@ -681,6 +742,9 @@ export class RegistryJobModel extends BaseModel {
         finishedAt: null,
       },
     });
+    return count
+      ? this.db.registryJob.findUnique({ where: { id } })
+      : this.afterLostRace(id, claim);
   }
 
   /**
