@@ -27,6 +27,7 @@ import { agentRoutesDto, parseSavedRoutes } from './model-router';
 import { type AgentSettings, MonitoringAgentService } from './monitoring-agent';
 import { AgentPushService } from './push';
 import { localMinutes } from './push-policy';
+import { RouterAuditService } from './router-audit-service';
 import { RegistryService } from './service';
 import { SkillNoteService } from './skill-notes';
 import { SkillTextService } from './skill-text';
@@ -57,7 +58,8 @@ export class RegistryController {
     private readonly aiSessions: AiSessionService,
     private readonly push: AgentPushService,
     private readonly skillText: SkillTextService,
-    private readonly skillUsage: SkillUsageService
+    private readonly skillUsage: SkillUsageService,
+    private readonly routerAudit: RouterAuditService
   ) {
     // A session's person is told when its agent waits on them or is done.
     this.aiSessions.onStateChange(session => {
@@ -1080,6 +1082,22 @@ export class RegistryController {
     return {
       gaps: await this.skillUsage.gaps(workspaceId, { limit, since }),
     };
+  }
+
+  /**
+   * The model router's choices over the last `?days=` (default 28, at most
+   * 180) beside how the runs went, with proposed changes to its defaults and
+   * word lists; `markdown` is the same, written out. Read only.
+   */
+  @Get('/workspaces/:workspaceId/router-audit')
+  async routerAuditReport(
+    @CurrentUser() user: CurrentUserType,
+    @Param('workspaceId') workspaceId: string,
+    @Query('days') days?: string
+  ) {
+    this.assertEnabled();
+    await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
+    return this.routerAudit.audit(workspaceId, { days });
   }
 
   /**

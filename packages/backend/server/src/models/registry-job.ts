@@ -102,6 +102,8 @@ export interface CreateRegistryJobInput {
   work?: Prisma.InputJsonValue | null;
   /** Tasks a claim already moved to in progress (carried over by a move). */
   startedTaskIds?: string[];
+  /** The route of the run a moved job goes on from. */
+  route?: Prisma.InputJsonValue | null;
 }
 
 /** Where a job's newest uploaded checkpoint is. */
@@ -213,6 +215,32 @@ export interface JobState {
   since: Date;
 }
 
+/** An ended run as the router audit reads it (model-router-audit.ts). */
+export interface EndedRoutedRun {
+  id: string;
+  /** The agent kind: 'claude-code', 'workflow', 'research'. */
+  agent: string | null;
+  title: string | null;
+  context: string;
+  docId: string | null;
+  blockId: string | null;
+  continues: string | null;
+  planRunId: string | null;
+  startedByAutomation: string | null;
+  status: string;
+  error: string | null;
+  steps: number;
+  costUsd: number | null;
+  rating: string | null;
+  createdAt: Date;
+  /** What the router chose; null on runs from before it was recorded. */
+  route: unknown;
+  /** The runner's "Model: opus, effort medium (code task)", if it got there. */
+  modelLine: string | null;
+  /** The transcript says another model answered than the one routed to. */
+  drifted: boolean;
+}
+
 /** A running job as the job watch reads it (plugins/registry/job-watch.ts). */
 export interface RunningForWatch {
   id: string;
@@ -276,6 +304,7 @@ export class RegistryJobModel extends BaseModel {
         parentJobId: input.parentJobId ?? null,
         work: input.work ?? undefined,
         startedTaskIds: input.startedTaskIds ?? [],
+        route: input.route ?? undefined,
         status: input.status ?? 'queued',
       },
     });
@@ -1505,6 +1534,47 @@ export class RegistryJobModel extends BaseModel {
       orderBy: { createdAt: 'desc' },
       take: limit,
     });
+  }
+
+  /** Keep the route chosen at a run's first claim; a route it has stays. */
+  async recordRoute(id: string, route: Prisma.InputJsonValue): Promise<void> {
+    await this.db.registryJob.updateMany({
+      where: { id, route: { equals: Prisma.DbNull } },
+      data: { route },
+    });
+  }
+
+  /**
+   * The Claude runs created since `since` that have ended, newest first, for
+   * the router audit. Health checks and other plain commands are left out
+   * before the limit, not after: they outnumber the runs several times over.
+   * Of each transcript only the runner's two lines about the model are read
+   * (the one it started on, and whether its fallback answered instead).
+   */
+  async routedSince(
+    workspaceId: string,
+    since: Date,
+    limit: number
+  ): Promise<EndedRoutedRun[]> {
+    return this.db.$queryRaw<EndedRoutedRun[]>`
+      SELECT j."id", j."model" AS "agent", j."title", j."context",
+        j."doc_id" AS "docId", j."block_id" AS "blockId",
+        j."continues", j."plan_run_id" AS "planRunId",
+        j."started_by_automation" AS "startedByAutomation",
+        j."status", j."error", j."steps", j."cost_usd" AS "costUsd",
+        j."rating", j."created_at" AS "createdAt", j."route",
+        substring(j."log" from 'Model: [a-z]+, effort [a-z]+[^\n]*')
+          AS "modelLine",
+        j."log" ~ 'this run was routed to [a-z]+,? but '
+          AS "drifted"
+      FROM "registry_jobs" j
+      WHERE j."workspace_id" = ${workspaceId}
+        AND j."kind" = 'agent'
+        AND j."model" IS DISTINCT FROM 'command'
+        AND j."created_at" >= ${since}
+        AND j."finished_at" IS NOT NULL
+      ORDER BY j."created_at" DESC
+      LIMIT ${limit}`;
   }
 
   async getBudget(workspaceId: string): Promise<number | null> {

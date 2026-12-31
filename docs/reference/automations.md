@@ -287,7 +287,18 @@ nightly passes live there as code the person can read and change:
   to-dos in "Proposed harness changes" under `ai / proposals`. Proposals
   only.
 
-Both are tested by running their code under node against a fake
+A third is weekly:
+
+- **Audit the model router weekly** (cron `0 5 * * 1`): writes
+  `GET /api/registry/workspaces/:id/router-audit?days=28` to a note titled
+  "Model router audit <date>" under `ai / proposals`. The server does the
+  counting (`plugins/registry/model-router-audit.ts`): each ended run's
+  route, kept on its job at the first claim (`registry_jobs.route`), beside
+  its cost, turns, outcome and any retry on a bigger model, with proposed
+  changes to `DEFAULT_ROUTES` and the word lists and their numbers before and
+  after. It proposes dropping words, never adding one. Proposals only.
+
+All three are tested by running their code under node against a fake
 `notesgraph` (`plugins/automations/__tests__/nightly-templates.spec.ts`).
 
 The **Tag interview events** template (`interview-template.ts`, every 30

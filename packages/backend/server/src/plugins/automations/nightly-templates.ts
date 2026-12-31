@@ -472,6 +472,36 @@ console.log(findings.length + ' findings; "' + NOTE_TITLE + '" is up to date (' 
 return { runs: finished.length, conversations: conversations.length, findings: findings.map(f => f.id + ' ' + f.summary), docId };
 `;
 
+/**
+ * The router audit (plugins/registry/model-router-audit.ts) as a note a week:
+ * dated, so each week's numbers stay to compare the next with, and what was
+ * ticked in one isn't lost.
+ */
+export const ROUTER_AUDIT_TEMPLATE = String.raw`const DAYS = 28;
+const FOLDER = ['ai', 'proposals'];
+const title = 'Model router audit ' + new Date().toISOString().slice(0, 10);
+const ws = encodeURIComponent(notesgraph.workspaceId);
+const notes = '/api/notes/workspaces/' + ws + '/docs';
+
+const { audit, markdown } = await notesgraph.fetch('/api/registry/workspaces/' + ws + '/router-audit?days=' + DAYS);
+const proposals = audit.routes.length + audit.words.filter(w => w.verdict === 'drop').length;
+console.log(audit.judged + ' of ' + audit.runs + ' runs count; ' + proposals + ' proposals');
+if (!audit.judged) return { judged: 0, proposals: 0 };
+
+// A second run on one day replaces that day's note.
+const { docs } = await notesgraph.fetch(notes + '?q=' + encodeURIComponent(title) + '&limit=20');
+const existing = docs.find(d => d.title.trim() === title);
+let docId = existing && existing.docId;
+if (docId) {
+  await notesgraph.fetch(notes + '/' + encodeURIComponent(docId), { method: 'PUT', body: { markdown } });
+} else {
+  const created = await notesgraph.fetch(notes, { method: 'POST', body: { title, markdown, folder: FOLDER } });
+  docId = created.docId;
+}
+console.log('"' + title + '" written (' + docId + ')');
+return { judged: audit.judged, proposals, docId };
+`;
+
 export const NIGHTLY_TEMPLATES = [
   {
     id: 'title-untitled-notes',
@@ -489,6 +519,15 @@ export const NIGHTLY_TEMPLATES = [
       'Every night at 4am, count repeated mistakes over the last 14 days of agent runs and Claude Code conversations and keep the "Proposed harness changes" note current. Proposals only.',
     triggers: [{ type: 'cron', expr: '0 4 * * *' }],
     code: LEARN_FROM_RUNS_TEMPLATE,
+    timeoutSeconds: 10 * 60,
+  },
+  {
+    id: 'model-router-audit',
+    name: 'Audit the model router weekly',
+    description:
+      'Every Monday at 5am, compare the model and effort the router chose for the last 28 days of agent runs with their cost, turns, success and retries, and write a dated note of proposed changes to its defaults and word lists. Proposals only.',
+    triggers: [{ type: 'cron', expr: '0 5 * * 1' }],
+    code: ROUTER_AUDIT_TEMPLATE,
     timeoutSeconds: 10 * 60,
   },
 ];
