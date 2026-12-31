@@ -232,7 +232,7 @@ With the switch off the server SHALL offer exactly 24 tools: the 19 of `mcp/mcp-
 
 ### Requirement: An agent run names itself in a header
 
-A caller MAY send the header `x-notesgraph-run` with the id of the agent run it acts for. The server SHALL use it only when it names a registry job of the workspace in the URL: the run's edits are then linked to it and, for limited runs, checked against what the run may change, and a run at `read` access is offered only the tools that read. A missing or blank header, an unknown id, or a job of another workspace MUST be treated as no run at all, with no error.
+A caller MAY send the header `x-notesgraph-run` with the id of the agent run it acts for. The server SHALL use it only when it names a registry job of the workspace in the URL. The run's edits are then linked to it and, for limited runs, checked against what it may change; at `read` access it is offered only the tools that read; and it is recorded as the starter of the runs it starts. A missing, blank or unknown id, or a job of another workspace, MUST count as no run, with no error.
 
 #### Scenario: A run of another workspace
 
