@@ -346,7 +346,7 @@ Turning a chat's sync on SHALL link it to the note titled `WhatsApp: <chat>` tha
 
 ### Requirement: A synced WhatsApp chat's note follows the chat
 
-Each refresh of the view SHALL bring the chats that are turned on up to date: the whole history on the Mac the first time, then only what is new since the chat's cursor, read in pages until none is left. The note's id and the cursor are kept in the view's config, and the cursor MUST move on only once the messages are in the note, written as `inherited/import-export` says. A chat that is not on the Mac leaves its note alone.
+Each refresh of the view SHALL bring the chats that are turned on up to date: the whole history on the Mac the first time, then only what is new since the chat's cursor, read in pages until none is left. The note's id and the cursor are kept in the view's config. A chat that is not on the Mac leaves its note alone.
 
 #### Scenario: A history of several pages
 
@@ -357,6 +357,15 @@ Each refresh of the view SHALL bring the chats that are turned on up to date: th
 
 - **WHEN** a chat is turned off and on again while its new messages are being read
 - **THEN** that read is not written, and the next refresh reads the chat from its beginning
+
+### Requirement: A WhatsApp chat's cursor waits for its note
+
+The cursor MUST move on only once the messages are in the note, written as `inherited/import-export` says, and the note is saved to the server. A note not saved after 60 seconds fails the sync and leaves the cursor where it was.
+
+#### Scenario: The note cannot be saved
+
+- **WHEN** new messages are in the note but the note does not reach the server
+- **THEN** the cursor stays, and the next refresh reads the same messages again without adding any twice
 
 ### Requirement: A WhatsApp sync that fails
 

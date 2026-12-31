@@ -38,6 +38,9 @@ interface Lease {
  */
 const LEASE_MS = 5 * 60 * 1000;
 
+/** How long a note may take to reach the server. */
+const SAVE_MS = 60 * 1000;
+
 interface Gathered {
   /** The chat's entry when the read began. */
   from: WhatsAppNote;
@@ -60,7 +63,12 @@ export class WhatsAppNotes {
   constructor(
     private readonly store: VirtualViewsStore,
     private readonly automations: AutomationsService,
-    private readonly docs: DocsService
+    private readonly docs: DocsService,
+    /** Resolves once a note's edits are on the server. */
+    private readonly saved: (
+      docId: string,
+      signal: AbortSignal
+    ) => Promise<void>
   ) {}
 
   /**
@@ -200,9 +208,7 @@ export class WhatsAppNotes {
     const note = whatsAppNotesOf(this.store.getView(viewId)?.config)[jid];
     // Turned off, or off and on again, while it was being read: what was read
     // doesn't start where the note now stands.
-    if (note?.docId !== chat.from.docId || note.cursor !== chat.from.cursor) {
-      return;
-    }
+    if (!note || !standsAt(note, chat.from)) return;
     const [{ withWhatsAppNote }, { syncWhatsAppChat }, { hash }] =
       await Promise.all([
         import('../../import/whatsapp/note'),
@@ -222,14 +228,32 @@ export class WhatsAppNotes {
       }
       if (record.trash$.value) return this.turnOff(viewId, jid);
       await withWhatsAppNote(this.docs, note.docId, (store, noteId) =>
-        syncWhatsAppChat(store, noteId, { jid, ...chat })
+        syncWhatsAppChat(store, noteId, { jid, ...chat }).then(() =>
+          this.waitForSave(note.docId)
+        )
       );
     }
     if (news || note.cursor !== chat.cursor) {
-      this.patch(
-        viewId,
-        jid,
-        now => now && { ...now, cursor: chat.cursor, deleted }
+      this.patch(viewId, jid, now =>
+        now && standsAt(now, chat.from)
+          ? { ...now, cursor: chat.cursor, deleted }
+          : now
+      );
+    }
+  }
+
+  /**
+   * The note and the cursor are saved apart. A cursor that got through without
+   * its messages would skip them for good, so it waits for them; messages
+   * without their cursor are only read again.
+   */
+  private async waitForSave(docId: string) {
+    try {
+      await this.saved(docId, AbortSignal.timeout(SAVE_MS));
+    } catch (cause) {
+      throw new Error(
+        'New WhatsApp messages are not saved yet. The next sync tries again.',
+        { cause }
       );
     }
   }
@@ -284,3 +308,6 @@ export class WhatsAppNotes {
 }
 
 const leaseOf = (view: VirtualView) => view.config.lease as Lease | undefined;
+
+const standsAt = (note: WhatsAppNote, from: WhatsAppNote) =>
+  note.docId === from.docId && note.cursor === from.cursor;

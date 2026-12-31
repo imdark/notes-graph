@@ -88,11 +88,13 @@ const automations = {
   saveCode: vi.fn(async () => {}),
   deploy: vi.fn(async () => {}),
 };
+const saved = vi.fn(async (_docId: string, _signal: AbortSignal) => {});
 const newPage = () =>
   new WhatsAppNotes(
     viewsStore,
     automations as unknown as AutomationsService,
-    docs
+    docs,
+    saved
   );
 
 const answer = async (
@@ -236,6 +238,45 @@ describe('syncing WhatsApp chats to notes', () => {
     await page.sync('v1');
     expect(notes()[SAM].cursor).toBe('6');
     expect(text(docId)).toHaveLength(7);
+  });
+
+  test('the cursor stays until the note is saved', async () => {
+    let save = () => {};
+    saved.mockImplementationOnce(() => new Promise(done => (save = done)));
+    const page = newPage();
+    const docId = await page.turnOn('v1', CLUB, 'Go club');
+    const syncing = page.sync('v1');
+    await vi.waitFor(() => expect(text(docId)).toHaveLength(2));
+    await vi.waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+    expect(saved.mock.lastCall![0]).toBe(docId);
+    expect(notes()[CLUB]).toEqual({ docId });
+    save();
+    await syncing;
+    expect(notes()[CLUB].cursor).toBe('1');
+  });
+
+  test('a note that could not be saved is read again, with nothing twice', async () => {
+    saved.mockRejectedValueOnce(new Error('signal timed out'));
+    const page = newPage();
+    const docId = await page.turnOn('v1', CLUB, 'Go club');
+    await expect(page.sync('v1')).rejects.toThrow(/not saved yet/);
+    expect(notes()[CLUB]).toEqual({ docId });
+    await page.sync('v1');
+    expect(notes()[CLUB].cursor).toBe('1');
+    expect(text(docId)).toEqual(['2026-01-01', '09:00 Sam: first move']);
+  });
+
+  test('turned off and on while the note is saved, the chat starts over', async () => {
+    const page = newPage();
+    const docId = await page.turnOn('v1', CLUB, 'Go club');
+    await page.sync('v1');
+    mac.get(CLUB)!.texts.push('second move');
+    saved.mockImplementationOnce(async () => {
+      page.turnOff('v1', CLUB);
+      await page.turnOn('v1', CLUB, 'Go club');
+    });
+    await page.sync('v1');
+    expect(notes()[CLUB]).toEqual({ docId });
   });
 
   test('a note in the trash ends the sync', async () => {

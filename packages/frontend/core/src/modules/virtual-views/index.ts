@@ -21,7 +21,7 @@ import { WorkspaceServerService } from '../cloud';
 import { WorkspaceDBService } from '../db';
 import { DocsService } from '../doc';
 import { FeatureFlagService } from '../feature-flag';
-import { WorkspaceScope } from '../workspace';
+import { WorkspaceScope, WorkspaceService } from '../workspace';
 import { VirtualViews } from './entities/virtual-views';
 import { VirtualViewsService } from './services/virtual-views';
 import { VirtualViewsStore } from './stores/virtual-views';
@@ -35,6 +35,7 @@ export function configureVirtualViewsModule(framework: Framework) {
       WorkspaceServerService,
       FeatureFlagService,
       DocsService,
+      WorkspaceService,
     ])
     .store(VirtualViewsStore, [WorkspaceDBService])
     .entity(VirtualViews, [VirtualViewsStore]);

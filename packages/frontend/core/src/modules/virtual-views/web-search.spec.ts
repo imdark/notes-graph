@@ -9,6 +9,7 @@ import { AutomationsService } from '../agents/services/automations';
 import { WorkspaceServerService } from '../cloud/services/workspace-server';
 import { DocsService } from '../doc';
 import { FeatureFlagService } from '../feature-flag';
+import { WorkspaceService } from '../workspace';
 import type { CrawledItem } from './crawlers';
 import {
   addStories,
@@ -106,6 +107,7 @@ function setup(answer: () => Promise<unknown>, flag = true) {
       flags: { enable_web_search_view: { value: flag } },
     } as any)
     .service(DocsService, {} as any)
+    .service(WorkspaceService, {} as any)
     .entity(VirtualViews, [VirtualViewsStore])
     .service(VirtualViewsService, [
       VirtualViewsStore,
@@ -113,6 +115,7 @@ function setup(answer: () => Promise<unknown>, flag = true) {
       WorkspaceServerService,
       FeatureFlagService,
       DocsService,
+      WorkspaceService,
     ]);
   const service = framework.provider().get(VirtualViewsService);
   return { service, views, searches, shared, items: () => items };

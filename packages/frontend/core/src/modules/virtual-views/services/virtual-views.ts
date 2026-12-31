@@ -6,6 +6,7 @@ import type { AutomationsService } from '../../agents/services/automations';
 import { FetchService, type WorkspaceServerService } from '../../cloud';
 import type { DocsService } from '../../doc';
 import type { FeatureFlagService } from '../../feature-flag';
+import type { WorkspaceService } from '../../workspace';
 import { type CrawledItem, getCrawler } from '../crawlers';
 import { encryptSecret } from '../crawlers/crypto';
 import {
@@ -74,7 +75,8 @@ export class VirtualViewsService extends Service {
     private readonly automations: AutomationsService,
     private readonly workspaceServer: WorkspaceServerService,
     private readonly featureFlags: FeatureFlagService,
-    private readonly docs: DocsService
+    private readonly docs: DocsService,
+    private readonly workspace: WorkspaceService
   ) {
     super();
   }
@@ -85,7 +87,9 @@ export class VirtualViewsService extends Service {
   readonly whatsAppNotes = new WhatsAppNotes(
     this.store,
     this.automations,
-    this.docs
+    this.docs,
+    (docId, signal) =>
+      this.workspace.workspace.engine.doc.waitForSynced(docId, signal)
   );
 
   /** The WhatsApp chat open on screen (from the sidebar or Ctrl+K), if any. */
