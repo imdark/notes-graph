@@ -101,6 +101,16 @@ describe('parsePolicy', () => {
   });
 });
 
+test('a rule can name a variable of the runner instead of a Keychain item', () => {
+  const rule = { host: 'a.com', header: 'x-api-key', env: 'A_KEY' };
+  expect(parsePolicy({ rules: [rule] }).rules).toEqual([rule]);
+  const bad = (over: object) => () =>
+    parsePolicy({ rules: [{ ...rule, ...over }] });
+  expect(bad({ keychain: 'k' })).toThrow(/not both/);
+  expect(bad({ env: 'a key' })).toThrow(/bad env/);
+  expect(bad({ header: undefined })).toThrow(/go together/);
+});
+
 test('allowHosts adds a tunnel rule only for hosts no rule covers', () => {
   const out = allowHosts(policy, [
     'https://app.notesgraph.example/api',
