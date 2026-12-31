@@ -176,13 +176,19 @@ export class AutomationModel extends BaseModel {
     });
   }
 
-  /** Prestart runs still unfinished since before `before`. */
+  /**
+   * Unfinished prestart runs that started before `before`, or were queued
+   * before it and have not started.
+   */
   async listStalePrestartRuns(before: Date) {
     return await this.db.automationRun.findMany({
       where: {
         hook: 'prestart',
         status: { in: ['queued', 'running'] },
-        createdAt: { lt: before },
+        OR: [
+          { startedAt: { lt: before } },
+          { startedAt: null, createdAt: { lt: before } },
+        ],
       },
     });
   }
