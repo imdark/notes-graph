@@ -208,5 +208,14 @@ describe('when a loop may stop', () => {
     const covered = await run(research, [empty], ledger);
     expect(covered.sentBack).toBe(0);
     expect(covered.outcome.result).toBe(ledger);
+
+    const inNote = {
+      tool: 'mcp__notesgraph__create_document',
+      input: { title: 'Lost film research', content: ledger },
+      response: '',
+    };
+    const written = await run(research, [empty, inNote], 'See the note.');
+    expect(written.sentBack).toBe(0);
+    expect(written.outcome.result).toBe('See the note.');
   });
 });

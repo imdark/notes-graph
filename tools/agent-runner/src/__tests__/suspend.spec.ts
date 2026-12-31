@@ -330,6 +330,31 @@ describe('suspending a run that waits', () => {
       const log = ng.artifacts.find(a => a.name === 'query-log.md');
       expect(log?.body).toContain('early one');
     });
+
+    test('the gap ledger written before is kept', async () => {
+      const talk = claude([]);
+      const writesFirst = ((params: { options: Options }) => {
+        for (const { hooks } of params.options.hooks!.PostToolUse!) {
+          for (const hook of hooks) {
+            void hook(
+              {
+                hook_event_name: 'PostToolUse',
+                tool_name: 'mcp__notesgraph__create_document',
+                tool_input: { content: '## Gap ledger\n\n* #1: nothing' },
+                tool_response: '',
+              } as any,
+              't',
+              { signal: new AbortController().signal }
+            );
+          }
+        }
+        return talk(params);
+      }) as any;
+      await runClaimed(serving(writesFirst), 'ws', gated());
+      expect(await readSuspended(root, ID)).toMatchObject({
+        gapLedger: ['## Gap ledger\n\n* #1: nothing'],
+      });
+    });
   });
 
   test('setup ran once over both halves', async () => {
