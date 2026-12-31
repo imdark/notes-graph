@@ -37,7 +37,8 @@ export function paidGate(
   ctx: RunContext,
   say: (line: string) => void
 ): PaidGate {
-  const approved = new Set<string>();
+  // On the context, so it outlives a suspension (suspend.ts).
+  const approved = (ctx.paidApproved ??= new Set<string>());
   // Calls made while the first one waits share its answer.
   const waiting = new Map<string, Promise<Refusal>>();
 
@@ -53,15 +54,27 @@ export function paidGate(
 
     const estimate = estimateLine(minutes, usdPerMin);
     const tool = `mcp__automation__${spec.name}`;
-    let answer;
+    let answer: { allowed?: boolean | null; answer?: string | null };
     try {
-      answer = await ask(ctx, 'permission', `Allow ${tool}?`, {
-        // `description` is what the question card and the phone lead with.
-        detail: JSON.stringify({
-          ...args,
-          description: `First paid use of ${spec.name} in this run: ${estimate}. A yes covers its later calls in this run too.`,
-        }),
-      });
+      if (ctx.granted?.name === tool) {
+        // Asked before the run was suspended, and allowed meanwhile.
+        ctx.granted = null;
+        answer = { allowed: true };
+      } else {
+        answer = await ask(
+          ctx,
+          'permission',
+          `Allow ${tool}?`,
+          {
+            // `description` is what the question card and the phone lead with.
+            detail: JSON.stringify({
+              ...args,
+              description: `First paid use of ${spec.name} in this run: ${estimate}. A yes covers its later calls in this run too.`,
+            }),
+          },
+          { name: tool, input: args }
+        );
+      }
     } catch (err) {
       return err instanceof JobCancelled
         ? `Stop: ${err.message}. Do not continue the task.`

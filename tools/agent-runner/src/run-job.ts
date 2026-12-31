@@ -20,7 +20,12 @@ import type {
   query as sdkQuery,
 } from '@anthropic-ai/claude-agent-sdk';
 
-import type { Job, ModelRoute, NotesGraphApi } from './api';
+import {
+  type Job,
+  type ModelRoute,
+  type NotesGraphApi,
+  NotesGraphError,
+} from './api';
 import {
   automationServer,
   emptyAutomation,
@@ -35,6 +40,7 @@ import {
   gitBase,
   type RunChanges,
 } from './changes';
+import { ClaudeProcess } from './claude-process';
 import type { CredentialProxy, ProxyRun } from './credential-proxy';
 import { fetchGuardHooks } from './fetch-guard';
 import {
@@ -60,10 +66,23 @@ import {
   workOf,
 } from './plan-work';
 import { QueryLog } from './query-log';
-import { permissionPrompt, runServer, steerHooks } from './run-tools';
+import {
+  permissionPrompt,
+  type RunContext,
+  runServer,
+  steerHooks,
+} from './run-tools';
 import { SessionInput } from './session-input';
 import { SkillLedger } from './skill-ledger';
 import { skillsPlugin } from './skills';
+import {
+  forgetSuspended,
+  readSuspended,
+  resumePrompt,
+  RunSuspended,
+  saveSuspended,
+  Suspender,
+} from './suspend';
 import { mergeHooks, VerifyGate } from './verify-gate';
 import { jobDir } from './workdir';
 
@@ -112,6 +131,8 @@ export interface RunDeps {
    * getSessionInfo), to check a moved run's restored conversation.
    */
   findSession?: (sessionId: string, cwd: string) => Promise<boolean>;
+  /** How often to look for an answer to an open question. */
+  pollMs?: number;
   /**
    * The credential proxy, when RUNNER_CREDENTIAL_PROXY turns it on: Claude
    * Code goes out through it and holds placeholders for the keys it injects.
@@ -190,6 +211,20 @@ export const turnLimit = (job: Job): number | undefined => {
 /** Turns a run has, after reaching its limit, to write up what it found. */
 export const WRAP_UP_TURNS = 10;
 
+/** The CLI takes no budget of zero. */
+const MIN_BUDGET_USD = 0.01;
+
+/** The turns a run has from here, those before a suspension taken off. */
+const turnsLeft = (
+  limit: number,
+  before: { turns: number; wrappingUp: boolean } | null
+) =>
+  !before
+    ? limit
+    : before.wrappingUp
+      ? WRAP_UP_TURNS
+      : Math.max(limit - before.turns, WRAP_UP_TURNS);
+
 const wrapUpPrompt = (limit: number) =>
   `You have used this run's ${limit} turns, so stop gathering. In the next ` +
   'few turns, finish with what you have: save the write-up the task asked ' +
@@ -221,27 +256,39 @@ async function converse(
   prompt: string,
   options: Options,
   narrator: Narrator,
-  ledger: SkillLedger
+  ledger: SkillLedger,
+  suspender: Suspender,
+  claude: ClaudeProcess,
+  /** Called once the conversation is under way. */
+  onStart?: () => Promise<void>
 ): Promise<void> {
   // Open until the run is over, background work included: see SessionInput.
   const input = new SessionInput(prompt);
   const stopInput = () => input.end();
   deps.signal.addEventListener('abort', stopInput);
   try {
-    for await (const message of deps.query({
-      prompt: input.stream(),
-      options,
-    })) {
+    claude.query = deps.query({ prompt: input.stream(), options });
+    for await (const message of claude.query) {
+      // Being closed: what it still says is not part of the run.
+      if (suspender.question) continue;
+      if (message.type === 'system' && message.subtype === 'init') {
+        await onStart?.();
+        onStart = undefined;
+      }
       narrator.feed(message);
       input.feed(message);
       ledger.feed(message);
+      suspender.feed(message);
     }
   } catch (err) {
+    // Closed on purpose, while it waited for an answer.
+    if (suspender.question && !deps.signal.aborted) return;
+    const why = claude.explain(err);
     const afterErrorResult =
       err instanceof Error &&
       err.message.startsWith('Claude Code returned an error result') &&
       narrator.error !== null;
-    if (deps.signal.aborted || !afterErrorResult) throw err;
+    if (deps.signal.aborted || !afterErrorResult) throw why;
   } finally {
     input.end();
     deps.signal.removeEventListener('abort', stopInput);
@@ -352,6 +399,53 @@ export async function headroomBaseUrl(
   return url;
 }
 
+/**
+ * What a job's steps and tools run with: the runner's credentials for git and
+ * the network, never the API key the model runs on.
+ */
+export const shellFor = (
+  settings: RunnerSettings,
+  jobId: string,
+  dir: string,
+  signal?: AbortSignal
+): ShellEnv => ({
+  cwd: dir,
+  env: {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    LANG: 'C.UTF-8',
+    JOB_ID: jobId,
+    JOB_DIR: dir,
+    ...(settings.ghToken ? { GH_TOKEN: settings.ghToken } : {}),
+    // The host's "no dev servers here" switch (tools/cli dev-allowed.ts):
+    // a job's steps, tools and agent must see it for it to hold.
+    ...(process.env.NOTESGRAPH_NO_DEV_SERVER
+      ? { NOTESGRAPH_NO_DEV_SERVER: process.env.NOTESGRAPH_NO_DEV_SERVER }
+      : {}),
+  },
+  signal,
+});
+
+/** The question as it stands; null when the server can't be reached. */
+async function answerTo(deps: RunDeps, jobId: string, questionId: string) {
+  try {
+    const { question } = await deps.api.getQuestion(
+      deps.workspaceId,
+      jobId,
+      questionId
+    );
+    return question;
+  } catch (err) {
+    if (err instanceof NotesGraphError && err.status === undefined) return null;
+    throw err;
+  }
+}
+
+/**
+ * Run a job to its end, or until it is suspended on an open question: then it
+ * throws RunSuspended, its directory kept, and the next runJob for the same
+ * job goes on from there.
+ */
 export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
   const { api, workspaceId, settings, say } = deps;
   // A health check is answered from here; its script is never run.
@@ -380,6 +474,13 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
         'Claude Code, Workflow and Research agents.'
     );
   }
+  // Suspended here on a question: nothing to do until it is answered.
+  const before = await readSuspended(settings.workRoot, job.id);
+  const answer = before
+    ? await answerTo(deps, job.id, before.question.id)
+    : null;
+  if (before && !answer?.answeredAt) throw new RunSuspended(before.question.id);
+
   const automation = profile.automation ?? emptyAutomation;
   const fetchImpl = deps.fetchImpl ?? fetch;
   // Research starts with or without OmniSeek: when the sidecar is down, not
@@ -411,7 +512,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     );
   }
 
-  const workdir = await jobDir(settings.workRoot, job.id);
+  const workdir = await jobDir(settings.workRoot, job.id, !!before);
   const cache = join(settings.workRoot, 'cache');
   await mkdir(cache, { recursive: true });
   const values = {
@@ -431,37 +532,38 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
   if (job.title?.trim()) {
     await writeFile(join(workdir.path, 'title.txt'), job.title.trim());
   }
-  // Steps and tools see the runner's credentials for git and the network,
-  // never the API key the model runs on.
-  const shell: ShellEnv = {
-    cwd: workdir.path,
-    env: {
-      PATH: process.env.PATH,
-      HOME: process.env.HOME,
-      LANG: 'C.UTF-8',
-      JOB_ID: job.id,
-      JOB_DIR: workdir.path,
-      ...(settings.ghToken ? { GH_TOKEN: settings.ghToken } : {}),
-      // The host's "no dev servers here" switch (tools/cli dev-allowed.ts):
-      // a job's steps, tools and agent must see it for it to hold.
-      ...(process.env.NOTESGRAPH_NO_DEV_SERVER
-        ? { NOTESGRAPH_NO_DEV_SERVER: process.env.NOTESGRAPH_NO_DEV_SERVER }
-        : {}),
-    },
-    signal: deps.signal,
-  };
+  const shell = shellFor(settings, job.id, workdir.path, deps.signal);
 
-  const ctx = { api, workspaceId, jobId: job.id, signal: deps.signal };
+  const abortController = new AbortController();
+  deps.signal.addEventListener('abort', () => abortController.abort());
+  const claude = new ClaudeProcess();
+  const suspender = new Suspender(
+    job.suspendAfterMs ?? null,
+    () => claude.close(),
+    before?.turns
+  );
+  const ctx: RunContext = {
+    api,
+    workspaceId,
+    jobId: job.id,
+    signal: deps.signal,
+    pollMs: deps.pollMs,
+    suspender,
+    decisions: before?.decisions,
+    granted: answer?.allowed ? before?.question.tool : null,
+    paidApproved: new Set(before?.paidApproved),
+  };
   const ledger = new SkillLedger(use =>
     api.recordSkillUse(workspaceId, job.id, use)
   );
   // Research runs only, with or without OmniSeek up.
   const queryLog = profile.mcpServers.includes('omniseek')
-    ? new QueryLog(!!job.movedFrom)
+    ? new QueryLog(!!job.movedFrom, before?.lookups)
     : undefined;
   let proxied: ProxyRun | null = null;
+  let suspended = false;
   try {
-    await runSteps('setup', automation.setup, values, shell, say);
+    if (!before) await runSteps('setup', automation.setup, values, shell, say);
     const handed = await handedOver(workdir.path);
     const skills = await skillsPlugin(
       profile.skills ?? [],
@@ -471,20 +573,24 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       api
     );
     const plugins = [...(handed.plugins ?? []), ...(skills ? [skills] : [])];
-    let cwd = handed.cwd ?? render(automation.cwd ?? '{job_dir}', values);
+    let cwd =
+      before?.cwd ??
+      handed.cwd ??
+      render(automation.cwd ?? '{job_dir}', values);
     // A run moved here from another device (its laptop was shut) goes on
     // from that device's last checkpoint: its work, its conversation.
-    const moved = job.movedFrom
-      ? await restoreMoved(job, handed.prompt ?? jobPrompt(job), {
-          api,
-          workspaceId,
-          jobDir: workdir.path,
-          cwd,
-          repo: settings.repo,
-          say,
-          findSession: deps.findSession,
-        })
-      : null;
+    const moved =
+      job.movedFrom && !before
+        ? await restoreMoved(job, handed.prompt ?? jobPrompt(job), {
+            api,
+            workspaceId,
+            jobDir: workdir.path,
+            cwd,
+            repo: settings.repo,
+            say,
+            findSession: deps.findSession,
+          })
+        : null;
     if (moved) cwd = moved.cwd;
     // Tools and teardown work where the agent does.
     shell.env.AGENT_CWD = cwd;
@@ -492,10 +598,16 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     // Before the base is taken, so the run's changes are its own alone.
     const work = workOf(job.work);
     const git = gitWith({ ...process.env, ...shell.env });
-    const top = work ? await prepareWork(cwd, work, git, say) : null;
+    const top = before
+      ? before.top
+      : work
+        ? await prepareWork(cwd, work, git, say)
+        : null;
     // Where the run starts from, to say later what it committed and changed:
     // for a moved run, where the first device started it.
-    const base = moved?.base ?? (await gitBase(cwd));
+    const base = before
+      ? (before.base ?? undefined)
+      : (moved?.base ?? (await gitBase(cwd)));
 
     const mcpServers: Record<string, McpServerConfig> = {};
     if (profile.mcpServers.includes('notesgraph')) {
@@ -548,10 +660,16 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     const route = profile.routing;
     if (route) say(routeLine(route));
 
-    const abortController = new AbortController();
-    deps.signal.addEventListener('abort', () => abortController.abort());
     const maxTurns = turnLimit(job);
-    const gate = new VerifyGate(cwd);
+    const gate = new VerifyGate(cwd, before?.gate);
+    // The conversation a suspended run goes on in, if it is still there.
+    const session =
+      before?.sessionId &&
+      (await deps.findSession?.(before.sessionId, cwd).catch(() => false))
+        ? before.sessionId
+        : undefined;
+    if (before && !session)
+      say("! The run's conversation is gone, so it starts over in its files.");
     if (deps.credentialProxy) {
       proxied = deps.credentialProxy.register(job.id, say);
       say(
@@ -577,8 +695,10 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     };
     let options: Options = {
       cwd,
-      ...(moved?.resume ? { resume: moved.resume } : {}),
-      ...(maxTurns ? { maxTurns } : {}),
+      ...((session ?? moved?.resume)
+        ? { resume: session ?? moved?.resume }
+        : {}),
+      ...(maxTurns ? { maxTurns: turnsLeft(maxTurns, before) } : {}),
       ...(route
         ? {
             model: route.model,
@@ -612,17 +732,84 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       // Nothing from the runner's own settings or CLAUDE.md files; the profile is the agent.
       settingSources: [],
       abortController,
-      ...(job.maxCostUsd ? { maxBudgetUsd: job.maxCostUsd } : {}),
+      ...(suspender.afterMs === null
+        ? {}
+        : { spawnClaudeCodeProcess: claude.spawn }),
+      // The CLI counts from this start, so what the run spent before a
+      // suspension comes off its cap.
+      ...(job.maxCostUsd
+        ? {
+            maxBudgetUsd: Math.max(
+              job.maxCostUsd - (before?.costUsd ?? 0),
+              MIN_BUDGET_USD
+            ),
+          }
+        : {}),
       ...(plugins.length
         ? { plugins: plugins.map(path => ({ type: 'local' as const, path })) }
         : {}),
       env: envFor(login),
     };
 
-    const recorder = new ChangeRecorder(cwd);
+    const recorder = new ChangeRecorder(cwd, before?.changes);
     const narrator = new Narrator(say, maxTurns, recorder);
-    const prompt = moved?.prompt ?? handed.prompt ?? jobPrompt(job);
-    await converse(deps, prompt, options, narrator, ledger);
+    let prompt = moved?.prompt ?? handed.prompt ?? jobPrompt(job);
+    if (before && answer) {
+      narrator.resume(before.turns);
+      prompt = resumePrompt(before, answer, session ? undefined : prompt);
+      await forgetSuspended(settings.workRoot, job.id);
+    }
+    let wrappingUp = before?.wrappingUp ?? false;
+    /** One conversation; throws RunSuspended if it was closed on a question. */
+    const talk = async (
+      text: string,
+      how: Options,
+      onStart?: () => Promise<void>
+    ) => {
+      await converse(
+        deps,
+        text,
+        how,
+        narrator,
+        ledger,
+        suspender,
+        claude,
+        onStart
+      );
+      const { question } = suspender;
+      if (!question || deps.signal.aborted) return;
+      if (claude.spentAtClose) narrator.spent(claude.spentAtClose);
+      await saveSuspended(settings.workRoot, {
+        version: 1,
+        jobId: job.id,
+        workspaceId,
+        question,
+        suspendedAt: Date.now(),
+        sessionId: narrator.sessionId,
+        cwd,
+        top,
+        base: base ?? null,
+        turns: suspender.turns,
+        wrappingUp,
+        costUsd: narrator.cost,
+        tokens: narrator.tokens,
+        decisions: ctx.decisions ?? 0,
+        paidApproved: [...(ctx.paidApproved ?? [])],
+        lookups: queryLog?.lookups,
+        changes: recorder.state(),
+        gate: gate.state(),
+        teardown: { steps: automation.teardown, values },
+      });
+      suspended = true;
+      throw new RunSuspended(question.id);
+    };
+    await talk(prompt, options, async () => {
+      if (before)
+        narrator.carry(
+          { costUsd: before.costUsd ?? 0, tokens: before.tokens ?? 0 },
+          await claude.spent()
+        );
+    });
     // The key's balance is its own, and it can run out while the subscription
     // beside it still works: the run goes on with the token, from where it
     // stopped when it had got anywhere.
@@ -646,19 +833,13 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
         ...(resume ? { resume } : {}),
       };
       if (resume) narrator.wrapUp();
-      await converse(
-        deps,
-        resume ? OUT_OF_CREDIT_RESUME_PROMPT : prompt,
-        options,
-        narrator,
-        ledger
-      );
+      await talk(resume ? OUT_OF_CREDIT_RESUME_PROMPT : prompt, options);
     }
     // Stopped by the limit, a run has found things: rather than lose them,
     // it goes on in the same session for an answer from what it has.
-    let cutShort = false;
     if (
       maxTurns &&
+      !wrappingUp &&
       narrator.hitTurnLimit &&
       narrator.sessionId &&
       !deps.signal.aborted
@@ -667,15 +848,14 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
         `! Reached the ${maxTurns}-turn limit: asking for a final answer from what it found`
       );
       narrator.wrapUp();
-      await converse(
-        deps,
-        wrapUpPrompt(maxTurns),
-        { ...options, resume: narrator.sessionId, maxTurns: WRAP_UP_TURNS },
-        narrator,
-        ledger
-      );
-      cutShort = narrator.result !== null;
+      wrappingUp = true;
+      await talk(wrapUpPrompt(maxTurns), {
+        ...options,
+        resume: narrator.sessionId,
+        maxTurns: WRAP_UP_TURNS,
+      });
     }
+    const cutShort = wrappingUp && narrator.result !== null;
     narrator.finish();
     const drift = modelDrift(route, narrator.model, narrator.modelsUsed);
     if (drift) say(`! Model: ${drift}`);
@@ -714,17 +894,19 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
   } finally {
     proxied?.dispose();
     await ledger.flush();
-    await queryLog?.save((name, bytes) =>
-      api.uploadArtifact(workspaceId, job.id, name, bytes)
-    );
-    await runSteps(
-      'teardown',
-      automation.teardown,
-      values,
-      { ...shell, signal: undefined },
-      say
-    ).catch(() => {});
-    await workdir.dispose().catch(() => {});
+    if (!suspended) {
+      await queryLog?.save((name, bytes) =>
+        api.uploadArtifact(workspaceId, job.id, name, bytes)
+      );
+      await runSteps(
+        'teardown',
+        automation.teardown,
+        values,
+        { ...shell, signal: undefined },
+        say
+      ).catch(() => {});
+      await workdir.dispose().catch(() => {});
+    }
   }
 }
 

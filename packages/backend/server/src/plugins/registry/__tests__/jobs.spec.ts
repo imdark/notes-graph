@@ -1380,6 +1380,32 @@ test('claiming a job starts its tasks', async t => {
   t.is(calls.length, 1);
 });
 
+test('a claim says how long a question may wait before the run is suspended', async t => {
+  const job = {
+    id: 'job-1',
+    workspaceId,
+    model: null,
+    tools: [],
+    createdAt: new Date(0),
+  };
+  const suspendAfter = async (minutes?: number) => {
+    const service = new RegistryJobService({
+      registryJob: { claim: async () => job },
+    } as any);
+    if (minutes !== undefined) {
+      Object.assign(service, {
+        config: { registry: { suspendWaitingMinutes: minutes } },
+      });
+    }
+    return (await service.claim(workspaceId, 'cloud', 'runner'))
+      ?.suspendAfterMs;
+  };
+
+  t.is(await suspendAfter(10), 600_000);
+  t.is(await suspendAfter(0), null);
+  t.is(await suspendAfter(), null);
+});
+
 test('a device set to N jobs at once hands out no agent run while N are held', async t => {
   const job = {
     id: 'job-1',

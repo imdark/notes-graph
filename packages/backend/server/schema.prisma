@@ -1862,6 +1862,10 @@ model RegistryJob {
   /// The agent's permission level (see agent-profiles.ts ACCESS_LEVELS);
   /// null for the profile's own tool list.
   access         String?   @db.VarChar
+  /// The open question a `running` job was suspended on: its runner closed
+  /// the session and gave up the lease, so it holds no slot. Answering that
+  /// question queues the job again and clears this.
+  suspendedOn    String?   @map("suspended_on") @db.VarChar
   /// Tail of the runner's transcript; older text is dropped past a cap.
   log            String    @default("") @db.Text
   /// Characters dropped from the head of `log`, so offsets stay absolute.

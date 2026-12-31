@@ -348,10 +348,18 @@ const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
 export class QueryLog {
-  readonly lookups: Lookup[] = [];
+  readonly lookups: Lookup[];
 
-  /** `moved`: the run began on another device, whose lookups aren't here. */
-  constructor(private readonly moved = false) {}
+  /**
+   * `moved`: the run began on another device, whose lookups aren't here.
+   * `before`: what it looked up before it was suspended.
+   */
+  constructor(
+    private readonly moved = false,
+    before: Lookup[] = []
+  ) {
+    this.lookups = [...before];
+  }
 
   hooks(): Options['hooks'] {
     const record: HookCallback = async input => {
