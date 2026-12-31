@@ -809,7 +809,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_specs_page: {
-    commit: '',
+    commit: '03b3a26c085faa1154f2b70fa2c4d27ca199b425',
     category: 'notesgraph',
     displayName: 'Specs page',
     description:
