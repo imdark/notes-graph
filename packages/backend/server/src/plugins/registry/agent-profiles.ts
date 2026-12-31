@@ -10,6 +10,7 @@
  * on a Mac and on the compose network in the cloud).
  */
 
+import { READ_TOOL_NAMES } from '../copilot/mcp/tool-tiers';
 import type { AgentHeadroom } from '../headroom';
 import {
   MEDIA_PROFILE_LIST,
@@ -1377,7 +1378,8 @@ export const WEB_READING_MODELS: ReadonlySet<string> = new Set(['research']);
  * How much an agent may do without asking, coarsest first:
  *
  *   read    reads notes, files and the web; anything else is refused without
- *           asking (jobs.ts)
+ *           asking (jobs.ts), and the NotesGraph MCP server offers it only the
+ *           tools that read (copilot/mcp/tool-tiers.ts)
  *   write   also writes notes and tasks; other shell and file edits ask (the
  *           profiles' default)
  *   manage  also edits files; shell asks
@@ -1396,25 +1398,9 @@ export const parseAccess = (value: unknown): AccessLevel | null =>
     ? (value as AccessLevel)
     : null;
 
-const NOTESGRAPH_READ_TOOLS = [
-  'keyword_search',
-  'semantic_search',
-  'search_blocks',
-  'list_documents',
-  'list_blocks',
-  'read_document',
-  'get_links',
-  'get_backlinks',
-  'get_neighbors',
-  'shortest_path',
-  'query_graph',
-  'get_board',
-  'doc_outline',
-  'read_section',
-  'slack_search',
-  'read_url',
-  'automation_run_status',
-].map(name => `mcp__notesgraph__${name}`);
+const NOTESGRAPH_READ_TOOLS = READ_TOOL_NAMES.map(
+  name => `mcp__notesgraph__${name}`
+);
 
 const FILE_EDIT_TOOLS = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit'];
 

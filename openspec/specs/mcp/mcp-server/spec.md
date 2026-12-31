@@ -106,12 +106,50 @@ A valid message with no `id` is a notification: the server SHALL handle it, incl
 
 ### Requirement: Tool listing
 
-`tools/list` SHALL answer `tools`, one entry per tool offered to this caller, each with `name`, `title`, `description` and `inputSchema`. The whole list MUST be returned at once, with no paging and no tool annotations.
+`tools/list` SHALL answer `tools`, one entry per tool offered to this caller, each with `name`, `title`, `description`, `inputSchema` and `annotations`. The whole list MUST be returned at once, with no paging.
 
 #### Scenario: Listing on a server with write tools on
 
 - **WHEN** a caller sends `tools/list` to a server where the write tools are on
 - **THEN** the result lists more than 40 tools, each with a name, a title, a description and an input schema
+
+### Requirement: Each tool says whether it reads or writes
+
+Every tool SHALL be marked as one that reads or one that writes, and its `annotations` MUST always hold all four of MCP's hints as booleans: `readOnlyHint` (it only reads), `destructiveHint` (it can overwrite or remove something that is there), `idempotentHint` (the same call sent again changes nothing more) and `openWorldHint` (it reaches past the workspace). 
+
+#### Scenario: Tools that reach past the workspace
+
+- **WHEN** a caller sends `tools/list` to a server where the write tools are on
+- **THEN** of the server's own tools, `read_url`, `slack_search`, `start_agent_run` and `import_skills` have `openWorldHint` true and the others false
+
+#### Scenario: One tool of each sort
+
+- **WHEN** a caller sends `tools/list` to a server where the write tools are on
+- **THEN** `read_document`, like every tool that reads, has `readOnlyHint` and `idempotentHint` true and `destructiveHint` false; `create_document` has `readOnlyHint`, `destructiveHint` and `idempotentHint` false; `delete_document` has `destructiveHint` and `idempotentHint` true; `replace_text` has `destructiveHint` true and `idempotentHint` false
+
+#### Scenario: An automation's tool
+
+- **WHEN** the workspace has an automation "Morning digest" the caller may run
+- **THEN** `automation_morning_digest` is listed with `readOnlyHint` false, `destructiveHint` true, `idempotentHint` false and `openWorldHint` true
+
+### Requirement: A read-only set of tools
+
+The server SHALL offer only the tools marked as reading, 28 with the write tools on, when the header `x-notesgraph-run` names a job of kind `agent` at access `read`, given "Allow all" or not, or when the header `x-notesgraph-read-only` is `true` in any case. A call to any other tool MUST then answer `Tool not found: <name>`. Any other value of `x-notesgraph-read-only`, or none, changes nothing; it cannot widen what a run at `read` is offered.
+
+#### Scenario: A run at read access
+
+- **WHEN** a run with access `read` sends `tools/list` to a server where the write tools are on, then calls `create_document`
+- **THEN** every tool listed has `readOnlyHint` true, `catch_up` and `agent_run_status` among them, and the call answers error `-32602` with message `Tool not found: create_document`
+
+#### Scenario: A client that asks for it
+
+- **WHEN** a caller that names no run sends `x-notesgraph-read-only: true` with `tools/list`
+- **THEN** the same tools are listed as for a run at `read`
+
+#### Scenario: A run at write access
+
+- **WHEN** a run with access `write`, or with none set, sends `tools/list`
+- **THEN** `update_document` and the automations' tools are listed
 
 ### Requirement: Tool calls
 
@@ -217,7 +255,7 @@ With the switch off the server SHALL offer exactly 24 tools: the 19 of `mcp/mcp-
 
 ### Requirement: An agent run names itself in a header
 
-A caller MAY send the header `x-notesgraph-run` with the id of the agent run it acts for. The server SHALL use it only when it names a registry job of the workspace in the URL: the run's edits are then linked to it and, for limited runs, checked against what the run may change. A missing or blank header, an unknown id, or a job of another workspace MUST be treated as no run at all, with no error.
+A caller MAY send the header `x-notesgraph-run` with the id of the agent run it acts for. The server SHALL use it only when it names a registry job of the workspace in the URL: the run's edits are then linked to it and, for limited runs, checked against what the run may change, and a run at `read` access is offered only the tools that read. A missing or blank header, an unknown id, or a job of another workspace MUST be treated as no run at all, with no error.
 
 #### Scenario: A run of another workspace
 
@@ -259,7 +297,7 @@ When the call names a run of this workspace, the stamp SHALL be followed by ` ·
 
 ### Requirement: Limited runs may change only their own targets
 
-When the header names a job of kind `agent` whose access level is not `full` (`read`, `write`, `manage` or none) and that was not given "Allow all", the tools `update_document`, `update_document_meta`, `delete_document`, `update_task`, `update_block`, `replace_text` and `delete_blocks` MUST refuse a target that is not the run's own, writing nothing. Callers that name no run, runs at `full` access and runs given "Allow all" are not checked.
+When the header names a job of kind `agent` whose access level is `write`, `manage` or none and that was not given "Allow all", the tools `update_document`, `update_document_meta`, `delete_document`, `update_task`, `update_block`, `replace_text` and `delete_blocks` MUST refuse a target that is not the run's own, writing nothing. A run at `read` is not offered these tools at all. Callers that name no run, runs at `full` access and runs given "Allow all" are not checked.
 
 #### Scenario: Each in-place tool is refused off target
 
@@ -271,9 +309,9 @@ When the header names a job of kind `agent` whose access level is not `full` (`r
 - **WHEN** a run with access `full`, a run given "Allow all", and a caller with no run header each call `update_document` on note `someone-elses`
 - **THEN** all three writes go through
 
-#### Scenario: Every level below full
+#### Scenario: Every level below full that may write
 
-- **WHEN** runs with access unset, `read`, `write` and `manage` each call `update_block` on block `b` of note `other`
+- **WHEN** runs with access unset, `write` and `manage` each call `update_block` on block `b` of note `other`
 - **THEN** each call is refused
 
 ### Requirement: What counts as a run's own target

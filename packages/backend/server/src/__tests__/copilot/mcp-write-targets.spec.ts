@@ -332,8 +332,9 @@ test('full access, "Allow all" and callers that are no run skip the check', asyn
   t.is(writes.length, 4);
 });
 
-test('every level below full is checked', async t => {
-  for (const access of [null, 'read', 'write', 'manage']) {
+// A run at `read` is offered no write tool at all: mcp-tool-tiers.spec.ts.
+test('every level below full that may write is checked', async t => {
+  for (const access of [null, 'write', 'manage']) {
     const { serverFor } = store([job({ access })]);
     const call = await serverFor('job-1');
     const result = await call('update_block', block('other', 'b'));
