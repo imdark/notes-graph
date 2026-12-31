@@ -114,6 +114,63 @@ test('update_block reports the block it changed, then no change', async t => {
   t.is(mcp.pushes(), pushes);
 });
 
+test('update_document says the write landed and the note needs no second read', async t => {
+  const mcp = await mcpOverMemory(BODY);
+  const read = await mcp.readDocument();
+  const edited = read.markdown.replace('First paragraph.', 'First, edited.');
+
+  const landed = mcp.answer(
+    await mcp.call('update_document', {
+      docId: DOC,
+      content: edited,
+      baseRevision: read.revision,
+      agent: 'test-agent',
+    })
+  );
+  t.regex(landed.message, /This write landed, don't send it again/);
+  t.regex(landed.message, /Don't read_document the whole note again/);
+
+  // What the reply promises: the next update works from its revision alone.
+  const next = await mcp.call('update_document', {
+    docId: DOC,
+    content: edited.replace('Third paragraph.', 'Third, edited.'),
+    baseRevision: landed.revision,
+    agent: 'test-agent',
+  });
+  t.falsy(next.isError, JSON.stringify(next.content));
+  t.is(mcp.answer(next).changes, '1 changed');
+});
+
+test('update_document without baseRevision does not talk the agent out of a second read', async t => {
+  const mcp = await mcpOverMemory(BODY);
+  const read = await mcp.readDocument();
+  const { message, warning } = mcp.answer(
+    await mcp.call('update_document', {
+      docId: DOC,
+      content: read.markdown.replace('First paragraph.', 'First, edited.'),
+      agent: 'test-agent',
+    })
+  );
+  t.regex(message, /This write landed, don't send it again/);
+  t.notRegex(message, /read_document/);
+  t.regex(warning, /may have been deleted/);
+});
+
+test('update_block says the write landed, or that there was nothing to write', async t => {
+  const mcp = await mcpOverMemory(BODY);
+  const edit = {
+    docId: DOC,
+    blockId: mcp.blockIdOf('First paragraph.'),
+    text: 'First, edited.',
+    agent: 'test-agent',
+  };
+  const landed = mcp.answer(await mcp.call('update_block', edit));
+  t.regex(landed.message, /This write landed, don't send it again/);
+  const again = mcp.answer(await mcp.call('update_block', edit));
+  t.regex(again.message, /^No change: .*nothing was written/);
+  t.notRegex(again.message, /landed/);
+});
+
 test('update_block on a block the note does not have fails', async t => {
   const mcp = await mcpOverMemory(BODY);
   const result = await mcp.call('update_block', {
