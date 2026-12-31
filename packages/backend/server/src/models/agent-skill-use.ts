@@ -35,7 +35,8 @@ export class AgentSkillUseModel extends BaseModel {
     input: AgentSkillUseInput,
     claim?: number
   ): Promise<AgentSkillUse> {
-    if (input.jobId) await this.models.registryJob.holdClaim(input.jobId, claim);
+    if (input.jobId)
+      await this.models.registryJob.holdClaim(input.jobId, claim);
     return this.db.agentSkillUse.create({ data: input });
   }
 

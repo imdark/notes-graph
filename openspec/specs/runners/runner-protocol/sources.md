@@ -4,14 +4,16 @@
 
 - `packages/backend/server/src/plugins/registry/controller.ts`: `RegistryController`: both URL prefixes, `assertEnabled`, and the routes `claimJob`, `runnerStatus`, `reportJob`, `setJobTitle`, `askQuestion`, `getQuestion`, `takeSteers`, `suspendJob`, `logDecision`, `addArtifact`, `uploadCheckpoint`, `downloadCheckpoint` with their permission checks.
 - `packages/backend/server/src/plugins/registry/jobs.ts`: `RegistryJobService`: `claimNext`, `claimed`, `revealSecrets`, `runIdentity`, `runnerStatus`, `report`, `setTitle`, `getQuestion`, `takeSteers`, `suspend`, `logDecision`, `addArtifact`, `uploadCheckpoint`, `readCheckpoint`; `JobDto`, `QuestionDto`, `ArtifactDto`, `capChanges`, `safeArtifactName`, `mimeFromName`, and the limits (`MAX_CHANGES_BYTES`, `MAX_ARTIFACT_BYTES`, `MAX_ARTIFACTS_PER_JOB`, `MAX_CHECKPOINT_BYTES`, `MAX_DECISION_FIELD`, `MOVE_WAIT_MS`, `RUN_TOKEN_MARGIN_SECONDS`).
-- `packages/backend/server/src/models/registry-job.ts`: `RegistryJobModel`: `claim`, `report`, `setTitle`, `suspend`, `addDecision`, `takeSteers`, `saveCheckpoint`, `addArtifact`; `parseJobKinds`, `JOB_KINDS`.
+- `packages/backend/server/src/models/registry-job.ts`: `RegistryJobModel`: `claim`, `report`, `setTitle`, `suspend`, `addDecision`, `takeSteers`, `saveCheckpoint`, `addArtifact`, `holdClaim`; `parseJobKinds`, `JOB_KINDS`.
+- `packages/backend/server/src/plugins/registry/claim.ts`: `parseClaim`, `assertClaim`, `orConflict`: the claim a call sends, and its 409.
+- `packages/backend/server/src/plugins/registry/skill-usage.ts` and `packages/backend/server/src/models/agent-skill-use.ts`: the claim check of a skill use.
 - `packages/backend/server/src/models/registry-device.ts`: `touchRunner`: records that a runner asked for work, and its version.
 - `packages/backend/server/src/plugins/registry/run-progress.ts`: `sideEffects`: the transcript lines the server reads as tool calls, questions, commits and note writes.
 - `packages/backend/server/src/plugins/registry/config.ts`: `registry.enabled` and `registry.suspendWaitingMinutes` with their environment variables.
 - `packages/backend/server/src/server.ts`: the body parsers: raw `application/octet-stream` up to 100 MB, JSON up to 2 MB; and the global error filter.
 - `packages/backend/server/src/base/nestjs/exception.ts`: `mapAnyError`: turns a framework not-found error into the server's own with its default message, and keeps a body parser's 413.
 - `packages/backend/server/src/base/error/def.ts`: the default message "Resource not found.".
-- `tools/agent-runner/src/api.ts`: the cloud runner's client of these calls, the same ones `wf agent serve` makes.
+- `tools/agent-runner/src/api.ts`: the cloud runner's client of these calls, the same ones `wf agent serve` makes; `withClaim` puts the run's claim on every write.
 
 ## Tests
 
@@ -22,6 +24,9 @@
 - `packages/backend/server/src/plugins/registry/__tests__/run-progress.spec.ts`: side effects read from transcript lines.
 - `packages/backend/server/src/__tests__/models/registry-job-suspend.spec.ts`: suspending, twice, after an answer, and on an ended job; a report on a suspended job.
 - `packages/backend/server/src/__tests__/models/registry-job-events.spec.ts`: a lapsed lease claimed again by another runner.
+- `packages/backend/server/src/__tests__/models/registry-job-claim.spec.ts`: each write from a lost claim, from the current one and with none, and writes that race a claim, on a real database.
+- `packages/backend/server/src/__tests__/registry/job-claim.spec.ts`: the 409 and 400 of each route over HTTP, and the stored file dropped.
+- `tools/agent-runner/src/__tests__/claim.spec.ts`: the cloud runner sends its claim with every write.
 
 ## Related specs
 

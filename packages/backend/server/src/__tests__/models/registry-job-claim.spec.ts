@@ -108,11 +108,7 @@ const WRITES: Record<string, Write> = {
       claim
     ),
   checkpoint: ({ jobs }, { id }, claim) =>
-    jobs.saveCheckpoint(
-      id,
-      { key: 'written', seq: 8, at: new Date() },
-      claim
-    ),
+    jobs.saveCheckpoint(id, { key: 'written', seq: 8, at: new Date() }, claim),
   'steer/take': ({ jobs }, { id }, claim) => jobs.takeSteers(id, claim),
   'skill use': ({ skills }, { id }, claim) =>
     skills.record(
@@ -215,9 +211,11 @@ test('checkpoints landing together each name the one they replaced', async t => 
   );
   const last = (await jobs.get(workspace.id, id))?.checkpointKey;
   // Each key but the last is replaced exactly once, so no blob is orphaned.
+  const sorted = (names: unknown[]) =>
+    names.map(String).sort((x, y) => x.localeCompare(y));
   t.deepEqual(
-    saved.map(result => result?.replaced).sort(),
-    ['from-b', ...keys.filter(key => key !== last)].sort()
+    sorted(saved.map(result => result?.replaced)),
+    sorted(['from-b', ...keys.filter(key => key !== last)])
   );
 });
 

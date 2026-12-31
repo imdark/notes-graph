@@ -281,7 +281,7 @@ A report on a run that is `cancelled` or `moved` SHALL leave the run as it is: n
 
 ### Requirement: A report from a claim since lost is refused
 
-Each claim SHALL give the job a new `claimSeq`, which the claim's answer carries. A report or session-limit requeue that sends `claim` SHALL be taken only while the job still holds that claim; one from an earlier claim (its lease lapsed and the job was claimed again, by another runner or the same one) SHALL be refused with 409, and nothing of it is taken: no transcript text, status, result, cost or lease. A report without `claim`, from an older runner, SHALL be taken as before. A runner whose report is refused SHALL stop the run and report nothing more on it.
+Each claim SHALL give the job a new `claimSeq`, which the claim's answer carries. A report or session-limit requeue that sends `claim` SHALL be taken only while the job still holds that claim; one from an earlier claim (its lease lapsed and the job was claimed again, by another runner or the same one) SHALL be refused with 409, and nothing of it is taken: no transcript text, status, result, cost or lease. A report without `claim`, from an older runner, SHALL be taken as before.
 
 #### Scenario: a runner reports after its job was claimed again
 
@@ -292,6 +292,15 @@ Each claim SHALL give the job a new `claimSeq`, which the claim's answer carries
 
 - **WHEN** a runner whose lease lapsed reports with its claim before any other claim
 - **THEN** the report is taken, its lease is renewed, and the transcript says "✓ Back in contact"
+
+### Requirement: The cloud runner stops a run whose claim is lost
+
+The runner's other writes to a job are refused as its reports are (`runners/runner-protocol`). The cloud runner SHALL stop the run at the first write refused for its claim, report no end for it, and leave the saved files of a run it was suspending to the new claim.
+
+#### Scenario: the agent uses a tool after its job was claimed again
+
+- **WHEN** a cloud run's job was claimed again, and before its next heartbeat the agent names the run, logs a decision, sends a file or asks a question
+- **THEN** the tool answers "Stop: the job was claimed again by another run. Do not continue the task." and the run is stopped
 
 ### Requirement: Cancelling stops a run that has not ended
 

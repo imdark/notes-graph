@@ -5,7 +5,7 @@
 - `packages/backend/server/src/plugins/registry/jobs.ts`: `RegistryJobService`: `enqueue`, `enqueueAutomation`, `releaseHeld`, `failHeld`, `refuseOverdue`, `get`, `list`, `rerun`, `claimNext`, `claimed`, `report`, `ended`, `cancel`, `noteLostRunner`, `noteUnclaimed`, `followedJob`, `toJobDto`, `sliceLog`, `parseTaskIds`, `parseUsd`, `parseTitle`, `automationOfToken`, and the limits (`MAX_INSTRUCTIONS`, `MAX_CONTEXT`, `MAX_TITLE`, `MAX_TASKS`, `LEASE_LAPSE_GRACE_MS`, `UNCLAIMED_AFTER_MS`, `RUNNER_QUIET_MS`).
 - `packages/backend/server/src/models/registry-job.ts`: `RegistryJobModel`: `createInLine`, `listOverdue`, `refuseOverdue`, `claim`, `claimWithin`, `claimOldest`, `countHeld`, `report`, `afterLostRace`, `requeue`, `leaveHeld`, `failAfterEnd`, `cancel`, `suspend`, `wake`, `appendLog`, `noteLeaseLapsed`, `noteUnclaimed`, `list`, `latestStates`, `listRunningForWatch`, `recentDurations`, `recentRunLengths`; `JOB_TERMINAL`, `JOB_LOG_CAP`, `MAX_LISTED_JOBS`, `logStamp`, `backInContactNote`, `ReportRefused`.
 - `packages/backend/server/migrations/20261231000000_registry_job_claim_seq/migration.sql`: the `claim_seq` a report is checked against.
-- `tools/agent-runner/src/serve.ts`: `reportsOn`, `Reporter`: the cloud runner sends its claim and stops on a 409.
+- `tools/agent-runner/src/serve.ts`, `api.ts` (`withClaim`), `run-tools.ts` (`orCancelled`) and `paid.ts`: the cloud runner sends its claim with every write and stops on a 409.
 - `packages/backend/server/src/plugins/registry/controller.ts`: the routes `enqueueJob`, `listJobs`, `getJob`, `rerunJob`, `cancelJob`, their permission checks, and the token name passed to `enqueue`.
 - `packages/backend/server/src/plugins/registry/duplicate-starts.ts`: `mayShareRun`, `sameStart`, `comparableContext`: when a second start shares a run.
 - `packages/backend/server/src/plugins/registry/job-gates.ts`: `JobGates`: the gates that hold a new run.
@@ -30,6 +30,7 @@
 - `packages/backend/server/src/__tests__/models/registry-job-suspend.spec.ts`: suspending, waking, cancelling a suspended run.
 - `packages/backend/server/src/__tests__/models/registry-job-report.spec.ts`: a report from a lost claim, a runner back before a new claim, a report racing a cancel, on a real database.
 - `tools/agent-runner/src/__tests__/automation-jobs.spec.ts`: reports carry the claim; a refused report stops the run without an error report.
+- `tools/agent-runner/src/__tests__/claim.spec.ts`, `suspend.spec.ts` and `paid.spec.ts`: a refused write stops the run, tells the agent to stop, keeps a suspended run's files and spends nothing.
 - `packages/backend/server/src/plugins/registry/__tests__/duplicate-starts.spec.ts`: what counts as the same context.
 - `packages/backend/server/src/plugins/registry/__tests__/job-continues.spec.ts`: follow-ups.
 - `packages/backend/server/src/plugins/registry/__tests__/job-lookups.spec.ts`: running a run again.

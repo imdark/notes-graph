@@ -78,14 +78,11 @@ const json =
   (app: TestingApp, job: Lost, claim: unknown) =>
     app.POST(`${job.path}/${route}`).send({ ...body(job), claim });
 
-const file =
-  (route: string) => (app: TestingApp, job: Lost, claim: unknown) =>
-    app
-      .POST(
-        `${job.path}/${route}${claim === undefined ? '' : `&claim=${claim}`}`
-      )
-      .set('Content-Type', 'application/octet-stream')
-      .send(Buffer.from('bytes'));
+const file = (route: string) => (app: TestingApp, job: Lost, claim: unknown) =>
+  app
+    .POST(`${job.path}/${route}${claim === undefined ? '' : `&claim=${claim}`}`)
+    .set('Content-Type', 'application/octet-stream')
+    .send(Buffer.from('bytes'));
 
 const CALLS = {
   report: json('report', () => ({ status: 'running' })),
