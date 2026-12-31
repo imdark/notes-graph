@@ -22,7 +22,7 @@ import {
 } from './api';
 import { type Placeholders, runSteps, type ShellEnv } from './automation';
 import type { RecordedChanges } from './changes';
-import type { Lookup } from './query-log';
+import type { Lookup, ResearchLoop } from './query-log';
 import type { GateState } from './verify-gate';
 
 /** The question a run was suspended on. */
@@ -66,6 +66,8 @@ export interface SuspendedRun {
   paidApproved?: string[];
   /** A research run's searches and fetches so far. */
   lookups?: Lookup[];
+  /** Its rounds of searching again, and the gaps it closed. */
+  research?: ResearchLoop;
   /** Answers to ask_user the approval gate counts (approval-gate.ts). */
   approvals?: string[];
   /** File versions the person agreed to push (push-guard.ts). */

@@ -1,22 +1,27 @@
 /**
- * Send a run back once when it is about to stop on unchecked work:
+ * End a run on what its checks said, not on the model saying "done". A run
+ * about to stop is sent back when:
  *
- *   - it edited code in its checkout and no test, typecheck or lint command
- *     passed after the last edit;
- *   - its last tool call that changes something failed.
+ *   - it edited code (or passes a review) and a test, typecheck or lint
+ *     command that failed has not passed since;
+ *   - it edited code in its checkout and no such command passed after the
+ *     last edit;
+ *   - its last tool call that changes something failed (once only).
  *
- * Runs claim "done" on prompt text alone; this checks the claim against the
- * tool calls that actually happened. The second stop is let through, and the
- * run is marked unverified instead (no one is there to argue with the gate).
- * A run that says plainly it could not verify is not sent back. Adapted from
- * LifeOS's VerificationGate (danielmiessler/LifeOS hooks/VerificationGate.hook.ts);
- * wf's local runner gets the same rules (PERSONAL-380).
+ * After MAX_ROUNDS the stop is let through and the run is marked unverified.
+ * "Not verified: <why>" ends it sooner only when it was already sent back and
+ * no check is failing: that is for checks that can't run here. Adapted from
+ * LifeOS's VerificationGate (danielmiessler/LifeOS hooks/VerificationGate.hook.ts).
  */
 import { extname, isAbsolute, relative, resolve } from 'node:path';
 
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 
+import { type Check, checksIn, covers } from './check-command';
 import { short } from './narrate';
+
+/** How often a loop (fixing, researching) is sent back before it ends anyway. */
+export const MAX_ROUNDS = 3;
 
 const FILE_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
 
@@ -39,22 +44,6 @@ const NOT_CODE = new Set([
   '.webp',
 ]);
 
-/** A shell command that runs tests, a typecheck or a linter. */
-const CHECK_COMMAND = new RegExp(
-  [
-    String.raw`\b(vitest|jest|mocha|ava|playwright|cypress|pytest|tox|nox|phpunit|rspec|ruff|mypy|pyright|eslint|biome|oxlint|tsc|vue-tsc|svelte-check|clippy)\b`,
-    String.raw`\b(typecheck|check-syntax|run-tests?)(\.sh)?\b`,
-    String.raw`\blint\.sh\b`,
-    String.raw`\b(npm|yarn|pnpm|bun)( run)? (test|lint|check|typecheck|verify)\b`,
-    String.raw`\b(cargo|go|swift|dotnet|mvn|deno) (test|check|vet|build)\b`,
-    String.raw`\bgradlew? \S*(test|check|lint|assemble|compile)`,
-    String.raw`\bmake (test|check|lint)\b`,
-    String.raw`\bnode --test\b`,
-    String.raw`\bpython3? -m (pytest|unittest|py_compile|mypy)\b`,
-    String.raw`\bxcodebuild\b.*\btest\b`,
-  ].join('|')
-);
-
 /** Output that says a check failed even though the command exited 0 (a pipe to `tail`). */
 const FAILED_OUTPUT =
   /\bFAIL(ED)?\b|\berror TS\d+|\b[1-9]\d* (failed|failing)\b|\bTests?:?\s+[1-9]\d* failed/;
@@ -70,9 +59,14 @@ const WRITE_VERB =
 /** A tool's own check: the automation's run_tests / typecheck / lint. */
 const CHECK_TOOL = /__(run_tests|typecheck|lint|test)$/;
 
-/** The final answer owns up to not having checked; no need to send it back. */
-const HONEST =
-  /\b(not (yet )?(verified|tested|measured|checked)|unverified|untested|(could not|couldn't|did not|didn't|cannot|can't|wasn't able to) (run|test|verify|check|measure|typecheck))\b/i;
+/** The answer the send-back asks for when a check can't run here. */
+const NOT_VERIFIED = /\bnot verified\b\W*:/i;
+
+/** A plan's check step passing the work (plans/spec.ts reads the same line). */
+const PASSES_REVIEW = /^\W*VERDICT:\s*PASS\b/im;
+
+/** The check never ran: its tool isn't installed here. */
+const NOT_INSTALLED = /\bcommand not found\b|\bexit code 127\b/i;
 
 const commandOf = (input: unknown) => {
   const command = (input as { command?: unknown } | null)?.command;
@@ -102,8 +96,15 @@ const responseText = (response: unknown): string => {
   return JSON.stringify(response ?? '');
 };
 
-/** A shell command that runs tests, a typecheck or a linter. */
-export const isCheckCommand = (command: string) => CHECK_COMMAND.test(command);
+/** The checks a tool call ran: none for most calls. */
+function checksOf(tool: string, input: unknown): Check[] {
+  if (tool === 'Bash') return checksIn(commandOf(input));
+  if (!CHECK_TOOL.test(tool)) return [];
+  const targets = Object.values(input ?? {})
+    .flat()
+    .filter((value): value is string => typeof value === 'string');
+  return [{ kind: tool, targets, filters: [], command: tool }];
+}
 
 /** A file in the run's checkout whose edit needs a test run. */
 export function isCodeFile(path: string, cwd: string): boolean {
@@ -124,40 +125,64 @@ function failureCounts(tool: string, input: unknown): boolean {
 export interface GateState {
   editedSinceCheck: string | null;
   lastFailure: { tool: string; error: string } | null;
-  sentBack: boolean;
+  /** Whether the run changed code at all. */
+  edited: boolean;
+  /** Checks that failed and have not passed since. */
+  failing: Check[];
+  /** Times it was sent back. */
+  rounds: number;
 }
 
 export class VerifyGate {
   /** Why the run ended unverified, once it has; null while it hasn't. */
   unverified: string | null = null;
+  /** Out of turns, writing its last answer: nothing is sent back any more. */
+  wrappingUp = false;
   /** The last code file edited since a check last passed. */
   private editedSinceCheck: string | null = null;
   private lastFailure: { tool: string; error: string } | null = null;
-  private sentBack = false;
+  private edited = false;
+  private failing: Check[] = [];
+  private rounds = 0;
 
   constructor(
     private readonly cwd: string,
     /** Where a suspended run's gate stood (suspend.ts). */
-    before?: GateState
+    before?: Partial<GateState>
   ) {
-    if (before) {
-      this.editedSinceCheck = before.editedSinceCheck;
-      this.lastFailure = before.lastFailure;
-      this.sentBack = before.sentBack;
-    }
+    // Partial: a run suspended by an older runner lacks the newer fields.
+    this.editedSinceCheck = before?.editedSinceCheck ?? null;
+    this.lastFailure = before?.lastFailure ?? null;
+    this.edited = before?.edited ?? !!this.editedSinceCheck;
+    this.failing = before?.failing ?? [];
+    this.rounds = before?.rounds ?? 0;
   }
 
   state(): GateState {
     return {
       editedSinceCheck: this.editedSinceCheck,
       lastFailure: this.lastFailure,
-      sentBack: this.sentBack,
+      edited: this.edited,
+      failing: this.failing,
+      rounds: this.rounds,
     };
   }
 
+  /**
+   * Failing checks that count: the run's own once it changed code, and a
+   * reviewer's when it passes the work. A run that only reports on failing
+   * tests has done its job.
+   */
+  private red(answer: string): Check[] {
+    return this.edited || PASSES_REVIEW.test(answer) ? this.failing : [];
+  }
+
   /** What is unchecked right now, worded for the model; [] when nothing is. */
-  problems(): string[] {
-    const found: string[] = [];
+  problems(answer = ''): string[] {
+    const found = this.red(answer).map(
+      check =>
+        `\`${short(check.command, 200)}\` failed and has not passed since`
+    );
     if (this.editedSinceCheck) {
       found.push(
         `you edited ${this.editedSinceCheck} and no test, typecheck or lint command has passed since your last code edit`
@@ -171,26 +196,32 @@ export class VerifyGate {
     return found;
   }
 
+  private failed(checks: Check[]) {
+    this.failing = [
+      ...this.failing.filter(old => !checks.some(now => covers(now, old))),
+      ...checks,
+    ];
+  }
+
   private readonly afterTool: HookCallback = async input => {
     if (input.hook_event_name !== 'PostToolUse') return {};
     const { tool_name: tool, tool_input: toolInput } = input;
+    const checks = checksOf(tool, toolInput);
     if (FILE_TOOLS.has(tool)) {
       const path = fileOf(toolInput);
       if (isCodeFile(path, this.cwd)) {
         this.editedSinceCheck = relative(this.cwd, resolve(this.cwd, path));
+        this.edited = true;
       }
-    } else if (tool === 'Bash') {
-      if (
-        isCheckCommand(commandOf(toolInput)) &&
-        !FAILED_OUTPUT.test(responseText(input.tool_response))
-      ) {
+    } else if (checks.length) {
+      if (FAILED_OUTPUT.test(responseText(input.tool_response))) {
+        this.failed(checks);
+      } else {
         this.editedSinceCheck = null;
+        this.failing = this.failing.filter(
+          old => !checks.some(now => covers(now, old))
+        );
       }
-    } else if (
-      CHECK_TOOL.test(tool) &&
-      !FAILED_OUTPUT.test(responseText(input.tool_response))
-    ) {
-      this.editedSinceCheck = null;
     }
     // A subagent's calls don't say how the main run's last step went.
     if (!input.agent_id) this.lastFailure = null;
@@ -199,7 +230,17 @@ export class VerifyGate {
 
   private readonly afterFailure: HookCallback = async input => {
     if (input.hook_event_name !== 'PostToolUseFailure') return {};
-    if (input.is_interrupt || input.agent_id) return {};
+    if (input.is_interrupt) return {};
+    const checks = checksOf(input.tool_name, input.tool_input);
+    if (checks.length && !NOT_INSTALLED.test(input.error)) {
+      this.failed(checks);
+      // Said once, as the failing check, when it counts at all.
+      if (this.edited) {
+        if (!input.agent_id) this.lastFailure = null;
+        return {};
+      }
+    }
+    if (input.agent_id) return {};
     if (!failureCounts(input.tool_name, input.tool_input)) {
       this.lastFailure = null;
       return {};
@@ -214,21 +255,32 @@ export class VerifyGate {
     if (input.hook_event_name !== 'Stop') return {};
     // Paused for background work, not done.
     if (input.background_tasks?.length) return {};
-    const problems = this.problems();
+    // An earlier stop may have been turned down by another hook since.
+    this.unverified = null;
+    const answer = input.last_assistant_message ?? '';
+    const problems = this.problems(answer);
     if (!problems.length) return {};
     const summary = problems.join('; ');
-    if (this.sentBack || HONEST.test(input.last_assistant_message ?? '')) {
+    const red = this.red(answer).length > 0;
+    const cap = red || this.editedSinceCheck ? MAX_ROUNDS : 1;
+    const cannotCheck = !red && this.rounds > 0 && NOT_VERIFIED.test(answer);
+    if (this.wrappingUp || this.rounds >= cap || cannotCheck) {
       this.unverified = summary;
       return {};
     }
-    this.sentBack = true;
+    this.rounds += 1;
     return {
       decision: 'block',
       reason:
-        `Before you stop: ${summary}. Run the tests or typecheck for what ` +
-        'you changed and fix what fails, or retry the failed step. If it ' +
-        "can't be checked here, say so plainly in your answer " +
-        '("Not verified: <why>") and stop.',
+        `Before you stop (round ${this.rounds} of ${cap}): ${summary}. ` +
+        (red
+          ? 'Fix the cause and run the failed command again, the same way: ' +
+            'another check passing does not count for it. Do not weaken or ' +
+            'skip a test to get there. If you cannot fix it, your answer ' +
+            'must say what still fails.'
+          : 'Run the tests or typecheck for what you changed and fix what ' +
+            "fails, or retry the failed step. If it can't be checked here, " +
+            'say so plainly in your answer ("Not verified: <why>") and stop.'),
     };
   };
 
