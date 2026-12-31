@@ -57,6 +57,18 @@ describe('nodeToMarkdown', () => {
     );
   });
 
+  test('a pipe in a cell never ends it, whatever is before it', () => {
+    const row = (cell: string) =>
+      md(
+        `<table><tr><th>A</th><th>B</th></tr><tr><td>${cell}</td><td>x</td></tr></table>`
+      )
+        .split('\n')
+        .at(-1);
+    expect(row('a\\|b')).toBe('| a\\\\\\|b | x |');
+    expect(row('<code>a\\|b</code>')).toBe('| `a\\\\\\|b` | x |');
+    expect(row('<code>a|b</code>')).toBe('| `a\\|b` | x |');
+  });
+
   test('images stand on their own line, out of their link', () => {
     const html =
       '<p>before <a href="/full"><img src="/i.png" alt="A  cat"></a> after</p>';

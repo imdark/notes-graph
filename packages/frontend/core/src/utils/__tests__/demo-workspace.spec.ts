@@ -39,6 +39,7 @@ const setup = () => {
   const tables = {
     docProperties: table(),
     projects: table(),
+    agents: table(),
     agentRuns: table(),
   };
   const logs = new Map<string, string>();
@@ -46,7 +47,11 @@ const setup = () => {
     [
       WorkspaceDBService,
       {
-        db: { docProperties: tables.docProperties, projects: tables.projects },
+        db: {
+          docProperties: tables.docProperties,
+          projects: tables.projects,
+          agents: tables.agents,
+        },
         userdataDB$: new LiveData({ agentRuns: tables.agentRuns }),
       },
     ],
@@ -109,7 +114,14 @@ describe('openDemoWorkspace', () => {
       meta: { id: 'demo-ws', flavour: 'local' },
       defaultDocId: DEMO_IDS.journalDoc,
     });
-    expect(docCollection.meta.docMetas).toHaveLength(3);
+    for (const id of [
+      DEMO_IDS.projectDoc,
+      DEMO_IDS.journalDoc,
+      DEMO_IDS.researchDoc,
+    ]) {
+      expect(docCollection.meta.getDocMeta(id)).toBeDefined();
+    }
+    expect(tables.agents.rows.has(DEMO_IDS.researchAgent)).toBe(true);
     expect(tables.projects.rows.has(DEMO_IDS.project)).toBe(true);
     expect(tables.agentRuns.rows.has(DEMO_IDS.run)).toBe(true);
     expect(logs.has(DEMO_IDS.run)).toBe(true);
@@ -119,11 +131,12 @@ describe('openDemoWorkspace', () => {
     const { workspacesService, create, docCollection, tables } = setup();
     await openDemoWorkspace(workspacesService);
     const docs = docCollection.meta.docMetas.length;
+    const runs = tables.agentRuns.rows.size;
 
     await openDemoWorkspace(workspacesService);
 
     expect(create).toHaveBeenCalledTimes(1);
     expect(docCollection.meta.docMetas).toHaveLength(docs);
-    expect(tables.agentRuns.rows.size).toBe(1);
+    expect(tables.agentRuns.rows.size).toBe(runs);
   });
 });

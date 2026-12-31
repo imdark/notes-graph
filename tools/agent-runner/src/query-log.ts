@@ -319,7 +319,8 @@ export function lookupsOf(
 export const isGap = (lookup: Lookup) =>
   lookup.failed !== undefined || lookup.hits === 0 || lookup.note !== undefined;
 
-const cell = (value: string) => value.replace(/\|/g, '\\|');
+// A backslash first: one before a pipe would undo the pipe's own.
+const cell = (value: string) => value.replace(/[\\|]/g, '\\$&');
 
 function found({ kind, hits, failed, note }: Lookup): string {
   const what =

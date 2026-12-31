@@ -228,6 +228,16 @@ function rowsOf(node: MdNode): MdNode[] {
   });
 }
 
+/**
+ * A pipe inside a table cell. Text comes with its backslashes doubled, code
+ * doesn't, and an odd one before the pipe would take the escape for itself.
+ */
+const escapePipes = (text: string) =>
+  text.replace(
+    /(\\*)\|/g,
+    (_, before: string) => `${before}${before.length % 2 ? '\\' : ''}\\|`
+  );
+
 function table(node: MdNode, ctx: Context): string[] {
   const rows = rowsOf(node).map(row =>
     childrenOf(row).filter(cell => /^T[DH]$/.test(nameOf(cell)))
@@ -238,7 +248,7 @@ function table(node: MdNode, ctx: Context): string[] {
   const line = (cells: string[]) =>
     `| ${Array.from({ length: width }, (_, i) => cells[i] ?? '').join(' | ')} |`;
   const text = rows.map(row =>
-    row.map(cell => oneLine(cell, ctx).replace(/\|/g, '\\|'))
+    row.map(cell => escapePipes(oneLine(cell, ctx)))
   );
   return [
     [

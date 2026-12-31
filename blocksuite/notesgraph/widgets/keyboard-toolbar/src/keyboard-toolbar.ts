@@ -421,6 +421,12 @@ export class NotesGraphKeyboardToolbar extends SignalWatcher(
     this.disposables.addFromEvent(this, 'pointerdown', e => {
       e.preventDefault();
     });
+    // Safari sends mousedown, and moves the focus with it, even when the
+    // pointerdown was prevented: the editor blurred and the toolbar was gone
+    // before the click arrived.
+    this.disposables.addFromEvent(this, 'mousedown', e => {
+      e.preventDefault();
+    });
 
     this.disposables.add(
       effect(() => {
