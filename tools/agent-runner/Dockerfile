@@ -24,7 +24,7 @@ FROM node:22-slim
 
 # The wf the cloud runs, pinned: bump it to ship a wf change (it changes this
 # file, so the next deploy rebuilds the image).
-ARG WF_REF=44e0c49e819d39fde375ee28281c27be8bdd4553
+ARG WF_REF=9b2153b08e7f5b79892115f6108d0e67393bec22
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git python3 python3-venv \
