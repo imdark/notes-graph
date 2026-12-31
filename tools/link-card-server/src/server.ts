@@ -1,5 +1,4 @@
 import { createReadStream } from 'node:fs';
-import { appendFile } from 'node:fs/promises';
 import http from 'node:http';
 import { isIP } from 'node:net';
 
@@ -18,6 +17,7 @@ import { renderScreenshot } from '@notesgraph/link-card/screenshot';
 import { ImapFlow } from 'imapflow';
 
 import { proxyFetch, proxyImage } from './clip-proxy';
+import { createErrorLog } from './error-log';
 import { directArticleUrl, NewsFeedCache } from './news-feed';
 import { publicProxyUrl } from './public-proxy';
 import { MAX_READ_URLS, readHtml, readPages } from './read-pages';
@@ -46,6 +46,10 @@ const RESULT_TTL_MS = Number(process.env.CLIP_RESULT_TTL ?? 3600) * 1000;
 
 // How the app is reached from here, to ask whether a caller is signed in.
 const APP_URL = process.env.NOTESGRAPH_URL;
+
+const logErrorReport = createErrorLog({
+  file: process.env.LINK_CARD_LOG ?? '/tmp/ng-errors.jsonl',
+});
 
 // Every URL below that a caller or a page chose goes through this.
 const publicFetchImpl = asFetch();
@@ -363,28 +367,10 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       return;
     }
 
-    // Error inventory sink for the in-app ErrorReporter. Logs each submission to
-    // stdout so it's captured by `docker logs notesgraph_linkcard`, and appends
-    // to a JSONL file for later triage.
+    // Error inventory sink for the in-app ErrorReporter, in the container's
+    // output and a JSONL file for later triage.
     if (path === '/clip/log' && req.method === 'POST') {
-      const raw = (await readBody(req)) || '{}';
-      let payload: unknown;
-      try {
-        payload = JSON.parse(raw);
-      } catch {
-        payload = { raw };
-      }
-      const line = JSON.stringify({ at: new Date().toISOString(), payload });
-      console.log('[NG-ERROR-REPORT]', line);
-      try {
-        await appendFile(
-          process.env.LINK_CARD_LOG ?? '/tmp/ng-errors.jsonl',
-          line + '\n'
-        );
-      } catch {
-        // best-effort; stdout capture is the primary sink
-      }
-      sendJson(res, 200, { ok: true });
+      await logErrorReport(req, res);
       return;
     }
 
