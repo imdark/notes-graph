@@ -53,7 +53,7 @@ import { WAITING_LIMITS } from './config';
 import { mayShareRun, sameStart } from './duplicate-starts';
 import { JobGates } from './job-gates';
 import { grantFor, libraryRefId } from './library/refs';
-import { routeModel } from './model-router';
+import { type ModelRoute, parseRoute, routeModel } from './model-router';
 import { AgentPushService } from './push';
 import { quietLimits, type RunKind } from './run-progress';
 import { isSessionLimit, sessionLimitRunAfter } from './session-limit';
@@ -1783,20 +1783,41 @@ export class RegistryJobService {
     }
     const profile = base && {
       ...base,
-      routing: routeModel({
-        agent: job.model,
-        workdir: base.workdir,
-        context: job.context,
-        instructions: job.instructions,
-        title: job.title,
-        maxCostUsd: job.maxCostUsd,
-        saved: await this.savedRoutes(job.createdBy),
-      }),
+      routing: await this.route(job, base.workdir),
     };
     if (!profile || !this.rules) return profile;
     const rules = await this.rules.read(job.workspaceId, job.createdBy);
     if (!rules) return profile;
     return withAgentRules(profile, rules, await this.rules.runContext(job));
+  }
+
+  /**
+   * The run's model and effort: chosen and recorded at its first claim, and
+   * the same at every later one (after a restart, a session limit or a move),
+   * so a run keeps one model and the router audit knows which. Best effort: a
+   * route that can't be recorded still runs.
+   */
+  private async route(
+    job: RegistryJob,
+    workdir: AgentProfile['workdir']
+  ): Promise<ModelRoute> {
+    const recorded = parseRoute(job.route);
+    if (recorded) return recorded;
+    const route = routeModel({
+      agent: job.model,
+      workdir,
+      context: job.context,
+      instructions: job.instructions,
+      title: job.title,
+      maxCostUsd: job.maxCostUsd,
+      saved: await this.savedRoutes(job.createdBy),
+    });
+    try {
+      await this.models.registryJob.recordRoute(job.id, { ...route });
+    } catch (err) {
+      this.logger.warn(`couldn't record the route of job ${job.id}: ${err}`);
+    }
+    return route;
   }
 
   /**
@@ -2766,6 +2787,7 @@ export class RegistryJobService {
         movedFrom: job.id,
         startedByAutomation: job.startedByAutomation,
         startedTaskIds: job.startedTaskIds,
+        route: job.route as Prisma.InputJsonValue,
         // Its answer is still checked against what was asked of it.
         ...(output ? { payload: { output } } : {}),
       },

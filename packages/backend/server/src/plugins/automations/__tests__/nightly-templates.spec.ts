@@ -6,6 +6,7 @@ import test, { type ExecutionContext } from 'ava';
 import {
   LEARN_FROM_RUNS_TEMPLATE,
   NIGHTLY_TEMPLATES,
+  ROUTER_AUDIT_TEMPLATE,
   TITLE_UNTITLED_NOTES_TEMPLATE,
 } from '../nightly-templates';
 
@@ -76,8 +77,56 @@ test('the templates are offered with a cron trigger and a long timeout', t => {
     [
       ['title-untitled-notes', { type: 'cron', expr: '0 3 * * *' }, 600],
       ['learn-from-runs', { type: 'cron', expr: '0 4 * * *' }, 600],
+      ['model-router-audit', { type: 'cron', expr: '0 5 * * 1' }, 600],
     ]
   );
+});
+
+test('the router audit writes one dated note a week, and again into the same one', async t => {
+  const title = `Model router audit ${new Date().toISOString().slice(0, 10)}`;
+  const DOCS = '/api/notes/workspaces/ws1/docs';
+  const audited = (docs: { docId: string; title: string }[], judged = 30) =>
+    run(ROUTER_AUDIT_TEMPLATE, (method, path) => {
+      if (path === '/api/registry/workspaces/ws1/router-audit?days=28') {
+        return {
+          audit: {
+            runs: 40,
+            judged,
+            routes: [{}],
+            words: [{ verdict: 'drop' }, { verdict: 'keep' }],
+          },
+          markdown: 'the audit',
+        };
+      }
+      if (path.startsWith(`${DOCS}?q=`)) return { docs };
+      if (method === 'POST' && path === DOCS) return { docId: 'new' };
+      if (method === 'PUT' && path === `${DOCS}/today`) return { ok: true };
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+  const writes = ({ calls }: Awaited<ReturnType<typeof run>>) =>
+    calls.filter(c => c.method !== 'GET');
+
+  const lastWeek = { docId: 'old', title: 'Model router audit 2026-01-05' };
+  const first = await audited([lastWeek]);
+  t.deepEqual(writes(first), [
+    {
+      method: 'POST',
+      path: DOCS,
+      body: { title, markdown: 'the audit', folder: ['ai', 'proposals'] },
+    },
+  ]);
+  t.deepEqual(first.output, { judged: 30, proposals: 2, docId: 'new' });
+
+  const again = await audited([lastWeek, { docId: 'today', title }]);
+  t.deepEqual(writes(again), [
+    {
+      method: 'PUT',
+      path: `${DOCS}/today`,
+      body: { markdown: 'the audit' },
+    },
+  ]);
+
+  t.deepEqual(writes(await audited([], 0)), []);
 });
 
 const BATCHES = '/api/note-edits/workspaces/ws1/batches';
