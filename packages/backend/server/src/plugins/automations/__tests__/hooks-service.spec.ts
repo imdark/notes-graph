@@ -42,13 +42,27 @@ const agentJob = (over: any = {}): any => ({
   ...over,
 });
 
-function setup(automations: any[], job = agentJob()) {
+const pastLimit = () => new Date(Date.now() - PRESTART_GIVE_UP_MS - 1000);
+
+interface FakeDevice {
+  /** When its runner last asked for work; null for never. */
+  runnerSeenAt: Date | null;
+  /** Jobs of any kind its runner holds on a live lease. */
+  held: number;
+}
+
+function setup(
+  automations: any[],
+  job = agentJob(),
+  device: FakeDevice = { runnerSeenAt: null, held: 0 }
+) {
   const runs: any[] = [];
   const calls: Record<string, any[]> = {
     released: [],
     failed: [],
     failedAfter: [],
     tasks: [],
+    cancelled: [],
   };
   let gate: any;
   const models: any = {
@@ -92,18 +106,22 @@ function setup(automations: any[], job = agentJob()) {
           r =>
             r.hook === 'prestart' &&
             ['queued', 'running'].includes(r.status) &&
-            r.createdAt < before
+            (r.startedAt ?? r.createdAt) < before
         ),
     },
     registryJob: {
       get: async (_: string, id: string) =>
         id === job.id ? job : { log: '', startedAt: null },
+      countHeld: async (_: string, _key: string, kinds: string[]) =>
+        kinds.includes('automation') ? device.held : 0,
     },
+    registryDevice: { get: async () => device },
   };
   const jobs: any = {
     enqueueAutomation: async () => ({ id: `job-${runs.length}` }),
     releaseHeld: async (...args: any[]) => calls.released.push(args),
     failHeld: async (...args: any[]) => calls.failed.push(args),
+    cancel: async (...args: any[]) => calls.cancelled.push(args),
     failAfterEnd: async (...args: any[]) => calls.failedAfter.push(args),
     setTaskStatuses: async (_job: any, statuses: any) => {
       calls.tasks.push(statuses);
@@ -213,10 +231,67 @@ test('a prestart hook nobody runs is given up on, stopping the run', async t => 
     hookAutomation('h1', 'prestart'),
   ]);
   await gate().start(job);
-  runs[0].createdAt = new Date(Date.now() - PRESTART_GIVE_UP_MS - 1000);
+  runs[0].createdAt = pastLimit();
   await service.giveUpStalePrestart();
   t.is(runs[0].status, 'timed_out');
-  t.regex(calls.failed[0][2], /timed out: No runner finished it in time/);
+  t.regex(calls.failed[0][2], /timed out: No runner on cloud picked it up/);
+  t.deepEqual(calls.cancelled, [['ws', runs[0].jobId]]);
+});
+
+test('a queued prestart hook waits while every slot on its device is taken', async t => {
+  // A full runner stops asking for work, so it was last seen long ago.
+  const device = { runnerSeenAt: pastLimit(), held: 4 };
+  const { service, gate, runs, calls, job } = setup(
+    [hookAutomation('h1', 'prestart')],
+    agentJob(),
+    device
+  );
+  await gate().start(job);
+  runs[0].createdAt = pastLimit();
+  await service.giveUpStalePrestart();
+  t.is(runs[0].status, 'queued');
+  t.deepEqual(calls.failed, []);
+  t.deepEqual(calls.cancelled, []);
+
+  device.held = 0;
+  await service.giveUpStalePrestart();
+  t.is(runs[0].status, 'timed_out', 'its device is gone, not busy');
+  t.is(calls.failed.length, 1);
+});
+
+test('a queued prestart hook waits while its runner is asking for work', async t => {
+  const { service, gate, runs, calls, job } = setup(
+    [hookAutomation('h1', 'prestart')],
+    agentJob(),
+    { runnerSeenAt: new Date(), held: 0 }
+  );
+  await gate().start(job);
+  runs[0].createdAt = pastLimit();
+  await service.giveUpStalePrestart();
+  t.is(runs[0].status, 'queued');
+  t.deepEqual(calls.failed, []);
+});
+
+test('the limit on a started prestart hook counts from its start', async t => {
+  const { service, gate, runs, calls, job } = setup(
+    [hookAutomation('h1', 'prestart')],
+    agentJob(),
+    { runnerSeenAt: new Date(), held: 1 }
+  );
+  await gate().start(job);
+  Object.assign(runs[0], {
+    status: 'running',
+    createdAt: pastLimit(),
+    startedAt: new Date(),
+  });
+  await service.giveUpStalePrestart();
+  t.is(runs[0].status, 'running', 'it only just started');
+
+  runs[0].startedAt = pastLimit();
+  await service.giveUpStalePrestart();
+  t.is(runs[0].status, 'timed_out', 'a live device does not excuse it');
+  t.regex(calls.failed[0][2], /timed out: It started but did not finish/);
+  t.deepEqual(calls.cancelled, [['ws', runs[0].jobId]]);
 });
 
 test('an end hook gets the run and its tasks, and can mark them failed', async t => {

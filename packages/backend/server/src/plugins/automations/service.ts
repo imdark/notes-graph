@@ -12,7 +12,7 @@ import {
 } from '@prisma/client';
 
 import { BadRequest, NotFound, OnEvent } from '../../base';
-import { Models, RUN_LOG_CAP } from '../../models';
+import { JOB_KINDS, Models, RUN_LOG_CAP } from '../../models';
 import { type GateQuery, JobGates, RegistryJobService } from '../registry';
 import { runTokenName } from '../registry/jobs';
 import { describeJobBody } from './describe-run';
@@ -631,24 +631,56 @@ export class AutomationService implements OnModuleInit {
     );
   }
 
-  /** Give up on prestart runs nobody finished, failing the jobs they hold. */
+  /**
+   * Give up on prestart runs nobody finished, failing the jobs they hold. One
+   * that has not started is left waiting while its device is only busy.
+   */
   async giveUpStalePrestart(now = new Date()) {
-    const stale = await this.models.automation.listStalePrestartRuns(
-      new Date(now.getTime() - PRESTART_GIVE_UP_MS)
-    );
+    const since = new Date(now.getTime() - PRESTART_GIVE_UP_MS);
+    const stale = await this.models.automation.listStalePrestartRuns(since);
     for (const run of stale) {
-      await this.models.automation.updateRun(run.id, {
-        status: 'timed_out',
-        error: 'No runner finished it in time',
-        finishedAt: now,
-      });
       const automation = await this.models.automation.findById(
         run.automationId
       );
-      if (automation && run.hookJobId) {
-        await this.resolvePrestart(automation.workspaceId, run.hookJobId);
+      if (!automation) continue;
+      const { workspaceId } = automation;
+      if (
+        !run.startedAt &&
+        (await this.runnerHeardSince(workspaceId, run.target, since))
+      ) {
+        continue;
       }
+      await this.models.automation.updateRun(run.id, {
+        status: 'timed_out',
+        error: run.startedAt
+          ? 'It started but did not finish in time'
+          : `No runner on ${run.target} picked it up in time`,
+        finishedAt: now,
+      });
+      // Left in the queue, it would run later for a job that already failed.
+      if (run.jobId) await this.jobs.cancel(workspaceId, run.jobId);
+      if (run.hookJobId) await this.resolvePrestart(workspaceId, run.hookJobId);
     }
+  }
+
+  /**
+   * Whether a runner on the device has asked for work since `since`, or holds
+   * a job now. A runner with every slot taken stops asking, so its live leases
+   * are all that tells it from one that is gone.
+   */
+  private async runnerHeardSince(
+    workspaceId: string,
+    deviceKey: string,
+    since: Date
+  ): Promise<boolean> {
+    const device = await this.models.registryDevice.get(workspaceId, deviceKey);
+    if (device?.runnerSeenAt && device.runnerSeenAt >= since) return true;
+    const held = await this.models.registryJob.countHeld(
+      workspaceId,
+      deviceKey,
+      JOB_KINDS
+    );
+    return held > 0;
   }
 
   /** Start the end hooks of an agent run that just ended. */
@@ -734,8 +766,9 @@ export function capInput(input: unknown): Prisma.InputJsonValue | null {
 }
 
 /**
- * A prestart run unfinished after this long is given up on, so a job held
- * for a hook no runner picks up doesn't wait for ever.
+ * A prestart run unfinished this long after it started is given up on, and so
+ * is one still queued after this long on a device not heard from in that
+ * time, so a job held for a hook no runner picks up doesn't wait for ever.
  */
 export const PRESTART_GIVE_UP_MS =
   MAX_SHELL_TIMEOUT_SECONDS * 1000 + 15 * 60_000;
