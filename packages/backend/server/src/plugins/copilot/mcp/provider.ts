@@ -1418,9 +1418,17 @@ export class WorkspaceMcpProvider {
         const abortedAfterFilter = abortIfNeeded(options.signal);
         if (abortedAfterFilter) return abortedAfterFilter;
 
+        const envelope = untrusted('note');
         return toolText(
           JSON.stringify({
-            tasks: candidates.filter(task => readable.has(task.docId)),
+            untrusted: envelope.header,
+            tasks: candidates
+              .filter(task => readable.has(task.docId))
+              .map(task => ({
+                ...task,
+                text: envelope.wrap(task.text),
+                trail: task.trail && envelope.wrap(task.trail),
+              })),
             nextCursor: result.nextCursor,
           })
         );
