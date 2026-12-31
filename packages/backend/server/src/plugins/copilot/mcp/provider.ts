@@ -114,7 +114,12 @@ import {
 } from './outline';
 import { applyBudget, fuseRanked } from './rrf';
 import { findSecret, guardSecrets, secretRefusal } from './secret-guard';
-import { searchSlack, SLACK_NOT_CONNECTED, SLACK_TOKEN_SECRET } from './slack';
+import {
+  searchSlack,
+  SLACK_NOT_CONNECTED,
+  SLACK_TOKEN_SECRET,
+  wrapSlackResult,
+} from './slack';
 import {
   runStatusAnswer,
   SUBTASK_KINDS,
@@ -122,6 +127,7 @@ import {
   type SubtaskKind,
 } from './subtask-runs';
 import { unknownArgumentsError } from './unknown-arguments';
+import { untrusted } from './untrusted';
 import {
   createdBlock,
   memoryWritable,
@@ -252,15 +258,20 @@ function toolError(message: string): WorkspaceMcpToolResult {
 /**
  * Markdown read from a doc, followed by the doc's revision for
  * update_document's baseRevision. The revision is its own text so that
- * markdown copied back into a write doesn't carry it.
+ * markdown copied back into a write doesn't carry it. The markdown sits
+ * between an untrusted envelope's tags, each their own text for the same
+ * reason.
  */
 function toolMarkdown(
   markdown: string,
   revision: string
 ): WorkspaceMcpToolResult {
+  const envelope = untrusted('note');
   return {
     content: [
+      { type: 'text', text: `${envelope.header}\n${envelope.open}` },
       { type: 'text', text: markdown },
+      { type: 'text', text: envelope.close },
       {
         type: 'text',
         text: `revision: ${revision}\nPass it as baseRevision to update_document, so a change made to the note after this read is not overwritten.`,
@@ -971,11 +982,15 @@ export class WorkspaceMcpProvider {
           return toolText('No matching documents found.');
         }
 
+        const envelope = untrusted('note');
         return {
-          content: docs.map(doc => ({
-            type: 'text',
-            text: clearEmbeddingChunk(doc).content,
-          })),
+          content: [
+            { type: 'text', text: envelope.header },
+            ...docs.map(doc => ({
+              type: 'text' as const,
+              text: envelope.wrap(clearEmbeddingChunk(doc).content),
+            })),
+          ],
         };
       },
     });
@@ -1173,9 +1188,17 @@ export class WorkspaceMcpProvider {
         const abortedAfterFilter = abortIfNeeded(options.signal);
         if (abortedAfterFilter) return abortedAfterFilter;
 
+        const envelope = untrusted('note');
         return toolText(
           JSON.stringify({
-            blocks: candidates.filter(block => readable.has(block.docId)),
+            untrusted: envelope.header,
+            blocks: candidates
+              .filter(block => readable.has(block.docId))
+              .map(block => ({
+                ...block,
+                text: envelope.wrap(block.text),
+                trail: block.trail && envelope.wrap(block.trail),
+              })),
             nextCursor: result.nextCursor,
           })
         );
@@ -2119,16 +2142,20 @@ export class WorkspaceMcpProvider {
 
         const hits = applyBudget(readable, maxItems, maxChars);
         if (hits.length === 0) return toolText('No matching documents found.');
+        const envelope = untrusted('note');
         return {
-          content: hits.map(hit => ({
-            type: 'text' as const,
-            text: JSON.stringify({
-              docId: hit.docId,
-              title: hit.title,
-              via: hit.sources,
-              passage: hit.text,
-            }),
-          })),
+          content: [
+            { type: 'text' as const, text: envelope.header },
+            ...hits.map(hit => ({
+              type: 'text' as const,
+              text: JSON.stringify({
+                docId: hit.docId,
+                title: hit.title,
+                via: hit.sources,
+                passage: hit.text && envelope.wrap(hit.text),
+              }),
+            })),
+          ],
         };
       },
     });
@@ -2173,16 +2200,21 @@ export class WorkspaceMcpProvider {
           ...comments.flatMap(comment => comment.replies),
         ]);
         const author = (id: string) => users.get(id)?.name ?? 'unknown';
+        const note = untrusted('note');
+        const said = untrusted('comment');
         return toolText(
           JSON.stringify({
             docId,
+            untrusted: `${said.header} ${note.header}`,
             comments: comments.map(comment => ({
               id: comment.id,
               author: author(comment.userId),
               createdAt: comment.createdAt,
               resolved: comment.resolved,
-              quote: comment.content?.preview || undefined,
-              text: commentText(comment.content),
+              quote: comment.content?.preview
+                ? note.wrap(comment.content.preview)
+                : undefined,
+              text: said.wrap(commentText(comment.content)),
               agent: agentMark(comment.content)?.name,
               severity: agentMark(comment.content)?.severity,
               awaitsVerdict: awaitsVerdict(comment) || undefined,
@@ -2190,7 +2222,7 @@ export class WorkspaceMcpProvider {
                 author: author(reply.userId),
                 agent: agentMark(reply.content)?.name,
                 createdAt: reply.createdAt,
-                text: commentText(reply.content),
+                text: said.wrap(commentText(reply.content)),
               })),
             })),
           })
@@ -2487,7 +2519,7 @@ export class WorkspaceMcpProvider {
             fetch,
             options.signal
           );
-          return toolText(JSON.stringify(result));
+          return toolText(JSON.stringify(wrapSlackResult(result)));
         } catch (error) {
           return toolError(
             error instanceof Error ? error.message : 'Slack search failed.'

@@ -5,6 +5,7 @@
  * them; this asks Slack directly. Search needs a user token (xoxp-) with the
  * search:read scope: Slack refuses search to bot tokens.
  */
+import { type Untrusted, untrusted } from './untrusted';
 
 export const SLACK_TOKEN_SECRET = 'SLACK_TOKEN';
 
@@ -153,4 +154,26 @@ export async function searchSlack(
     })
   );
   return { query, messages: messageHits, files: fileHits };
+}
+
+/**
+ * The result for an agent: message text and file titles, which anyone in
+ * the Slack workspace could have written, wrapped as untrusted.
+ */
+export function wrapSlackResult(
+  result: SlackSearchResult,
+  envelope: Untrusted = untrusted('slack')
+) {
+  return {
+    query: result.query,
+    untrusted: envelope.header,
+    messages: result.messages.map(message => ({
+      ...message,
+      text: envelope.wrap(message.text),
+    })),
+    files: result.files.map(file => ({
+      ...file,
+      title: file.title && envelope.wrap(file.title),
+    })),
+  };
 }

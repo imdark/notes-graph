@@ -160,8 +160,9 @@ test('query_graph seeds from search, drops unreadable seeds', async t => {
 test('search still returns only readable hybrid hits', async t => {
   const call = await graphTools();
   const result = await call('search', { query: 'topic' });
+  t.regex(result.content[0].text, /untrusted_note nonce=/);
   t.deepEqual(
-    result.content.map(item => JSON.parse(item.text).docId),
+    result.content.slice(1).map(item => JSON.parse(item.text).docId),
     ['topic']
   );
 });
