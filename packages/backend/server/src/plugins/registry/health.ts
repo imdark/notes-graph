@@ -1,6 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
-import { BadRequest, EventBus, OnEvent } from '../../base';
+import { BadRequest, EventBus, OnEvent, secretScrubCommand } from '../../base';
 import { Models } from '../../models';
 import { type JobDto, RegistryJobService } from './jobs';
 import { RegistryService } from './service';
@@ -35,26 +35,20 @@ const FIRST_SCAN_SECONDS = 60 * 60;
 
 /**
  * The health check, and for the monitoring agent the machine's warnings and
- * errors since `since` (epoch seconds) from the systemd journal. The worst
- * secrets are scrubbed on the machine, before the lines leave it; the server
- * redacts again (log-patterns.ts). A machine without journalctl sends none.
+ * errors since `since` (epoch seconds) from the systemd journal. Secrets are
+ * scrubbed on the machine, before the lines leave it; the server redacts again
+ * (log-patterns.ts), from the same table (base/utils/secret-patterns.ts). A
+ * machine without journalctl sends none.
  */
 export function healthScript(logsSince?: number | null) {
   if (logsSince === undefined || logsSince === null) return HEALTH_SCRIPT;
   const since = Math.floor(logsSince);
-  const scrub = [
-    String.raw`s#eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}#<jwt>#g`,
-    String.raw`s#([Bb]earer|[Bb]asic) [A-Za-z0-9._~+/=-]+#\1 <token>#g`,
-    String.raw`s#([Pp]ass(word|wd)?|PASS(WORD)?|[Ss]ecret|SECRET|[Tt]oken|TOKEN|[Aa]pi_?[Kk]ey|API_?KEY)([:=] ?)[^ ,;&]+#\1\4<redacted>#g`,
-  ]
-    .map(expression => `-e '${expression}'`)
-    .join(' ');
   return [
     ...HEALTH_SCRIPT.split('\n').filter(line => line !== 'exit 0'),
     'if command -v journalctl >/dev/null 2>&1; then',
     '  until=$(date +%s)',
     `  echo "${LOGS_MARKER} $until"`,
-    `  journalctl -q --no-pager -p warning -o short-iso --since "@${since}" --until "@$until" 2>/dev/null | tail -n 1000 | sed -E ${scrub}`,
+    `  journalctl -q --no-pager -p warning -o short-iso --since "@${since}" --until "@$until" 2>/dev/null | tail -n 1000 | ${secretScrubCommand()}`,
     'fi',
     'exit 0',
   ].join('\n');

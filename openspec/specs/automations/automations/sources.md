@@ -13,6 +13,7 @@
 - `packages/backend/server/src/plugins/automations/describe-run.ts`: the description's shape and the agent run that writes one.
 - `packages/backend/server/src/plugins/automations/hooks.ts`: the list of templates (the hook behaviour in this file is `automations/agent-run-hooks`).
 - `packages/backend/server/src/plugins/automations/nightly-templates.ts`: the two nightly templates.
+- `packages/backend/server/src/base/utils/secret-patterns.ts`: the secrets the learn template blanks in its examples.
 - `packages/backend/server/src/plugins/automations/youtube-transcript-template.ts`: the shell template with a tools list.
 - `packages/backend/server/src/plugins/automations/index.ts`: the module.
 - `packages/backend/server/src/models/automation.ts`: versions, deployments, runs, how many runs are kept, the run records the text and task triggers look up.
