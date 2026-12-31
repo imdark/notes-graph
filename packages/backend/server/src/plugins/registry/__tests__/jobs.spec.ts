@@ -1187,6 +1187,12 @@ test('a claimed job carries how to run it, the same for every runner', async t =
     research?.profile?.systemPrompt ?? '',
     /mcp__run__ask_user[\s\S]*research run[\s\S]*gap ledger/
   );
+  // The gap ledger comes from the runner's log of searches, not from memory.
+  t.true(research?.profile?.allowedTools.includes('mcp__run__query_log'));
+  t.regex(
+    (research?.profile?.systemPrompt ?? '').replace(/\s+/g, ' '),
+    /Build the gap ledger from the run's query log[^.]*mcp__run__query_log if this run has it/
+  );
   // OmniSeek's own method, from its repo, not a paraphrase of it.
   t.deepEqual(
     research?.profile?.skills.map(s => s.name),
@@ -1201,6 +1207,7 @@ test('a claimed job carries how to run it, the same for every runner', async t =
   t.deepEqual(code?.profile?.mcpServers, ['notesgraph', 'run']);
   t.is(code?.profile?.workdir, 'repo');
   t.false(code?.profile?.allowedTools.includes('mcp__omniseek'));
+  t.false(code?.profile?.allowedTools.includes('mcp__run__query_log'));
   // Every run keeps a decision log and catches people up the same way.
   t.true(code?.profile?.allowedTools.includes('mcp__run__log_decision'));
   const prompt = (code?.profile?.systemPrompt ?? '').replace(/\s+/g, ' ');

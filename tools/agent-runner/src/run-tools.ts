@@ -21,6 +21,7 @@ import {
   type Steer,
 } from './api';
 import { localOnlyReason } from './local-only';
+import type { QueryLog } from './query-log';
 import { report, verifyClaims } from './verify-urls';
 
 /** Matches the server's cap on a question's detail (registry jobs.ts MAX_DETAIL). */
@@ -199,9 +200,9 @@ export async function logDecision(
 
 /**
  * The `run` MCP server: mcp__run__ask_user, set_title, upload_artifact,
- * verify_sources and log_decision.
+ * verify_sources and log_decision, plus query_log on a run that keeps one.
  */
-export function runServer(ctx: RunContext) {
+export function runServer(ctx: RunContext, queryLog?: QueryLog) {
   return createSdkMcpServer({
     name: 'run',
     version: '1',
@@ -401,6 +402,20 @@ export function runServer(ctx: RunContext) {
           return reply;
         }
       ),
+      ...(queryLog
+        ? [
+            tool(
+              'query_log',
+              'Every search and fetch this run has made so far, helper ' +
+                "agents' included: the source, the query or URL, and how many " +
+                'hits came back or why it failed. The ones that found nothing ' +
+                'or failed come first. Recorded as they happen, so read it ' +
+                'before you write the gap ledger and build the ledger from it.',
+              {},
+              async () => withSteers(ctx, queryLog.render())
+            ),
+          ]
+        : []),
     ],
   });
 }

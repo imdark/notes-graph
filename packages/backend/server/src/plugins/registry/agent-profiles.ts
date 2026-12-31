@@ -314,6 +314,14 @@ that would settle the lead. Tell each helper: "If a lead turns up nothing
 solid, write literally NO HIT and briefly say what you tried." Copy every NO
 HIT line, with what was tried, into the gap ledger as the helper wrote it.
 
+Build the gap ledger from the run's query log, not from memory: just before
+you write it, call mcp__run__query_log if this run has it. It lists every
+search and fetch, helpers' included, with the source, the query and the hit
+count. Give each search that found nothing and each source that failed a
+line in the ledger, with the query as it was sent, unless a later lookup in
+the log got the answer. Group lines about the same gap. For a gap you never
+searched for, say so. A hit count is not proof that the hits were relevant.
+
 After the gap ledger, add a short section titled "Dropped ideas", under 200
 words: ideas, angles or sources you found but left out of the findings, each
 with its URL and why it was left out, or "None".
@@ -1121,7 +1129,11 @@ const PROFILES: Record<string, AgentProfile> = {
   research: {
     systemPrompt: `${CLAUDE_CODE_SYSTEM_PROMPT}\n${RESEARCH_SYSTEM_PROMPT}`,
     // OmniSeek's tools read and search; none of them act on the user's behalf.
-    allowedTools: [...CLAUDE_CODE_ALLOWED_TOOLS, 'mcp__omniseek'],
+    allowedTools: [
+      ...CLAUDE_CODE_ALLOWED_TOOLS,
+      'mcp__omniseek',
+      'mcp__run__query_log',
+    ],
     mcpServers: ['notesgraph', 'run', 'omniseek'],
     // Research reads the world, not a repo.
     workdir: 'job',

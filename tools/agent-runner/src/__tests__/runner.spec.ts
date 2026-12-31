@@ -839,6 +839,80 @@ describe('running a job', () => {
     });
   });
 
+  describe('the query log', () => {
+    type Servers = ReturnType<typeof profile>['mcpServers'];
+
+    /** Runs a job whose agent makes one empty web search, then `end`s. */
+    const searching = async (mcpServers: Servers, end: SDKMessage) => {
+      const seen: { options?: Options } = {};
+      const query = ((params: { options: Options }) => {
+        seen.options = params.options;
+        return (async function* () {
+          for (const { hooks } of params.options.hooks!.PostToolUse!) {
+            for (const hook of hooks) {
+              await hook(
+                {
+                  hook_event_name: 'PostToolUse',
+                  tool_name: 'WebSearch',
+                  tool_input: { query: 'lost film 1927' },
+                  tool_response: { results: [{ content: [] }] },
+                } as any,
+                't1',
+                { signal: new AbortController().signal }
+              );
+            }
+          }
+          yield end;
+        })();
+      }) as any;
+      const outcome = await runJob(job({ profile: profile({ mcpServers }) }), {
+        api: api(),
+        workspaceId: 'ws-1',
+        settings: settings(),
+        query,
+        say: () => {},
+        signal: new AbortController().signal,
+      }).catch(err => err);
+      const { instance } = seen.options!.mcpServers!.run as any;
+      return { outcome, tools: Object.keys(instance._registeredTools) };
+    };
+    const researchServers: Servers = ['notesgraph', 'run', 'omniseek'];
+
+    test('is a tool on a research run, and a file on the run at the end', async () => {
+      const { tools } = await searching(researchServers, success('done'));
+      expect(tools).toContain('query_log');
+      expect(ng.artifacts.map(a => a.name)).toEqual(['query-log.md']);
+      expect(ng.artifacts[0].body).toContain(
+        '| 1 | web | lost film 1927 | 0 hits |'
+      );
+    });
+
+    test('is kept when the run fails', async () => {
+      const { outcome } = await searching(researchServers, {
+        type: 'result',
+        subtype: 'error_during_execution',
+        is_error: true,
+        num_turns: 1,
+        errors: ['boom'],
+      } as unknown as SDKMessage);
+      expect(outcome).toBeInstanceOf(RunFailed);
+      expect(ng.artifacts).toHaveLength(1);
+    });
+
+    test('never costs the run its answer when it cannot be sent', async () => {
+      ng.refuseArtifacts = true;
+      const { outcome } = await searching(researchServers, success('done'));
+      expect(outcome.result).toBe('done');
+    });
+
+    test('is not kept for other runs', async () => {
+      const { tools } = await searching(['notesgraph', 'run'], success('done'));
+      expect(tools).toContain('log_decision');
+      expect(tools).not.toContain('query_log');
+      expect(ng.artifacts).toEqual([]);
+    });
+  });
+
   test('answers a health check itself and never runs the script it was sent', async () => {
     const lines: string[] = [];
     const outcome = await runJob(
