@@ -541,12 +541,36 @@ The captions and video routes SHALL run the program named by `YT_DLP_BIN` (defau
 
 ### Requirement: /clip/log records an error report
 
-`POST /clip/log` SHALL write the body, with the time, to its output as a line starting `[NG-ERROR-REPORT]` and append the same JSON line to the file named by `LINK_CARD_LOG` (default `/tmp/ng-errors.jsonl`), and answer `{ok: true}`. A body that is not JSON SHALL be kept as `{raw}`. A failure to write the file SHALL NOT fail the request.
+`POST /clip/log` SHALL append the body, with the time, as one JSON line to the file named by `LINK_CARD_LOG` (default `/tmp/ng-errors.jsonl`), print the first 1,000 characters of that line to its output after `[NG-ERROR-REPORT]`, and answer `{ok: true}`. It SHALL take a report from a caller who is not signed in. A body that is not JSON SHALL be kept as `{raw}`. A failure to write the file SHALL NOT fail the request.
 
 #### Scenario: a body that is not JSON
 
 - **WHEN** the text "oops" is posted to `/clip/log`
 - **THEN** the line holds `{"raw": "oops"}` as its payload and the answer is `{ok: true}`
+
+#### Scenario: a long report
+
+- **WHEN** a report of 100 errors with 4,000 character messages and 8,000 character stacks is posted
+- **THEN** the file holds all of it, and the output its start, its length and the file's name
+
+### Requirement: Error reports are bounded in size, number and disk
+
+`/clip/log` SHALL refuse a body over 2 MB with 413 `Report too large`, and the 21st report within 60 seconds with 429 `Too many reports; try again in a minute`; a refused body SHALL be neither kept nor printed. When a line would take the file past 10 MB, the file SHALL first be renamed to `<file>.1`, replacing the one before it, so the two hold at most 20 MB.
+
+#### Scenario: a body over the limit
+
+- **WHEN** a body of 2 MB and one byte is posted
+- **THEN** the answer is 413 and nothing is written or printed
+
+#### Scenario: many reports
+
+- **WHEN** 21 reports are posted within a minute, and another after it
+- **THEN** the 21st is answered 429 and the later one is kept
+
+#### Scenario: the file is full
+
+- **WHEN** reports keep coming after the file reached its limit
+- **THEN** there are two files, neither over the limit, and they hold the newest reports
 
 ### Requirement: The app finds the sidecar in a fixed order
 

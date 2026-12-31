@@ -2,7 +2,8 @@
 
 ## Code
 
-- `tools/link-card-server/src/server.ts`: the HTTP server and every route: `handle`, `preview`, `sendImage`, `getImage`, `newsImage`, `decodeGoogleNewsUrl`, `withGnewsSlot`, the caches, `/clip/imap` and `/clip/log`.
+- `tools/link-card-server/src/server.ts`: the HTTP server and every route: `handle`, `preview`, `sendImage`, `getImage`, `newsImage`, `decodeGoogleNewsUrl`, `withGnewsSlot`, the caches and `/clip/imap`.
+- `tools/link-card-server/src/error-log.ts`: `createErrorLog`, the `/clip/log` route and its limits.
 - `tools/link-card-server/src/respond.ts`: `CORS`, `sendJson`, `readBody`, `isHttpUrl`.
 - `tools/link-card-server/src/clip-proxy.ts`: `proxyFetch` and `proxyImage`, `OPEN_HOSTS`, the inert headers, the size limits and the status of each failure.
 - `tools/link-card-server/src/session.ts`: `hasSession`, the check of a caller's session with the app.
@@ -35,6 +36,7 @@
 ## Tests
 
 - `tools/link-card-server/src/clip-proxy.spec.ts`: `/clip/fetch` and `/clip/image-proxy`: refused addresses, the size cap, who needs a session, the inert headers.
+- `tools/link-card-server/src/error-log.spec.ts`: what a report leaves, the size, rate and disk limits, over a real port.
 - `tools/link-card-server/src/session.spec.ts`: the session check.
 - `tools/link-card-server/src/public-proxy.spec.ts`: the screenshot browser's proxy refuses a private address.
 - `tools/link-card-server/src/read-pages.spec.ts`: results and failure lines, the cut, Google News links, plain text, charsets.
@@ -92,7 +94,6 @@
 - /clip/video downloads a YouTube video as mp4: the download itself, the limits and the 413 and 422 answers.
 - A video can be downloaded as a job and collected once: the 202, 404, 409 and 429 answers of the routes; the jobs are tested.
 - /clip/imap lists the newest messages of a mailbox.
-- /clip/log records an error report.
 - The app finds the sidecar in a fixed order.
 
 ## Open questions
