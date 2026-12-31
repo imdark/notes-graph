@@ -2,6 +2,7 @@ import { extMimeMap } from '@blocksuite/notesgraph/store';
 import { Unzip } from '@blocksuite/notesgraph/widgets/linked-doc';
 
 import type { DocsService } from '../../doc';
+import { findWhatsAppNote, whatsAppNoteTitle, withWhatsAppNote } from './note';
 import {
   looksLikeWhatsAppChat,
   parseWhatsAppChat,
@@ -221,41 +222,26 @@ export async function importWhatsAppExports(
     if (chat.messages.length === 0) {
       throw new Error(`${exp.fileName} is not a WhatsApp chat export`);
     }
-    const title = `WhatsApp: ${exp.chatName ?? chatNameFromMessages(chat)}`;
+    const title = whatsAppNoteTitle(exp.chatName ?? chatNameFromMessages(chat));
     return { exp, chat, title };
   });
 
   const results: WhatsAppImportResult[] = [];
   for (const { exp, chat, title } of chats) {
-    const existing = docsService.list.docs$.value.find(
-      record => !record.trash$.value && record.title$.value === title
-    );
+    const existing = findWhatsAppNote(docsService, title);
     const record = existing ?? docsService.createDoc({ title });
-    const { doc, release } = docsService.open(record.id);
-    try {
-      const disposePriorityLoad = doc.addPriorityLoad(10);
-      await doc.waitForSyncReady();
-      disposePriorityLoad();
-      const store = doc.blockSuiteDoc;
-      const noteId =
-        store.getModelsByFlavour('notesgraph:note')[0]?.id ??
-        store.addBlock('notesgraph:note', {}, store.root?.id);
-      const written = await writeWhatsAppChat(
-        store,
-        noteId,
-        chat,
-        exp.media,
-        options
-      );
-      results.push({
-        docId: record.id,
-        title,
-        created: !existing,
-        ...written,
-      });
-    } finally {
-      release();
-    }
+    const written = await withWhatsAppNote(
+      docsService,
+      record.id,
+      (store, noteId) =>
+        writeWhatsAppChat(store, noteId, chat, exp.media, options)
+    );
+    results.push({
+      docId: record.id,
+      title,
+      created: !existing,
+      ...written,
+    });
   }
   return results;
 }

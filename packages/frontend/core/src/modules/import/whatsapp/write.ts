@@ -6,6 +6,15 @@ import {
   Text,
 } from '@blocksuite/notesgraph/store';
 
+import {
+  indexNote,
+  isMediaText,
+  type MatchKey,
+  minuteOf,
+  type NoteEntry,
+  pairUp,
+  sameText,
+} from './note-index';
 import type { WhatsAppChat, WhatsAppMessage, WhatsAppPart } from './parse';
 
 /**
@@ -15,7 +24,8 @@ import type { WhatsAppChat, WhatsAppMessage, WhatsAppPart } from './parse';
  * Every block's id comes from what it holds (the day as written; the
  * message's time, sender and text), so importing a later export of the same
  * chat finds the messages already there and only adds the new ones, after
- * the message before them.
+ * the message before them. A message the sync from WhatsApp for Mac wrote
+ * first (sync.ts) is found by its minute and text, and keeps its line.
  */
 
 export interface WriteChatOptions {
@@ -36,7 +46,12 @@ type PlannedBlock =
   // a marker whose file the export didn't include
   | { kind: 'missing'; id: string; realId: string; fileName: string };
 
-const BATCH_SIZE = 500;
+export type NewBlock = [
+  flavour: string,
+  props: Record<string, unknown> & { id: string },
+];
+
+export const BATCH_SIZE = 500;
 
 interface PlannedDay {
   id: string;
@@ -45,7 +60,7 @@ interface PlannedDay {
 }
 
 /** 64 bits of a string hash (cyrb53's mixing, keeping both halves). */
-function hash(str: string): string {
+export function hash(str: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < str.length; i++) {
@@ -161,17 +176,86 @@ function linked(
 }
 
 function messageText(message: WhatsAppMessage, lead: string | undefined) {
+  return new Text(lineDeltas(message.time, message.author, lead));
+}
+
+/** A message's line: its time, its author in bold, and what it says. */
+export function lineDeltas(
+  time: string,
+  author: string | null,
+  lead: string | undefined
+) {
   const deltas: DeltaInsert<NotesGraphTextAttributes>[] = [
-    { insert: `${message.time} ` },
+    { insert: `${time} ` },
   ];
-  if (message.author === null) {
+  if (author === null) {
     deltas.push(...linked(lead ?? '', { italic: true }));
   } else {
-    deltas.push({ insert: message.author, attributes: { bold: true } });
+    deltas.push({ insert: author, attributes: { bold: true } });
     deltas.push({ insert: lead === undefined ? ':' : ': ' });
     if (lead !== undefined) deltas.push(...linked(lead));
   }
-  return new Text(deltas);
+  return deltas;
+}
+
+/** A new doc starts with one empty paragraph; the chat replaces it. */
+export function dropEmptyParagraph(
+  store: Store,
+  noteId: string,
+  undoable = true
+) {
+  const [only, ...more] = store.getModelById(noteId)?.children ?? [];
+  if (
+    only &&
+    more.length === 0 &&
+    only.flavour === 'notesgraph:paragraph' &&
+    !only.text?.length
+  ) {
+    store.transact(() => store.deleteBlock(only), undoable);
+  }
+}
+
+/**
+ * Point the plan at what the sync from WhatsApp for Mac already wrote: a day
+ * under its heading, and a message at its line, to which the export adds only
+ * the files.
+ */
+function reuseSynced(store: Store, noteId: string, days: PlannedDay[]) {
+  const index = indexNote(store, noteId);
+  const synced: NoteEntry[] = [...index.values()].flatMap(day =>
+    day.entries.filter(entry => entry.synced)
+  );
+  const unknown: Array<MatchKey & { blocks: PlannedBlock[] }> = [];
+  for (const day of days) {
+    if (!store.hasBlock(day.id)) day.id = index.get(day.date)?.id ?? day.id;
+    if (synced.length === 0) continue;
+    for (const blocks of day.messages) {
+      const [first] = blocks;
+      if (first.kind !== 'message' || store.hasBlock(first.id)) continue;
+      const { message, lead = '' } = first;
+      unknown.push({
+        day: day.date,
+        minute: minuteOf(`${message.time} `) ?? '',
+        author: message.author,
+        text: lead,
+        media:
+          message.parts.some(part => part.type === 'attachment') ||
+          isMediaText(lead),
+        blocks,
+      });
+    }
+  }
+  const pairs = pairUp(unknown, synced, (message, entry) =>
+    sameText(entry.text, message.text)
+  );
+  for (const [{ blocks }, entry] of pairs) {
+    blocks.splice(
+      0,
+      blocks.length,
+      { ...blocks[0], id: entry.id },
+      ...blocks.filter(block => block.kind === 'attachment')
+    );
+  }
 }
 
 interface StoredFile {
@@ -204,7 +288,7 @@ async function storeFile(
 function blockFor(
   block: PlannedBlock,
   files: ReadonlyMap<string, StoredFile>
-): [flavour: string, props: Record<string, unknown>] {
+): NewBlock {
   switch (block.kind) {
     case 'message':
       return [
@@ -272,6 +356,7 @@ export async function writeWhatsAppChat(
   { readSize = readImageSize }: WriteChatOptions = {}
 ): Promise<WriteChatResult> {
   const days = planChat(chat, media);
+  reuseSynced(store, noteId, days);
 
   // Store only the files of messages that are new.
   const files = new Map<string, StoredFile>();
@@ -293,16 +378,7 @@ export async function writeWhatsAppChat(
   const note = store.getModelById(noteId);
   if (!note) throw new Error('The note block is missing');
 
-  // A new doc starts with one empty paragraph; the chat replaces it.
-  const [only, ...more] = note.children;
-  if (
-    only &&
-    more.length === 0 &&
-    only.flavour === 'notesgraph:paragraph' &&
-    !only.text?.length
-  ) {
-    store.deleteBlock(only);
-  }
+  dropEmptyParagraph(store, noteId);
 
   // `cursor` is the last block placed or found, in chat order; new blocks go
   // right after it.
@@ -315,7 +391,7 @@ export async function writeWhatsAppChat(
   let batch: {
     parent: string;
     index: number;
-    blocks: Array<[flavour: string, props: Record<string, unknown>]>;
+    blocks: NewBlock[];
   } | null = null;
   const written = new Set<string>();
   const has = (id: string) => written.has(id) || store.hasBlock(id);
@@ -346,10 +422,10 @@ export async function writeWhatsAppChat(
     flush();
     cursor = id;
   };
-  const add = (flavour: string, props: Record<string, unknown>) => {
+  const add = (...[flavour, props]: NewBlock) => {
     batch ??= { ...anchorAfter(cursor), blocks: [] };
     batch.blocks.push([flavour, props]);
-    cursor = props.id as string;
+    cursor = props.id;
     written.add(cursor);
   };
   const pending = () => batch?.blocks.length ?? 0;
