@@ -3,7 +3,8 @@
 ## Code
 
 - `packages/backend/server/src/plugins/copilot/mcp/provider.ts`: every tool in this spec: its arguments and limits, the `Doc.Read` checks and where they come after a cut, the answers and error texts, the 20 000-row cap on index reads, the wiring of search, graph, health, deploy, page and Slack helpers.
-- `packages/backend/server/src/plugins/copilot/mcp/outline.ts`: the outline of a note, section boundaries and sizes, the block-id comments.
+- `packages/backend/server/src/plugins/copilot/mcp/outline.ts`: the outline of a note, section boundaries and sizes, the block-id comments, heading paths, and when a long note is answered with its outline.
+- `packages/backend/server/src/plugins/copilot/mcp/controller.ts`: the `mcp-protocol-version` header that tells an MCP client from a script.
 - `packages/backend/server/src/plugins/copilot/mcp/rrf.ts`: reciprocal rank fusion (k = 60), which search supplies a hit's title and passage, and the item and character budget of `search`.
 - `packages/backend/server/src/plugins/copilot/search-query.ts`: the filter syntax inside a search query, date ranges, the word match, the search text left over.
 - `packages/backend/server/src/plugins/copilot/search-filter.ts`: turning filters into the set of notes to search, the 10 000-block read for each filter, the fourfold fetch, the error when a filter needs the indexer and there is none.
@@ -25,6 +26,7 @@
 ## Tests
 
 - `packages/backend/server/src/__tests__/copilot/mcp-outline.spec.ts`: outline of a long note with its levels, parents and block counts, section reads, the intro, unknown blocks and notes, `doc_outline` and `read_section` through the provider, an unreadable note.
+- `packages/backend/server/src/__tests__/copilot/mcp-long-notes.spec.ts`: a long note's outline and intro, `full: true`, notes returned whole, heading paths and their errors, a script's append to a long note.
 - `packages/backend/server/src/__tests__/copilot/mcp-stale-write.spec.ts`: the revision returned by `read_document` changes after a person's edit; `read_section` reports the same revision in a four-item answer.
 - `packages/backend/server/src/__tests__/copilot/mcp-untrusted.spec.ts`: the four-item answer of `read_document` and its wrapping.
 - `packages/backend/server/src/__tests__/copilot/mcp-untrusted-blocks.spec.ts`: `search_blocks` and `list_blocks` answers, hidden notes left out.
@@ -81,6 +83,7 @@
 - `is:<kind>` and `-is:<kind>` tokens are taken out of a `semantic_search` or `keyword_search` query, and the test of the parser expects them to be filters, but the server never applies them. Should the MCP searches filter by kind, or leave the token in the text?
 - The description of `list_documents` says "newest-updated first". The tool passes no order and takes the index's default (best match, then last update), which for this query should come to the same; nothing checks it.
 - `search_blocks` and `list_blocks` accept any number as `limit`, including zero and negatives, where `list_documents` accepts only 1 to 200.
+- A script that sends the `mcp-protocol-version` header and writes back what `read_document` gave it, without `full: true`, replaces a long note with its outline. Only the text of the answer warns against it.
 - `semantic_search` and `keyword_search` cut to 5 and 20 results before the read-permission check, so a caller who cannot read some hits gets fewer results although more readable ones may exist. `search` checks permission before its cut.
 - A `search` hit that only the meaning search found carries no `title`, because only the keyword search supplies titles.
 - The descriptions of `semantic_search` and `keyword_search` give one filter syntax, but a `+` or `-` word is checked per passage in the first and per note in the second.

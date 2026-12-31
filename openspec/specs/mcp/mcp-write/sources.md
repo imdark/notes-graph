@@ -19,7 +19,7 @@
 ## Tests
 
 - `packages/backend/server/src/__tests__/copilot/mcp-stale-write.spec.ts`: a stale `update_document` refused, the edit landing after a new read, the answer's revision, the warning with no `baseRevision`, `update_block` keeping a paragraph added meanwhile.
-- `packages/backend/server/src/__tests__/copilot/mcp-edit-effect.spec.ts`: `changes`, `added`, `removed`, `changed`; no change writes nothing; the stamp not counted; `update_block` twice with the same text; `update_block` on an unknown block.
+- `packages/backend/server/src/__tests__/copilot/mcp-edit-effect.spec.ts`: `changes`, `added`, `removed`, `changed`; no change writes nothing; the stamp not counted; `update_block` twice with the same text; what the `message` says after a write, without a `baseRevision` and when nothing changed; `update_block` on an unknown block.
 - `packages/backend/server/src/__tests__/copilot/mcp-replace-text.spec.ts`: bold and link kept, mentions, a miss, a repeated match and `occurrence`, the stamp refreshed, text after an emoji.
 - `packages/backend/server/src/__tests__/copilot/mcp-delete-blocks.spec.ts`: blocks deleted and the rest untouched, nested blocks, unknown ids and container blocks, typing meanwhile, a note's last block.
 - `packages/backend/server/src/__tests__/copilot/mcp-delete-document.spec.ts`: trash and already trashed; the workspace id, a journal day and a note the caller cannot trash refused.

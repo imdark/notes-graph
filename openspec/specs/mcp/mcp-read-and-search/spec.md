@@ -22,7 +22,7 @@ Every tool here MUST show a note's content, title or id only when the caller has
 
 ### Requirement: Read a whole note
 
-`read_document` takes `docId` and SHALL answer four text items: the untrusted-text explanation with the opening tag, the note's body as markdown, the closing tag, and `revision: <revision>` with a line telling the caller to pass it as `baseRevision` to `update_document`. The markdown and the revision are separate items so text copied back into a write carries neither tags nor revision. The revision MUST be taken before the markdown is read.
+A note `read_document` gives whole SHALL come as four text items: the untrusted-text explanation with the opening tag, the note's body as markdown, the closing tag, and `revision: <revision>` with a line telling the caller to pass it as `baseRevision` to `update_document`. The markdown and the revision are separate items so text copied back into a write carries neither tags nor revision. The revision MUST be taken before the markdown is read.
 
 #### Scenario: Reading a note
 
@@ -33,6 +33,34 @@ Every tool here MUST show a note's content, title or id only when the caller has
 
 - **WHEN** a note is read, a person adds a paragraph, and the note is read again
 - **THEN** the second read returns a different revision and its markdown holds the new paragraph
+
+### Requirement: A long note is answered with its outline
+
+`read_document` takes `docId` and optionally `full`. A note over 20 000 characters SHALL come back as its outline (each heading with its size and block id, indented by depth) and its intro, cut at 4 000 characters. That answer carries no `revision` and says never to write it back. The whole note SHALL be returned when `full` is true, when it has no headings, or when the outline and intro would be more than half of it.
+
+#### Scenario: A long note with headings
+
+- **WHEN** an MCP client runs `read_document` on a note over 20 000 characters whose intro is `What this note is about.` and whose heading `Work` holds the subheading `Notes graph`
+- **THEN** the answer holds the intro and a line for `Work` with its size and block id, names `full: true`, and holds neither the text under `Notes graph` nor a `revision:` line
+
+#### Scenario: The whole note asked for
+
+- **WHEN** the client passes `full: true` for the same note
+- **THEN** the second text item is the note's whole markdown and the revision follows
+
+#### Scenario: An outline that would not help
+
+- **WHEN** the note is short, has no headings, or is nearly all headings
+- **THEN** it is returned whole
+
+### Requirement: A script that posts its own calls gets whole notes
+
+A request without the `mcp-protocol-version` header SHALL be taken as a script's, and its `read_document` MUST answer the whole note however long, unless it passes `full: false`. MCP clients send that header after the handshake. `wf notes edit --append` sends none and writes back what it read, so an outline would replace the note.
+
+#### Scenario: A line appended by a script
+
+- **WHEN** a request with no `mcp-protocol-version` header reads a long note and another writes it back with `appended line` at the end
+- **THEN** the note still holds all of its text, and `appended line`
 
 ### Requirement: Outline of a note
 
@@ -50,7 +78,7 @@ Every tool here MUST show a note's content, title or id only when the caller has
 
 ### Requirement: Read one section
 
-`read_section` takes `docId` and a `blockId` from the outline and SHALL answer the markdown from that heading up to the next heading of the same or a higher level (from the intro block: up to the first heading), in the four-item shape of `read_document`. Each top-level block is preceded by `<!-- block_id=<id> flavour=<flavour> -->`. The revision MUST be the whole note's. An unknown block is refused with `Doc <docId> has no top-level block <blockId>; get heading blockIds from doc_outline.`.
+`read_section` takes `docId` and a `blockId` or a `heading`, and SHALL answer the markdown from that heading up to the next heading of the same or a higher level (from the intro block: up to the first heading), in the four-item shape of `read_document`. Each top-level block is preceded by `<!-- block_id=<id> flavour=<flavour> -->`. The revision MUST be the whole note's. An unknown block is refused with `Doc <docId> has no top-level block <blockId>; get heading blockIds from doc_outline.`.
 
 #### Scenario: A section with a subheading
 
@@ -66,6 +94,25 @@ Every tool here MUST show a note's content, title or id only when the caller has
 
 - **WHEN** a caller runs `read_section` with `blockId` `x`, which the note does not have
 - **THEN** the result is an error
+
+### Requirement: Name a section by its heading path
+
+`heading` names a heading by its title, after as many enclosing titles as tell it apart, joined by `/`. Case and extra spaces SHALL NOT matter, and a leading `/` starts at a top-level heading. A path that fits no heading, or several, MUST be refused with an error that lists up to 50 headings to choose from, each with its full path and block id. Passing both `heading` and `blockId`, or neither, is refused with `read_section needs either heading or blockId.`.
+
+#### Scenario: Two headings with the same title
+
+- **WHEN** `Notes graph` stands under both `Work` and `Home`, and a caller reads the heading `Work/notes graph`
+- **THEN** the answer holds the text under `Work` and not the text under `Home`
+
+#### Scenario: A path that fits both
+
+- **WHEN** the caller passes only `Notes graph`
+- **THEN** the error says 2 headings match and lists `/Work/Notes graph` and `/Home/Notes graph` with their block ids
+
+#### Scenario: A title that holds a slash
+
+- **WHEN** the caller passes `Work/Read/write split` for the heading `Read/write split` under `Work`
+- **THEN** that section is returned, while `write split` alone is refused
 
 ### Requirement: Combined search
 

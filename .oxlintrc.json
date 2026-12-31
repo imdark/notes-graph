@@ -60,7 +60,10 @@
     "**/test-blocks.json",
     "tools/notesgraph-plugin-server/data",
     "packages/common/theme/src",
-    "packages/common/theme/fonts"
+    "packages/common/theme/fonts",
+    "openspec",
+    ".agents",
+    ".claude/skills/openspec*"
   ],
   "rules": {
     "no-empty-static-block": "error",

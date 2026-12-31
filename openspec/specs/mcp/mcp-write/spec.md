@@ -206,7 +206,7 @@ When `baseRevision` is left out, `update_document` SHALL still write, and the an
 
 ### Requirement: Edits report what they changed
 
-`update_document`, `update_block` and `replace_text` SHALL answer `changes`, a summary such as `1 changed` or `1 added, 1 removed`, and the block ids in `added`, `removed` and `changed`, each left out when empty. The stamp line MUST NOT be counted. When the given content is what the note already holds, nothing is written, not even the stamp: `changes` is `no change`, the revision is unchanged, and `update_document` says `No change: the note already holds this content, so nothing was written.`.
+`update_document`, `update_block` and `replace_text` SHALL answer `changes`, a summary such as `1 changed` or `1 added, 1 removed`, and the block ids in `added`, `removed` and `changed`, each left out when empty. The stamp line MUST NOT be counted. When the given content is what the note already holds, nothing is written, not even the stamp: `changes` is `no change` and the revision is unchanged.
 
 #### Scenario: A block removed and one added
 
@@ -227,6 +227,25 @@ When `baseRevision` is left out, `update_document` SHALL still write, and the an
 
 - **WHEN** a caller runs `update_block` with the text `First, edited.` and then again with the same text
 - **THEN** the first answer has `changes` `1 changed` and the second `no change`, and the second writes nothing
+
+### Requirement: The answer says whether the write landed
+
+`update_document` and `update_block` SHALL answer a `message`. After a write it is `This write landed, don't send it again.`; `update_document` with a `baseRevision` MUST add that the note need not be read again, since `revision` is the `baseRevision` of the next update. Without a `baseRevision` it MUST NOT add that, because the write may have dropped someone's words. When nothing changed the message begins `No change:` and ends `so nothing was written. Don't send it again.`.
+
+#### Scenario: A rewrite with the revision of its read
+
+- **WHEN** an agent updates a note with the `baseRevision` of its read, then updates it again with the `revision` of the answer and no read between
+- **THEN** the first message says the write landed and not to `read_document` the whole note again, and the second update is written
+
+#### Scenario: A rewrite with no revision
+
+- **WHEN** an agent updates a note without `baseRevision`
+- **THEN** the message says the write landed and does not mention `read_document`
+
+#### Scenario: The same block text sent twice
+
+- **WHEN** an agent calls `update_block` twice with the same text
+- **THEN** the first message says the write landed, and the second begins `No change:` and does not
 
 ### Requirement: Rename a note
 
@@ -314,7 +333,7 @@ A `note` given to `update_task` SHALL be added as a new paragraph nested under t
 
 ### Requirement: Replace one block's text
 
-`update_block` takes `docId`, `blockId` and `text` and SHALL replace that block's whole text with the given plain text, leaving every other block as it is. Formatting inside the block is lost; a web address in the text becomes a link, except in a code block. It answers `{success, docId, blockId, changes, changed}`. A block the note does not have is refused with an error that begins `Failed to update block:`. The note's stamp is added or refreshed.
+`update_block` takes `docId`, `blockId` and `text` and SHALL replace that block's whole text with the given plain text, leaving every other block as it is. Formatting inside the block is lost; a web address in the text becomes a link, except in a code block. It answers `{success, docId, blockId, message, changes, changed}`. A block the note does not have is refused with an error that begins `Failed to update block:`. The note's stamp is added or refreshed.
 
 #### Scenario: Changing a paragraph
 
