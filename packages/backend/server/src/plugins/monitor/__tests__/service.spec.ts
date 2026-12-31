@@ -32,7 +32,9 @@ const monitorRow = (over: Record<string, unknown> = {}): any => ({
   ...over,
 });
 
-function setup(options: { canWrite?: boolean; monitor?: any } = {}) {
+function setup(
+  options: { canWrite?: boolean; canManage?: boolean; monitor?: any } = {}
+) {
   const writes: any[] = [];
   const readings: any[] = [];
   const updates: any[] = [];
@@ -59,6 +61,8 @@ function setup(options: { canWrite?: boolean; monitor?: any } = {}) {
   const ac: any = {
     user: () => ({
       workspace: () => ({
+        can: async (action: string) =>
+          action === 'Workspace.Settings.Update' && (options.canManage ?? true),
         doc: () => ({ can: async () => options.canWrite ?? true }),
       }),
     }),
@@ -317,6 +321,36 @@ test('a research monitor queues a research job on its device', async t => {
   t.is(device, 'cloud');
   t.like(body, { model: 'research', tools: [], agentName: 'EUR' });
   t.true(body.instructions.startsWith('Track new papers'));
+});
+
+test('a run elsewhere fails once its maker may not start one', async t => {
+  const monitors = [
+    monitorRow({
+      source: 'command',
+      deviceKey: 'mac',
+      spec: { command: 'echo 42' },
+    }),
+    monitorRow({
+      kind: 'agent',
+      source: null,
+      deviceKey: 'mac',
+      spec: { instructions: 'Find RTX 5090 deals.' },
+    }),
+    automationMonitor(),
+  ];
+  for (const monitor of monitors) {
+    const { service, queued, started, updates } = setup({
+      monitor,
+      canManage: false,
+    });
+    await service.run({ monitorId: 'm1' });
+    t.is(queued.length + started.length, 0);
+    t.regex(
+      String(updates.at(-1).lastError),
+      /change this workspace's settings/
+    );
+    t.is(updates.at(-1).failureCount, 1);
+  }
 });
 
 test('an agent monitor with no model runs as Claude Code', async t => {

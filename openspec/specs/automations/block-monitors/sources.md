@@ -27,6 +27,7 @@
 ## Tests
 
 - `packages/backend/server/src/plugins/monitor/__tests__/service.spec.ts`: readings, alerts, the pause, command, agent and automation monitors, the instructions an agent is given, the checks on a definition.
+- `packages/backend/server/src/__tests__/e2e/monitor/rights.spec.ts`: who may make, change, run, stop and delete each kind of monitor, over HTTP.
 - `packages/backend/server/src/plugins/monitor/__tests__/extract.spec.ts`: the extractors, the conditions and the block's line.
 - `packages/backend/server/src/plugins/monitor/__tests__/page-diff.spec.ts`: page-change checks, the page text, the diff, the model's part.
 - `packages/backend/server/src/__tests__/copilot/mcp-monitor-value.spec.ts`: `report_monitor_value`.
@@ -47,7 +48,7 @@
 
 ## Requirements with no test
 
-- A monitor belongs to the person who made it (no test drives the controller).
+- A monitor belongs to the person who made it: another person's monitor, and a note the caller cannot edit.
 - A monitor is created from a definition and read at once.
 - A monitor's record says its setup and its last result.
 - A definition is checked before it is saved: the `kind`, a command check's needs, the list of sources, an agent monitor's needs, the wording of each refusal but the automation one. That intervals, a URL check's URL and an automation check are refused is tested.
@@ -57,7 +58,6 @@
 - A URL check fetches the page on the server: the request guard, the 20 second and 5 MiB limits, an answer outside 2xx.
 - Regex, JSON path and text extractors return a value of at most 500 characters: a regex that matches nothing, an empty response, a list or object as JSON.
 - A command check and an agent monitor run as jobs on the monitor's device: the run with no device.
-- An automation check starts the automation and reads its output: a maker who cannot manage automations.
 - A monitor that is waiting on a job starts no other.
 - A finished job's result becomes the reading: a job that did not end `done`.
 - A condition decides whether a reading alerts: `always`, and a threshold with no limit or a reading that is not a number.
