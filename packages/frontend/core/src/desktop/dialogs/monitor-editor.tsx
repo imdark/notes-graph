@@ -94,6 +94,11 @@ const EXTRACTORS: { value: ExtractType; label: string; hint: string }[] = [
     hint: 'The first capture group, e.g. fixed\\s+([\\d.]+)%',
   },
   { value: 'text', label: 'Text', hint: 'The whole output, trimmed' },
+  {
+    value: 'diff',
+    label: 'Page changes',
+    hint: 'The whole page’s text, compared with the last check. The first check only records the page.',
+  },
 ];
 
 const CONDITIONS: { value: ConditionType; label: string }[] = [
@@ -188,6 +193,10 @@ export const MonitorEditorDialog = ({
     existing?.spec.extract?.type ?? 'number'
   );
   const [pattern, setPattern] = useState(existing?.spec.extract?.pattern ?? '');
+  // A page-change check's filter: which changes are worth an alert.
+  const [changeFilter, setChangeFilter] = useState(
+    existing?.spec.extract?.instructions ?? ''
+  );
   const [agentId, setAgentId] = useState<string>('');
   const [instructions, setInstructions] = useState(
     existing?.spec.instructions ?? ''
@@ -225,6 +234,11 @@ export const MonitorEditorDialog = ({
   const minimum = MIN_INTERVAL_MINUTES[kind];
   // An automation runs on the device it's deployed to, not one picked here.
   const needsDevice = what !== 'url' && what !== 'automation';
+  // Only the server fetches a page, so only a URL check compares pages.
+  const watchesPage = what === 'url' && extractType === 'diff';
+  const extractors = EXTRACTORS.filter(
+    option => option.value !== 'diff' || what === 'url'
+  );
 
   useEffect(() => {
     if (!needsDevice) return;
@@ -288,7 +302,13 @@ export const MonitorEditorDialog = ({
         what === 'url'
           ? {
               url: url.trim(),
-              extract: { type: extractType, pattern: pattern || undefined },
+              extract:
+                extractType === 'diff'
+                  ? {
+                      type: 'diff',
+                      instructions: changeFilter.trim() || undefined,
+                    }
+                  : { type: extractType, pattern: pattern || undefined },
             }
           : what === 'command'
             ? {
@@ -313,8 +333,10 @@ export const MonitorEditorDialog = ({
                     : existing?.spec.skills,
                 },
       intervalMinutes: Math.max(interval, minimum),
-      condition:
-        conditionType === 'above' || conditionType === 'below'
+      // A page-change check alerts on the changes it reports, not by condition.
+      condition: watchesPage
+        ? { type: 'change' }
+        : conditionType === 'above' || conditionType === 'below'
           ? { type: conditionType, value: Number(conditionValue) }
           : { type: conditionType },
       alerts,
@@ -323,6 +345,7 @@ export const MonitorEditorDialog = ({
     agentId,
     alerts,
     blockId,
+    changeFilter,
     command,
     conditionType,
     conditionValue,
@@ -342,6 +365,7 @@ export const MonitorEditorDialog = ({
     skills,
     skillsEnabled,
     url,
+    watchesPage,
     what,
   ]);
 
@@ -505,6 +529,8 @@ export const MonitorEditorDialog = ({
                       checked={what === option.value}
                       onChange={() => {
                         setWhat(option.value);
+                        if (option.value !== 'url' && extractType === 'diff')
+                          setExtractType('text');
                         if (option.value === 'agent' && interval < 60)
                           setInterval(360);
                       }}
@@ -687,12 +713,23 @@ export const MonitorEditorDialog = ({
                 onChange={e => setExtractType(e.target.value as ExtractType)}
                 data-testid="monitor-extract"
               >
-                {EXTRACTORS.map(option => (
+                {extractors.map(option => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
                 ))}
               </select>
+              {watchesPage ? (
+                <textarea
+                  className={styles.textarea}
+                  style={{ minHeight: 60 }}
+                  value={changeFilter}
+                  onChange={e => setChangeFilter(e.target.value)}
+                  placeholder="Report only: a new release is listed"
+                  aria-label="Which changes to report"
+                  data-testid="monitor-change-filter"
+                />
+              ) : null}
               {extractType === 'regex' || extractType === 'jsonpath' ? (
                 <Input
                   value={pattern}
@@ -707,6 +744,9 @@ export const MonitorEditorDialog = ({
               ) : null}
               <span className={styles.hint}>
                 {EXTRACTORS.find(option => option.value === extractType)?.hint}
+                {watchesPage
+                  ? ' Name the change, not the topic: "a new release is listed", not "releases". Left empty, every change is reported, dates and counters included. Changing this starts over from a new first check.'
+                  : null}
               </span>
               {what === 'url' ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -743,19 +783,28 @@ export const MonitorEditorDialog = ({
 
           <div className={styles.field}>
             <span className={styles.label}>Alert</span>
-            <select
-              className={styles.select}
-              value={conditionType}
-              onChange={e => setConditionType(e.target.value as ConditionType)}
-              data-testid="monitor-condition"
-            >
-              {CONDITIONS.map(option => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-            {conditionType === 'above' || conditionType === 'below' ? (
+            {watchesPage ? (
+              <span className={styles.hint}>
+                When the page changes in a way worth reporting.
+              </span>
+            ) : (
+              <select
+                className={styles.select}
+                value={conditionType}
+                onChange={e =>
+                  setConditionType(e.target.value as ConditionType)
+                }
+                data-testid="monitor-condition"
+              >
+                {CONDITIONS.map(option => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            {!watchesPage &&
+            (conditionType === 'above' || conditionType === 'below') ? (
               <Input
                 value={conditionValue}
                 onChange={setConditionValue}

@@ -19,7 +19,7 @@ import type { RemoteJob } from './remote-runner';
 
 export type MonitorKind = 'check' | 'agent';
 export type MonitorSource = 'url' | 'command' | 'automation';
-export type ExtractType = 'number' | 'regex' | 'jsonpath' | 'text';
+export type ExtractType = 'number' | 'regex' | 'jsonpath' | 'text' | 'diff';
 export type ConditionType = 'change' | 'above' | 'below' | 'always';
 
 export interface MonitorSpec {
@@ -27,7 +27,11 @@ export interface MonitorSpec {
   command?: string;
   /** automation: the workspace automation each run starts. */
   automationId?: string;
-  extract?: { type: ExtractType; pattern?: string };
+  /**
+   * diff: `instructions` say which page changes to report; a model reads
+   * each diff against them. Without them every change counts.
+   */
+  extract?: { type: ExtractType; pattern?: string; instructions?: string };
   instructions?: string;
   model?: string;
   tools?: string[];
@@ -85,6 +89,8 @@ export type MonitorDraft = Pick<
 export interface MonitorReading {
   value: string | null;
   error: string | null;
+  /** A page-change check's unified diff against the run before. */
+  diff?: string | null;
   changed: boolean;
   alerted: boolean;
   at: number;

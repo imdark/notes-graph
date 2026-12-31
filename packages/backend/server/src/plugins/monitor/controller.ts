@@ -68,6 +68,7 @@ export const toMonitorDto = (monitor: Monitor): MonitorDto => ({
 const toReadingDto = (reading: MonitorReading) => ({
   value: reading.value,
   error: reading.error,
+  diff: reading.diff,
   changed: reading.changed,
   alerted: reading.alerted,
   at: seconds(reading.at),

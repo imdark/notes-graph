@@ -73,6 +73,7 @@ export class MonitorModel extends BaseModel {
     reading: {
       value: string | null;
       error?: string | null;
+      diff?: string | null;
       changed: boolean;
       alerted: boolean;
     }
