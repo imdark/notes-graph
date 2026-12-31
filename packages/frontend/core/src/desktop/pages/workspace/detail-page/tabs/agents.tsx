@@ -418,7 +418,7 @@ export const EditorAgentsPanel = () => {
   const onDeviceBusy = sessions.some(
     session => session.running && session.onDevice
   );
-  const runActions = useRunActions({ openDoc: false });
+  const runActions = useRunActions({ showPanel: true });
   const [logRunId, setLogRunId] = useState<string | null>(null);
   const [logTab, setLogTab] = useState<RunLogTab | undefined>();
   const openLog = useCallback((runId: string) => {

@@ -146,7 +146,7 @@ const AgentsPage = () => {
   const dialogService = useService(WorkspaceDialogService);
   const workbench = useService(WorkbenchService).workbench;
   const now = useMinuteTick();
-  const runActions = useRunActions({ openDoc: true });
+  const runActions = useRunActions({ showPanel: false });
   const { openConfirmModal } = useConfirmModal();
 
   const agents = useLiveData(agentsService.agents$);

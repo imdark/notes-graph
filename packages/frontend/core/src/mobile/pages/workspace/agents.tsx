@@ -59,7 +59,7 @@ const AgentRuns = () => {
   // shows the new run at the top, rather than opening a side panel the phone
   // doesn't have.
   const { remove, showTarget, showRunTarget } = useRunActions({
-    openDoc: true,
+    showPanel: false,
   });
 
   const sessions = useLiveData(sessionService.sessions$);

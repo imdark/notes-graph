@@ -27,7 +27,7 @@ export const AgentBlockRunsDialog = ({
 }: DialogComponentProps<WORKSPACE_DIALOG_SCHEMA['agent-block-runs']>) => {
   const runsStore = useService(AgentRunsStore);
   const workbench = useService(WorkbenchService).workbench;
-  const runActions = useRunActions({ openDoc: false });
+  const runActions = useRunActions({ showPanel: true });
   const now = useMinuteTick();
   const all = useLiveData(useMemo(() => runsStore.watchRuns(), [runsStore]));
   const runs = useMemo(
