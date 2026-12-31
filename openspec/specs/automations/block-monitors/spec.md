@@ -24,6 +24,30 @@ A monitor keeps one block of a note up to date with a value it reads on a schedu
 - **WHEN** a person who can read but not edit a note creates a monitor on one of its blocks
 - **THEN** the request is refused and no monitor is made
 
+### Requirement: A monitor that runs elsewhere needs the right to change the workspace's settings
+
+Creating, updating and running a command check, an automation check or an agent monitor SHALL also need `Workspace.Settings.Update`, and answer 403 without it. An update SHALL be judged by what the monitor becomes. The right SHALL be asked of the maker again at each run, and a run without it SHALL fail and start nothing. An update that only sets `enabled: false` SHALL NOT need it. A URL check SHALL NOT need it.
+
+#### Scenario: a member
+
+- **WHEN** a member who can edit the note creates a command check, an automation check and an agent monitor, then a URL check
+- **THEN** the first three are answered 403 and not saved, and the URL check is saved
+
+#### Scenario: a URL check is turned into a command check
+
+- **WHEN** a member updates their URL check to source `command`
+- **THEN** the answer is 403 and it stays a URL check
+
+#### Scenario: a maker who is no longer an admin
+
+- **WHEN** an admin makes a command check, becomes a member, and the check comes due
+- **THEN** the run fails with an error that names the missing right, and no job is queued
+
+#### Scenario: that maker stops it
+
+- **WHEN** that maker updates the check with only `enabled: false`, then deletes it
+- **THEN** both succeed
+
 ### Requirement: A monitor is created from a definition and read at once
 
 `POST /` SHALL need `name` (trimmed, cut to 200 characters), `docId`, `blockId`, `kind` and `intervalMinutes`, answering 400 "<field> is required" for one that is missing, and take `source`, `deviceKey`, `spec`, `condition` (default `{type: "change"}`), `alerts` (`inApp`, `push`, `email`; all off by default) and `enabled`. It SHALL queue the first run straight away and answer `{monitor}` as it was saved, before that run.
@@ -226,11 +250,6 @@ A check with source `automation` SHALL start a manual run of the workspace autom
 
 - **WHEN** a check on an automation that was deleted runs
 - **THEN** the run fails with an error that says "No such automation"
-
-#### Scenario: a maker who cannot manage automations
-
-- **WHEN** a member who can edit the note but holds no `Workspace.Settings.Update` makes a check on automation `auto-1`
-- **THEN** the check is saved and each run starts `auto-1`
 
 ### Requirement: A monitor that is waiting on a job starts no other
 

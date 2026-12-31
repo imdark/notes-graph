@@ -21,8 +21,9 @@ import {
   type Placement,
   type ReferenceElement,
   shift,
+  size,
 } from '@floating-ui/dom';
-import { css, html, nothing } from 'lit';
+import { css, html, nothing, unsafeCSS } from 'lit';
 import { property } from 'lit/decorators.js';
 import { createRef, ref } from 'lit/directives/ref.js';
 import { styleMap } from 'lit/directives/style-map.js';
@@ -31,64 +32,115 @@ import type { MenuFocusable } from './focusable.js';
 import { Menu, type MenuConfig, type MenuOptions } from './menu.js';
 import type { MenuComponentInterface } from './types.js';
 
+const MAX_HEIGHT = 700;
+/** The room below or above a menu's target; set by `popMenu`. */
+const AVAILABLE_HEIGHT = '--notesgraph-menu-available-height';
+
+/**
+ * Lets the side of the target be chosen by the height the menu would have
+ * uncut. By the height it was cut to, it fits wherever it already is, and
+ * stays on the side with less room.
+ */
+const byFullHeight: Middleware = {
+  name: 'byFullHeight',
+  fn: ({ rects, elements, middlewareData }) => {
+    if (middlewareData.byFullHeight) return {};
+    const body = elements.floating.querySelector('.notesgraph-menu-body');
+    const hidden = body ? body.scrollHeight - body.clientHeight : 0;
+    const height = Math.min(MAX_HEIGHT, rects.floating.height + hidden);
+    return {
+      data: { done: true },
+      reset: {
+        rects: { ...rects, floating: { ...rects.floating, height } },
+      },
+    };
+  },
+};
+
+const searchStyles = css`
+  .notesgraph-menu-search-container {
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    padding: 4px 10px;
+    gap: 8px;
+    border: 1px solid ${unsafeCSSVarV2('input/border/default')};
+  }
+
+  .notesgraph-menu-search {
+    flex: 1;
+    min-width: 0;
+    outline: none;
+    font-size: 14px;
+    line-height: 22px;
+    border: none;
+    background-color: transparent;
+  }
+
+  .notesgraph-menu-search-icon {
+    font-size: 20px;
+    display: flex;
+    align-items: center;
+    color: var(--notesgraph-text-secondary-color);
+  }
+
+  .no-results {
+    font-size: 12px;
+    line-height: 20px;
+    color: var(--notesgraph-text-secondary-color);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 8px;
+  }
+`;
+
 export class MenuComponent
   extends SignalWatcher(WithDisposable(ShadowlessElement))
   implements MenuComponentInterface
 {
-  static override styles = css`
-    notesgraph-menu {
-      font-family: var(--notesgraph-font-family);
-      display: flex;
-      flex-direction: column;
-      user-select: none;
-      min-width: 320px;
-      max-width: 320px;
-      max-height: 700px;
-      box-shadow: ${unsafeCSSVar('overlayPanelShadow')};
-      border-radius: 4px;
-      background-color: ${unsafeCSSVarV2('layer/background/overlayPanel')};
-      padding: 8px;
-      position: absolute;
-      z-index: 999;
-      gap: 8px;
-      border: 0.5px solid ${unsafeCSSVarV2('layer/insideBorder/border')};
-      color: ${unsafeCSSVarV2('text/primary')};
-    }
+  static override styles = [
+    searchStyles,
+    css`
+      notesgraph-menu {
+        font-family: var(--notesgraph-font-family);
+        display: flex;
+        flex-direction: column;
+        user-select: none;
+        min-width: 320px;
+        max-width: 320px;
+        max-height: min(
+          ${MAX_HEIGHT}px,
+          var(${unsafeCSS(AVAILABLE_HEIGHT)}, 100vh)
+        );
+        box-shadow: ${unsafeCSSVar('overlayPanelShadow')};
+        border-radius: 4px;
+        background-color: ${unsafeCSSVarV2('layer/background/overlayPanel')};
+        padding: 8px;
+        position: absolute;
+        z-index: 999;
+        gap: 8px;
+        border: 0.5px solid ${unsafeCSSVarV2('layer/insideBorder/border')};
+        color: ${unsafeCSSVarV2('text/primary')};
+      }
 
-    .notesgraph-menu-search-container {
-      border-radius: 4px;
-      display: flex;
-      align-items: center;
-      padding: 4px 10px;
-      gap: 8px;
-      border: 1px solid ${unsafeCSSVarV2('input/border/default')};
-    }
+      /* The margins put the scrollbar at the menu's edge and leave room for
+         the outline of the row picked with the arrow keys. */
+      .notesgraph-menu-body {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-height: 0;
+        overflow-y: auto;
+        margin: -1px -8px;
+        padding: 1px 8px;
+      }
 
-    .notesgraph-menu-search {
-      flex: 1;
-      outline: none;
-      font-size: 14px;
-      line-height: 22px;
-      border: none;
-      background-color: transparent;
-    }
-
-    .notesgraph-menu-body {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .no-results {
-      font-size: 12px;
-      line-height: 20px;
-      color: var(--notesgraph-text-secondary-color);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin-top: 8px;
-    }
-  `;
+      .notesgraph-menu-body > * {
+        flex-shrink: 0;
+      }
+    `,
+  ];
 
   private readonly _clickContainer = (e: MouseEvent) => {
     e.stopPropagation();
@@ -152,8 +204,29 @@ export class MenuComponent
 
   focusTo(ele?: MenuFocusable) {
     this.menu.setFocusOnly(ele);
+    ele?.scrollIntoView({ block: 'nearest' });
     this.focusInput();
   }
+
+  private readonly _onSearch = (e: Event) => {
+    const name = (e.target as HTMLInputElement).value;
+    // Fewer rows must not move the search box, or flip the menu to the
+    // other side of its target, while it is typed in.
+    if (this.menu.options.search && !this.style.height) {
+      this.style.height = `${this.offsetHeight}px`;
+    }
+    this.menu.searchName$.value = name;
+    // The row picked with the arrow keys may be filtered out now, and Enter
+    // must not act on a row that isn't shown.
+    this.menu.setFocusOnly();
+    if (!this.menu.options.search || !name) return;
+    this.updateComplete
+      .then(() => {
+        const first = this.getFirstFocusableElement();
+        this.menu.setFocusOnly((first as MenuFocusable | null) ?? undefined);
+      })
+      .catch(console.error);
+  };
 
   getFirstFocusableElement(): HTMLElement | null {
     return this.querySelector('[data-focusable="true"]');
@@ -190,11 +263,7 @@ export class MenuComponent
       style=${searchStyle}
       class="notesgraph-menu-search-container"
     >
-      <div
-        style="font-size:20px;display:flex;align-items:center;color: var(--notesgraph-text-secondary-color)"
-      >
-        ${SearchIcon()}
-      </div>
+      <div class="notesgraph-menu-search-icon">${SearchIcon()}</div>
       <input
         autocomplete="off"
         class="notesgraph-menu-search"
@@ -203,8 +272,7 @@ export class MenuComponent
         ${ref(this.searchRef)}
         type="text"
         value="${this.menu.searchName$.value}"
-        @input="${(e: Event) =>
-          (this.menu.searchName$.value = (e.target as HTMLInputElement).value)}"
+        @input="${this._onSearch}"
       />
     </div>`;
   }
@@ -266,31 +334,49 @@ export class MobileMenuComponent
   extends SignalWatcher(WithDisposable(ShadowlessElement))
   implements MenuComponentInterface
 {
-  static override styles = css`
-    mobile-menu {
-      height: 100%;
-      font-family: var(--notesgraph-font-family);
-      display: flex;
-      flex-direction: column;
-      user-select: none;
-      width: 100%;
-      background-color: ${unsafeCSSVarV2('layer/background/secondary')};
-      padding: calc(8px + env(safe-area-inset-top, 0px)) 8px
-        calc(8px + env(safe-area-inset-bottom, 0px)) 8px;
-      position: absolute;
-      z-index: 999;
-      color: ${unsafeCSSVarV2('text/primary')};
-    }
+  static override styles = [
+    searchStyles,
+    css`
+      mobile-menu {
+        height: 100%;
+        font-family: var(--notesgraph-font-family);
+        display: flex;
+        flex-direction: column;
+        user-select: none;
+        width: 100%;
+        background-color: ${unsafeCSSVarV2('layer/background/secondary')};
+        padding: calc(8px + env(safe-area-inset-top, 0px)) 8px
+          calc(8px + env(safe-area-inset-bottom, 0px)) 8px;
+        position: absolute;
+        z-index: 999;
+        color: ${unsafeCSSVarV2('text/primary')};
+      }
 
-    .mobile-menu-body {
-      display: flex;
-      flex-direction: column;
-      padding: 24px 16px;
-      gap: 16px;
-      flex: 1;
-      overflow-y: auto;
-    }
-  `;
+      .mobile-menu-body {
+        display: flex;
+        flex-direction: column;
+        padding: 24px 16px;
+        gap: 16px;
+        flex: 1;
+        overflow-y: auto;
+      }
+
+      .mobile-menu-search {
+        padding: 8px 16px 0;
+      }
+
+      .mobile-menu-search .notesgraph-menu-search-container {
+        padding: 8px 12px;
+        border-radius: 12px;
+        background-color: ${unsafeCSSVarV2('layer/background/primary')};
+      }
+
+      /* Under 16px iOS zooms the page in on focus. */
+      .mobile-menu-search .notesgraph-menu-search {
+        font-size: 16px;
+      }
+    `,
+  ];
 
   onClose = () => {
     const close = this.menu.options.title?.onClose;
@@ -316,9 +402,39 @@ export class MobileMenuComponent
   override render() {
     const result = this.menu.renderItems(this.menu.options.items);
     return html`
-      ${this.renderTitle()}
-      <div class="mobile-menu-body">${result}</div>
+      ${this.renderTitle()} ${this.renderSearch()}
+      <div class="mobile-menu-body">
+        ${result.length === 0 && this.menu.showSearch$.value
+          ? html`<div class="no-results">No Results</div>`
+          : nothing}
+        ${result}
+      </div>
     `;
+  }
+
+  /**
+   * Shown only when the menu asks for it, and not focused: that would open
+   * the keyboard over the rows.
+   */
+  renderSearch() {
+    const search = this.menu.options.search;
+    if (!search) return nothing;
+    return html`<div class="mobile-menu-search">
+      <div class="notesgraph-menu-search-container">
+        <div class="notesgraph-menu-search-icon">${SearchIcon()}</div>
+        <input
+          autocomplete="off"
+          class="notesgraph-menu-search"
+          placeholder=${search.placeholder ?? ''}
+          type="text"
+          @keydown=${(e: Event) => e.stopPropagation()}
+          @input=${(e: Event) =>
+            (this.menu.searchName$.value = (
+              e.target as HTMLInputElement
+            ).value)}
+        />
+      </div>
+    </div>`;
   }
 
   renderTitle() {
@@ -556,6 +672,7 @@ export const popMenu = (
       menu.close();
     },
     middleware: props.middleware ?? [
+      byFullHeight,
       autoPlacement({
         allowedPlacements: [
           'bottom-start',
@@ -566,6 +683,14 @@ export const popMenu = (
       }),
       offset(4),
       shift({ padding: 8 }),
+      size({
+        padding: 8,
+        apply: ({ availableHeight, elements }) =>
+          elements.floating.style.setProperty(
+            AVAILABLE_HEIGHT,
+            `${Math.floor(availableHeight)}px`
+          ),
+      }),
     ],
     container: props.container,
     placement: props.placement,
