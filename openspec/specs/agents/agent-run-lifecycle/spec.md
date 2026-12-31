@@ -274,6 +274,25 @@ A report on a run that is `cancelled` or `moved` SHALL leave the run as it is: n
 - **WHEN** a runner reports `done` on a run that has moved
 - **THEN** the answer's job has status `moved`
 
+#### Scenario: a cancel lands between a report's read and its write
+
+- **WHEN** a runner reports `done` with transcript text, and the run is cancelled after the server read it and before it wrote
+- **THEN** the run stays `cancelled` with no lease, the text is not in its transcript, and the answer's job has status `cancelled`
+
+### Requirement: A report from a claim since lost is refused
+
+Each claim SHALL give the job a new `claimSeq`, which the claim's answer carries. A report or session-limit requeue that sends `claim` SHALL be taken only while the job still holds that claim; one from an earlier claim (its lease lapsed and the job was claimed again, by another runner or the same one) SHALL be refused with 409, and nothing of it is taken: no transcript text, status, result, cost or lease. A report without `claim`, from an older runner, SHALL be taken as before. A runner whose report is refused SHALL stop the run and report nothing more on it.
+
+#### Scenario: a runner reports after its job was claimed again
+
+- **WHEN** runner `a` claims a job, its lease lapses, runner `b` claims the job, and `a` reports `done` with its claim
+- **THEN** `a` is answered 409, and the job stays `running`, claimed by `b` on `b`'s lease, with none of `a`'s result or text
+
+#### Scenario: a runner back before its job was claimed again
+
+- **WHEN** a runner whose lease lapsed reports with its claim before any other claim
+- **THEN** the report is taken, its lease is renewed, and the transcript says "✓ Back in contact"
+
 ### Requirement: Cancelling stops a run that has not ended
 
 `POST /api/registry/workspaces/:workspaceId/jobs/:jobId/cancel` SHALL need `Workspace.Settings.Update`. A run that has not ended SHALL become `cancelled` with `finishedAt` set, its lease and any suspension cleared, and its tasks handed back. A run that has already ended SHALL be returned unchanged. An unknown job, or one of another workspace, SHALL answer 404. Cancelling SHALL push nothing, and SHALL emit `registry.job.finished` only when the run is a plan's step.

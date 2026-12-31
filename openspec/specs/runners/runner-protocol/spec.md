@@ -104,7 +104,7 @@ A claimed job of kind `automation` SHALL carry `secrets`: the workspace secrets 
 
 ### Requirement: A report sends progress or the result
 
-`POST .../jobs/:jobId/report` SHALL take any of `status`, `result`, `error`, `steps`, `costUsd`, `tokens`, `logAppend`, `tmuxSession`, `leaseSeconds` and `changes`, and answer `{job}` as the server now holds it, or 404 for an unknown job. A `status` other than `running`, `done`, `error`, `cancelled` or `moved` SHALL be refused with "status must be one of running, done, error, cancelled, moved". Fields left out SHALL keep their values.
+`POST .../jobs/:jobId/report` SHALL take any of `status`, `result`, `error`, `steps`, `costUsd`, `tokens`, `logAppend`, `tmuxSession`, `leaseSeconds`, `changes` and `claim` (the `claimSeq` the claim's job carried), and answer `{job}` as the server now holds it, or 404 for an unknown job. A report whose `claim` is not the job's current one SHALL be answered 409 and taken in no part (`agents/agent-run-lifecycle`); a `claim` that is not a whole number SHALL be refused with "claim must be an integer". A `status` other than `running`, `done`, `error`, `cancelled` or `moved` SHALL be refused with "status must be one of running, done, error, cancelled, moved". Fields left out SHALL keep their values.
 
 #### Scenario: an unknown status
 
