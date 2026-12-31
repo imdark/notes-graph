@@ -15,6 +15,12 @@ import type { ModelRoute } from './model-router';
 import { FFMPEG, type ToolRequirement, withRequires } from './profile-requires';
 import { shellCommands } from './shell-commands';
 import {
+  CLIP_SECONDS,
+  FIND_CLIPS_SCRIPT,
+  RENDER_CLIP_SCRIPT,
+  SAVE_CLIPS_SCRIPT,
+} from './video-editor-clips';
+import {
   CUT_REPORT_SCRIPT,
   EDL_LINT_SCRIPT,
   PAD_MS,
@@ -819,7 +825,8 @@ This is a video editing run. Follow the /video-use skill; its helpers are at
 $VIDEO_USE/helpers (python at $VIDEO_USE/.venv/bin/python), but call them
 through the run's own tools (mcp__automation__*) rather than the shell:
 link_footage, inventory, transcribe, transcribe_hosted, timeline_view,
-save_edl, render, grade, media_info. Everything you make goes under this run's directory in edit/
+save_edl, render, grade, media_info, and for teasers find_clips, save_clips,
+render_clips. Everything you make goes under this run's directory in edit/
 (transcripts/, takes_packed.md, edl.json, verify/, preview.mp4, final.mp4).
 
 The note you were started from is the project: its Footage section names a
@@ -864,6 +871,25 @@ note's Edit log a "## Session N — <date>" section with the strategy, the
 take choices and why, and what is left, and replace the Cuts section with
 the EDL as a table (source, start, end, beat, reason) followed by the
 edl.json in a code block. Finish with one line: what was delivered and where.
+
+Clips mode: when the person asks for teasers, shorts or clips out of a long
+cut, make several vertical videos in place of one edit.
+1. link_footage on the folder holding the long cut (or the footage it was cut
+   from), transcribe, then find_clips. A silent screen recording has no
+   transcript: pick its ranges around the clicks find_clips prints.
+2. Read the passages yourself. The score is a first pass; keep the ones that
+   open on a hook and make sense to someone who has seen nothing else. A clip
+   may join two or three ranges, for example to cut a slow middle.
+3. Propose them in one question: for each its name, length, opening line and
+   why, with options ["Approve", "Change something"]. render_clips is refused
+   until the person has picked "Approve".
+4. save_clips with the whole set, then render_clips with preview=1. Read each
+   sheet of frames: is the speaker, or what is being clicked, inside the
+   frame all the way? If not, set crop on that range and render that clip
+   again. The hard rules above hold for clips too.
+5. Upload each preview and ask about them; then render_clips without preview
+   for the approved ones, upload them, and write the same Edit log and Cuts
+   entries, with one table per clip.
 `;
 
 const VIDEO_USE_DIR = '{cache}/video-use';
@@ -1102,6 +1128,84 @@ print(f"saved {sys.argv[1]}: {len(ranges)} ranges, {total:.1f}s of picture")' {j
         timeout: 3600,
       },
       {
+        name: 'find_clips',
+        description:
+          'Clips mode: rank the passages of the transcripts that could stand alone as a teaser, by ' +
+          'how they open (a question, a number, strong words, no leaning on what came before) and ' +
+          'whether they end on a full sentence. Prints each with its source, start and end (ready ' +
+          'for save_clips), why it scored, and its words. For a screen recording with a click log ' +
+          '(<name>.clicks.json beside it) it also prints the clicks. Call transcribe first.',
+        run: `${V} "$P" -I -c '${FIND_CLIPS_SCRIPT}' {job_dir} ${PAD_MS.min} ${PAD_MS.max}`,
+        params: {
+          source: {
+            description: 'One clip in footage/ to search; default all of them.',
+          },
+          count: { description: 'How many passages to list, default 8.' },
+          min_s: {
+            description: `Shortest passage in seconds, default ${CLIP_SECONDS.min}.`,
+          },
+          max_s: {
+            description: `Longest passage in seconds, default ${CLIP_SECONDS.max}.`,
+          },
+        },
+        timeout: 120,
+      },
+      {
+        name: 'save_clips',
+        description:
+          'Clips mode: save the cut list of every teaser, each as edit/clips/<name>/edl.json. Pass ' +
+          'the whole set each time: render_clips renders the last set saved. Saves nothing if any ' +
+          'clip is wrong, and lists every problem.',
+        run: `${V} "$P" -I -c '${SAVE_CLIPS_SCRIPT}' {job_dir}`,
+        params: {
+          clips: {
+            description:
+              'JSON list of clips: {"name": "short-slug", "title": "...", "ranges": [{"source": clip ' +
+              'name in footage/ without its extension, "start", "end", "beat", "quote", "reason", ' +
+              '"hold", "crop"}], "grade": optional, as in the EDL}. crop picks what a 9:16 frame ' +
+              'keeps of a wide picture: "auto" (the default) follows the click log when the source ' +
+              'has one and is centred otherwise; a number from 0 (left) to 1 (right) holds the frame ' +
+              'on that point.',
+            required: true,
+          },
+        },
+        timeout: 60,
+      },
+      {
+        name: 'render_clips',
+        description:
+          'Clips mode: render the saved teasers at 9:16 (1080x1920, or 720x1280 with preview=1) as ' +
+          'edit/clips/<name>/<name>.mp4 or <name>-preview.mp4. Refused until the person has picked ' +
+          '"Approve" on an ask_user question. Checks every EDL as render does and renders none if ' +
+          'one fails. Prints for each clip how each range was framed, a sheet of 8 frames, a ' +
+          'filmstrip per cut, duration and loudness.',
+        run:
+          `${V} d={job_dir}/edit/clips; ` +
+          '[ -f "$d/clips.txt" ] || { echo "no clips are saved. Call save_clips first"; exit 1; }; ' +
+          'names="$(printf %s "${ARG_NAMES:-$(cat "$d/clips.txt")}" | tr "," " ")"; ' +
+          'for n in $names; do grep -qxF -e "$n" "$d/clips.txt" || ' +
+          '{ echo "no saved clip $n. There are: $(tr "\\n" " " < "$d/clips.txt")"; exit 1; }; done; ' +
+          'if [ "$ARG_SUBTITLES" = 1 ] && ! ffmpeg -hide_banner -filters 2>/dev/null | grep -q " subtitles "; then ' +
+          'echo "Nothing rendered: this ffmpeg was built without libass, so it cannot burn captions. Render without subtitles, and tell the person."; exit 1; fi; ' +
+          `bad=; for n in $names; do echo "== $n"; "$P" -I -c '${EDL_LINT_SCRIPT}' "$d/$n/edl.json" {job_dir} || bad=1; done; ` +
+          '[ -z "$bad" ] || { echo; echo "No clip was rendered. Fix the ones above with save_clips (the whole set), then call render_clips again."; exit 1; }; ' +
+          'if [ "$ARG_PREVIEW" = 1 ]; then end=-preview; segs=clips_preview; else end=; segs=clips_graded; fi; ' +
+          'for n in $names; do echo; echo "== $n"; out="$d/$n/$n$end.mp4"; ' +
+          `if "$P" -I -c '${RENDER_CLIP_SCRIPT}' "$d/$n/edl.json" "$out" "$V/helpers"; then ` +
+          `"$P" -I -c '${CUT_REPORT_SCRIPT}' "$d/$n/edl.json" "$out" "$d/$n/$segs" "$d/$n/verify" "$V/helpers/timeline_view.py" || ` +
+          'echo "$n is rendered, but its cut report failed: check it with timeline_view and media_info."; ' +
+          'else bad="$bad $n"; fi; done; ' +
+          '[ -z "$bad" ] || { echo; echo "Failed to render:$bad"; exit 1; }',
+        params: {
+          names: {
+            description: 'Clips to render, comma-separated; default all saved.',
+          },
+          preview: { description: '1 for a fast 720x1280 preview.' },
+          subtitles: { description: '1 to build and burn captions.' },
+        },
+        timeout: 3600,
+      },
+      {
         name: 'grade',
         description:
           "Color-grade one file with the skill's grade.py: a preset (warm_cinematic, neutral_punch, " +
@@ -1206,7 +1310,10 @@ const PROFILES: Record<string, AgentProfile> = {
     toolTimeoutMs: TOOL_TIMEOUT_MS,
     automation: VIDEO_AUTOMATION,
     skills: [VIDEO_USE],
-    gates: [{ tool: 'mcp__automation__render', answer: 'Approve' }],
+    gates: [
+      { tool: 'mcp__automation__render', answer: 'Approve' },
+      { tool: 'mcp__automation__render_clips', answer: 'Approve' },
+    ],
   },
   // Makes a video from a note's brief with HyperFrames, recording its own
   // footage; previews come back as question attachments (video-maker.ts).
