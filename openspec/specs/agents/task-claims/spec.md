@@ -261,6 +261,25 @@ The app SHALL offer to assign a line to an agent only when the line is a task th
 - **WHEN** a line is an unticked checkbox or is typed "TODO b"
 - **THEN** it is an open task
 
+### Requirement: The "Assign to agent" menu fits the screen and can be searched
+
+The assign button's menu SHALL stay on the screen whatever the number of agents, and scroll. It SHALL open on the side of the button with more room. Its search box, "Search agents", SHALL keep the entries whose name holds the typed text, in any letter case, and show "No Results" when none does. On the desktop the menu SHALL take the keys as it opens: the first match is highlighted, the arrows move, Enter picks the highlighted entry and Escape closes. On a phone the search waits for a tap.
+
+#### Scenario: more agents than fit
+
+- **WHEN** a workspace has 40 agents and the menu is opened from any line on the screen
+- **THEN** the whole menu is on the screen, and scrolling it brings up the last agent, "New agent…" and "Monitor…"
+
+#### Scenario: searching by keyboard
+
+- **WHEN** the menu is opened, "agent 2" is typed, and Down is pressed five times and then Enter
+- **THEN** only the agents with "agent 2" in their name are listed, the sixth of them is started, and the note's text is unchanged
+
+#### Scenario: no match
+
+- **WHEN** a name no entry has is typed and Enter is pressed
+- **THEN** the menu shows "No Results", stays open and starts nothing
+
 ### Requirement: Handing a line to another agent takes its tasks back first
 
 When the reader picks another agent in the phone's "Agent runs on this block" dialog, the app SHALL stop the block's running runs (in this tab, or by cancelling their device job), drop runs waiting in the app's line for it, set its tasks that read `QUEUED`, `[-]`, `WIP`, `STRT` or `DOING` back to `[ ]` whoever moved them, keep every other status, and start the new agent. When a stopped run was a device job it SHALL wait 5 seconds before setting tasks back.
