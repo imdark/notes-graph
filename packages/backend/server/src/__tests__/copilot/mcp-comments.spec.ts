@@ -88,15 +88,21 @@ test('read_comments returns open comments with quote and text', async t => {
   const { tool } = await commentTools(['d1']);
   const result = await tool('read_comments')({ docId: 'd1' });
   t.falsy(result.isError);
-  const { comments } = JSON.parse((result.content[0] as { text: string }).text);
+  const { comments, untrusted } = JSON.parse(
+    (result.content[0] as { text: string }).text
+  );
   t.is(comments.length, 1);
-  t.like(comments[0], {
-    id: 'c1',
-    author: 'Mike',
-    quote: 'Long para',
-    text: 'Make this shorter\nand cite it',
-    resolved: false,
-  });
+  t.like(comments[0], { id: 'c1', author: 'Mike', resolved: false });
+  const said = /<untrusted_comment nonce="(\w+)">/.exec(untrusted)![1];
+  const note = /<untrusted_note nonce="(\w+)">/.exec(untrusted)![1];
+  t.is(
+    comments[0].text,
+    `<untrusted_comment nonce="${said}">\nMake this shorter\nand cite it\n</untrusted_comment nonce="${said}">`
+  );
+  t.is(
+    comments[0].quote,
+    `<untrusted_note nonce="${note}">\nLong para\n</untrusted_note nonce="${note}">`
+  );
 
   const all = await tool('read_comments')({
     docId: 'd1',

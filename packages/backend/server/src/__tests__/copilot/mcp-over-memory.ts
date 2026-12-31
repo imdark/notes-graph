@@ -85,15 +85,18 @@ export async function mcpOverMemory(
   const answer = (result: Awaited<ReturnType<typeof call>>) =>
     JSON.parse((result.content[0] as { text: string }).text);
 
-  /** read_document's markdown, and the revision it reports (if any). */
+  /**
+   * read_document's markdown (the text between its untrusted envelope's
+   * tags), and the revision it reports (if any).
+   */
   const readDocument = async () => {
     const result = await call('read_document', { docId: DOC });
     const texts = result.content.map(item => ('text' in item ? item.text : ''));
     const revision = texts
-      .slice(1)
+      .slice(3)
       .map(text => /revision:\s*(\S+)/.exec(text)?.[1])
       .find(Boolean);
-    return { markdown: texts[0], revision };
+    return { markdown: texts[1], revision };
   };
 
   /** The doc's markdown as stored now. */

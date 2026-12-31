@@ -88,9 +88,9 @@ test('read_section reports the same revision as read_document', async t => {
     docId: DOC,
     blockId: headings[0].blockId,
   });
-  t.is(section.content.length, 2);
+  t.is(section.content.length, 4);
   t.regex(
-    (section.content[1] as { text: string }).text,
+    (section.content[3] as { text: string }).text,
     new RegExp(`revision: ${read.revision}`)
   );
 });

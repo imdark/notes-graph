@@ -253,8 +253,8 @@ test('MCP doc_outline and read_section', async t => {
     blockId: a.blockId,
   });
   t.falsy(read.isError);
-  t.true(read.content[0].text.includes('### A1'));
-  t.false(read.content[0].text.includes('## B'));
+  t.true(read.content[1].text.includes('### A1'));
+  t.false(read.content[1].text.includes('## B'));
 
   const missing = await call('read_section', { docId: DOC_ID, blockId: 'x' });
   t.true(missing.isError);
