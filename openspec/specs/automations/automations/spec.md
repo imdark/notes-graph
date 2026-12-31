@@ -297,7 +297,7 @@ When the job is claimed the run SHALL become `running`. When the job ends the ru
 
 ### Requirement: A failed run is tried again while attempts remain
 
-When a run ends `failed` or `timed_out`, its automation is still enabled and the run's attempt number is not above `maxRetries`, the server SHALL queue a new run with the same trigger, input and target and the next attempt number. No runner SHALL get the retry until 1 minute after the first attempt failed, 5 minutes after the second, and 15 minutes after the third and each later one. The retry SHALL run the version deployed to that target when it was queued, not one deployed during the wait. Runs that check, install or update tools SHALL never be retried.
+When a run ends `failed` or `timed_out`, its automation is still enabled and the run's attempt number is not above `maxRetries`, the server SHALL queue a new run with the same trigger, input and target and the next attempt number. Runs that check, install or update tools SHALL never be retried.
 
 #### Scenario: an automation turned off before its run failed
 
@@ -309,15 +309,19 @@ When a run ends `failed` or `timed_out`, its automation is still enabled and the
 - **WHEN** attempt 1 of an automation with `maxRetries: 1` ends in an error "boom"
 - **THEN** a second run is queued with attempt 2
 
-#### Scenario: every attempt fails
-
-- **WHEN** an automation with `maxRetries: 5` fails on each attempt
-- **THEN** its retries wait 1, 5, 15, 15 and 15 minutes, and nothing is queued after the sixth attempt
-
 #### Scenario: a failed install
 
 - **WHEN** an install run of an automation with `maxRetries: 2` ends in an error
 - **THEN** nothing more is queued
+
+### Requirement: A retry waits 1, 5, then 15 minutes
+
+No runner SHALL get a retry until 1 minute after the first attempt failed, 5 minutes after the second, and 15 minutes after the third and each later one. The retry SHALL run the version deployed to its target when it was queued, not one deployed during the wait.
+
+#### Scenario: every attempt fails
+
+- **WHEN** an automation with `maxRetries: 5` fails on each attempt
+- **THEN** its retries wait 1, 5, 15, 15 and 15 minutes, and nothing is queued after the sixth attempt
 
 ### Requirement: A waiting retry is called off with its automation
 
