@@ -2,22 +2,26 @@
 
 ## Code
 
-- `tools/agent-runner/src/credential-proxy.ts`: the proxy: a run's credentials, `CONNECT`, the intercepted and tunnelled paths, the CA, the Keychain reader and its cache.
+- `tools/agent-runner/src/credential-proxy.ts`: the proxy: a run's credentials, `CONNECT`, the intercepted, tunnelled and plain HTTP paths, the CA, the secret readers and their cache.
 - `tools/agent-runner/src/credential-policy.ts`: the policy file's form, host matching, setting the header, the placeholder variables, the hosts always allowed.
+- `tools/agent-runner/src/agent-user.ts`: runs as the user `agent`: starting a command, the job's files, the check before the first job.
+- `tools/agent-runner/start.sh`: `RUNNER_ISOLATE`: the firewall rules, the folders' owners, the capabilities the runner keeps, the refused starts.
 - `tools/agent-runner/src/push-guard.ts`: the push question, what a yes covers, the plan step's push, the teardown filter and `not-pushed.patch`.
 - `tools/agent-runner/src/approval-gate.ts`: the profile's gates and how an answer is compared.
 - `tools/agent-runner/src/wf-rules.ts`: asking the wf in the image which files a push sends and what a skill header may hold; the denied secret files.
 - `tools/agent-runner/src/run-job.ts`: where a run gets the proxy's environment, the denials, the push guard and the gate; the Headroom skip.
-- `tools/agent-runner/src/main.ts`: `RUNNER_CREDENTIAL_PROXY`, the start log and the warning off macOS.
+- `tools/agent-runner/src/main.ts`: `RUNNER_CREDENTIAL_PROXY`, `RUNNER_ISOLATE`, the start log and the warning off macOS.
 - `tools/agent-runner/src/serve.ts`: the push filter for the clean-up of a run stopped while suspended.
-- `tools/agent-runner/src/suspend.ts`: keeps the push answers and approvals of a suspended run.
+- `tools/agent-runner/src/suspend.ts`: keeps the push answers and approvals of a suspended run; which `suspended.json` is believed.
 - `tools/agent-runner/src/skills.ts`: cleans a skill's header before the run gets it.
-- `tools/agent-runner/Dockerfile`: installs the pinned wf the rules are asked of.
+- `tools/agent-runner/Dockerfile`: installs the pinned wf the rules are asked of; the user `agent` and iptables.
 - `scripts/prod/agent-runner.md`: the operator's guide to the proxy and the push guard; read as a doc, not as evidence.
 
 ## Tests
 
 - `tools/agent-runner/src/__tests__/credential-proxy.spec.ts`: a real proxy against a local HTTPS host: the placeholder, 403, 407, 503, the tunnel, the secret cache.
+- `tools/agent-runner/container-test/isolation.mjs`: the image itself, isolated and not, on a network of stand-ins; needs Docker, so it is run by hand and not in CI.
+- `tools/agent-runner/src/__tests__/agent-user.spec.ts`: whom a run's commands run as and when it is signed in to the proxy, the job's files, the check before the first job, a planted `suspended.json`.
 - `tools/agent-runner/src/__tests__/credential-policy.spec.ts`: host matching, setting the header, refused policies, the hosts always allowed, placeholder variables.
 - `tools/agent-runner/src/__tests__/push-guard.spec.ts`: the agent's push, a plan step's push, unpushed work, a run suspended on the question, and wf's own rules where `RUNNER_WF_PYTHON` is set.
 - `tools/agent-runner/src/__tests__/approval-gate.spec.ts`: the gate and the answers that open it.
@@ -48,8 +52,8 @@
 - The proxy sets the secret header on the way out: the 502.
 - Headers about the hop are not passed on: the headers other than `proxy-authorization`, and the answer's headers.
 - A rule with no header lets the connection through untouched: the 502.
-- Secrets come from the macOS Keychain and are kept for a minute: the Keychain read, its 10 second limit and the warning. The one minute reuse is tested.
-- The proxy listens on the local machine and takes only CONNECT.
+- Secrets come from the macOS Keychain or the runner's environment and are kept for a minute: the Keychain read, its 10 second limit and the warning. The one minute reuse and `env` are tested.
+- The proxy listens on the local machine and takes only CONNECT: the start log.
 - The proxy's CA is kept on the work volume, readable by the runner only.
 - Secret files are closed to the agent's file reads.
 - A push of files that run by themselves waits for the person's yes: the 12,000 character cut and the "(deleted)" mark. That the wait is longer than a day is tested.
@@ -63,7 +67,6 @@
 
 ## Open questions
 
-- `scripts/prod/agent-runner.md` describes the proxy as a first version for a Mac runner. The code starts it on any host and only warns: on Linux, where the image runs, every request to a host with a `header` rule gets 503.
 - A host's certificate is made once and reused from disk. Nothing renews it after its 397 days, or the CA after its 3,650.
 - The push guard takes only the exact answer `Push it`; `push it` or `Push it.` is a refusal, while the approval gate ignores case and end punctuation.
 - A run moved here from another device starts with no approvals on record and asks again (stated in the code's notes; no test).

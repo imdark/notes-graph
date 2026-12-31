@@ -1,7 +1,7 @@
 # runner-credentials-and-guards Specification
 
 ## Purpose
-What keeps a cloud agent run from holding secrets or shipping unreviewed changes on its own. The credential proxy puts API keys into a run's HTTPS requests on the way out, so the run holds placeholders. The push guard asks a person before a run pushes files that run by themselves, in CI or when someone opens the repository. The approval gate holds a tool back until the person picked an approving answer. Which files count for the push guard, and which fields a skill may carry, are wf's rules, asked of the wf installed beside the runner.
+What keeps a cloud agent run from holding secrets or shipping unreviewed changes on its own. The credential proxy puts API keys into a run's HTTPS requests on the way out, so the run holds placeholders. Isolation, when it is on, gives runs a user of their own that cannot read the runner's secrets and can reach nothing but that proxy. The push guard asks a person before a run pushes files that run by themselves, in CI or when someone opens the repository. The approval gate holds a tool back until the person picked an approving answer. Which files count for the push guard, and which fields a skill may carry, are wf's rules, asked of the wf installed beside the runner.
 
 ## Requirements
 
@@ -16,12 +16,17 @@ The runner SHALL start the credential proxy only when `RUNNER_CREDENTIAL_PROXY` 
 
 ### Requirement: The policy file is a list of host rules, checked at start
 
-The policy file MUST be JSON of the form `{"rules": [...]}`, each rule with a `host` and optionally `header`, `prefix`, `keychain`, `account` and `placeholderEnv`. The runner MUST NOT start on a file that cannot be read, is not JSON or has no `rules` ("credential policy: expected {"rules": [...]}"). A wrong rule MUST stop the start with "credential policy rule N:" and what is wrong: `bad host`, `"header" and "keychain" go together`, `bad header` or `bad placeholderEnv`.
+The policy file MUST be JSON of the form `{"rules": [...]}`, each rule with a `host` and optionally `header`, `prefix`, `keychain`, `env`, `account` and `placeholderEnv`. A `header` needs a `keychain` or an `env`, not both. The runner MUST NOT start on a file that cannot be read, is not JSON or has no `rules` ("credential policy: expected {"rules": [...]}"). A wrong rule MUST stop the start with "credential policy rule N:" and what is wrong.
 
 #### Scenario: a header with no keychain
 
 - **WHEN** the policy holds `{"host": "a.com", "header": "x-api-key"}`
 - **THEN** it is refused with a message that says `header` and `keychain` go together
+
+#### Scenario: two places for one key
+
+- **WHEN** a rule has both `keychain` and `env`
+- **THEN** the policy is refused with "not both"
 
 #### Scenario: a placeholder name with a dash
 
@@ -35,7 +40,7 @@ The policy file MUST be JSON of the form `{"rules": [...]}`, each rule with a `h
 
 ### Requirement: A rule's fields have a fixed form
 
-A rule's `host` MUST be a host name of letters, digits, dashes and dots, with an optional leading `*.`; it is compared in lower case without a trailing dot. `header` MUST be a valid HTTP header name and is used in lower case. `placeholderEnv` MUST be an upper-case variable name (`A-Z`, digits and `_`, not starting with a digit). `prefix` MUST be text when given, and every other field given MUST be text that is not empty.
+A rule's `host` MUST be a host name of letters, digits, dashes and dots, with an optional leading `*.`; it is compared in lower case without a trailing dot. `header` MUST be a valid HTTP header name and is used in lower case. `env` and `placeholderEnv` MUST be upper-case variable names (`A-Z`, digits and `_`, not starting with a digit). `prefix` MUST be text when given, and every other field given MUST be text that is not empty.
 
 #### Scenario: a header written with capitals
 
@@ -72,7 +77,7 @@ When the policy has no rule that covers the host of the NotesGraph server or of 
 
 ### Requirement: Each run goes through the proxy with credentials of its own
 
-With the proxy on, Claude Code SHALL be started with `HTTPS_PROXY` and `https_proxy` set to `http://<job id>:<random token>@127.0.0.1:<port>`, `NO_PROXY` and `no_proxy` set to `localhost,127.0.0.1,::1`, and `NODE_EXTRA_CA_CERTS` set to the proxy's CA file `ca.pem`. The transcript SHALL say "  Credential proxy: API keys are added on the way out; this run holds placeholders.". The run's credentials SHALL be taken away when the run ends, however it ends.
+With the proxy on, Claude Code SHALL be started with `HTTPS_PROXY` and `https_proxy` set to `http://<job id>:<random token>@127.0.0.1:<port>`, `NO_PROXY` and `no_proxy` set to `localhost,127.0.0.1,::1`, and `NODE_EXTRA_CA_CERTS` set to the proxy's CA file. The transcript SHALL say "  Credential proxy: API keys are added on the way out; this run holds placeholders.". The run's credentials SHALL be taken away when the run ends, however it ends.
 
 #### Scenario: a run on a proxied runner
 
@@ -150,16 +155,21 @@ For a rule with no `header` the proxy SHALL connect the run to the host and pass
 
 ### Requirement: A secret that cannot be read stops the request
 
-When the secret for a rule cannot be read, the proxy MUST answer the request with 503 "the credential provider is unavailable", send nothing to the host, and write "! Credential proxy: couldn't read <keychain> for <host> (...)" to the run's transcript.
+When the secret for a rule cannot be read, the proxy MUST answer the request with 503 "the credential provider is unavailable", send nothing to the host, and write "! Credential proxy: couldn't read <keychain or env> for <host> (...)" to the run's transcript.
 
 #### Scenario: the keychain is locked
 
 - **WHEN** reading the secret fails with "keychain locked"
 - **THEN** the run gets 503 and the transcript line carries "keychain locked"
 
-### Requirement: Secrets come from the macOS Keychain and are kept for a minute
+### Requirement: Secrets come from the macOS Keychain or the runner's environment and are kept for a minute
 
-The proxy SHALL read a rule's secret as the generic password of the Keychain service named by `keychain` (and the account `account` when given), with a 10 second limit, and reuse it for 60 seconds. An empty item counts as one that cannot be read. On a host that is not macOS the runner SHALL log at start "warning: the credential proxy reads keys from the macOS Keychain; on this host every injected request will get 503".
+The proxy SHALL read a rule's secret from the runner's own variable named by `env`, or as the generic password of the Keychain service named by `keychain` (and the account `account` when given), with a 10 second limit, and reuse it for 60 seconds. An empty item or variable counts as one that cannot be read. On a host that is not macOS the runner SHALL log a warning at start that names the hosts whose rule has a `keychain` and says requests there will get 503.
+
+#### Scenario: a key in the runner's environment
+
+- **WHEN** a rule has `env: "THE_KEY"` and the runner's `THE_KEY` is `from-the-env`
+- **THEN** the host receives `from-the-env` in the rule's header
 
 #### Scenario: two requests within a minute
 
@@ -168,7 +178,7 @@ The proxy SHALL read a rule's secret as the generic password of the Keychain ser
 
 ### Requirement: The proxy listens on the local machine and takes only CONNECT
 
-The proxy SHALL listen on `127.0.0.1` on a port chosen at start. A plain HTTP request to it MUST be answered 403 "only HTTPS through CONNECT goes through this proxy". At start the runner SHALL log "credential proxy on <url>: N host rule(s); runs that ignore HTTPS_PROXY are not stopped".
+Without isolation the proxy SHALL listen on `127.0.0.1` on a port chosen at start. A plain HTTP request to it MUST be answered 403 "only HTTPS through CONNECT goes through this proxy". At start the runner SHALL log "credential proxy on <url>: N host rule(s); runs that ignore HTTPS_PROXY are not stopped".
 
 #### Scenario: a plain HTTP request
 
@@ -183,6 +193,66 @@ The proxy SHALL keep its CA and host keys in `<RUNNER_WORK_ROOT>/credential-prox
 
 - **WHEN** the runner starts again with the same work volume
 - **THEN** it uses the CA already in `credential-proxy/` and makes no new one
+
+### Requirement: Isolation gives runs a user of their own
+
+With `RUNNER_ISOLATE=1` the runner SHALL run Claude Code, setup and teardown steps, the profile's tools and git in a job as the user `agent`, with no capabilities, none of the runner's environment and `HOME` at `<work root>/agent`, and SHALL read and write a job's files as that user. With the setting unset, runs SHALL run as the runner's user.
+
+#### Scenario: a run looks for the runner's secrets
+
+- **WHEN** a command in an isolated run reads `/proc/<runner>/environ`, the proxy's CA key or `/work/home`
+- **THEN** each is refused
+
+### Requirement: A runner that cannot isolate runs does not start
+
+With `RUNNER_ISOLATE=1` the container MUST stop with exit code 2 and the reason when it is not started as root, when the firewall rules cannot be set, or when `RUNNER_CREDENTIAL_PROXY` is not set. Before it takes a job the runner MUST try, as `agent`, to read its own environment and to connect to NotesGraph, and stop with exit code 2 when either works.
+
+#### Scenario: the container has no NET_ADMIN
+
+- **WHEN** it starts with `RUNNER_ISOLATE=1` as root without that capability
+- **THEN** it exits with code 2, says the firewall rules could not be set, and no job is claimed
+
+#### Scenario: the firewall rule is missing
+
+- **WHEN** the runner starts isolated and `agent` can connect to NotesGraph
+- **THEN** it exits with code 2 and "RUNNER_ISOLATE=1, but a run is not shut in: it can reach <host>:<port> without the credential proxy"
+
+### Requirement: An isolated run reaches the network through the credential proxy alone
+
+With isolation on, a connection the user `agent` opens SHALL be rejected unless it goes to the proxy at `127.0.0.1` on port `RUNNER_CREDENTIAL_PROXY_PORT` (default 3128); DNS, IPv6 and other local ports are rejected too. The run SHALL be signed in to the proxy before its first setup step and signed out after its last teardown step, and its steps and tools SHALL get the proxy's variables as Claude Code does.
+
+#### Scenario: curl past the proxy
+
+- **WHEN** a command in an isolated run connects to a host by name, by IPv4 or by IPv6 address without the proxy
+- **THEN** no connection is made
+
+#### Scenario: the same host through the proxy
+
+- **WHEN** it asks the proxy for `api.anthropic.com`, then for a host no rule names
+- **THEN** the first gets the real key in its header, and the second gets 403
+
+### Requirement: The proxy forwards plain HTTP for isolated runs
+
+With isolation on, `HTTP_PROXY` and `http_proxy` SHALL be set too, and the proxy SHALL send a plain HTTP request on to a host whose rule has no `header`, and answer 403 for any other. `NODE_EXTRA_CA_CERTS` SHALL name a copy of the CA certificate that every user can read.
+
+#### Scenario: NotesGraph over plain HTTP
+
+- **WHEN** Claude Code calls the NotesGraph MCP server at `http://notesgraph:3010`
+- **THEN** the call goes through the proxy and reaches it, without the run's proxy credentials
+
+#### Scenario: a host with a key asked for over plain HTTP
+
+- **WHEN** a run asks for `http://` on a host whose rule has a `header`
+- **THEN** the answer is 403 and no key is sent
+
+### Requirement: Only the runner's own record of a suspended run is believed
+
+The runner SHALL read `suspended.json` only when it is a regular file, not a symlink, owned by the runner's user, and SHALL write it to a file it makes anew. Any other SHALL count as no record.
+
+#### Scenario: a run leaves its own record
+
+- **WHEN** `suspended.json` in a job's folder is a symlink, or was written by another user
+- **THEN** the job is not resumed from it
 
 ### Requirement: A proxied run goes without context compression
 

@@ -12,12 +12,12 @@
  * It asks a question, not a permission: "Allow all" answers permissions. A
  * yes is for the files as they were shown and lasts for the run.
  */
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 
+import { type AgentUser, ownFiles } from './agent-user';
 import type { AutomationStep } from './api';
 import type { Git } from './plan-work';
 import { ask, JobCancelled, type RunContext } from './run-tools';
@@ -56,9 +56,16 @@ export class PushGuard {
     private readonly rules: WfRules,
     private readonly env: Record<string, string | undefined>,
     /** `state()` from before the run was suspended. */
-    before: string[] = []
+    before: string[] = [],
+    /** Whom the job runs as, when not the runner itself. */
+    private readonly user?: AgentUser
   ) {
     this.approved = new Set(before);
+  }
+
+  /** The job's files, the patch of what was not pushed among them. */
+  get files() {
+    return this.user?.files ?? ownFiles;
   }
 
   state(): string[] {
@@ -74,7 +81,12 @@ export class PushGuard {
 
   /** The files a push would send that nobody said yes to. Throws if unknown. */
   async unapproved(cwd: string, command: string | null): Promise<PushedFiles> {
-    const { files, diff } = await this.rules.pushed(cwd, command, this.env);
+    const { files, diff } = await this.rules.pushed(
+      cwd,
+      command,
+      this.env,
+      this.user?.wrap
+    );
     const left = Object.entries(files).filter(
       ([path, ids]) => !ids.every(id => this.approved.has(`${path} ${id}`))
     );
@@ -224,7 +236,7 @@ export async function teardownWithin(
     say(`! Work left unpushed was not pushed: ${why}`);
     await git(folder, ['add', '-A']);
     const base = await git(folder, ['merge-base', 'origin/HEAD', 'HEAD']);
-    const temp = await mkdtemp(join(tmpdir(), 'not-pushed-'));
+    const temp = await guard.files.mkdtemp('not-pushed-');
     const file = join(temp, PATCH_NAME);
     try {
       const made = await git(folder, [
@@ -235,12 +247,12 @@ export async function teardownWithin(
         base.code === 0 ? base.out : 'HEAD',
       ]);
       if (made.code !== 0) throw new Error(made.out.slice(-300));
-      await upload(PATCH_NAME, await readFile(file));
+      await upload(PATCH_NAME, await guard.files.read(file));
       say(`  It is on this run as ${PATCH_NAME} (git apply).`);
     } catch (err) {
       say(`! It could not be saved to this run either (${message(err)}).`);
     } finally {
-      await rm(temp, { recursive: true, force: true });
+      await guard.files.remove(temp);
     }
   }
   return held ? steps.filter(step => !pushing.includes(step)) : steps;

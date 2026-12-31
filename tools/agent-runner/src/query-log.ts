@@ -6,10 +6,10 @@
  * Filled from hooks, which see helper agents' calls too. A count the result
  * doesn't give is "unknown", never guessed.
  */
-import { readFile } from 'node:fs/promises';
 
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 
+import { type JobFiles, ownFiles } from './agent-user';
 import { countFound } from './narrate';
 import { MAX_ROUNDS } from './verify-gate';
 
@@ -77,14 +77,17 @@ function parsed(text: string): unknown {
  * Claude Code saves a result too long for the model to a file and hands on a
  * message naming it. A gather of several searches is often that long.
  */
-async function fullResponse(response: unknown): Promise<unknown> {
+async function fullResponse(
+  response: unknown,
+  files: JobFiles
+): Promise<unknown> {
   const saved =
     /^Error: result \([^)]*\) exceeds maximum allowed tokens\. Output has been saved to (.+[\\/]tool-results[\\/][^\\/\n]+\.(?:txt|json))\.?$/m.exec(
       textOf(response)
     );
   if (!saved) return response;
   try {
-    return await readFile(saved[1], 'utf8');
+    return (await files.read(saved[1])).toString('utf8');
   } catch {
     return response;
   }
@@ -394,7 +397,9 @@ export class QueryLog {
   constructor(
     private readonly moved = false,
     before: Lookup[] = [],
-    loop?: ResearchLoop
+    loop?: ResearchLoop,
+    /** Reads Claude Code's saved results, as whoever the job runs as. */
+    private readonly files: JobFiles = ownFiles
   ) {
     this.lookups = [...before];
     this.rounds = loop?.rounds ?? 0;
@@ -494,7 +499,7 @@ export class QueryLog {
             ? lookupsOf(
                 input.tool_name,
                 input.tool_input,
-                await fullResponse(input.tool_response)
+                await fullResponse(input.tool_response, this.files)
               )
             : lookupsOf(
                 input.tool_name,

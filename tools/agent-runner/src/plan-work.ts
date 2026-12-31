@@ -11,6 +11,9 @@ import { isAbsolute, relative, resolve } from 'node:path';
 
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 
+import { asJob } from './agent-user';
+import type { ShellEnv } from './automation';
+
 export interface StepWork {
   /** The branch the run's commits go on; null for a step that only reads. */
   branch: string | null;
@@ -91,11 +94,13 @@ const AS_RUNNER = [
   'user.email=plan@notesgraph.invalid',
 ];
 
-export function gitWith(env: NodeJS.ProcessEnv): Git {
-  return (cwd, args) =>
+/** Git in a job's folder, as whoever the job runs as. */
+export function gitFor(shell: Pick<ShellEnv, 'env' | 'user'>): Git {
+  return (cwd, gitArgs) =>
     new Promise(done => {
+      const { command, args, env } = asJob(shell, 'git', gitArgs);
       execFile(
-        'git',
+        command,
         args,
         { cwd, env, timeout: GIT_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
         (err, stdout, stderr) => {

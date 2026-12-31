@@ -8,7 +8,8 @@
  * the job's directory (its checkout as the agent left it), and in that
  * directory `suspended.json`, written here.
  */
-import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -24,6 +25,7 @@ import { type Placeholders, runSteps, type ShellEnv } from './automation';
 import type { RecordedChanges } from './changes';
 import type { Lookup, ResearchLoop } from './query-log';
 import type { GateState } from './verify-gate';
+import { removeJobDir } from './workdir';
 
 /** The question a run was suspended on. */
 export interface OpenQuestion {
@@ -165,9 +167,32 @@ export async function saveSuspended(
   run: SuspendedRun
 ): Promise<void> {
   const file = join(jobPath(workRoot, run.jobId), FILE);
-  // Renamed into place, so a crash mid-write leaves no half a file.
-  await writeFile(`${file}.new`, JSON.stringify(run), { mode: 0o600 });
+  // Renamed into place, so a crash mid-write leaves no half a file. Made anew
+  // (`wx`): the agent can write here, and might have put a symlink there.
+  await rm(`${file}.new`, { recursive: true, force: true });
+  await writeFile(`${file}.new`, JSON.stringify(run), {
+    mode: 0o600,
+    flag: 'wx',
+  });
   await rename(`${file}.new`, file);
+}
+
+/**
+ * A file this process wrote. The agent can write in the same directory, and
+ * what this file says is believed (the pushes a person approved, say), so a
+ * symlink or another user's file is not read.
+ */
+async function readOwn(path: string): Promise<string> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.uid !== process.getuid?.()) {
+      throw new Error(`${path} is not the runner's`);
+    }
+    return await file.readFile('utf8');
+  } finally {
+    await file.close();
+  }
 }
 
 /** The run's saved state; null when it was not suspended here. */
@@ -177,7 +202,7 @@ export async function readSuspended(
 ): Promise<SuspendedRun | null> {
   try {
     const run = JSON.parse(
-      await readFile(join(jobPath(workRoot, jobId), FILE), 'utf8')
+      await readOwn(join(jobPath(workRoot, jobId), FILE))
     ) as SuspendedRun;
     return run.version === 1 && run.jobId === jobId ? run : null;
   } catch {
@@ -203,14 +228,18 @@ export async function discardSuspended(
   const dir = jobPath(workRoot, jobId);
   const shell = shellFor(jobId, dir);
   shell.env.AGENT_CWD = run.cwd;
-  await runSteps(
-    'teardown',
-    await stepsFor(run, shell),
-    run.teardown.values,
-    shell,
-    say
-  ).catch(() => {});
-  await rm(dir, { recursive: true, force: true });
+  try {
+    await runSteps(
+      'teardown',
+      await stepsFor(run, shell),
+      run.teardown.values,
+      shell,
+      say
+    ).catch(() => {});
+  } finally {
+    shell.close?.();
+  }
+  await removeJobDir(dir, shell.user);
 }
 
 const ENDED = new Set(['done', 'error', 'cancelled', 'moved']);
