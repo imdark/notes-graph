@@ -6,10 +6,11 @@
 - `packages/backend/server/src/plugins/registry/agent-memory-facts.ts`: facts and lessons as text: reading a note's lines, `applyMemoryOps`, `datedFact`, `erodes`, the merge of repeats, lesson feedback and retirement, `recallFacts`, `recallLessons`, the prompt sections, `PRIVACY_RULES`.
 - `packages/backend/server/src/plugins/registry/agent-memory-ops.ts`: what the gate and the extraction read (`gateContent`, `runRecord`, `knownMemory`), `surelyRead`, the reply as line edits (`parseReply`), the quote check (`cites`), the caps.
 - `packages/backend/server/src/plugins/registry/agent-memory-revise.ts`: new facts judged against a note's facts: repeats, changes, ends, earlier values, `allowedDeletes`.
-- `packages/backend/server/src/plugins/registry/agent-rules.ts`: the "Agent rules" note: finding and reading it, `agentRulesSection`, `withAgentRules`, the run context (`runContext`, `inlineTags`, `contextProjects`, `docTagNames`).
+- `packages/backend/server/src/plugins/registry/agent-rules.ts`: the "Agent rules" note: finding and reading it, `agentRulesSection`, `withAgentRules`, the instruction to reviews (`REVIEW_FINDINGS_SENTENCE`), `checkQuotes`, the run context (`runContext`, `inlineTags`, `contextProjects`, `docTagNames`).
+- `packages/backend/server/src/plugins/registry/rule-quotes.ts`: `checkRuleQuotes`: which quoted rules are in the note, and the label put on the others.
 - `packages/backend/server/src/plugins/registry/scoped-rules.ts`: `filterAgentRules`: which "For …" sections a run keeps.
 - `packages/backend/server/src/plugins/registry/goals.ts`: goal names, goal text, which statuses are open, the goals section.
-- `packages/backend/server/src/plugins/registry/jobs.ts`: `profile` adds the rules and `claimed` adds the recalled memory to a claimed job's profile.
+- `packages/backend/server/src/plugins/registry/jobs.ts`: `profile` adds the rules and `claimed` adds the recalled memory to a claimed job's profile; `report` checks the rules an answer quotes (`withCheckedQuotes`).
 - `packages/backend/server/src/plugins/registry/config.ts`: the `agentMemory` setting.
 - `packages/backend/server/src/plugins/copilot/mcp/secret-guard.ts`: the secret scan used to blank the run record and drop edits.
 - `packages/backend/server/src/models/doc.ts`: the title look-ups (`findIdsByExactTitle`, `findIdsByTitle`).
@@ -27,7 +28,8 @@
 - `packages/backend/server/src/plugins/registry/__tests__/agent-memory-revise.spec.ts`: repeats, changes by date, earlier values, ends, the judge's answer, no judge.
 - `packages/backend/server/src/plugins/registry/__tests__/agent-memory-lessons.spec.ts`: lesson recall within its room, feedback counts, retirement.
 - `packages/backend/server/src/plugins/registry/__tests__/agent-memory-remember.spec.ts`: a whole run read: secrets, revisions, the privacy check, the gate, lessons replaced and retired.
-- `packages/backend/server/src/plugins/registry/__tests__/agent-rules.spec.ts`: the rules section, the cap, reading the note, the run context, the rules in a claimed job's profile.
+- `packages/backend/server/src/plugins/registry/__tests__/agent-rules.spec.ts`: the rules section, the cap, reading the note, the run context, the rules in a claimed job's profile, the instruction to reviews, a reported answer's quotes checked.
+- `packages/backend/server/src/plugins/registry/__tests__/rule-quotes.spec.ts`: which quotes count as a rule and which are relabelled.
 - `packages/backend/server/src/plugins/registry/__tests__/scoped-rules.spec.ts`: the scoped-section cases shared with the app and wf.
 - `packages/backend/server/src/plugins/registry/__tests__/goals.spec.ts`: goal names, text, open statuses, the section, goals from the index.
 - `packages/frontend/core/src/modules/agents/services/agent-rules.spec.ts`: the app's rules section, finding the note, creating it seeded.

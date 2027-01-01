@@ -55,6 +55,7 @@ import { JobGates } from './job-gates';
 import { grantFor, libraryRefId } from './library/refs';
 import { type ModelRoute, parseRoute, routeModel } from './model-router';
 import { AgentPushService } from './push';
+import { quotesRules } from './rule-quotes';
 import { quietLimits, type RunKind } from './run-progress';
 import { isSessionLimit, sessionLimitRunAfter } from './session-limit';
 import { SkillNoteService } from './skill-notes';
@@ -1944,7 +1945,7 @@ export class RegistryJobService {
     const handedOver = status === 'moved';
     const reported = await this.models.registryJob.report(workspaceId, id, {
       status: handedOver ? undefined : status,
-      result,
+      result: result && (await this.withCheckedQuotes(workspaceId, id, result)),
       error,
       steps: body.steps === undefined ? undefined : Number(body.steps),
       costUsd:
@@ -1979,6 +1980,27 @@ export class RegistryJobService {
       await this.ended(job, { push: status === job.status });
     }
     return job ? toJobDto(job) : null;
+  }
+
+  /**
+   * A run's answer with the "Agent rules" lines it quotes checked. A check
+   * that fails leaves the answer as it was: it must not lose the report.
+   */
+  private async withCheckedQuotes(
+    workspaceId: string,
+    id: string,
+    result: string
+  ): Promise<string> {
+    if (!this.rules || !quotesRules(result)) return result;
+    try {
+      const job = await this.models.registryJob.get(workspaceId, id);
+      return job ? await this.rules.checkQuotes(job, result) : result;
+    } catch (err) {
+      this.logger.warn(
+        `couldn't check the rules job ${id} quotes: ${(err as Error).message}`
+      );
+      return result;
+    }
   }
 
   /**

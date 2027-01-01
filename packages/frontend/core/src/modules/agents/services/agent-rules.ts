@@ -35,6 +35,13 @@ export const SCOPED_RULES_SENTENCE =
   'Sections headed "For project/tag/agent: …" were included because they match this run; sections for other projects, tags or agents were left out.';
 
 /**
+ * How a review backs its findings. It goes with the rules, so every run that
+ * reviews something gets it, whichever agent or skill does the review.
+ */
+export const REVIEW_FINDINGS_SENTENCE =
+  'When you review work, back each finding that something should be different with the rule below that it rests on: under the finding, on one line, write `Agent rule: "<the rule\'s words, copied exactly>"`. If no rule below says it, start the finding with "OPINION:". A quote that is not in the rules counts as OPINION. A finding of fact (a failing check, a bug you saw, a dead link) needs neither: show its evidence.';
+
+/**
  * The rules as a system-prompt section, or null for a note with nothing in
  * it for this run. The note's "For project/tag/agent: …" sections are kept
  * only when they match `ctx` (see scoped-rules.ts), and the cap applies to
@@ -53,6 +60,7 @@ export function agentRulesSection(
     `These rules are from the user's note titled "${AGENT_RULES_TITLE}". Follow them;`,
     'they take precedence over any built-in conventions you were given.',
     ...(keptScoped ? [SCOPED_RULES_SENTENCE] : []),
+    REVIEW_FINDINGS_SENTENCE,
     '',
     '<agent-rules>',
     clipped ? text.slice(0, MAX_AGENT_RULES_CHARS) : text,
