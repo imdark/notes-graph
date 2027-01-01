@@ -18,6 +18,7 @@ one in the current workspace.
 | Sidebar layout      | [sidebar-layout.md](sidebar-layout.md) | works                                |
 | Projects, boards    | [projects.md](projects.md)             | works                                |
 | Discover            | [discover.md](discover.md)             | page renders; web search needs cloud |
+| Virtual views       | [virtual-views.md](virtual-views.md)   | needs cloud and a Mac                |
 
 Other routes have no file yet (`graph`, `capture`,
 `automations`, `monitoring`, `secrets`, `settings`, ...). The first

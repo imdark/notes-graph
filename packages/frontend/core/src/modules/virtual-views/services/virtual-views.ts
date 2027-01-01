@@ -4,7 +4,9 @@ import type { Observable } from 'rxjs';
 
 import type { AutomationsService } from '../../agents/services/automations';
 import { FetchService, type WorkspaceServerService } from '../../cloud';
+import type { DocsService } from '../../doc';
 import type { FeatureFlagService } from '../../feature-flag';
+import type { WorkspaceService } from '../../workspace';
 import { type CrawledItem, getCrawler } from '../crawlers';
 import { encryptSecret } from '../crawlers/crypto';
 import {
@@ -29,6 +31,7 @@ import {
   whatsAppConfig,
   type WhatsAppMessages,
 } from '../whatsapp';
+import { WhatsAppNotes } from './whatsapp-notes';
 
 export interface TrackerInput {
   url: string;
@@ -71,12 +74,23 @@ export class VirtualViewsService extends Service {
     private readonly store: VirtualViewsStore,
     private readonly automations: AutomationsService,
     private readonly workspaceServer: WorkspaceServerService,
-    private readonly featureFlags: FeatureFlagService
+    private readonly featureFlags: FeatureFlagService,
+    private readonly docs: DocsService,
+    private readonly workspace: WorkspaceService
   ) {
     super();
   }
 
   views = this.framework.createEntity(VirtualViews);
+
+  /** The WhatsApp chats that sync to notes. */
+  readonly whatsAppNotes = new WhatsAppNotes(
+    this.store,
+    this.automations,
+    this.docs,
+    (docId, signal) =>
+      this.workspace.workspace.engine.doc.waitForSynced(docId, signal)
+  );
 
   /** The WhatsApp chat open on screen (from the sidebar or Ctrl+K), if any. */
   openChat$ = new LiveData<{
@@ -308,7 +322,7 @@ export class VirtualViewsService extends Service {
     return view.id;
   }
 
-  /** A WhatsApp chat's recent messages, read now from the Mac; not stored. */
+  /** A WhatsApp chat's recent messages, read now from the Mac, for the screen. */
   async whatsAppMessages(
     viewId: string,
     jid: string,
@@ -407,10 +421,11 @@ export class VirtualViewsService extends Service {
         if (!setup) throw new Error('This WhatsApp view has lost its setup.');
         const chats = await readChats(this.automations, setup);
         this.store.replaceItems(viewId, chats.map(chatToItem));
-        this.store.updateView(viewId, {
-          lastCrawledAt: Date.now(),
-          lastError: null,
-        });
+        this.store.updateView(viewId, { lastCrawledAt: Date.now() });
+        if (this.featureFlags.flags.enable_whatsapp_notes.value) {
+          await this.whatsAppNotes.sync(viewId);
+        }
+        this.store.updateView(viewId, { lastError: null });
       } catch (error) {
         this.store.updateView(viewId, {
           lastError: error instanceof Error ? error.message : String(error),
@@ -466,9 +481,11 @@ export class VirtualViewsService extends Service {
         return this.webSearchDue(view, now, maxAgeMs);
       }
       // WhatsApp is read from the Mac, so it is worth reading more often.
+      // Half the interval: a read is dated when it ends, a few seconds after
+      // the check that began it, so the next check finds it younger than that.
       const age =
         view.type === WHATSAPP_VIEW_TYPE
-          ? Math.min(maxAgeMs, WHATSAPP_REFRESH_MS)
+          ? Math.min(maxAgeMs, WHATSAPP_REFRESH_MS / 2)
           : maxAgeMs;
       return !view.lastCrawledAt || now - view.lastCrawledAt > age;
     });

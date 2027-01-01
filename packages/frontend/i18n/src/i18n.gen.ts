@@ -10273,7 +10273,7 @@ export function useNotesGraphI18N(): {
       */
     ["com.notesgraph.virtualViews.whatsapp.title"](): string;
     /**
-      * `Reads WhatsApp for Mac on the device you pick, read-only. The chat list syncs with this workspace; a chat's messages are read when you open it and aren't stored. The Mac needs WhatsApp linked to your phone, and Full Disk Access for the program running wf.`
+      * `Reads WhatsApp for Mac on the device you pick, read-only. The chat list syncs with this workspace; a chat's messages are read when you open it and aren't stored, unless you sync that chat to a note. The Mac needs WhatsApp linked to your phone, and Full Disk Access for the program running wf.`
       */
     ["com.notesgraph.virtualViews.whatsapp.description"](): string;
     /**
@@ -10382,6 +10382,26 @@ export function useNotesGraphI18N(): {
       * `Web search didn't work`
       */
     ["com.notesgraph.discover.webSearch.failed"](): string;
+    /**
+      * `Sync to a note`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.note-sync"](): string;
+    /**
+      * `Copies this chat's whole history on the Mac to a note you can search, then adds new messages. Unlike this window, the note is stored on the server like any other note, so anyone with access to the workspace can read it.`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.note-sync-off"](): string;
+    /**
+      * `New messages are added to the note. Turning this off stops that and keeps the note; delete the note to remove its messages.`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.note-sync-on"](): string;
+    /**
+      * `Copying this chat to its note. A long history can take a few minutes.`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.note-syncing"](): string;
+    /**
+      * `Open note`
+      */
+    ["com.notesgraph.virtualViews.whatsapp.open-note"](): string;
     /**
       * `An internal error occurred.`
       */

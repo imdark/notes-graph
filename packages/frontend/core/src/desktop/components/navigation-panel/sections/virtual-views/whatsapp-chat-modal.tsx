@@ -15,6 +15,7 @@ import {
 
 import * as trackerStyles from './tracker-add-modal.css';
 import * as styles from './whatsapp.css';
+import { WhatsAppNoteSync } from './whatsapp-note-sync';
 
 const time = (at: number | null) =>
   at
@@ -26,7 +27,8 @@ const time = (at: number | null) =>
 
 /**
  * One WhatsApp chat's recent messages, read from the Mac when it opens. They
- * are kept only here, on screen: closing it lets them go.
+ * are kept only here, on screen: closing it lets them go. Syncing the chat to
+ * a note is the user's choice (WhatsAppNoteSync).
  */
 export const WhatsAppChatModal = ({
   viewId,
@@ -116,6 +118,12 @@ export const WhatsAppChatModal = ({
             {error}
           </p>
         ) : null}
+        <WhatsAppNoteSync
+          viewId={viewId}
+          jid={jid}
+          name={chat?.name ?? name}
+          onOpenNote={onClose}
+        />
         <div className={trackerStyles.actions}>
           <Button onClick={readAgain} disabled={reading}>
             {t['com.notesgraph.virtualViews.whatsapp.read-again']()}

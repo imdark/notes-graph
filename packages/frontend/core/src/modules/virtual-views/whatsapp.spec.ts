@@ -11,8 +11,10 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { AutomationsService } from '../agents/services/automations';
 import {
   chatToItem,
+  OldWhatsAppReaderError,
   openSealed,
   readChats,
+  readSync,
   resetSealKeyForTests,
   type Sealed,
   sealKey,
@@ -149,6 +151,35 @@ describe('reading from the Mac', () => {
       expect.objectContaining({ mode: 'chats', publicKey: expect.any(String) }),
       'laptop'
     );
+  });
+
+  test('a sync asks for the chats from their cursors on', async () => {
+    const page = [{ jid: '222@g.us', missing: true }];
+    const service = automations(input => ({
+      output: {
+        mode: input.mode,
+        sealed: sealLikeTheMac({ chats: page }, input.publicKey),
+      },
+    }));
+    const chats = [{ jid: '222@g.us', after: 'u:7' }];
+    await expect(readSync(service, config, chats)).resolves.toEqual(page);
+    expect(service.runNow).toHaveBeenCalledWith(
+      'a1',
+      expect.objectContaining({ mode: 'sync', chats }),
+      'laptop'
+    );
+  });
+
+  test('a reader that answers a sync with the chat list is too old', async () => {
+    const service = automations(input => ({
+      output: {
+        mode: 'chats',
+        sealed: sealLikeTheMac({ chats: [CHAT] }, input.publicKey),
+      },
+    }));
+    await expect(
+      readSync(service, config, [{ jid: '222@g.us' }])
+    ).rejects.toThrow(OldWhatsAppReaderError);
   });
 
   test("a failed run's error is what the view shows", async () => {
