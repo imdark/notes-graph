@@ -44,6 +44,10 @@ export class FakeNotesGraph {
   refuseAutomations = false;
   /** What a report hears back as the job's status (a stopped run says cancelled). */
   status = 'running';
+  /** Refuse every write to a job (409), as for one claimed again by another run. */
+  claimLost = false;
+  /** Each write to a job but its reports, and the claim sent with it. */
+  writes: Array<{ call: string; claim: unknown }> = [];
   /** What a read of a single job says its status is. */
   jobStatuses: Record<string, string> = {};
   /** Question ids of the suspend calls that came in. */
@@ -68,13 +72,27 @@ export class FakeNotesGraph {
           return reply({ message: 'no' }, 401);
         const path = req.url ?? '';
         let m: RegExpMatchArray | null;
-        if ((m = path.match(/\/artifacts\?name=(.+)$/))) {
+        const lost = () => reply({ message: 'claimed again' }, 409);
+        if ((m = path.match(/\/artifacts\?name=([^&]+)(?:&claim=(\d+))?$/))) {
+          this.writes.push({
+            call: 'artifacts',
+            claim: m[2] === undefined ? undefined : Number(m[2]),
+          });
+          if (this.claimLost) return lost();
           if (this.refuseArtifacts) return reply({ message: 'boom' }, 500);
           const name = decodeURIComponent(m[1]);
           this.artifacts.push({ name, body });
           return reply({ artifact: { name } });
         }
         const data = body ? JSON.parse(body) : {};
+        m = path.match(
+          /\/jobs\/[^/]+\/(title|decisions|skill-uses|steer\/take|suspend|questions)$/
+        );
+        if (req.method === 'POST' && m) {
+          this.writes.push({ call: m[1], claim: data.claim });
+          delete data.claim;
+          if (this.claimLost && m[1] !== 'suspend') return lost();
+        }
         if (req.method === 'POST' && path.endsWith('/devices')) {
           this.devices.push(data);
           return reply({ device: data });
@@ -100,6 +118,7 @@ export class FakeNotesGraph {
         }
         if ((m = path.match(/\/jobs\/([^/]+)\/report$/))) {
           this.reports.push({ jobId: m[1], fields: data });
+          if (this.claimLost) return lost();
           return reply({
             job: {
               id: m[1],
@@ -142,6 +161,7 @@ export class FakeNotesGraph {
           if (this.suspends.length <= this.failSuspends)
             return reply({ message: 'restarting' }, 502);
           this.onSuspend?.();
+          if (this.claimLost) return lost();
           const open = this.questions.find(q => q.id === data.questionId);
           return reply({
             suspended: this.status === 'running' && !open?.answeredAt,

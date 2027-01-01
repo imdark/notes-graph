@@ -410,6 +410,89 @@ mod tests {
     );
   }
 
+  /// Renders the turns behind a prompt whose user message wraps the content.
+  fn render_turns(turns: serde_json::Value, max_token_size: u32) -> Vec<String> {
+    let response = llm_render_session_prompt(
+      serde_json::from_value::<PromptSessionContract>(json!({
+        "prompt": {
+          "model": "test",
+          "promptTokens": 0,
+          "templateParams": {},
+          "messages": [
+            { "role": "system", "content": "answer briefly" },
+            { "role": "user", "content": "<query>{{content}}</query>" }
+          ]
+        },
+        "turns": turns,
+        "renderParams": {},
+        "maxTokenSize": max_token_size
+      }))
+      .unwrap(),
+    )
+    .unwrap();
+    response.messages.into_iter().map(|message| message.content).collect()
+  }
+
+  #[test]
+  fn should_put_history_before_the_newest_user_message() {
+    let rendered = render_turns(
+      json!([
+        { "role": "user", "content": "one" },
+        { "role": "assistant", "content": "two" },
+        { "role": "assistant", "content": " " },
+        { "role": "user", "content": "three" }
+      ]),
+      1000,
+    );
+    assert_eq!(rendered, ["answer briefly", "one", "two", "<query>three</query>"]);
+  }
+
+  #[test]
+  fn should_keep_history_that_opens_with_an_assistant_turn_after_the_prompt() {
+    let rendered = render_turns(
+      json!([
+        { "role": "assistant", "content": "hello" },
+        { "role": "user", "content": "one" }
+      ]),
+      1000,
+    );
+    assert_eq!(rendered, ["answer briefly", "<query></query>", "hello", "one"]);
+  }
+
+  #[test]
+  fn should_trim_history_in_steps_and_stay_under_budget() {
+    let word_turns = |count: usize| {
+      (0..count)
+        .map(|index| {
+          let role = if index % 2 == 0 { "user" } else { "assistant" };
+          json!({ "role": role, "content": format!("t{index}") })
+        })
+        .collect::<Vec<_>>()
+    };
+    let tokenizer = crate::tiktoken::from_model_name("gpt-4".to_string()).unwrap();
+    let mut starts = Vec::new();
+    for count in (1..=61).step_by(2) {
+      let rendered = render_turns(json!(word_turns(count)), 40);
+      let history = &rendered[1..rendered.len() - 1];
+      let newest = format!("t{}", count - 1);
+      assert_eq!(rendered.last(), Some(&format!("<query>{newest}</query>")));
+      let size = history
+        .iter()
+        .chain([&newest])
+        .map(|turn| tokenizer.count(turn.clone(), None))
+        .sum::<u32>();
+      assert!(size <= 40, "{count} turns kept {size} tokens");
+      starts.push(history.first().cloned());
+    }
+    starts.dedup();
+    // 31 requests, of which about 21 are over budget.
+    assert!(
+      (3..=12).contains(&starts.len()),
+      "history start moved {} times",
+      starts.len()
+    );
+  }
+
   #[test]
   fn should_collect_prompt_metadata_from_templates_and_params() {
     let response = llm_collect_prompt_metadata(

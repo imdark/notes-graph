@@ -566,6 +566,17 @@ describe('suspending a run that waits', () => {
     expect(await readdir(join(root, 'jobs'))).toEqual([]);
   });
 
+  test('claimed again while it was being closed, it leaves the job and its files to the new claim', async () => {
+    ng.onSuspend = () => (ng.claimLost = true);
+    expect(
+      await runClaimed(serving(claude([])), 'ws', job({ claimSeq: 7 }))
+    ).toBe('cancelled');
+    // Asked once: a claim that is gone does not come back.
+    expect(ng.suspends).toEqual(['q1']);
+    expect(await lines(join(root, 'teardowns'))).toBe(0);
+    expect(await readSuspended(root, ID)).toMatchObject({ sessionId: 's1' });
+  });
+
   test('a server that is restarting is asked again', async () => {
     ng.failSuspends = 2;
     expect(await runClaimed(serving(claude([])), 'ws', job())).toBe(

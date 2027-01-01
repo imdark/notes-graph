@@ -44,6 +44,8 @@ export interface NotesGraphIdentity {
    * their question on, so it reaches the person through Needs you and a push.
    */
   jobId?: string;
+  /** The claim this run holds on that job, sent with each question. */
+  claim?: number;
 }
 
 /** How often `notesgraph.automations.wait` looks at a called run, at first and at most. */
@@ -204,6 +206,7 @@ async function ask(text, options = {}) {
       text: String(text),
       ...(options.detail ? { detail: String(options.detail) } : {}),
       ...(Array.isArray(options.options) ? { options: options.options.map(String) } : {}),
+      ...(identity.claim === undefined ? {} : { claim: identity.claim }),
     },
   });
   let delay = ${ASK_POLL_MS};

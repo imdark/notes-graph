@@ -83,14 +83,35 @@ function getUsageContext(plan: ExecutionPlan) {
   };
 }
 
+type DispatchUsage = {
+  providerId?: string;
+  model?: string | null;
+  usage?: LlmDispatchResponse['usage'];
+};
+
+/** One line per model call, so a chat that stops hitting the prompt cache shows. */
+function logPromptCacheUsage(
+  executionMetrics: CopilotExecutionMetrics | undefined,
+  plan: ExecutionPlan,
+  { providerId, model, usage }: DispatchUsage
+) {
+  if (!usage) return;
+  const cachedTokens = usage.cached_tokens ?? 0;
+  logger.log(
+    `Prompt cache: read ${cachedTokens} of ${usage.prompt_tokens} input tokens (kind=${plan.request.kind} provider=${providerId ?? 'unknown'} model=${model ?? 'unknown'})`
+  );
+  executionMetrics?.recordPromptTokens(
+    plan.request.kind,
+    model ?? 'unknown',
+    usage.prompt_tokens,
+    cachedTokens
+  );
+}
+
 async function recordByokUsage(
   byok: ByokService,
   plan: ExecutionPlan,
-  input: {
-    providerId?: string;
-    model?: string | null;
-    usage?: LlmDispatchResponse['usage'];
-  }
+  input: DispatchUsage
 ) {
   const context = getUsageContext(plan);
   try {
@@ -223,7 +244,9 @@ async function runChatValuePlan(
   executionMetrics: CopilotExecutionMetrics | undefined,
   byok: ByokService
 ) {
-  const adapter = createNativeChatAdapter(dispatch);
+  const adapter = createNativeChatAdapter(dispatch, {
+    onUsage: usage => logPromptCacheUsage(executionMetrics, plan, usage),
+  });
   return await runPreparedValuePlan(
     plan,
     dispatch.routes.length,
@@ -236,11 +259,13 @@ async function runChatValuePlan(
         const result = await llmDispatchPlan({
           preparedRoutes: dispatch.routes,
         });
-        await recordByokUsage(byok, plan, {
+        const usage = {
           providerId: result.provider_id,
           model: result.response.model,
           usage: result.response.usage,
-        });
+        };
+        logPromptCacheUsage(executionMetrics, plan, usage);
+        await recordByokUsage(byok, plan, usage);
         return extractTextResponse(result.response);
       }
 
@@ -266,11 +291,8 @@ async function* runChatStreamPlan(
 ): AsyncIterableIterator<string | StreamObject> {
   const adapter = createNativeChatAdapter(dispatch, {
     onUsage: async usage => {
-      await recordByokUsage(byok, plan, {
-        providerId: usage.providerId,
-        model: usage.model,
-        usage: usage.usage,
-      });
+      logPromptCacheUsage(executionMetrics, plan, usage);
+      await recordByokUsage(byok, plan, usage);
     },
   });
   recordPreparedDispatch(executionMetrics, plan, dispatch.routes.length);

@@ -4,7 +4,7 @@ use std::sync::{
 };
 
 use llm_adapter::{
-  backend::{BackendConfig, BackendError, ChatProtocol, DefaultHttpClient},
+  backend::{BackendConfig, BackendError, ChatProtocol},
   core::CoreRequest,
   router::{PreparedChatRoute, RoutedBackend, dispatch_prepared_stream_with_fallback_index},
 };
@@ -15,7 +15,7 @@ use napi::{
 };
 
 use super::{
-  super::emit_provider_selected_event,
+  super::{ChatHttpClient, emit_provider_selected_event},
   callback::{NapiEventSink, NapiToolExecutor, emit_tool_loop_event},
 };
 use crate::llm::{
@@ -47,7 +47,7 @@ fn dispatch_prepared_round_with_fallback(
     &mut pipelines,
     |on_event| {
       let (selected_index, provider_id) =
-        dispatch_prepared_stream_with_fallback_index(&DefaultHttpClient::default(), &adapter_routes, on_event)?;
+        dispatch_prepared_stream_with_fallback_index(&ChatHttpClient::default(), &adapter_routes, on_event)?;
       selected_provider_id = Some(provider_id);
       Ok(selected_index)
     },

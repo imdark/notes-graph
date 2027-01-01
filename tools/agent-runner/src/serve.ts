@@ -5,6 +5,7 @@
 import type { query as sdkQuery } from '@anthropic-ai/claude-agent-sdk';
 
 import {
+  isLostClaim,
   type Job,
   type JobKind,
   type NotesGraphApi,
@@ -84,11 +85,14 @@ const stepsAfterSuspend =
       say
     );
 
+type Report = (fields: Record<string, unknown>) => Promise<Job | null>;
+
 /**
  * Ships a running job's transcript and renews its lease. Text goes out as it
  * arrives; with none, a bare report still goes every minute so a long quiet
  * run isn't re-claimed. One report at a time, so they can't arrive out of
- * order. Cancels the run when the server says the job was stopped.
+ * order. Cancels the run when the server says the job was stopped, or that
+ * it was claimed again after this runner's lease lapsed.
  */
 class Reporter {
   private pending = '';
@@ -96,9 +100,7 @@ class Reporter {
   private sending: Promise<void> = Promise.resolve();
 
   constructor(
-    private readonly api: NotesGraphApi,
-    private readonly workspaceId: string,
-    private readonly jobId: string,
+    private readonly report: Report,
     private readonly cancel: () => void
   ) {}
 
@@ -115,7 +117,7 @@ class Reporter {
     if (!this.pending && Date.now() - this.last < HEARTBEAT_MS) return;
     const logAppend = this.pending;
     try {
-      const job = await this.api.report(this.workspaceId, this.jobId, {
+      const job = await this.report({
         status: 'running',
         leaseSeconds: LEASE_SECONDS,
         ...(logAppend ? { logAppend } : {}),
@@ -127,6 +129,12 @@ class Reporter {
         this.cancel();
       }
     } catch (err) {
+      if (isLostClaim(err)) {
+        // Nothing more of this run is taken.
+        this.pending = '';
+        this.cancel();
+        return;
+      }
       // Keep the text for the next tick. A lost heartbeat is survivable: the
       // lease lapses and the job can be claimed again.
       if (!(err instanceof NotesGraphError)) throw err;
@@ -152,10 +160,11 @@ async function runAutomation(
   workspaceId: string,
   job: Job
 ): Promise<'done' | 'error' | 'cancelled'> {
-  const { api } = opts;
   const stop = new AbortController();
   opts.signal?.addEventListener('abort', () => stop.abort());
-  const reporter = new Reporter(api, workspaceId, job.id, () => stop.abort());
+  const api = opts.api.withClaim(job.claimSeq, () => stop.abort());
+  const report: Report = fields => api.report(workspaceId, job.id, fields);
+  const reporter = new Reporter(report, () => stop.abort());
   const ticker = setInterval(() => void reporter.tick(), opts.tickMs ?? 2000);
   try {
     if (!job.payload?.code) throw new CodeFailed('The job carries no code');
@@ -180,6 +189,7 @@ async function runAutomation(
               automationId: job.payload.automationId,
               runId: job.payload.runId,
               jobId: job.id,
+              claim: job.claimSeq,
             }
           : undefined,
       },
@@ -187,7 +197,7 @@ async function runAutomation(
     );
     clearInterval(ticker);
     const logAppend = await reporter.drain();
-    await api.report(workspaceId, job.id, {
+    await report({
       status: 'done',
       result: output ?? '',
       ...(logAppend ? { logAppend } : {}),
@@ -196,19 +206,18 @@ async function runAutomation(
   } catch (err) {
     clearInterval(ticker);
     const logAppend = await reporter.drain();
+    if (isLostClaim(err)) return 'cancelled';
     if (err instanceof CodeCancelled) {
       if (logAppend) {
-        await api.report(workspaceId, job.id, { logAppend }).catch(() => {});
+        await report({ logAppend }).catch(() => {});
       }
       return 'cancelled';
     }
-    await api
-      .report(workspaceId, job.id, {
-        status: 'error',
-        error: String(err instanceof Error ? err.message : err).slice(0, 2000),
-        ...(logAppend ? { logAppend } : {}),
-      })
-      .catch(() => {});
+    await report({
+      status: 'error',
+      error: String(err instanceof Error ? err.message : err).slice(0, 2000),
+      ...(logAppend ? { logAppend } : {}),
+    }).catch(() => {});
     return 'error';
   }
 }
@@ -217,7 +226,8 @@ async function runAutomation(
  * Tell the server the run is suspended, so the answer queues it. 'answered'
  * when the answer came first, and 'ended' when the job did. A server that
  * can't be reached leaves it 'suspended' too: the lease runs out, the job is
- * claimed again, and that claim finds the run's saved state.
+ * claimed again, and that claim finds the run's saved state. Throws when that
+ * has already happened: the job and the saved state are the new claim's.
  */
 async function giveBack(
   opts: ServeOptions,
@@ -237,7 +247,7 @@ async function giveBack(
       if (suspended || jobStatus === 'queued') return 'suspended';
       return jobStatus === 'running' ? 'answered' : 'ended';
     } catch (err) {
-      if (!(err instanceof NotesGraphError)) throw err;
+      if (!(err instanceof NotesGraphError) || isLostClaim(err)) throw err;
       if (tries >= SUSPEND_TRIES || opts.signal?.aborted) {
         opts.log?.(`suspending ${jobId} failed: ${err}`);
         return 'suspended';
@@ -249,15 +259,18 @@ async function giveBack(
 
 /** Run a claimed job and report how it ended. */
 export async function runClaimed(
-  opts: ServeOptions,
+  served: ServeOptions,
   workspaceId: string,
   job: Job
 ): Promise<'done' | 'error' | 'cancelled' | 'suspended'> {
-  if (job.kind === 'automation') return runAutomation(opts, workspaceId, job);
-  const { api } = opts;
+  if (job.kind === 'automation') return runAutomation(served, workspaceId, job);
   const stop = new AbortController();
-  opts.signal?.addEventListener('abort', () => stop.abort());
-  const reporter = new Reporter(api, workspaceId, job.id, () => stop.abort());
+  served.signal?.addEventListener('abort', () => stop.abort());
+  // Everything below writes to the job through this one, with its claim.
+  const api = served.api.withClaim(job.claimSeq, () => stop.abort());
+  const opts: ServeOptions = { ...served, api };
+  const report: Report = fields => api.report(workspaceId, job.id, fields);
+  const reporter = new Reporter(report, () => stop.abort());
   const startTicking = () =>
     setInterval(() => void reporter.tick(), opts.tickMs ?? 2000);
   let ticker = startTicking();
@@ -307,7 +320,7 @@ export async function runClaimed(
     }
     clearInterval(ticker);
     const logAppend = await reporter.drain();
-    await api.report(workspaceId, job.id, {
+    await report({
       status: 'done',
       result: outcome.result,
       steps: outcome.steps,
@@ -320,24 +333,24 @@ export async function runClaimed(
   } catch (err) {
     clearInterval(ticker);
     const logAppend = await reporter.drain();
+    // Claimed again by another run: it isn't this runner's to report on.
+    if (isLostClaim(err)) return 'cancelled';
     if (stop.signal.aborted || err instanceof JobCancelled) {
       // Stopped from NotesGraph: the server already has it as cancelled.
       if (logAppend) {
-        await api.report(workspaceId, job.id, { logAppend }).catch(() => {});
+        await report({ logAppend }).catch(() => {});
       }
       return 'cancelled';
     }
-    await api
-      .report(workspaceId, job.id, {
-        status: 'error',
-        error: String(err instanceof Error ? err.message : err).slice(0, 2000),
-        ...(err instanceof RunFailed ? err.usage : {}),
-        ...(err instanceof RunFailed && err.changes
-          ? { changes: err.changes }
-          : {}),
-        ...(logAppend ? { logAppend } : {}),
-      })
-      .catch(() => {});
+    await report({
+      status: 'error',
+      error: String(err instanceof Error ? err.message : err).slice(0, 2000),
+      ...(err instanceof RunFailed ? err.usage : {}),
+      ...(err instanceof RunFailed && err.changes
+        ? { changes: err.changes }
+        : {}),
+      ...(logAppend ? { logAppend } : {}),
+    }).catch(() => {});
     return 'error';
   }
 }

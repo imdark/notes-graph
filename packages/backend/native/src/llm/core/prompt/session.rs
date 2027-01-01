@@ -15,9 +15,18 @@ pub(super) fn render_session_prompt(
   let tokenizer = session_tokenizer(request.prompt.model.as_deref());
   let mut selected_turns = take_session_turns(request, tokenizer.as_ref())?;
   let latest_turn = selected_turns.pop();
+  selected_turns.retain(prompt_message_should_survive);
 
-  if prompt_uses_content(&request.prompt.messages)?
-    && !selected_turns.iter().any(message_is_assistant)
+  // With a user message that renders the content, history goes before it, so
+  // each request starts with the whole history of the one before and the
+  // provider's prompt cache can read it. History that opens with an assistant
+  // turn stays after the prompt: Anthropic wants a user message first.
+  let content_message_index = user_content_message_index(&request.prompt.messages)?;
+  let history_goes_first =
+    content_message_index.is_some() && selected_turns.first().and_then(message_role) == Some("user");
+
+  if (history_goes_first
+    || prompt_uses_content(&request.prompt.messages)? && !selected_turns.iter().any(message_is_assistant))
     && let Some(last_message) = latest_turn
       .as_ref()
       .filter(|message| message_role(message) == Some("user"))
@@ -31,10 +40,11 @@ pub(super) fn render_session_prompt(
 
     let rendered = render_prompt_response(&request.prompt.messages, template_params, &merged_params)?;
     let mut messages = rendered.messages;
-    let Some(first_user_message_index) = messages
-      .iter()
-      .position(|message| message_role(message) == Some("user"))
-    else {
+    let Some(user_message_index) = content_message_index.or_else(|| {
+      messages
+        .iter()
+        .position(|message| message_role(message) == Some("user"))
+    }) else {
       return Ok(PromptSessionResult {
         messages,
         warnings: rendered.warnings,
@@ -54,14 +64,14 @@ pub(super) fn render_session_prompt(
     .filter(attachment_has_source)
     .collect::<Vec<_>>();
     if !merged_attachments.is_empty() {
-      messages[first_user_message_index].attachments = Some(merged_attachments);
+      messages[user_message_index].attachments = Some(merged_attachments);
     }
 
     let prior_turn_count = selected_turns.len();
-    messages.splice(first_user_message_index..first_user_message_index, selected_turns);
+    messages.splice(user_message_index..user_message_index, selected_turns);
     let prompt_message_positions = (0..request.prompt.messages.len())
       .map(|index| {
-        if index < first_user_message_index {
+        if index < user_message_index {
           index as u32
         } else {
           (index + prior_turn_count) as u32
@@ -118,22 +128,54 @@ fn take_session_turns(
     return Ok(request.turns.last().cloned().into_iter().collect());
   }
 
-  let mut picked = Vec::new();
-  let mut size = request.prompt.prompt_tokens;
-
-  for message in request.turns.iter().rev() {
-    let content = message.content.as_str();
-    size += tokenizer
-      .map(|tokenizer| tokenizer.count(content.to_string(), None))
-      .unwrap_or(0);
-    if size > request.max_token_size {
-      break;
-    }
-    picked.push(message.clone());
+  let sizes = request
+    .turns
+    .iter()
+    .map(|turn| {
+      tokenizer
+        .map(|tokenizer| tokenizer.count(turn.content.clone(), None))
+        .unwrap_or(0)
+    })
+    .collect::<Vec<_>>();
+  let Some(budget) = request.max_token_size.checked_sub(request.prompt.prompt_tokens) else {
+    return Ok(Vec::new());
+  };
+  if sizes.last().is_none_or(|latest| *latest > budget) {
+    return Ok(Vec::new());
   }
 
-  picked.reverse();
-  Ok(picked)
+  Ok(request.turns[first_kept_turn(&request.turns, &sizes, budget)..].to_vec())
+}
+
+/// Trims history a quarter of the budget at a time. Dropping just enough would
+/// move the first turn on every request once a chat is over budget, and a
+/// prompt cache can't read anything after the first difference.
+fn first_kept_turn(turns: &[PromptMessageContract], sizes: &[u32], budget: u32) -> usize {
+  let excess = sizes.iter().sum::<u32>().saturating_sub(budget);
+  if excess == 0 {
+    return 0;
+  }
+  let step = (budget / 4).max(1);
+  let to_drop = excess.div_ceil(step).saturating_mul(step);
+
+  let latest = turns.len() - 1;
+  let mut dropped = 0;
+  let mut start = 0;
+  while start < latest && (dropped < to_drop || message_role(&turns[start]) != Some("user")) {
+    dropped += sizes[start];
+    start += 1;
+  }
+  start
+}
+
+fn user_content_message_index(messages: &[PromptMessageContract]) -> std::result::Result<Option<usize>, String> {
+  for (index, message) in messages.iter().enumerate() {
+    if message_role(message) == Some("user") && template_uses_key(&parse_template(&message.content)?, "content") {
+      return Ok(Some(index));
+    }
+  }
+
+  Ok(None)
 }
 
 fn prompt_uses_content(messages: &[PromptMessageContract]) -> std::result::Result<bool, String> {

@@ -21,7 +21,7 @@ What a run asks the person who started it, and what that person may tell it whil
 
 ### Requirement: A refusal's status code says what kind it is
 
-The endpoints of this spec SHALL answer 403 when the caller is not the person who started the run, 404 with "No job '<id>' in this workspace" for a job that is not in the workspace, 404 with "No question '<id>' on job '<jobId>'" for a question that is not that job's, and 400 for every other refusal, each with the message this spec quotes.
+The endpoints of this spec SHALL answer 403 when the caller is not the person who started the run, 404 with "No job '<id>' in this workspace" for a job that is not in the workspace, 404 with "No question '<id>' on job '<jobId>'" for a question that is not that job's, 409 for a question or a taking of messages from a claim since lost (`runners/runner-protocol`), and 400 for every other refusal, each with the message this spec quotes.
 
 #### Scenario: someone else, and a job that is not there
 
