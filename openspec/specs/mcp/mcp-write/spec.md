@@ -220,7 +220,7 @@ When `baseRevision` is left out, `update_document` SHALL still write, and the an
 
 ### Requirement: Edits report what they changed
 
-`update_document`, `update_block` and `replace_text` SHALL answer `changes`, a summary such as `1 changed` or `1 added, 1 removed`, and the block ids in `added`, `removed` and `changed`, each left out when empty. The stamp line MUST NOT be counted. When the given content is what the note already holds, nothing is written, not even the stamp: `changes` is `no change` and the revision is unchanged.
+`update_document`, `update_block`, `replace_text` and `link_code_mentions` SHALL answer `changes`, a summary such as `1 changed` or `1 added, 1 removed`, and the block ids in `added`, `removed` and `changed`, each left out when empty. The stamp line MUST NOT be counted. When the given content is what the note already holds, nothing is written, not even the stamp: `changes` is `no change` and the revision is unchanged.
 
 #### Scenario: A block removed and one added
 
@@ -396,6 +396,34 @@ A `note` given to `update_task` SHALL be added as a new paragraph nested under t
 
 - **WHEN** the block reads `A cat and a cat.` and a caller replaces `cat` with `dog`
 - **THEN** with no `occurrence` the error says `appears 2 times`; with `occurrence` 2 the text becomes `A cat and a dog.`; with `occurrence` 3 the call is refused
+
+### Requirement: Link the code a note mentions
+
+`link_code_mentions` takes `docId`, `links` (1 to 200 of `{text, url}`) and optionally `blockId`, and SHALL make every inline code span whose whole text is a `text` link to its `url`, in the whole note, table cells included, or only in the block `blockId`. The span stays code and keeps its other formatting. It adds or refreshes the note's stamp. A `url` that is not `http` or `https` MUST be refused.
+
+#### Scenario: Two spans and a plain word
+
+- **WHEN** a note reads `` Calls `replaceText` and **`replaceText`** twice, not replaceText here. `` and a caller links `replaceText`
+- **THEN** `linked` is `{replaceText: 2}`, both code spans link to the address, the second is still bold, and the plain word is not a link
+
+### Requirement: Linking code leaves other text alone
+
+`link_code_mentions` SHALL leave as it is a code span that is a link already or that holds a mention or a link to a note, and so SHALL it code blocks, words that are not code and database cells. It answers `{success, docId, linked, notFound, changes, changed}`: `linked` gives the number of spans for each text, `notFound` lists the texts no unlinked span has.
+
+#### Scenario: A span the author linked
+
+- **WHEN** a note holds `` [`text-edit.ts`](https://example.com/own) ``, and `` `text-edit.ts` `` in a nested list item and in a table cell, and a caller links `text-edit.ts` elsewhere
+- **THEN** the item and the cell get the new link and the first span keeps `https://example.com/own`
+
+#### Scenario: Sent twice
+
+- **WHEN** the same call is sent again
+- **THEN** `linked` is empty, `notFound` lists the text, `changes` is `no change` and nothing is written
+
+#### Scenario: Reading it back
+
+- **WHEN** a linked span is read with `read_document`
+- **THEN** it reads `` [`replaceText`](<url>) ``, with the code inside the link
 
 ### Requirement: Delete blocks
 

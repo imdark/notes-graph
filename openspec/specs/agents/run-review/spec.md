@@ -26,7 +26,7 @@ What a person can do with an agent run once it has ended: see what it changed, a
 
 ### Requirement: The cloud runner records the notes and files a run changed
 
-The cloud runner SHALL build a run's `changes` from its tool calls that succeeded: `notes.created` from `create_document`, `notes.linked` from `link_document`, `notes.edited` from the NotesGraph tools `update_document`, `update_document_meta`, `update_block`, `replace_text`, `delete_blocks` and `update_task`, and `files` (`path`, `before`, `after`) from `Edit`, `MultiEdit`, `Write` and `NotebookEdit`. A note the run created SHALL NOT also be listed as edited.
+The cloud runner SHALL build a run's `changes` from its tool calls that succeeded: `notes.created` from `create_document`, `notes.linked` from `link_document`, `notes.edited` from the NotesGraph tools `update_document`, `update_document_meta`, `update_block`, `replace_text`, `link_code_mentions`, `delete_blocks` and `update_task`, and `files` (`path`, `before`, `after`) from `Edit`, `MultiEdit`, `Write` and `NotebookEdit`. A note the run created SHALL NOT also be listed as edited.
 
 #### Scenario: notes created, edited and linked
 

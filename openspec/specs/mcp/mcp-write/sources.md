@@ -3,10 +3,10 @@
 ## Code
 
 - `packages/backend/server/src/plugins/copilot/mcp/provider.ts`: every tool in this spec: arguments and limits, permission checks, the order of the secret check and the write-target check, answers and error texts, each tool's failure lead-in, the missing-`baseRevision` warning.
-- `packages/backend/server/src/core/doc/writer.ts`: the writes behind the tools: create, update with the `baseRevision` check, rename, trash, task update, block update, text replace, block delete, insert under a heading, link; the unsupported-markdown message; the last-editor record and the push of each change to sync.
+- `packages/backend/server/src/core/doc/writer.ts`: the writes behind the tools: create, update with the `baseRevision` check, rename, trash, task update, block update, text replace, code links, block delete, insert under a heading, link; the unsupported-markdown message; the last-editor record and the push of each change to sync.
 - `packages/backend/server/src/core/doc/revision.ts`: the 16-character revision of a note.
 - `packages/backend/server/src/core/doc/effect.ts`: what an edit added, removed and changed, without the stamp; the `changes` summary.
-- `packages/backend/server/src/core/doc/text-edit.ts`: `replace_text` and `delete_blocks`: matching, `occurrence`, kept formatting, the refusals, the stamp block.
+- `packages/backend/server/src/core/doc/text-edit.ts`: `replace_text` and `delete_blocks`: matching, `occurrence`, kept formatting, the refusals, the stamp block; `link_code_mentions`: which code spans it links.
 - `packages/backend/server/src/core/doc/blocksuite-headless.ts`: inserting to-dos under a heading, the heading match, where a section ends, the link block of `link_document`.
 - `packages/backend/server/src/plugins/copilot/mcp/journal.ts`: the journal date format, today in UTC, the outline of a new journal page.
 - `packages/backend/server/src/plugins/copilot/mcp/journal-file.ts`: filing a task under a journal section, making a missing section and its `todos:` list, the task-line marker rules, the project name match, the `#repo` tag.
@@ -14,6 +14,7 @@
 - `packages/common/native/src/doc_parser/write/update.rs`: the block-by-block diff of `update_document`, the title left alone, blocks markdown cannot express kept, the block limit on both sides and the limit on their product.
 - `packages/common/native/src/doc_parser/write/create.rs`: building a new note from markdown.
 - `packages/common/native/src/doc_parser/write/task.rs`: `update_task` (the status names, `@agent`, `STARTED` and `CLOSED` dates, notes, the kinds of block it takes) and `update_block` with its stamp.
+- `packages/common/native/src/doc_parser/markdown/delta.rs`: a text's formatting as markdown, with code inside a link.
 - `packages/common/native/src/doc_parser/markdown/parser.rs`: the 200 000-byte and 2 000-block limits and the markdown kinds that are refused, with the HTML that is let through.
 
 ## Tests
@@ -21,6 +22,7 @@
 - `packages/backend/server/src/__tests__/copilot/mcp-stale-write.spec.ts`: a stale `update_document` refused, the edit landing after a new read, the answer's revision, the warning with no `baseRevision`, `update_block` keeping a paragraph added meanwhile.
 - `packages/backend/server/src/__tests__/copilot/mcp-edit-effect.spec.ts`: `changes`, `added`, `removed`, `changed`; no change writes nothing; the stamp not counted; `update_block` twice with the same text; what the `message` says after a write, without a `baseRevision` and when nothing changed; `update_block` on an unknown block.
 - `packages/backend/server/src/__tests__/copilot/mcp-replace-text.spec.ts`: bold and link kept, mentions, a miss, a repeated match and `occurrence`, the stamp refreshed, text after an emoji.
+- `packages/backend/server/src/__tests__/copilot/mcp-link-code-mentions.spec.ts`: code spans linked in paragraphs, nested items and table cells, formatting kept, spans left alone, one block only, a second call, the stamp, refused addresses, the markdown read back.
 - `packages/backend/server/src/__tests__/copilot/mcp-delete-blocks.spec.ts`: blocks deleted and the rest untouched, nested blocks, unknown ids and container blocks, typing meanwhile, a note's last block.
 - `packages/backend/server/src/__tests__/copilot/mcp-delete-document.spec.ts`: trash and already trashed; the workspace id, a journal day and a note the caller cannot trash refused.
 - `packages/backend/server/src/__tests__/copilot/mcp-append-section.spec.ts`: `append_to_section` inserts without rewriting, returns block ids, refuses unknown notes and secrets.
