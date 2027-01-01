@@ -498,7 +498,12 @@ The server SHALL keep one record per change of a run's state, with the time. The
 
 ### Requirement: Runs are listed newest first with filters
 
-`GET /api/registry/workspaces/:workspaceId/jobs` SHALL need `Workspace.Read` and answer `{jobs}`, newest first, without transcripts. It SHALL filter by `device`, `status`, `kind`, `docId`, `agentId`, `since` (ended at or after an ISO time), `createdSince` (queued at or after) and `q` (title or transcript contains it, any case, at most 200 characters). `limit` SHALL be a positive integer; 50 are returned by default and never more than 500. A bad date, `q` or `limit` SHALL be refused.
+`GET /api/registry/workspaces/:workspaceId/jobs` SHALL need `Workspace.Read` and answer `{jobs}`, newest first, without transcripts. It SHALL filter by `device`, `status`, `kind`, `docId`, `agentId`, `since` (ended at or after an ISO time), `createdSince` and `createdUntil` (queued at or after, at or before) and `q` (in the title or transcript, any case). `limit` SHALL be a positive integer; 50 are returned by default and never more than 500. A bad date, `q` or `limit` SHALL be refused.
+
+#### Scenario: the next page of a long list
+
+- **WHEN** runs are listed again with `createdUntil` set to the `createdAt` of the last run listed
+- **THEN** that run comes first, followed by the runs queued before it
 
 #### Scenario: a listing leaves the transcript out
 

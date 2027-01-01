@@ -172,7 +172,8 @@ const INFRA = [
   [/usage limit reached|\blimit\b.{0,40}\b(?:resets|will reset)\b/i, 'usage limit'],
   [/\b(?:HTTP(?: Error)?|status(?: code)?|API Error):? 429\b|too many requests|rate_limit_error|rate.?limited|rate limit (?:reached|exceeded|hit)/i, 'rate limit'],
   [/overloaded_error|\b(?:HTTP(?: Error)?|status(?: code)?|API Error):? (?:502|503|504|529)\b|502 Bad Gateway|503 Service (?:Temporarily )?Unavailable|504 Gateway Time-?out/i, 'server overloaded or down'],
-  [/registry unreachable|could not reach NotesGraph|OmniSeek isn't running/i, 'a service the runner needs was down'],
+  // a 4xx is an answer: the request was wrong, not the service down
+  [/registry unreachable|could not reach NotesGraph(?!.*HTTP Error 4)|OmniSeek isn't running/i, 'a service the runner needs was down'],
   [/ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|connection reset by peer|handshake (?:operation )?timed out|temporary failure in name resolution/i, 'network'],
 ];
 const infraCause = text => {
@@ -493,8 +494,12 @@ function detect(scans) {
   }
   for (const [key, e] of stuck) {
     const [tool, sig] = key.split('\t');
-    const where = e.runs.size === 1 ? 'one run' : e.runs.size + ' runs';
-    findings.push({ kind: 'stuck', key, says: sig, summary: tool + ' failed ' + STUCK_MIN + '+ times (up to ' + e.peak + ') in ' + where + ' with: ' + sig, count: e.peak, lost: e.lost, runs: runs(e.runs), examples: e.examples, untrusted: anyUntrusted([...e.runs]) });
+    // One stuck run among many that hit the error must not hide the many.
+    const every = bySig.get(key);
+    const wide = every.runs.size >= RECURRING_MIN_RUNS && every.runs.size > e.runs.size;
+    const { runs: ids, lost } = wide ? every : e;
+    const where = (e.runs.size === 1 ? 'one run' : e.runs.size + ' runs') + (wide ? ', and at least once in ' + ids.size + ' runs,' : '');
+    findings.push({ kind: 'stuck', key, says: sig, summary: tool + ' failed ' + STUCK_MIN + '+ times (up to ' + e.peak + ') in ' + where + ' with: ' + sig, count: e.peak, lost, runs: runs(ids), examples: e.examples, untrusted: anyUntrusted([...ids]) });
   }
   for (const [key, e] of bySig) {
     if (stuck.has(key) || e.runs.size < RECURRING_MIN_RUNS) continue;
@@ -630,7 +635,8 @@ const telling = text => [...words(text.replace(/<(?:q|path|id|n)>/g, ' '))].filt
 const escaped = text => text.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
 const names = (text, name) => new RegExp('(?<![\\w-])' + escaped(name) + '(?![\\w-])').test(text);
 // The line that already has this finding: by its id, by the name it is about,
-// or by one sentence holding at least three quarters of the error's words.
+// by quoting three or more words of the error in a row, or by one sentence
+// holding at least three quarters of the error's words.
 function writtenIn(f, lines) {
   const wanted = f.says ? telling(f.says) : [];
   return lines.find(({ text }) => {
@@ -639,6 +645,9 @@ function writtenIn(f, lines) {
       // An ordinary word ("lines") is the same name only beside its tool.
       const plain = /^[a-z]+$/.test(f.name) && f.tool;
       return names(text, f.name) && (!plain || names(text, f.tool.split('__').pop()));
+    }
+    for (const [, quote] of text.matchAll(/["“]([^"“”]+)["”]/g)) {
+      if (quote.trim().split(/\s+/).length >= 3 && f.says.toLowerCase().includes(quote.trim().toLowerCase())) return true;
     }
     if (wanted.length < 3) return false;
     return text.split(/(?<=[.!?;])\s/).some(sentence => {

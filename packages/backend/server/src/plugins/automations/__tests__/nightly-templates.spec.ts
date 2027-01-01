@@ -1256,6 +1256,42 @@ test('learn sets infrastructure failures aside before counting', async t => {
   );
 });
 
+test('learn still counts a request the server refused', async t => {
+  const refused =
+    'Could not reach NotesGraph to ask: HTTP Error 400: Bad Request';
+  const { filed } = await night({
+    jobs: ['a', 'b', 'c'].map(id => ({ id })),
+    logs: Object.fromEntries(
+      ['a', 'b', 'c'].map(id => [
+        id,
+        transcript(['→ Bash  {"command":"ls"}', `  ✗ ${refused}`]),
+      ])
+    ),
+  });
+  t.regex(
+    filed,
+    /\*\*recurring error\*\*: Bash failed in 3 runs with: Could not/
+  );
+  t.notRegex(filed, /set aside/);
+});
+
+test('learn ranks a stuck error by every run that hit it', async t => {
+  const { filed } = await night({
+    jobs: ['a', 'b', 'c', 'd'].map(id => ({ id })),
+    logs: {
+      a: lintBroke('tsc ran out of heap'),
+      b: lintBroke('tsc ran out of heap', 1),
+      c: lintBroke('tsc ran out of heap', 1),
+      d: lintBroke('tsc ran out of heap', 1),
+    },
+  });
+  t.regex(
+    filed,
+    /\*\*stuck\*\*: Bash failed 3\+ times \(up to 3\) in one run, and at least once in 4 runs, with: tsc/
+  );
+  t.regex(filed, /confidence 0\.75 \(4 runs\)/);
+});
+
 const lintBroke = (words: string, times = 3) =>
   transcript(
     Array.from({ length: times }, () => [
@@ -1300,6 +1336,25 @@ test('learn does not file what a rule, a lesson or an open task already says', a
   t.is(filed.match(/^- \[ \]/gm)!.length, 2);
   t.is((output as { findings: string[] }).findings.length, 2);
   t.true(log.some(line => line.startsWith('2 findings, 3 already written')));
+});
+
+test('learn knows a finding from a rule that quotes the start of its error', async t => {
+  const under = async (rule: string) =>
+    (
+      await night({
+        jobs: [{ id: 'a' }],
+        logs: {
+          a: lintBroke(
+            'npm warning: unknown project config shell-emulator. This will stop working in the next major version, see npmrc for supported options'
+          ),
+        },
+        notes: { 'Agent rules': `* ${rule}` },
+      })
+    ).filed.includes('**stuck**');
+  t.false(
+    await under('The line "npm warning: Unknown project config" is harmless.')
+  );
+  t.true(await under('Call it "project config" in the docs.'));
 });
 
 test('learn knows its own finding by the id put in a task', async t => {
