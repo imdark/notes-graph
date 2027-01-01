@@ -360,6 +360,39 @@ When a chat message carries `currentDocId`, the server SHALL put that note's tit
 - **WHEN** the note's markdown is 30,010 characters
 - **THEN** the first 30,000 are kept, followed by the mark that names `doc_read`
 
+### Requirement: Earlier turns are sent the same way each time
+
+When a prompt's user message holds the user's text, the server SHALL send the system prompt, then the earlier turns, then that message with the newest text, which MUST appear once. History that opens with an assistant turn is sent after the prompt's messages instead. When the turns exceed the token budget, the oldest MUST be dropped in steps of a quarter of the budget, and further until the first kept turn is the user's, so the start of the history stays the same between trims.
+
+#### Scenario: The next message in a chat
+
+- **WHEN** a chat with an unchanged open note gets its next message
+- **THEN** the request starts with the same bytes the previous request marked for caching
+
+#### Scenario: A chat over the budget
+
+- **WHEN** a chat grows past the token budget
+- **THEN** a block of its oldest turns is dropped at once, and most later requests keep the same first turn
+
+### Requirement: Chat requests to Anthropic are cached
+
+A chat request to Anthropic, direct or through Vertex, SHALL carry `cache_control` marks on at most four blocks: the last tool, the last system block, the last block before the newest user message and, inside a tool loop, the newest tool result. Thinking and empty text MUST NOT be marked. Requests to other providers are sent unchanged. After each chat model call that reports usage, the server SHALL log and count the input tokens and how many of them were read from the provider's cache.
+
+#### Scenario: A second round of a tool loop
+
+- **WHEN** the model called a tool and the result is sent back
+- **THEN** the tools, the system prompt, the turn before the newest message and the tool result are marked
+
+#### Scenario: The open note was edited
+
+- **WHEN** the open note changes between two messages
+- **THEN** only the tools can be read from the cache; the system prompt and the history are written to it again
+
+#### Scenario: Usage in the log
+
+- **WHEN** a reply reports 5,700 input tokens of which 5,000 were read from the cache
+- **THEN** the log has "Prompt cache: read 5000 of 5700 input tokens" with the kind, provider and model
+
 ### Requirement: Quota
 
 `currentUser.copilot.quota` SHALL report `limit`, from the user's plan, and `used`: the cost of the user's messages in chat sessions plus their succeeded action runs and settled transcriptions, less use paid through a workspace key. A metered request (chat, action, image, transcript) from a user with a finite limit and `used` at or above it MUST fail with the quota-exceeded error, unless a provider key of the workspace covers the request. A limit of 0 counts as used up.
