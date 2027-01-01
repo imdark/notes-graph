@@ -3617,6 +3617,111 @@ export class WorkspaceMcpProvider {
         },
       });
 
+      const linkCodeMentions = defineTool({
+        name: 'link_code_mentions',
+        title: 'Link Code Mentions',
+        description:
+          'Make the code a note mentions in backticks link to that code. Each `text` is the whole inline code span, without backticks; every such span in the note (tables included) gets the url. Spans that are links already, code blocks and plain words are left alone. In a code checkout, get `links` from the code_mentions tool rather than writing urls yourself. Returns linked, with how many spans each text had, and notFound: texts that are in no unlinked code span.' +
+          firstPersonGuidance,
+        parser: z.object({
+          docId: z.string(),
+          links: z
+            .array(
+              z.object({
+                text: z.string().trim().min(1).max(500),
+                url: z
+                  .string()
+                  .url()
+                  .max(2000)
+                  .regex(/^https?:\/\//i),
+              })
+            )
+            .min(1)
+            .max(200),
+          blockId: z.string().min(1).optional(),
+          agent: z.string().optional(),
+        }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            docId: { type: 'string' },
+            links: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 200,
+              items: {
+                type: 'object',
+                properties: {
+                  text: {
+                    type: 'string',
+                    description: 'The code span as the note has it',
+                  },
+                  url: { type: 'string', description: 'An http(s) address' },
+                },
+                required: ['text', 'url'],
+                additionalProperties: false,
+              },
+            },
+            blockId: {
+              type: 'string',
+              description: 'Only link code in this block (default: the note)',
+            },
+            agent: agentInputSchema,
+          },
+          required: ['docId', 'links'],
+          additionalProperties: false,
+        },
+        execute: async ({ docId, links, blockId, agent }, options) => {
+          const secret = guardSecrets(...links.map(link => link.url), agent);
+          if (secret) return toolError(secret);
+
+          const accessible = await this.ac
+            .user(userId)
+            .workspace(workspaceId)
+            .doc(docId)
+            .can('Doc.Update');
+          if (!accessible) return toolError(`Doc with id ${docId} not found.`);
+          const refused =
+            blockId === undefined
+              ? await guard?.check('link_code_mentions', 'doc', docId)
+              : await guard?.check(
+                  'link_code_mentions',
+                  'block',
+                  docId,
+                  blockId
+                );
+          if (refused) return refused;
+
+          const aborted = abortIfNeeded(options.signal);
+          if (aborted) return aborted;
+
+          try {
+            const urls = new Map(links.map(({ text, url }) => [text, url]));
+            const { linked, effect } = await this.writer.linkCode(
+              workspaceId,
+              docId,
+              urls,
+              blockId,
+              { agent, links: stampLinks },
+              userId
+            );
+            return toolText(
+              JSON.stringify({
+                success: true,
+                docId,
+                linked: Object.fromEntries(linked),
+                notFound: [...urls.keys()].filter(text => !linked.has(text)),
+                ...effectAnswer(effect),
+              })
+            );
+          } catch (error) {
+            return toolError(
+              `Failed to link code mentions: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+          }
+        },
+      });
+
       const deleteBlocks = defineTool({
         name: 'delete_blocks',
         title: 'Delete Blocks',
@@ -5391,6 +5496,7 @@ export class WorkspaceMcpProvider {
         updateTask,
         updateBlock,
         replaceText,
+        linkCodeMentions,
         deleteBlocks,
         appendToSection,
         proposeNoteEdits,

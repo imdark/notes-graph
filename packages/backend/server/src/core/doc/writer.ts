@@ -57,7 +57,12 @@ import {
   livingAnswerStateUpdate,
 } from './living-answer';
 import { revisionOf } from './revision';
-import { deleteBlocks, type EditStamp, replaceTextInBlock } from './text-edit';
+import {
+  deleteBlocks,
+  type EditStamp,
+  linkCodeInDoc,
+  replaceTextInBlock,
+} from './text-edit';
 
 export interface CreateDocResult {
   docId: string;
@@ -531,6 +536,36 @@ export class DocWriter {
       editorId
     );
     return { text, effect };
+  }
+
+  /**
+   * Links inline code spans to the `urls` of their text, in the whole doc or
+   * in `blockId` (see linkCodeInDoc). Returns how many spans each text got.
+   */
+  async linkCode(
+    workspaceId: string,
+    docId: string,
+    urls: Map<string, string>,
+    blockId: string | undefined,
+    stamp: Omit<EditStamp, 'now'>,
+    editorId?: string
+  ): Promise<{ linked: Map<string, number>; effect: BlockEffect }> {
+    const { linked, effect } = await this.editDoc(
+      workspaceId,
+      docId,
+      binary => {
+        const { update, linked } = linkCodeInDoc(binary, urls, blockId, {
+          ...stamp,
+          now: new Date().toISOString().slice(0, 16),
+        });
+        const effect: BlockEffect = update
+          ? effectOf(binary, update)
+          : { added: [], removed: [], changed: [] };
+        return { update, linked, effect };
+      },
+      editorId
+    );
+    return { linked, effect };
   }
 
   /** Deletes blocks and leaves the rest as it is (see deleteBlocks). */

@@ -5,6 +5,7 @@ const WRITES = [
   'update_document',
   'update_block',
   'replace_text',
+  'link_code_mentions',
   'update_task',
   'append_to_section',
   'comment_on_text',

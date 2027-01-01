@@ -88,6 +88,10 @@ function store(jobs: Job[]) {
       writes.push(`replace_text ${docId}#${blockId}`);
       return { text: 'x', effect };
     },
+    linkCode: async (_ws: string, docId: string, _urls: any, id?: string) => {
+      writes.push(`link_code_mentions ${docId}#${id ?? ''}`);
+      return { linked: new Map(), effect };
+    },
     deleteBlocks: async (_ws: string, docId: string, ids: string[]) => {
       writes.push(`delete_blocks ${docId}#${ids.join()}`);
     },
@@ -136,6 +140,8 @@ function store(jobs: Job[]) {
 
 const text = (result: any): string => result.content[0].text;
 
+const CODE_LINKS = [{ text: 'save', url: 'https://example.com/save.ts' }];
+
 const block = (docId: string, blockId: string) => ({
   docId,
   blockId,
@@ -164,6 +170,7 @@ test('each in-place write tool is refused off target', async t => {
     ['update_task', { docId: 'other', blockId: 'b', status: 'done' }],
     ['update_block', block('other', 'b')],
     ['replace_text', { docId: 'other', blockId: 'b', find: 'a', replace: 'b' }],
+    ['link_code_mentions', { docId: 'other', links: CODE_LINKS }],
     ['delete_blocks', { docId: 'other', blockIds: ['b'] }],
     ['update_document_meta', { docId: 'other', title: 'New title' }],
     ['delete_document', { docId: 'other' }],
@@ -198,6 +205,23 @@ test('a run on a task block may change that block and its other tasks, not the p
     'update_task journal#task-block',
     'update_task journal#second-task',
   ]);
+});
+
+test("a run on a task block may link that block's code, not the whole page's", async t => {
+  const { serverFor, writes } = store([job()]);
+  const call = await serverFor('job-1');
+  const link = async (blockId?: string) =>
+    !(
+      await call('link_code_mentions', {
+        docId: 'journal',
+        links: CODE_LINKS,
+        ...(blockId && { blockId }),
+      })
+    ).isError;
+  t.true(await link('task-block'));
+  t.false(await link('other-line'));
+  t.false(await link());
+  t.deepEqual(writes, ['link_code_mentions journal#task-block']);
 });
 
 test('a run may delete blocks of its own note or its own making, not its task', async t => {
