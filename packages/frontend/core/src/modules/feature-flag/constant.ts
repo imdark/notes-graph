@@ -827,7 +827,7 @@ export const NOTESGRAPH_FLAGS = {
     defaultState: true,
   },
   enable_cuts_tab: {
-    commit: '',
+    commit: '55555a30ebbe3500716be2a0ee9b74181097d67a',
     category: 'notesgraph',
     displayName: 'Cuts tab on video runs',
     description:
