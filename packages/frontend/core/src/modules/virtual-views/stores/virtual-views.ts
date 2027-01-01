@@ -187,8 +187,8 @@ export class VirtualViewsStore extends Store {
     }
     for (const item of items) {
       const id = `${viewId}:${item.externalId}`;
+      // Without the id: the table refuses an update that names its key.
       const row = {
-        id,
         viewId,
         externalId: item.externalId,
         title: item.title,
@@ -207,7 +207,7 @@ export class VirtualViewsStore extends Store {
         );
         if (!same) this.itemsTable.update(id, row);
       } else {
-        this.itemsTable.create(row);
+        this.itemsTable.create({ id, ...row });
       }
     }
   }

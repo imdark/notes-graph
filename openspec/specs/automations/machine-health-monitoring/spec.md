@@ -250,7 +250,7 @@ Every minute the server SHALL take up to 50 agents whose `nextRunAt` has passed 
 
 ### Requirement: With the agent on, a health check also reads the machine's journal
 
-When the workspace has an agent, the health check's script SHALL, on a machine with `journalctl`, print `---logs--- <epoch seconds now>` and then the journal's lines of priority warning and worse since the machine's last log scan (one hour back the first time), the last 1000 at most. `sed` SHALL first replace JWTs with `<jwt>`, bearer and basic credentials with `<token>`, and password, secret, token and API key values with `<redacted>`. Without an agent the script SHALL read no logs.
+When the workspace has an agent, the health check's script SHALL, on a machine with `journalctl`, print `---logs--- <epoch seconds now>` and then the journal's lines of priority warning and worse since the machine's last log scan (one hour back the first time), the last 1000 at most. `sed` SHALL first replace the same secrets the server does (below), email addresses apart, and in a private key that spans lines each line of its body. Without an agent the script SHALL read no logs.
 
 #### Scenario: the script with and without an agent
 
@@ -273,7 +273,12 @@ When the workspace has an agent, the health check's script SHALL, on a machine w
 
 ### Requirement: Every log line is redacted before anything else reads or keeps it
 
-The server SHALL replace in each line, first of all: JWTs with `<jwt>`; bearer and basic credentials, GitHub, Slack and `sk-` style keys with `<token>`; AWS access key ids with `<aws-key>`; the user and password of a URL, and the values of password, secret, token, API key, access key, authorization, session, cookie and private key assignments, with `<redacted>`; and email addresses with `<email>`. Raw lines SHALL NOT be stored: only patterns and one redacted example each.
+The server SHALL replace in each line, first of all: PEM private keys with `<private-key>`; JWTs with `<jwt>`; bearer and basic credentials, GitHub, Slack, Google and `sk-` keys with `<token>`; AWS access key ids with `<aws-key>`; a URL's user and password, and values assigned to a password, secret, token, API, access or private key, authorization, session or cookie, with `<redacted>`; and email addresses with `<email>`. Raw lines SHALL NOT be stored: only patterns and one redacted example each.
+
+#### Scenario: a longer name that ends in password
+
+- **WHEN** a line holds `DB_PASSWORD=hunter2xx`
+- **THEN** the result holds `DB_PASSWORD=<redacted>`
 
 #### Scenario: a line full of secrets
 

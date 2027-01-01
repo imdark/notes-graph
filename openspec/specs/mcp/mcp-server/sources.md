@@ -7,7 +7,8 @@
 - `packages/backend/server/src/plugins/copilot/mcp/tool-tiers.ts`: which tools read and which write, whether a write is destructive or idempotent, what is assumed of an automation, and the four annotations made from that.
 - `packages/backend/server/src/plugins/copilot/mcp/write-targets.ts`: the rules for what a limited run may change, the `docId#blockId` form of a created block, the refusal text.
 - `packages/backend/server/src/plugins/copilot/mcp/attribution.ts`: the markdown stamp line, its refresh in place, the `agent run` and `started from` links.
-- `packages/backend/server/src/plugins/copilot/mcp/secret-guard.ts`: the secret patterns and their labels, the placeholder rules, the refusal text, the "already in the note" rule.
+- `packages/backend/server/src/plugins/copilot/mcp/secret-guard.ts`: the placeholder rules, the refusal text, the "already in the note" rule.
+- `packages/backend/server/src/base/utils/secret-patterns.ts`: the secret patterns and their labels (`guard`, `label`).
 - `packages/backend/server/src/plugins/copilot/mcp/untrusted.ts`: the `untrusted_note`, `untrusted_comment` and `untrusted_slack` tags, the nonce, the explanation text.
 - `packages/backend/server/src/plugins/copilot/mcp/unknown-arguments.ts`: the unknown-argument error line, the nearest-name suggestion, the 60-character cut, the text for a tool with no arguments.
 - `packages/backend/server/src/plugins/copilot/mcp/result-cap.ts`: the size limit of a result and its setting, the cut, the closing tag added after it, the hint for each tool.

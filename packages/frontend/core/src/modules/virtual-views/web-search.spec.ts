@@ -7,7 +7,9 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { AutomationsService } from '../agents/services/automations';
 import { WorkspaceServerService } from '../cloud/services/workspace-server';
+import { DocsService } from '../doc';
 import { FeatureFlagService } from '../feature-flag';
+import { WorkspaceService } from '../workspace';
 import type { CrawledItem } from './crawlers';
 import {
   addStories,
@@ -21,6 +23,7 @@ import {
   type VirtualView,
   VirtualViewsStore,
 } from './stores/virtual-views';
+import { WHATSAPP_REFRESH_MS, WHATSAPP_VIEW_TYPE } from './whatsapp';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -103,12 +106,16 @@ function setup(answer: () => Promise<unknown>, flag = true) {
     .service(FeatureFlagService, {
       flags: { enable_web_search_view: { value: flag } },
     } as any)
+    .service(DocsService, {} as any)
+    .service(WorkspaceService, {} as any)
     .entity(VirtualViews, [VirtualViewsStore])
     .service(VirtualViewsService, [
       VirtualViewsStore,
       AutomationsService,
       WorkspaceServerService,
       FeatureFlagService,
+      DocsService,
+      WorkspaceService,
     ]);
   const service = framework.provider().get(VirtualViewsService);
   return { service, views, searches, shared, items: () => items };
@@ -207,5 +214,32 @@ describe('a saved web search', () => {
     });
     await s.service.refreshWebSearches();
     expect(s.searches).toHaveLength(0);
+  });
+});
+
+describe('the check of an open sidebar', () => {
+  /** Whether a WhatsApp view read `ago` ms ago is read again. */
+  const readsAgain = async (ago: number) => {
+    const { service } = setup(async () => []);
+    const crawl = vi.spyOn(service, 'crawl').mockResolvedValue();
+    const view: VirtualView = {
+      id: 'v1',
+      type: WHATSAPP_VIEW_TYPE,
+      name: 'WhatsApp',
+      config: {},
+      createdAt: 0,
+      lastCrawledAt: Date.now() - ago,
+    };
+    vi.spyOn(service.views.views$, 'value', 'get').mockReturnValue([view]);
+    await service.refreshStale();
+    return crawl.mock.calls.length > 0;
+  };
+
+  test('reads WhatsApp every time, though the last read ended after its check', async () => {
+    expect(await readsAgain(WHATSAPP_REFRESH_MS - 20_000)).toBe(true);
+  });
+
+  test('leaves WhatsApp alone when it was read just now', async () => {
+    expect(await readsAgain(20_000)).toBe(false);
   });
 });

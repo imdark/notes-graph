@@ -21,7 +21,8 @@ one?" — just do it. You only surface to the user at three moments:
 
 - Board doc: **`_NYa0NxmRK`**
 - Workspace: **`36ad70b7-1cfa-4b3b-ab55-4bd70b61282c`**
-- You are **@claude**; agent id for `update_task` notes: `claude-opus-4-8`.
+- You are **@claude**; agent id for `update_task` notes: your own
+  model ID.
 
 `$ARGUMENTS` may narrow scope (a section like `mobile:` / `notegraph:`, or a
 specific card id). If empty, work **`notegraph:` dev cards** — they're the ones
@@ -50,7 +51,7 @@ stamps, `@mentions`, `#tags`, `#type:x`); raw edits corrupt the CRDT (caused the
    - Watch for **already-done** cards — a complaint we've since fixed (e.g. a
      rebrand/icon/URL leak). Verify the current state; if it's already resolved,
      close it with a note pointing at the commit (don't rebuild it).
-3. **Claim** `update_task {status:"in-progress", agent:"claude-opus-4-8"}`. Say in
+3. **Claim** `update_task {status:"in-progress", agent:"<your model ID>"}`. Say in
    one line which card and why.
 4. **Branch** `scripts/task-git.sh branch <blockId> <kebab-name>`. One card, one
    branch. Branches **stack** (each off the last) so the newest branch's working

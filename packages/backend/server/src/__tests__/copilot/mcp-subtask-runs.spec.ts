@@ -9,13 +9,23 @@ import { RegistryJobService } from '../../plugins/registry/jobs';
  * real one is.
  */
 async function subtaskTools(
-  opts: { editable?: boolean; indexed?: string; shared?: boolean } = {}
+  opts: {
+    editable?: boolean;
+    indexed?: string;
+    shared?: boolean;
+    /** The run its runner names, as the X-NotesGraph-Run header does. */
+    run?: string;
+  } = {}
 ) {
   process.env.NOTESGRAPH_MCP_WRITE_TOOLS = 'true';
   const enqueued: {
     device: string;
     body: Record<string, unknown>;
-    origin?: { parentJobId?: string | null; output?: unknown };
+    origin?: {
+      parentJobId?: string | null;
+      limitChain?: boolean;
+      output?: unknown;
+    };
   }[] = [];
   const jobs = {
     enqueue: async (
@@ -91,17 +101,23 @@ async function subtaskTools(
       nodes: opts.indexed ? [{ fields: { content: opts.indexed } }] : [],
     }),
   };
+  const models = {
+    registryJob: {
+      get: async (_ws: string, id: string) =>
+        id === 'job-caller' ? { id, kind: 'agent', access: 'full' } : null,
+    },
+  };
   const provider = new WorkspaceMcpProvider(
     ac as any,
     reader as any,
     {} as any,
     {} as any,
     indexer as any,
-    {} as any,
+    models as any,
     undefined,
     moduleRef as any
   );
-  const server = await provider.for('user', 'ws');
+  const server = await provider.for('user', 'ws', { run: opts.run });
   const tool = (name: string) => {
     const found = server.tools.find(item => item.name === name);
     if (!found) throw new Error(`${name} is not offered`);
@@ -151,6 +167,26 @@ test('start_agent_run queues a wf task on the block, on the cloud runner', async
   t.regex(String(enqueued[0].body.context), /\(run job-parent\)/);
   // Kept on the job too, so a catch-up of the starter lists it.
   t.is(enqueued[0].origin?.parentJobId, 'job-parent');
+});
+
+test('the run its runner names is the starter, whatever parentJobId says', async t => {
+  const ask = { docId: 'journal', blockId: 'todo-1', task: 'Ship it' };
+  const named = await subtaskTools({ run: 'job-caller' });
+  await named.start(ask);
+  await named.start({ ...ask, parentJobId: 'job-other' });
+  for (const { origin, body } of named.enqueued) {
+    t.like(origin, { parentJobId: 'job-caller', limitChain: true });
+    t.regex(String(body.context), /\(run job-caller\)/);
+  }
+
+  // A header that names no run of this workspace says nothing.
+  const unknown = await subtaskTools({ run: 'job-elsewhere' });
+  await unknown.start({ ...ask, parentJobId: 'job-parent' });
+  await unknown.start(ask);
+  t.deepEqual(
+    unknown.enqueued.map(({ origin }) => origin?.parentJobId),
+    ['job-parent', null]
+  );
 });
 
 test('start_agent_run says when it gives back a run already going', async t => {

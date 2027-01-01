@@ -9,7 +9,8 @@
  *
  * The chat list becomes the view's items, which sync with the workspace
  * like any view's. A chat's messages are read when it is opened and kept
- * only on screen.
+ * only on screen, unless the user syncs that chat to a note
+ * (services/whatsapp-notes.ts): then they are stored like any note's text.
  */
 import type {
   AutomationRun,
@@ -53,6 +54,41 @@ export interface WhatsAppMessages {
   name: string;
   group: boolean;
   messages: WhatsAppMessage[];
+}
+
+/** One of the chats a sync reads, from its cursor on (from the start without). */
+export interface WhatsAppSyncRequest {
+  jid: string;
+  after?: string;
+}
+
+export type WhatsAppSyncChat =
+  | { jid: string; missing: true }
+  | {
+      jid: string;
+      missing?: undefined;
+      name: string;
+      messages: {
+        id: string;
+        at: number;
+        fromMe: boolean;
+        from: string;
+        text: string;
+        media: boolean;
+        caption: string | null;
+      }[];
+      /** Ids of the chat's deleted messages, newest first, at most 500. */
+      deleted: string[];
+      cursor: string;
+      /** Whether messages after the cursor were left for another read. */
+      more: boolean;
+    };
+
+/** The automation on the Mac was made before chats could sync to notes. */
+export class OldWhatsAppReaderError extends Error {
+  constructor() {
+    super("The WhatsApp reader on the Mac can't sync chats to notes yet.");
+  }
 }
 
 export interface Sealed {
@@ -227,7 +263,8 @@ export async function readWhatsApp(
   config: WhatsAppConfig,
   request:
     | { mode: 'chats' }
-    | { mode: 'messages'; jid: string; limit?: number },
+    | { mode: 'messages'; jid: string; limit?: number }
+    | { mode: 'sync'; chats: WhatsAppSyncRequest[] },
   { signal }: { signal?: AbortSignal } = {}
 ): Promise<unknown> {
   const key = await sealKey();
@@ -242,7 +279,11 @@ export async function readWhatsApp(
     intervalMs: 1000,
   });
   if (ended.status !== 'succeeded') throw new Error(failed(ended));
-  const output = ended.output as { sealed?: Sealed } | null;
+  const output = ended.output as { mode?: string; sealed?: Sealed } | null;
+  // A reader that doesn't know 'sync' answers it with the chat list.
+  if (request.mode === 'sync' && output?.mode !== 'sync') {
+    throw new OldWhatsAppReaderError();
+  }
   if (!output?.sealed) throw new Error('The Mac sent back nothing to read.');
   return openSealed(output.sealed, key.privateKey);
 }
@@ -255,6 +296,19 @@ export async function readChats(
     mode: 'chats',
   })) as { chats: WhatsAppChat[] };
   return chats;
+}
+
+/** The next page of what the chats have gained since their cursors. */
+export async function readSync(
+  automations: AutomationsService,
+  config: WhatsAppConfig,
+  chats: WhatsAppSyncRequest[]
+): Promise<WhatsAppSyncChat[]> {
+  const page = (await readWhatsApp(automations, config, {
+    mode: 'sync',
+    chats,
+  })) as { chats: WhatsAppSyncChat[] };
+  return page.chats;
 }
 
 export async function readMessages(

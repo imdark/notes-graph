@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { redactSecrets } from '../../base';
 import {
   ALPHA,
   type Baseline,
@@ -67,32 +68,14 @@ const WILDCARD = '<*>';
 const CRITICAL =
   /\b(fatal|panic|critical|emerg(ency)?|segfault|segmentation fault|out of memory|oom[- ]?kill(er|ed)?|kernel bug|corrupt(ed|ion)?)\b/i;
 
-const REDACTIONS: [RegExp, string][] = [
-  // JWTs
-  [/\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}/g, '<jwt>'],
-  [/\b(bearer|basic)\s+[\w\-.~+/]+=*/gi, '$1 <token>'],
-  // AWS access keys, GitHub and Slack tokens, sk- style API keys
-  [/\b(AKIA|ASIA)[0-9A-Z]{16}\b/g, '<aws-key>'],
-  [/\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, '<token>'],
-  [/\bxox[abposr]-[A-Za-z0-9-]{10,}/g, '<token>'],
-  [/\bsk-[A-Za-z0-9_-]{16,}/g, '<token>'],
-  // user:password@ in a URL
-  [/(\w+:\/\/)[^\s/:@]+:[^\s/@]+@/g, '$1<redacted>@'],
-  // password=…, "token": "…", api_key: …
-  [
-    /\b(pass(word|wd)?|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|auth(orization)?|session|cookie|private[_-]?key)(["']?\s*[:=]\s*["']?)[^\s"',;&]+/gi,
-    '$1$4<redacted>',
-  ],
-  [/\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, '<email>'],
-];
+const EMAIL = /\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g;
 
-/** The line with anything secret replaced. Runs before anything else. */
-export function redact(line: string): string {
-  let out = line;
-  for (const [pattern, replacement] of REDACTIONS) {
-    out = out.replace(pattern, replacement);
-  }
-  return out;
+/**
+ * The text with secrets (base/utils/secret-patterns.ts) and email addresses
+ * replaced. Runs before anything else.
+ */
+export function redact(text: string): string {
+  return redactSecrets(text).replace(EMAIL, '<email>');
 }
 
 const MASKS: RegExp[] = [

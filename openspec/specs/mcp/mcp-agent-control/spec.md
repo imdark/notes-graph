@@ -109,12 +109,45 @@ The instructions of a run queued by `start_agent_run` SHALL start with "WORKER C
 
 ### Requirement: parentJobId records which run started this one
 
-`start_agent_run` SHALL pass `parentJobId` (at most 100 characters) to the queue as the run that asked for this one. The queue keeps it only when it names a run of this workspace, and it is what `catch_up` lists under the starter.
+`start_agent_run` SHALL pass the run that asked for this one to the queue: the run its runner names in the `X-NotesGraph-Run` header when that is a run of this workspace, else `parentJobId` (at most 100 characters). The queue keeps it only when it names a run of this workspace, and it is what `catch_up` lists under the starter.
 
 #### Scenario: a run names itself as the starter
 
-- **WHEN** `start_agent_run` is called with `parentJobId: "job-parent"`
+- **WHEN** `start_agent_run` is called with `parentJobId: "job-parent"` and no run header
 - **THEN** the run is queued with `job-parent` as the run that started it
+
+#### Scenario: the runner names the calling run
+
+- **WHEN** `start_agent_run` is called with the header naming run `job-caller` of this workspace, with no `parentJobId` or with `parentJobId: "job-other"`
+- **THEN** the run is queued with `job-caller` as the run that started it
+
+### Requirement: A chain of runs that start runs holds at most four
+
+`start_agent_run` SHALL refuse, queuing nothing, a run that would have more than 3 runs above it, with "Couldn't start the run: this run is 3 starts below the first run of its chain, the most allowed, so it may not start another." and what to do instead. The runs above it are its starter, the run that started that one, and so on up. Runs the server itself starts after another (research reviews, hand-off answers) are not refused.
+
+#### Scenario: a run that keeps starting its own task
+
+- **WHEN** a run calls `start_agent_run` on its own task, the run it gets does the same, and so on
+- **THEN** three runs are queued below the first, and the last one's start is refused
+
+### Requirement: What counts as a run in the chain
+
+A run that another run started SHALL count as one more in the chain, a follow-up included. A run moved to another device, and a follow-up no run started, SHALL count as the run they go on from. A plan step SHALL count as the first run of its chain.
+
+#### Scenario: a person follows up a run in the chain
+
+- **WHEN** a person follows up a run 2 starts below the first, and the follow-up calls `start_agent_run`
+- **THEN** the run is queued, 3 starts below the first
+
+#### Scenario: a run in the chain moved to another device
+
+- **WHEN** a run 3 starts below the first is moved to another device and calls `start_agent_run` there
+- **THEN** the start is refused
+
+#### Scenario: a late step of a plan
+
+- **WHEN** the fifth step in a row of a plan calls `start_agent_run`
+- **THEN** the run is queued
 
 ### Requirement: outputSchema must be a self-contained JSON Schema with an object at the top
 

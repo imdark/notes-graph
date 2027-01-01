@@ -559,7 +559,16 @@ export const NOTESGRAPH_FLAGS = {
     category: 'notesgraph',
     displayName: 'WhatsApp view',
     description:
-      "Virtual views can add WhatsApp: the chats from WhatsApp for Mac on one of your wf devices, read read-only and sealed for this browser on the way. A chat's messages are read when you open it and are not stored.",
+      "Virtual views can add WhatsApp: the chats from WhatsApp for Mac on one of your wf devices, read read-only and sealed for this browser on the way. A chat's messages are read when you open it and are not stored, unless you sync that chat to a note.",
+    configurable: true,
+    defaultState: true,
+  },
+  enable_whatsapp_notes: {
+    commit: '04e7bb1c21e328eaee4f018d70b4433ea2053688',
+    category: 'notesgraph',
+    displayName: 'WhatsApp chats as notes',
+    description:
+      'A chat in the WhatsApp view can sync to a note named "WhatsApp: <chat>": its whole history on the Mac, then new messages as they come. Off for every chat until you turn it on. The note is stored on the server like any other note, so the messages are not sealed there.',
     configurable: true,
     defaultState: true,
   },

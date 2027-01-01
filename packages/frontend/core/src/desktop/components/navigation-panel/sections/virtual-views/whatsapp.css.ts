@@ -69,3 +69,32 @@ export const error = style({
   padding: '12px 0',
   whiteSpace: 'pre-wrap',
 });
+
+export const noteSync = style({
+  marginTop: 12,
+  paddingTop: 12,
+  borderTop: `1px solid ${cssVarV2.layer.insideBorder.border}`,
+});
+
+export const noteSyncRow = style({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  minHeight: 32,
+  marginBottom: 4,
+});
+
+export const noteSyncSwitch = style({
+  gap: 10,
+  fontSize: 14,
+  color: cssVarV2.text.primary,
+  cursor: 'pointer',
+  borderRadius: 8,
+  selectors: {
+    // The shared Switch hides its checkbox, so the label shows the focus.
+    '&:has(:focus-visible)': {
+      outline: `2px solid ${cssVarV2.button.primary}`,
+      outlineOffset: 4,
+    },
+  },
+});

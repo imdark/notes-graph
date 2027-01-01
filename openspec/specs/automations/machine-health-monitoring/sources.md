@@ -5,6 +5,7 @@
 - `packages/backend/server/src/plugins/registry/monitoring-agent.ts`: reading checks, judging a reading, new states, the modes, folding repeats, the push, triage, feedback, settings, reset, the poll every minute.
 - `packages/backend/server/src/plugins/registry/baseline.ts`: the moving mean and variance, the weight of a reading, the warm-up count.
 - `packages/backend/server/src/plugins/registry/log-patterns.ts`: redaction, masking, mining lines into patterns, the catalog's limits, new lines and spikes, a pattern's label.
+- `packages/backend/server/src/base/utils/secret-patterns.ts`: the secrets both redactions replace, and the `sed` command made from them.
 - `packages/backend/server/src/plugins/registry/health.ts`: the part of the health script that reads the journal, splitting log lines from readings, where the next scan starts, which machines a check of all machines takes.
 - `packages/backend/server/src/plugins/registry/controller.ts`: the `/monitoring-agent` routes and `POST /devices/:key/logs`, and who may call them.
 - `packages/backend/server/src/plugins/registry/service.ts`: the `registry.device.status` and `registry.device.logs` events the agent learns from.
@@ -19,6 +20,7 @@
 
 - `packages/backend/server/src/plugins/registry/__tests__/monitoring-agent.spec.ts`: stored alerts, muted machines, reading checks, baselines, anomalies, new states, slow learning of an anomaly, folding repeats, the triage instructions.
 - `packages/backend/server/src/plugins/registry/__tests__/log-patterns.spec.ts`: redaction, masking, merging lines, new lines, spikes, rates, accepting a pattern, the catalog's limit, the health script's log part.
+- `packages/backend/server/src/base/utils/__tests__/secret-patterns.spec.ts`: each kind of secret through the server's redaction and through the health script's `sed`, run for real, and that the two agree.
 - `packages/frontend/core/src/modules/agents/services/fleet.spec.ts`: the app loading the agent and its decisions, open decisions, feedback.
 
 ## Related specs

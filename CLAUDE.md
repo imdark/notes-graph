@@ -55,29 +55,18 @@ The same script renames a symbol (`--rename addDoc` prints the diff,
 (`--unused`: "Yes", "No" with the references, or "Not certain" with what to
 check). Read the places a rename lists as left alone, then typecheck.
 
-## Typechecking
+## Rules for some files: `.claude/rules/`
 
-**Always typecheck with `scripts/typecheck.sh <dir-or-tsconfig>`** — e.g.
-`scripts/typecheck.sh packages/frontend/core`. It runs `tsc --noEmit` and prints
-a clean pass/fail + error count, and it's allowlisted. Do **not** run raw
-`npx tsc --noEmit … | tee … | grep 'error TS'`: the pipe defeats the allowlist
-and triggers an approval prompt every time.
+Claude Code loads each of these when you read a file its `paths:` match. If
+yours didn't, read the file before you do what it covers:
 
-`scripts/typecheck.sh --changed <dir>` fails only on errors in files the
-branch changed. Main carries a few errors of its own (e.g. one in
-`quicksearch/services/cmdk.ts`), so judge a branch by `--changed`.
+- `typecheck.md`: typecheck with `scripts/typecheck.sh --changed <dir>`, never
+  raw `tsc`.
+- `lint.md`: lint with `scripts/lint.sh`, never raw `eslint`.
+- `feature-flags.md`: a new feature ships behind a flag, stamped with the
+  commit that added it.
 
-## Linting
-
-**Always lint with `scripts/lint.sh`**: no argument lints what the branch
-changed, `scripts/lint.sh <file-or-dir> ...` lints those, `--fix` applies the
-fixes first. It runs what CI's Lint job runs (oxlint, ESLint, Prettier) and
-prints a pass/fail, and it's allowlisted.
-
-Do **not** run `npx eslint` yourself. ESLint here is type-aware and one file
-under `packages/frontend/core` needs about 3 GB, more than Node's default heap
-in a container, so it dies with "JavaScript heap out of memory". The script
-sets the heap from the memory limit.
+Put a rule that only matters for some files there, not here.
 
 ## Specs
 
@@ -143,17 +132,3 @@ generated edgeless templates, and copies the Android `local.properties` and
 
 Prefer these allowlisted scripts over ad-hoc piped commands so the loop stays
 prompt-free.
-
-## Adding a feature flag
-
-New features ship behind a flag in
-`packages/frontend/core/src/modules/feature-flag/constant.ts`, and every flag
-carries the commit that added it (`commit`), which the Deployments screen and
-the Feature flags page check against prod's build.
-
-1. Add the flag with `commit: ''`, and commit it.
-2. Run `node scripts/stamp-feature-flags.mjs`; it fills in that commit. Commit
-   the stamp.
-
-`constant.spec.ts` fails on a flag with no commit. Merge with a merge commit
-(as `gh pr merge --merge` does) so the hash survives onto main.

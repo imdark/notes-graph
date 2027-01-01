@@ -35,6 +35,7 @@ import {
   leaseLapseMarker,
   QUESTION_KINDS,
   type QuestionKind,
+  ReportRefused,
   STEER_KIND,
 } from '../../models/registry-job';
 import { withHeadroom } from '../headroom';
@@ -49,6 +50,7 @@ import {
 } from './agent-profiles';
 import { AgentRules, withAgentRules } from './agent-rules';
 import { type CatchUp, catchUpText, jobCatchUp } from './catch-up';
+import { assertClaim, orConflict, parseClaim } from './claim';
 import { WAITING_LIMITS } from './config';
 import { mayShareRun, sameStart } from './duplicate-starts';
 import { JobGates } from './job-gates';
@@ -161,6 +163,8 @@ export interface JobDto {
   /** Device-side tmux session the run is in, for `tmux attach -t`. */
   tmuxSession: string | null;
   claimedBy: string | null;
+  /** Which claim holds the job; its runner sends it back with each report. */
+  claimSeq: number;
   /** A queued job waits until this (the session limit's reset), if set. */
   runAfter: number | null;
   /**
@@ -416,6 +420,7 @@ export function toJobDto(
     access: job.access,
     tmuxSession: job.tmuxSession,
     claimedBy: job.claimedBy,
+    claimSeq: job.claimSeq,
     runAfter: job.runAfter ? job.runAfter.getTime() / 1000 : null,
     leaseExpiresAt: job.leaseExpiresAt
       ? job.leaseExpiresAt.getTime() / 1000
@@ -571,6 +576,12 @@ const MAX_RATING_NOTE = 2000;
 const MAX_DECISION_FIELD = 2000;
 /** Most runs one catch-up reads besides its own: each comes with its log. */
 const MAX_CATCH_UP_RUNS = 20;
+/**
+ * The most runs that may stand above one an agent starts, so a chain holds at
+ * most four. Automations that call each other have their own limit
+ * (MAX_CALL_DEPTH).
+ */
+export const MAX_RUN_ANCESTORS = 3;
 
 // The run's own tools only talk back to NotesGraph: naming the run, asking
 // the person something, logging a decision. A runner that still puts them to
@@ -890,6 +901,12 @@ export class RegistryJobService {
        */
       parentJobId?: string | null;
       /**
+       * An agent asked for this run (start_agent_run), so MAX_RUN_ANCESTORS
+       * applies. Runs the server starts after another (a research review, a
+       * hand-off answer) keep their parent without it: they start no others.
+       */
+      limitChain?: boolean;
+      /**
        * The question this run answers (a plan hand-off): its final message
        * is the answer. Kept in the job's payload; only the conductor says so.
        */
@@ -959,6 +976,9 @@ export class RegistryJobService {
     const parent = origin.parentJobId
       ? await this.models.registryJob.get(workspaceId, origin.parentJobId)
       : null;
+    if (parent && origin.limitChain) {
+      await this.assertChainMayGrow(workspaceId, parent.id);
+    }
     // A gate (an automation's prestart hook) may need to see the job before
     // any runner can take it.
     const held =
@@ -1047,6 +1067,34 @@ export class RegistryJobService {
       }
     }
     return toJobDto(job);
+  }
+
+  /**
+   * Refuse a run that `starterId` asks for when it would have more than
+   * MAX_RUN_ANCESTORS runs above it. A moved run, and a follow-up no run
+   * started, are the run they go on from, so that link is walked but not
+   * counted. A plan step's parent is the step before it, not its starter: the
+   * plan began that chain.
+   */
+  private async assertChainMayGrow(workspaceId: string, starterId: string) {
+    const seen = new Set<string>();
+    let ancestors = 1;
+    let next: string | null = starterId;
+    while (next && !seen.has(next)) {
+      seen.add(next);
+      const job = await this.models.registryJob.startLinks(workspaceId, next);
+      if (!job || job.planStepId) break;
+      if (job.parentJobId && !seen.has(job.parentJobId)) ancestors++;
+      if (ancestors > MAX_RUN_ANCESTORS) {
+        throw new BadRequest(
+          `this run is ${MAX_RUN_ANCESTORS} starts below the first run of its chain, ` +
+            'the most allowed, so it may not start another. Do the work in ' +
+            'this run, or say in your answer what is left for the run that ' +
+            'started you.'
+        );
+      }
+      next = job.parentJobId ?? job.movedFrom ?? job.continues;
+    }
   }
 
   /**
@@ -1268,9 +1316,12 @@ export class RegistryJobService {
     workspaceId: string,
     jobId: string,
     name: string,
-    bytes: Buffer
+    bytes: Buffer,
+    claimed?: unknown
   ): Promise<ArtifactDto> {
+    const claim = parseClaim(claimed);
     const job = await this.runningJob(workspaceId, jobId);
+    assertClaim(job, claim);
     if (job.status !== 'running') {
       throw new BadRequest(`Job '${jobId}' is ${job.status}, not running`);
     }
@@ -1296,14 +1347,21 @@ export class RegistryJobService {
       stored.metadata?.contentType ??
       mimeFromName(safeName) ??
       'application/octet-stream';
-    const artifact = await this.models.registryJob.addArtifact({
-      jobId,
+    const artifact = await this.keepingBlob(
       workspaceId,
       key,
-      name: safeName,
-      mime,
-      size: bytes.length,
-    });
+      this.models.registryJob.addArtifact(
+        {
+          jobId,
+          workspaceId,
+          key,
+          name: safeName,
+          mime,
+          size: bytes.length,
+        },
+        claim
+      )
+    );
     this.logger.log(
       `job ${jobId} sent artifact ${safeName} (${Math.round(bytes.length / 1024)} KB)`
     );
@@ -1857,7 +1915,36 @@ export class RegistryJobService {
     const error =
       body.error === undefined ? undefined : String(body.error ?? '');
     const logAppend = body.logAppend ? String(body.logAppend) : undefined;
+    const claim = parseClaim(body.claim);
+    return orConflict(
+      this.reportAs(workspaceId, id, body, {
+        status,
+        result,
+        error,
+        logAppend,
+        claim,
+      })
+    );
+  }
 
+  private async reportAs(
+    workspaceId: string,
+    id: string,
+    body: Record<string, unknown>,
+    {
+      status,
+      result,
+      error,
+      logAppend,
+      claim,
+    }: {
+      status?: string;
+      result?: string;
+      error?: string;
+      logAppend?: string;
+      claim?: number;
+    }
+  ): Promise<JobDto | null> {
     // Claude stopped at the device's session limit: nothing was done, so the
     // job goes back in the queue until the limit resets, and so does
     // everything else waiting for that device, rather than failing in turn.
@@ -1879,7 +1966,8 @@ export class RegistryJobService {
         runAfter,
         (logAppend ?? '') +
           (logAppend && !logAppend.endsWith('\n') ? '\n' : '') +
-          note
+          note,
+        claim
       );
       if (requeued?.status === 'queued') {
         const held = await this.models.registryJob.holdQueued(
@@ -1919,6 +2007,7 @@ export class RegistryJobService {
       leaseSeconds:
         body.leaseSeconds === undefined ? undefined : Number(body.leaseSeconds),
       changes: capChanges(body.changes) as Prisma.InputJsonValue | undefined,
+      claim,
     });
     const job = !reported
       ? null
@@ -1969,7 +2058,14 @@ export class RegistryJobService {
     if (!title) {
       throw new BadRequest('title is required');
     }
-    const job = await this.models.registryJob.setTitle(workspaceId, id, title);
+    const job = await orConflict(
+      this.models.registryJob.setTitle(
+        workspaceId,
+        id,
+        title,
+        parseClaim(body.claim)
+      )
+    );
     return job ? toJobDto(job) : null;
   }
 
@@ -2023,7 +2119,9 @@ export class RegistryJobService {
     jobId: string,
     body: Record<string, unknown>
   ): Promise<QuestionDto> {
+    const claim = parseClaim(body.claim);
     const job = await this.runningJob(workspaceId, jobId);
+    assertClaim(job, claim);
     if (job.status !== 'running') {
       throw new BadRequest(`Job '${jobId}' is ${job.status}, not running`);
     }
@@ -2080,15 +2178,21 @@ export class RegistryJobService {
     const handOff = routed && 'handOff' in routed ? routed.handOff : null;
     const why =
       refused ?? (routed && 'refuse' in routed ? routed.refuse : undefined);
-    const question = await this.models.registryJob.ask(jobId, {
-      kind: handOff ? HANDOFF_KIND : kind,
-      text: text.slice(0, MAX_QUESTION),
-      detail,
-      options: kind === 'question' ? parseOptions(body.options) : [],
-      attachments,
-      ...(allowAll ? { allowedBy: job.createdBy } : {}),
-      ...(why ? { refused: why } : {}),
-    });
+    const question = await orConflict(
+      this.models.registryJob.ask(
+        jobId,
+        {
+          kind: handOff ? HANDOFF_KIND : kind,
+          text: text.slice(0, MAX_QUESTION),
+          detail,
+          options: kind === 'question' ? parseOptions(body.options) : [],
+          attachments,
+          ...(allowAll ? { allowedBy: job.createdBy } : {}),
+          ...(why ? { refused: why } : {}),
+        },
+        claim
+      )
+    );
     this.logger.log(
       `job ${jobId} asked a ${kind}` +
         (webRead
@@ -2151,15 +2255,20 @@ export class RegistryJobService {
   async suspend(
     workspaceId: string,
     jobId: string,
-    questionId: string
+    questionId: string,
+    claimed?: unknown
   ): Promise<{ suspended: boolean; jobStatus: string }> {
+    const claim = parseClaim(claimed);
     await this.runningJob(workspaceId, jobId);
     const minutes = this.config?.registry?.suspendWaitingMinutes;
-    const suspended = await this.models.registryJob.suspend(
-      jobId,
-      questionId,
-      `⏸ Suspended: no answer${minutes ? ` for ${minutes} min` : ''}, so the ` +
-        `session was closed and its slot is free. Your answer resumes it.\n`
+    const suspended = await orConflict(
+      this.models.registryJob.suspend(
+        jobId,
+        questionId,
+        `⏸ Suspended: no answer${minutes ? ` for ${minutes} min` : ''}, so the ` +
+          `session was closed and its slot is free. Your answer resumes it.\n`,
+        claim
+      )
     );
     const job = await this.runningJob(workspaceId, jobId);
     return { suspended, jobStatus: job.status };
@@ -2293,7 +2402,9 @@ export class RegistryJobService {
     jobId: string,
     body: Record<string, unknown>
   ): Promise<RunDecisionDto> {
+    const claim = parseClaim(body.claim);
     const job = await this.runningJob(workspaceId, jobId);
+    assertClaim(job, claim);
     if (job.status !== 'running') {
       throw new BadRequest(`Job '${jobId}' is ${job.status}, not running`);
     }
@@ -2305,12 +2416,18 @@ export class RegistryJobService {
     if (!decision) throw new BadRequest('decision is required');
     const why = field('why');
     if (!why) throw new BadRequest('why is required');
-    const row = await this.models.registryJob.addDecision(jobId, {
-      decision,
-      why,
-      evidence: field('evidence'),
-      result: field('result'),
-    });
+    const row = await orConflict(
+      this.models.registryJob.addDecision(
+        jobId,
+        {
+          decision,
+          why,
+          evidence: field('evidence'),
+          result: field('result'),
+        },
+        claim
+      )
+    );
     return toRunDecisionDto(row);
   }
 
@@ -2318,12 +2435,16 @@ export class RegistryJobService {
    * The runner takes the messages waiting for its job, each once. Empty for
    * a job that is no longer running: an ended run has no next step.
    */
-  async takeSteers(workspaceId: string, jobId: string) {
+  async takeSteers(workspaceId: string, jobId: string, claimed?: unknown) {
+    const claim = parseClaim(claimed);
     const job = await this.runningJob(workspaceId, jobId);
+    assertClaim(job, claim);
     if (job.status !== 'running') {
       return { steers: [], jobStatus: job.status };
     }
-    const steers = await this.models.registryJob.takeSteers(jobId);
+    const steers = await orConflict(
+      this.models.registryJob.takeSteers(jobId, claim)
+    );
     if (steers.length) {
       this.logger.log(`job ${jobId}: delivered ${steers.length} message(s)`);
     }
@@ -2525,9 +2646,12 @@ export class RegistryJobService {
     workspaceId: string,
     jobId: string,
     seq: unknown,
-    bytes: Buffer
+    bytes: Buffer,
+    claimed?: unknown
   ): Promise<{ seq: number; at: number; size: number }> {
+    const claim = parseClaim(claimed);
     const job = await this.runningJob(workspaceId, jobId);
+    assertClaim(job, claim);
     if (job.status !== 'running') {
       throw new BadRequest(`Job '${jobId}' is ${job.status}, not running`);
     }
@@ -2547,11 +2671,15 @@ export class RegistryJobService {
     const key = `checkpoint-${jobId.slice(0, 8)}-${number}-${randomBytes(5).toString('hex')}`;
     const at = new Date();
     await this.blobs.put(workspaceId, key, bytes);
-    const saved = await this.models.registryJob.saveCheckpoint(jobId, {
+    const saved = await this.keepingBlob(
+      workspaceId,
       key,
-      seq: number,
-      at,
-    });
+      this.models.registryJob.saveCheckpoint(
+        jobId,
+        { key, seq: number, at },
+        claim
+      )
+    );
     if (!saved) {
       await this.deleteBlob(workspaceId, key);
       throw new BadRequest(
@@ -2860,6 +2988,24 @@ export class RegistryJobService {
       this.logger.log(`dropped ${stale.length} checkpoint(s) past their keep`);
     }
     return stale.length;
+  }
+
+  /**
+   * The write that puts a blob just stored on its job. Refused, the blob goes
+   * again: nothing will ever name it. Any other failure leaves it, since the
+   * write may have landed.
+   */
+  private async keepingBlob<T>(
+    workspaceId: string,
+    key: string,
+    write: Promise<T>
+  ): Promise<T> {
+    try {
+      return await write;
+    } catch (err) {
+      if (err instanceof ReportRefused) await this.deleteBlob(workspaceId, key);
+      return orConflict(Promise.reject(err));
+    }
   }
 
   private async deleteBlob(workspaceId: string, key: string) {

@@ -203,7 +203,7 @@ export function overridesIn(text: string): {
 } {
   const model = MODEL_TAG.exec(text)?.[1]?.toLowerCase();
   const effort = EFFORT_TAG.exec(text)?.[1]?.toLowerCase();
-  // `claude-opus-5-5` names the family as well as the alias does.
+  // A full ID (`claude-opus-…`) names the family as well as the alias does.
   const family = ROUTER_MODELS.find(
     name => model === name || model?.includes(`-${name}`)
   );

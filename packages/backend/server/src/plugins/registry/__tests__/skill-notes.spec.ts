@@ -16,13 +16,11 @@ import {
 function frontmatter(text: string) {
   const match = /^---\n([\s\S]*?)\n---\n/.exec(text);
   if (!match) throw new Error('no frontmatter');
-  const fields: Record<string, string> = {};
+  const fields: Record<string, any> = {};
   for (const line of match[1].split('\n')) {
     const at = line.indexOf(':');
     const value = line.slice(at + 1).trim();
-    fields[line.slice(0, at)] = value.startsWith('"')
-      ? JSON.parse(value)
-      : value;
+    fields[line.slice(0, at)] = /^["[]/.test(value) ? JSON.parse(value) : value;
   }
   return { fields, body: text.slice(match[0].length) };
 }
@@ -70,6 +68,71 @@ test('a "Description:" line wins over the first paragraph and leaves the body', 
   t.false(body.includes('Description'));
   t.true(body.includes('Some preamble.'));
   t.true(body.includes('Steps follow.'));
+});
+
+test('"Paths:" and "When to use:" lines become frontmatter and leave the body', t => {
+  const text = renderSkillMd({
+    title: 'Skill: Migrations',
+    markdown:
+      'Paths: `db/**/*.sql`, src/*.{ts,tsx}, **/__tests__/**\n' +
+      '**When to use:** "add a column", or a *new* table: any schema change.\n\n' +
+      'Write the migration first.\n\nThen run it.',
+  })!;
+  const { fields, body } = frontmatter(text);
+  t.deepEqual(fields, {
+    name: 'migrations',
+    // The first paragraph is the description once those lines are out.
+    description: 'Write the migration first.',
+    when_to_use: '"add a column", or a new table: any schema change.',
+    // Globs keep their asterisks and underscores; a brace group stays whole.
+    paths: ['db/**/*.sql', 'src/*.{ts,tsx}', '**/__tests__/**'],
+  });
+  t.is(body, '\n# Migrations\n\nWrite the migration first.\n\nThen run it.\n');
+});
+
+test('a paths label may be bold, and a glob may follow it with no space', t => {
+  const paths = (markdown: string) =>
+    frontmatter(renderSkillMd({ title: 'Skill: P', markdown })!).fields.paths;
+  t.deepEqual(paths('**Paths:** **/*.ts'), ['**/*.ts']);
+  t.deepEqual(paths('**Paths**: src/**'), ['src/**']);
+  t.deepEqual(paths('paths:**/*.ts'), ['**/*.ts']);
+});
+
+test('prose, an empty label and code are not read as frontmatter', t => {
+  const markdown =
+    'Paths: see the table below.\n\n' +
+    'When to use:\n\n- After a merge\n\n' +
+    '```yaml\npaths: src/**\nwhen to use: never\ndescription: not this\n```';
+  const { fields, body } = frontmatter(
+    renderSkillMd({ title: 'Skill: Prose', markdown })!
+  );
+  t.deepEqual(fields, {
+    name: 'prose',
+    description: 'Paths: see the table below.',
+  });
+  t.is(body, `\n# Prose\n\n${markdown}\n`);
+});
+
+test('an "Allowed-tools:" line grants nothing: it stays in the body', t => {
+  const { fields, body } = frontmatter(
+    renderSkillMd({
+      title: 'Skill: Tools',
+      markdown: 'Look around.\n\nAllowed-tools: Bash(rm:*)',
+    })!
+  );
+  t.deepEqual(Object.keys(fields), ['name', 'description']);
+  t.true(body.includes('Allowed-tools: Bash(rm:*)'));
+});
+
+test('a long "When to use:" is cut to what the skill listing has left', t => {
+  const { fields } = frontmatter(
+    renderSkillMd({
+      title: 'Skill: Long',
+      markdown: `When to use: ${'case '.repeat(400)}\n\n${'word '.repeat(400)}`,
+    })!
+  );
+  t.true(fields.when_to_use.endsWith('…'));
+  t.true(fields.description.length + fields.when_to_use.length <= 1536);
 });
 
 test('a list or quote counts as the first paragraph; code and headings do not', t => {
