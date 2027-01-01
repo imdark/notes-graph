@@ -69,6 +69,7 @@
     "@vitest/browser": "^4.1.8",
     "@vitest/coverage-istanbul": "^4.1.8",
     "@vitest/ui": "^4.1.8",
+    "@vscode/tree-sitter-wasm": "^0.3.1",
     "cross-env": "^10.1.0",
     "electron": "^39.0.0",
     "eslint": "^9.39.2",

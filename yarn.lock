@@ -11026,6 +11026,7 @@ __metadata:
     "@vitest/browser": "npm:^4.1.8"
     "@vitest/coverage-istanbul": "npm:^4.1.8"
     "@vitest/ui": "npm:^4.1.8"
+    "@vscode/tree-sitter-wasm": "npm:^0.3.1"
     cross-env: "npm:^10.1.0"
     electron: "npm:^39.0.0"
     eslint: "npm:^9.39.2"
@@ -20785,6 +20786,13 @@ __metadata:
   version: 9.3.1
   resolution: "@vscode/sudo-prompt@npm:9.3.1"
   checksum: 10/233edb992ae5dda69b9c63101f85a7996ff7034cb9b0ea976f3ab06483511a35162a650d8e081ded5f07aa9b2f2bac93e45420d956cf1b1d8a76ac385d4a9581
+  languageName: node
+  linkType: hard
+
+"@vscode/tree-sitter-wasm@npm:^0.3.1":
+  version: 0.3.1
+  resolution: "@vscode/tree-sitter-wasm@npm:0.3.1"
+  checksum: 10/5b445b98744ba1854261d4a0b0e331dbed610b4f387a014396d7262aa9f1b72d0f69687da691c51090b7720d7609e2137bfa8d1c4a9e5330da68651db3d9a28b
   languageName: node
   linkType: hard
 

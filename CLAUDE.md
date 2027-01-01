@@ -45,12 +45,18 @@ build output by default), and has cleaner multiline/glob support.
 command's output (`… | grep foo | head`); just don't use it as the _recursive
 codebase search_ tool — that's `rg`'s job.
 
-Start with `rg`. For the callers of a commonly named method, where `rg` mixes
-in other classes' methods, use `node scripts/code-refs.mjs DocsService/createDoc`:
-it prints the exact references as `file:line`. It takes about 20 s and up to
+Start with `rg` for text. For a symbol, ask `node scripts/code-graph.mjs`: `def`,
+`callers` and `callees` take a name or `Class/member`, `importers` a file or
+module, `outline` a file. It leaves out other classes' methods of the same name
+and lists the calls it can't settle apart. An agent run has the same answers as
+its `code_def`, `code_callers`, `code_callees`, `code_importers` and
+`code_outline` tools.
+
+Before you rename or delete, get the exact references:
+`node scripts/code-refs.mjs DocsService/createDoc`. It takes about 20 s and up to
 5 GB of memory, so run it on a local computer only, one at a time.
 
-The same script renames a symbol (`--rename addDoc` prints the diff,
+That script also renames a symbol (`--rename addDoc` prints the diff,
 `--rename addDoc --write` applies it) and says whether one can be deleted
 (`--unused`: "Yes", "No" with the references, or "Not certain" with what to
 check). Read the places a rename lists as left alone, then typecheck.
