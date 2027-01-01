@@ -608,6 +608,22 @@ describe('steering a run', () => {
 });
 
 describe('running a job', () => {
+  test("the agent works with the run's own token, not its runner's", async () => {
+    const seen: { options?: Options } = {};
+    await runJob(job({ runToken: 'ut_run' }), {
+      api: api(),
+      workspaceId: 'ws-1',
+      settings: settings(),
+      query: fakeQuery([init, success('ok')], seen),
+      say: () => {},
+      signal: new AbortController().signal,
+    });
+    expect(seen.options!.mcpServers!.notesgraph).toMatchObject({
+      headers: { Authorization: 'Bearer ut_run' },
+    });
+    expect(JSON.stringify(seen.options!.env)).not.toContain('"pat"');
+  });
+
   test('prepares with the automation, runs the agent the profile describes, then cleans up', async () => {
     const seen: { options?: Options; prompt?: string; streamed?: boolean } = {};
     const lines: string[] = [];

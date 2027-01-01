@@ -15,14 +15,14 @@ import type { Request, Response } from 'express';
 
 import { BadRequest, Config } from '../../base';
 import type { CurrentUser as CurrentUserType } from '../../core/auth';
-import { CurrentUser } from '../../core/auth';
+import { automationOfToken, CurrentUser, RunPermission } from '../../core/auth';
 import { PermissionAccess } from '../../core/permission';
 import { Models } from '../../models';
 import { parseJobKinds } from '../../models/registry-job';
 import { PushPolicySchema } from '../../models/user-settings';
 import { AiSessionService } from './ai-sessions';
 import { RegistryHealthService } from './health';
-import { automationOfToken, RegistryJobService } from './jobs';
+import { RegistryJobService } from './jobs';
 import { agentRoutesDto, parseSavedRoutes } from './model-router';
 import { type AgentSettings, MonitoringAgentService } from './monitoring-agent';
 import { AgentPushService } from './push';
@@ -129,6 +129,7 @@ export class RegistryController {
     return { policy: settings.pushPolicy ?? {} };
   }
 
+  @RunPermission('fleet.change')
   @Put('/push-policy')
   async setPushPolicy(
     @CurrentUser() user: CurrentUserType,
@@ -161,6 +162,7 @@ export class RegistryController {
   }
 
   /** Replaces the saved choices; a kind left out goes back to its default. */
+  @RunPermission('fleet.change')
   @Put('/agent-routes')
   async setAgentRoutes(
     @CurrentUser() user: CurrentUserType,
@@ -207,6 +209,7 @@ export class RegistryController {
   }
 
   /** Create or update a device. Idempotent on (workspace, key). */
+  @RunPermission('fleet.change')
   @Post('/workspaces/:workspaceId/devices')
   async register(
     @CurrentUser() user: CurrentUserType,
@@ -231,6 +234,7 @@ export class RegistryController {
    * registration: `wf` re-registers with the whole record, which would
    * otherwise reset what was set here.
    */
+  @RunPermission('fleet.change')
   @Post('/workspaces/:workspaceId/devices/:key/max-jobs')
   async setMaxJobs(
     @CurrentUser() user: CurrentUserType,
@@ -258,6 +262,7 @@ export class RegistryController {
    * Only server admins may run jobs on the device (the prod host's runner).
    * Its own call, like max-jobs, so `wf` re-registering never clears it.
    */
+  @RunPermission('fleet.change')
   @Post('/workspaces/:workspaceId/devices/:key/admin-only')
   async setAdminOnly(
     @CurrentUser() user: CurrentUserType,
@@ -282,6 +287,7 @@ export class RegistryController {
     return { device };
   }
 
+  @RunPermission('fleet.change')
   @Delete('/workspaces/:workspaceId/devices/:key')
   async remove(
     @CurrentUser() user: CurrentUserType,
@@ -412,6 +418,7 @@ export class RegistryController {
     return { agent: await this.monitoringAgent.get(workspaceId) };
   }
 
+  @RunPermission('fleet.change')
   @Post('/workspaces/:workspaceId/monitoring-agent')
   async configureMonitoringAgent(
     @CurrentUser() user: CurrentUserType,
@@ -433,6 +440,7 @@ export class RegistryController {
   }
 
   /** Forget what was learned: all of it, or one machine's (`{ deviceKey }`). */
+  @RunPermission('fleet.change')
   @Post('/workspaces/:workspaceId/monitoring-agent/reset')
   async resetMonitoringAgent(
     @CurrentUser() user: CurrentUserType,
@@ -588,6 +596,7 @@ export class RegistryController {
   // it needs the same permission as changing the fleet. Reading a job's
   // progress only needs workspace read, so the UI can poll a run it started.
 
+  @RunPermission('run.start')
   @Post('/workspaces/:workspaceId/devices/:key/jobs')
   async enqueueJob(
     @CurrentUser() user: CurrentUserType,
@@ -619,6 +628,7 @@ export class RegistryController {
     return { budget: await this.jobs.budget(workspaceId) };
   }
 
+  @RunPermission('fleet.change')
   @Post('/workspaces/:workspaceId/agent-budget')
   async setAgentBudget(
     @CurrentUser() user: CurrentUserType,
@@ -645,6 +655,7 @@ export class RegistryController {
     return { repos: await this.jobs.deployRepos(workspaceId) };
   }
 
+  @RunPermission('fleet.change')
   @Post('/workspaces/:workspaceId/deploy-repos')
   async setDeployRepo(
     @CurrentUser() user: CurrentUserType,
@@ -661,6 +672,7 @@ export class RegistryController {
     };
   }
 
+  @RunPermission('fleet.change')
   @Post('/workspaces/:workspaceId/deploy-repos/remove')
   async removeDeployRepo(
     @CurrentUser() user: CurrentUserType,
@@ -767,6 +779,7 @@ export class RegistryController {
   }
 
   /** Queue an agent run again, as it was asked for, as a new job. */
+  @RunPermission('run.resume')
   @Post('/workspaces/:workspaceId/jobs/:jobId/rerun')
   async rerunJob(
     @CurrentUser() user: CurrentUserType,
@@ -783,6 +796,7 @@ export class RegistryController {
   }
 
   /** Rate an ended run 👍 or 👎, with a note; only its starter may. */
+  @RunPermission('run.rate')
   @Post('/workspaces/:workspaceId/jobs/:jobId/rating')
   async rateJob(
     @CurrentUser() user: CurrentUserType,
@@ -847,6 +861,7 @@ export class RegistryController {
    * per-device credential rather than a user token; this at least stops a
    * runner's token from being an admin one.
    */
+  @RunPermission('secret.read')
   @Post('/workspaces/:workspaceId/devices/:key/jobs/claim')
   async claimJob(
     @CurrentUser() user: CurrentUserType,
@@ -859,6 +874,8 @@ export class RegistryController {
       kinds?: unknown;
       /** The runner's build, shown as the device's runner version. */
       version?: unknown;
+      /** True to get a token of the run's own with an agent run. */
+      runToken?: unknown;
     }
   ) {
     this.assertEnabled();
@@ -881,11 +898,13 @@ export class RegistryController {
       body?.runnerId ?? 'runner',
       body?.leaseSeconds,
       kinds,
-      typeof body?.version === 'string' ? body.version : null
+      typeof body?.version === 'string' ? body.version : null,
+      body?.runToken === true ? user.id : null
     );
   }
 
   /** A device reports progress or a result. Also renews the lease. */
+  @RunPermission('run.report')
   @Post('/workspaces/:workspaceId/jobs/:jobId/report')
   async reportJob(
     @CurrentUser() user: CurrentUserType,
@@ -908,6 +927,7 @@ export class RegistryController {
    * The agent names its run. Workspace.Read, like report: it is the job's
    * own side of work it was already given.
    */
+  @RunPermission('run.report')
   @Post('/workspaces/:workspaceId/jobs/:jobId/title')
   async setJobTitle(
     @CurrentUser() user: CurrentUserType,
@@ -924,6 +944,7 @@ export class RegistryController {
     return { job };
   }
 
+  @RunPermission('run.stop')
   @Post('/workspaces/:workspaceId/jobs/:jobId/cancel')
   async cancelJob(
     @CurrentUser() user: CurrentUserType,
@@ -946,6 +967,7 @@ export class RegistryController {
    * "Allow all" before the run asks anything. Workspace.Read, like answering:
    * the service only lets the job's starter.
    */
+  @RunPermission('run.approve')
   @Post('/workspaces/:workspaceId/jobs/:jobId/allow-all')
   async allowAllTools(
     @CurrentUser() user: CurrentUserType,
@@ -961,6 +983,7 @@ export class RegistryController {
    * Send a running job a new instruction. Workspace.Read, like answering:
    * the service only lets the job's starter.
    */
+  @RunPermission('run.steer')
   @Post('/workspaces/:workspaceId/jobs/:jobId/steer')
   async steerJob(
     @CurrentUser() user: CurrentUserType,
@@ -979,6 +1002,7 @@ export class RegistryController {
    * The runner takes the instructions sent since it last looked, after each
    * tool call. Workspace.Read, like report: the runner's own side of its job.
    */
+  @RunPermission('run.report')
   @Post('/workspaces/:workspaceId/jobs/:jobId/steer/take')
   async takeSteers(
     @CurrentUser() user: CurrentUserType,
@@ -996,6 +1020,7 @@ export class RegistryController {
    * Workspace.Read, like claim and report: it is the runner's own side of a
    * job it was already given.
    */
+  @RunPermission('run.report')
   @Post('/workspaces/:workspaceId/jobs/:jobId/questions')
   async askQuestion(
     @CurrentUser() user: CurrentUserType,
@@ -1013,6 +1038,7 @@ export class RegistryController {
    * long, and gives up its lease until there is an answer. Workspace.Read,
    * like report.
    */
+  @RunPermission('run.report')
   @Post('/workspaces/:workspaceId/jobs/:jobId/suspend')
   async suspendJob(
     @CurrentUser() user: CurrentUserType,
@@ -1034,6 +1060,7 @@ export class RegistryController {
    * A running job adds a row to its decision log. Workspace.Read, like ask:
    * the runner's own side of its job.
    */
+  @RunPermission('run.report')
   @Post('/workspaces/:workspaceId/jobs/:jobId/decisions')
   async logDecision(
     @CurrentUser() user: CurrentUserType,
@@ -1053,6 +1080,7 @@ export class RegistryController {
    * ledger: `{skill, found, argsLen, sessionId?}`, never the args. Workspace.Read,
    * like the decision log: the runner's own side of its job.
    */
+  @RunPermission('run.report')
   @Post('/workspaces/:workspaceId/jobs/:jobId/skill-uses')
   async recordSkillUse(
     @CurrentUser() user: CurrentUserType,
@@ -1126,6 +1154,7 @@ export class RegistryController {
    * body is the file itself, `application/octet-stream`, up to the raw
    * parser's limit; the name comes in the query. Workspace.Read, like ask.
    */
+  @RunPermission('run.report')
   @Post('/workspaces/:workspaceId/jobs/:jobId/artifacts')
   async addArtifact(
     @CurrentUser() user: CurrentUserType,
@@ -1164,6 +1193,7 @@ export class RegistryController {
    * body (`application/octet-stream`); `seq` in the query numbers it.
    * Workspace.Read, like artifacts: the runner's own side of its job.
    */
+  @RunPermission('run.report')
   @Post('/workspaces/:workspaceId/jobs/:jobId/checkpoint')
   async uploadCheckpoint(
     @CurrentUser() user: CurrentUserType,
@@ -1201,6 +1231,7 @@ export class RegistryController {
    * A job's newest checkpoint, for the runner of the job that goes on from
    * it. Workspace.Read: it holds what the run's transcript already shows.
    */
+  @RunPermission('run.report')
   @Get('/workspaces/:workspaceId/jobs/:jobId/checkpoint')
   async downloadCheckpoint(
     @CurrentUser() user: CurrentUserType,
@@ -1222,6 +1253,7 @@ export class RegistryController {
    * as queuing a run is: it makes another machine run something. The
    * service lets only the run's starter.
    */
+  @RunPermission('run.move')
   @Post('/workspaces/:workspaceId/jobs/:jobId/move')
   async moveJob(
     @CurrentUser() user: CurrentUserType,
@@ -1263,6 +1295,7 @@ export class RegistryController {
   }
 
   /** Answering is narrower still: the service only lets the job's starter. */
+  @RunPermission('run.approve')
   @Post('/workspaces/:workspaceId/jobs/:jobId/questions/:questionId/answer')
   async answerQuestion(
     @CurrentUser() user: CurrentUserType,

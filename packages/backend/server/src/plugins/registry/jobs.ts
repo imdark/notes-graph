@@ -23,6 +23,7 @@ import {
   NotFound,
   OneMB,
 } from '../../base';
+import { agentRunTokenName, runTokenName } from '../../core/auth';
 import { WorkspaceBlobStorage } from '../../core/storage';
 import { Models } from '../../models';
 import {
@@ -229,6 +230,12 @@ export interface JobDto {
    * Claims only, so a secret's value never sits in the job row.
    */
   secrets?: Record<string, string>;
+  /**
+   * For an agent run whose runner asked for one: the run's own access token,
+   * for what the agent itself calls. It may act on this run only (see
+   * core/auth/run-permissions.ts). Claims only, like `secrets`.
+   */
+  runToken?: string;
   /**
    * How its starter rated the ended run: 'up' or 'down', with an optional
    * note; null until they do.
@@ -810,12 +817,12 @@ function waitText(minutes: number): string {
 
 /** How long past its timeout a run's token stays good: reports can lag. */
 const RUN_TOKEN_MARGIN_SECONDS = 120;
-/** The access token minted for an automation run, by name. */
-export const runTokenName = (automationId: string, runId: string) =>
-  `automation:${automationId}:${runId}`;
-/** The automation a run token (by its name) was minted for, else null. */
-export const automationOfToken = (name: string | null | undefined) =>
-  /^automation:([^:]+):[^:]+$/.exec(name ?? '')?.[1] ?? null;
+/**
+ * How long an agent run's token is good for. A run has no timeout, so this is
+ * only for one whose end is never heard of; every other token goes when its
+ * run ends, moves or is claimed again.
+ */
+const AGENT_TOKEN_DAYS = 7;
 
 /**
  * Dispatching agent work to registered devices.
@@ -1658,7 +1665,9 @@ export class RegistryJobService {
     leaseSeconds?: number,
     kinds?: readonly JobKind[],
     /** What the runner says it is (its build), shown as the device's runner. */
-    runnerVersion?: string | null
+    runnerVersion?: string | null,
+    /** Whose token an agent run gets: the runner's user, if it asked for one. */
+    runTokenFor?: string | null
   ): Promise<{ job: JobDto | null; maxJobs: number | null }> {
     // Asking is what "a runner is listening" means, whether or not there is
     // work to hand out. Best effort: never fail a claim over it.
@@ -1712,10 +1721,13 @@ export class RegistryJobService {
       maxJobs
     );
     if (!job) return { job: null, maxJobs };
-    return { job: await this.claimed(job), maxJobs };
+    return { job: await this.claimed(job, runTokenFor), maxJobs };
   }
 
-  private async claimed(job: RegistryJob): Promise<JobDto> {
+  private async claimed(
+    job: RegistryJob,
+    runTokenFor?: string | null
+  ): Promise<JobDto> {
     this.event?.emit('registry.job.started', {
       workspaceId: job.workspaceId,
       jobId: job.id,
@@ -1741,10 +1753,50 @@ export class RegistryJobService {
     const minutes = this.config?.registry?.suspendWaitingMinutes ?? 0;
     return {
       ...toJobDto(job),
+      ...(runTokenFor ? await this.agentToken(job, runTokenFor) : {}),
       suspendAfterMs: minutes > 0 ? minutes * 60_000 : null,
       // Last, so the steering line ends the system prompt.
       profile: recalled && withHeadroom(recalled, this.config?.headroom),
     };
+  }
+
+  /**
+   * A token for the agent's own calls, in place of its runner's. It is for the
+   * runner's user, not the run's starter: a claim needs only workspace read,
+   * so it must not hand out somebody else's access.
+   */
+  private async agentToken(
+    job: RegistryJob,
+    userId: string
+  ): Promise<{ runToken?: string }> {
+    try {
+      // An earlier claim's token: whoever held it has lost the job.
+      await this.revokeAgentToken(job.id);
+      const { token } = await this.models.accessToken.create({
+        userId,
+        name: agentRunTokenName(job.id),
+        expiresAt: new Date(Date.now() + AGENT_TOKEN_DAYS * 86_400_000),
+      });
+      return { runToken: token };
+    } catch (err) {
+      // The run still goes, with its runner's token.
+      this.logger.warn(`no token for job ${job.id}: ${err}`);
+      return {};
+    }
+  }
+
+  private async revokeAgentToken(jobId: string) {
+    await this.models.accessToken?.revokeAllNamed(agentRunTokenName(jobId));
+  }
+
+  /** As its run ends; the token's own expiry is there if this fails. */
+  private async dropAgentToken(job: RegistryJob) {
+    if (job.kind !== 'agent') return;
+    try {
+      await this.revokeAgentToken(job.id);
+    } catch (err) {
+      this.logger.warn(`revoking job ${job.id}'s token failed: ${err}`);
+    }
   }
 
   /**
@@ -2098,6 +2150,7 @@ export class RegistryJobService {
   private async ended(job: RegistryJob, { push = true } = {}) {
     const taskStatuses = (await this.tasks?.finished(job)) ?? {};
     await this.dropCheckpoints(job);
+    await this.dropAgentToken(job);
     if (push) this.notify(p => p.runFinished(job, taskStatuses));
     this.event?.emit('registry.job.finished', {
       workspaceId: job.workspaceId,
@@ -2682,6 +2735,7 @@ export class RegistryJobService {
     if (job?.status === 'cancelled') {
       await this.tasks?.finished(job);
       await this.dropCheckpoints(job);
+      await this.dropAgentToken(job);
       // A plan's conductor has to hear that its step was stopped.
       if (job.planRunId) {
         this.event?.emit('registry.job.finished', {
@@ -2997,6 +3051,7 @@ export class RegistryJobService {
         `Job '${job.id}' changed just now (it ended, or moved); look at it again.`
       );
     }
+    await this.dropAgentToken(job);
     if (job.allowAllTools && job.createdBy) {
       await this.models.registryJob.allowAllTools(moved.to.id, job.createdBy);
       moved.to.allowAllTools = true;

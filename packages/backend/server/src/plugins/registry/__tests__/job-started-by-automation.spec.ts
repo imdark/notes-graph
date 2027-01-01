@@ -1,6 +1,7 @@
 import test from 'ava';
 
-import { automationOfToken, RegistryJobService, runTokenName } from '../jobs';
+import { automationOfToken, runTokenName } from '../../../core/auth';
+import { RegistryJobService } from '../jobs';
 
 /**
  * An agent job an automation's code queues is marked with that automation,
