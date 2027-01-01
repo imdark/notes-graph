@@ -53,6 +53,9 @@ tools/notesgraph-plugin-server/data
 packages/common/theme/src
 packages/common/theme/fonts
 
+# copies that must match the workflow repo's (scripts/plugin-skills.mjs)
+plugins/notesgraph/skills
+
 # OpenSpec: the specs have their own check (scripts/check-specs.sh), and the
 # CLI rewrites them and its skills in its own format
 openspec
