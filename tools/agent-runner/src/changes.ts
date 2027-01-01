@@ -44,6 +44,7 @@ const EDIT_TOOLS = new Set([
   'update_document_meta',
   'update_block',
   'replace_text',
+  'link_code_mentions',
   'delete_blocks',
   'update_task',
 ]);

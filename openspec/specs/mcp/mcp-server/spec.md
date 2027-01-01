@@ -264,7 +264,7 @@ A caller MAY send the header `x-notesgraph-run` with the id of the agent run it 
 
 ### Requirement: Edits are stamped with who made them
 
-`create_document`, `update_document`, `update_block`, `replace_text` and `delete_blocks`, and a journal page the server makes, SHALL end the note with a quote line `Edited via MCP by <agent> — YYYY-MM-DD HH:MM`, in UTC. `<agent>` is the `agent` argument on one line, or `AI agent` without one. A note that already ends with the same agent's stamp MUST have that line refreshed, not doubled; after another agent's stamp a new line is added. A call that changes nothing adds no stamp.
+`create_document`, `update_document`, `update_block`, `replace_text`, `link_code_mentions` and `delete_blocks`, and a journal page the server makes, SHALL end the note with a quote line `Edited via MCP by <agent> — YYYY-MM-DD HH:MM`, in UTC. `<agent>` is the `agent` argument on one line, or `AI agent` without one. A note that already ends with the same agent's stamp MUST have that line refreshed, not doubled; after another agent's a line is added. A call that changes nothing adds no stamp.
 
 #### Scenario: The same agent edits twice
 
@@ -297,11 +297,11 @@ When the call names a run of this workspace, the stamp SHALL be followed by ` ·
 
 ### Requirement: Limited runs may change only their own targets
 
-When the header names a job of kind `agent` whose access level is `write`, `manage` or none and that was not given "Allow all", the tools `update_document`, `update_document_meta`, `delete_document`, `update_task`, `update_block`, `replace_text` and `delete_blocks` MUST refuse a target that is not the run's own, writing nothing. A run at `read` is not offered these tools at all. Callers that name no run, runs at `full` access and runs given "Allow all" are not checked.
+When the header names a job of kind `agent` whose access level is `write`, `manage` or none and that was not given "Allow all", the tools `update_document`, `update_document_meta`, `delete_document`, `update_task`, `update_block`, `replace_text`, `link_code_mentions` and `delete_blocks` MUST refuse a target that is not the run's own, writing nothing. A run at `read` is not offered these tools at all. Callers that name no run, runs at `full` access and runs given "Allow all" are not checked.
 
 #### Scenario: Each in-place tool is refused off target
 
-- **WHEN** run `job-1`, started on block `task-block` of note `journal`, calls `update_task`, `update_block`, `replace_text`, `delete_blocks`, `update_document_meta` and `delete_document` on note `other`
+- **WHEN** run `job-1`, started on block `task-block` of note `journal`, calls `update_task`, `update_block`, `replace_text`, `link_code_mentions`, `delete_blocks`, `update_document_meta` and `delete_document` on note `other`
 - **THEN** each answers an error that begins `<tool name> refused:` and nothing is written
 
 #### Scenario: Full access
@@ -322,6 +322,11 @@ A run started on a whole note SHALL be allowed to rewrite it, rename it, and cha
 
 - **WHEN** run `job-1`, given tasks `task-block` and `second-task` of note `journal`, calls `update_task` on each, then `update_block` on block `other-line` and `update_document` on `journal`
 - **THEN** both `update_task` calls go through and the other two are refused
+
+#### Scenario: Linking code from a task block
+
+- **WHEN** run `job-1`, started on block `task-block` of note `journal`, calls `link_code_mentions` on `journal` with `blockId` `task-block`, with another block, and with no `blockId`
+- **THEN** the first goes through and the other two are refused
 
 #### Scenario: A run on a whole note
 
@@ -386,7 +391,7 @@ A checked text MUST be refused when it holds what looks like a secret: a PEM pri
 
 ### Requirement: Which arguments the secret check reads
 
-The secret check SHALL read `agent` in each tool named here that takes it, and: `title` and `content` of `create_document`; `content` of `update_document`; `title` of `update_document_meta`; `text` and `project` of `file_task`; `note` and `status` of `update_task`; `text` of `update_block`; `replace` of `replace_text`; `lines` of `append_to_section`; and for `delete_blocks` only `agent`. Other arguments, among them `find` and `heading`, MUST NOT be read by it.
+The secret check SHALL read `agent` in each tool named here that takes it, and: `title` and `content` of `create_document`; `content` of `update_document`; `title` of `update_document_meta`; `text` and `project` of `file_task`; `note` and `status` of `update_task`; `text` of `update_block`; `replace` of `replace_text`; each `url` of `link_code_mentions`; `lines` of `append_to_section`; and for `delete_blocks` only `agent`. Other arguments, among them `find` and `heading`, MUST NOT be read by it.
 
 #### Scenario: A secret in the title of a rename
 

@@ -116,6 +116,7 @@ test('tools/list says of every tool whether it reads, destroys and can be repeat
   t.deepEqual(hints.read_url, says(true, false, true, true));
   t.deepEqual(hints.create_document, says(false, false, false, false));
   t.deepEqual(hints.ensure_journal, says(false, false, true, false));
+  t.deepEqual(hints.link_code_mentions, says(false, false, true, false));
   t.deepEqual(hints.delete_document, says(false, true, true, false));
   t.deepEqual(hints.replace_text, says(false, true, false, false));
   // What an automation's code does isn't known, so the most is assumed.

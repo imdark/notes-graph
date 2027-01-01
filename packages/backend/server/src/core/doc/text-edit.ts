@@ -207,18 +207,17 @@ export function replaceTextInBlock(
   };
 }
 
-/** The text blocks of a doc in reading order: the page's tree, depth first. */
-function textBlocksInOrder(doc: Y.Doc) {
+/** The blocks of a doc in reading order: the page's tree, depth first. */
+function blocksInOrder(doc: Y.Doc) {
   const blocks = blocksOf(doc);
-  const ordered: { id: string; text: Y.Text }[] = [];
+  const ordered: { id: string; block: Y.Map<unknown> }[] = [];
   const seen = new Set<string>();
   const walk = (id: string) => {
     if (seen.has(id)) return;
     seen.add(id);
     const block = blocks.get(id);
     if (!block) return;
-    const text = block.get('prop:text');
-    if (text instanceof Y.Text) ordered.push({ id, text });
+    ordered.push({ id, block });
     const children = block.get('sys:children');
     if (children instanceof Y.Array) {
       for (const child of children.toArray()) walk(String(child));
@@ -228,6 +227,86 @@ function textBlocksInOrder(doc: Y.Doc) {
     if (block.get('sys:flavour') === 'notesgraph:page') walk(id);
   });
   return ordered;
+}
+
+/** The blocks that have a text, in reading order. */
+function textBlocksInOrder(doc: Y.Doc) {
+  return blocksInOrder(doc).flatMap(({ id, block }) => {
+    const text = block.get('prop:text');
+    return text instanceof Y.Text ? [{ id, text }] : [];
+  });
+}
+
+/** Where `text` has inline code that is not a link yet, and what it says. */
+function unlinkedCodeIn(text: Y.Text) {
+  const spans: { start: number; length: number; code: string }[] = [];
+  const chars = charsOf(text);
+  for (let start = 0, end = 0; start < chars.length; start = end + 1) {
+    end = start;
+    while (chars[end]?.attributes.code) end++;
+    const span = chars.slice(start, end);
+    const taken = span.some(
+      c =>
+        c.embed || ['link', ...ENTITY_ATTRIBUTES].some(key => c.attributes[key])
+    );
+    if (!span.length || taken) continue;
+    const code = span.map(c => c.char).join('');
+    spans.push({ start, length: code.length, code: code.trim() });
+  }
+  return spans;
+}
+
+/**
+ * Makes each inline code span whose whole text is a key of `urls` a link to
+ * its value, keeping the span's other formatting: in every block, tables
+ * included, or only in `blockId`. Code that is a link already is left as it
+ * is. Stamps each note it changes. Returns how many spans each text was
+ * linked in, and a null update when none was.
+ */
+export function linkCodeInDoc(
+  binary: Uint8Array,
+  urls: Map<string, string>,
+  blockId: string | undefined,
+  stamp: EditStamp
+): { update: Uint8Array | null; linked: Map<string, number> } {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, binary);
+  const before = Y.encodeStateVector(doc);
+  const blocks = blocksOf(doc);
+  const block = blockId === undefined ? undefined : blocks.get(blockId);
+  if (blockId !== undefined && !block) {
+    throw new BadRequest(`Block ${blockId} not found.`);
+  }
+  const scope =
+    blockId !== undefined && block
+      ? [{ id: blockId, block }]
+      : blocksInOrder(doc);
+
+  const linked = new Map<string, number>();
+  const notes = new Set<Y.Map<unknown>>();
+  doc.transact(() => {
+    for (const { id, block } of scope) {
+      let changed = false;
+      // A table keeps each cell's text in a property of its own.
+      for (const text of block.values()) {
+        if (!(text instanceof Y.Text)) continue;
+        for (const { start, length, code } of unlinkedCodeIn(text)) {
+          const url = urls.get(code);
+          if (url === undefined) continue;
+          text.format(start, length, { link: url });
+          linked.set(code, (linked.get(code) ?? 0) + 1);
+          changed = true;
+        }
+      }
+      const note = changed ? noteOf(blocks, id) : undefined;
+      if (note) notes.add(note);
+    }
+    for (const note of notes) stampIn(blocks, note, stamp);
+  });
+  return {
+    update: linked.size ? Y.encodeStateAsUpdate(doc, before) : null,
+    linked,
+  };
 }
 
 /**

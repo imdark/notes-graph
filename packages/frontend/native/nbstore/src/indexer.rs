@@ -288,6 +288,21 @@ mod tests {
   const DEMO_BIN: &[u8] = include_bytes!("../../../../common/native/fixtures/demo.ydoc");
   const DEMO_JSON: &[u8] = include_bytes!("../../../../common/native/fixtures/demo.ydoc.json");
 
+  /// What the parser reads and `NativeBlockInfo` leaves out: the JS crawler
+  /// indexes task fields, and this one is its fallback.
+  const TASK_FIELDS: [&str; 10] = [
+    "todo_status",
+    "todo_trail",
+    "tags",
+    "props",
+    "org_status",
+    "created_at",
+    "scheduled_at",
+    "deadline_at",
+    "started_at",
+    "closed_at",
+  ];
+
   fn temp_workspace_dir() -> PathBuf {
     std::env::temp_dir().join(format!("notesgraph-native-{}", Uuid::new_v4()))
   }
@@ -320,7 +335,15 @@ mod tests {
 
     let result = storage.crawl_doc_data("demo-doc").await.unwrap();
 
-    let expected: Value = serde_json::from_slice(DEMO_JSON).unwrap();
+    let mut expected: Value = serde_json::from_slice(DEMO_JSON).unwrap();
+    for block in expected["blocks"].as_array_mut().unwrap() {
+      for field in TASK_FIELDS {
+        assert!(
+          block.as_object_mut().unwrap().remove(field).is_some(),
+          "the fixture has no {field}"
+        );
+      }
+    }
     let actual = serde_json::to_value(&result).unwrap();
     assert_eq!(expected, actual);
 

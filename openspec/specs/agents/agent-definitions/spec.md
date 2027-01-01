@@ -376,12 +376,66 @@ A profile tool marked `paid` SHALL carry its price per minute and a command that
 
 ### Requirement: A Claude Code job works in its own worktree on its own branch
 
-The `claude-code` profile's setup SHALL fetch a bare mirror of the runner's repository kept in the runner's cache (cloning it when the fetch fails) and add a worktree at `{job_dir}/repo` on the branch `{branch}` from `origin/{base_branch}`, where the agent starts. Its tools SHALL be `install_deps`, `run_tests` (a `path`) and `typecheck` (a `package`). Its teardown SHALL keep unpushed work, then remove the worktree. Steps that write to the mirror SHALL hold a lock file where `flock` exists.
+The `claude-code` profile's setup SHALL fetch a bare mirror of the repository in the runner's cache (cloning it when that fails) and add a worktree at `{job_dir}/repo` on `{branch}` from `origin/{base_branch}`, where the agent starts. Its tools SHALL be `install_deps`, `run_tests`, `typecheck`, the code index tools and `code_mentions`. Its teardown SHALL keep unpushed work, then remove the worktree. Steps that write to the mirror SHALL hold a lock file where `flock` exists.
 
 #### Scenario: a Claude Code job is claimed
 
 - **WHEN** a `claude-code` job's profile is read
-- **THEN** its setup steps are `mirror` and `worktree`, its tools `install_deps`, `run_tests` and `typecheck`, its teardown `keep unpushed work` and `worktree`, and its `cwd` is `{job_dir}/repo`
+- **THEN** its setup steps are `mirror` and `worktree`, its tools `install_deps`, `run_tests`, `typecheck`, the five code index tools and `code_mentions`, its teardown `keep unpushed work` and `worktree`, and its `cwd` is `{job_dir}/repo`
+
+### Requirement: Code runs can ask a symbol index instead of searching text
+
+The code index tools SHALL be `code_def`, `code_callers` and `code_callees` (a `symbol` and an optional `path`), `code_importers` (a `module`) and `code_outline` (a `file`). They SHALL read the TypeScript, JavaScript, Rust and Python files of the run's checkout as they are on disk, and keep parsed files in the runner's cache by content. An answer SHALL be cut at 16,000 characters and say so.
+
+#### Scenario: an edit that is not committed
+
+- **WHEN** a run adds a file that calls a function, then asks `code_callers` for that function
+- **THEN** the new call is listed
+
+### Requirement: The code index does not guess which symbol is meant
+
+When several declarations match the symbol given to `code_callers` or `code_callees`, the tool SHALL list them and answer for none. A single declaration outside tests SHALL be taken over those in tests.
+
+#### Scenario: a name that fits several declarations
+
+- **WHEN** `code_callers` is asked for `save` with no `path`, and two classes declare it
+- **THEN** it exits with status 2 and lists each `save` with its file, lines and class
+
+### Requirement: Callers say how sure each call is
+
+`code_callers` SHALL list a call as the symbol's only when imports and types lead to it. It SHALL list apart the calls through a base type, the calls whose receiver's type it can't tell, and the other lines where a text search finds the name. It SHALL give the number of calls left out because they reach something else of that name.
+
+#### Scenario: two classes with a method of the same name
+
+- **WHEN** `Notes` and `Tags` both declare `save`, and `code_callers` is asked for `Notes/save`
+- **THEN** a call on a field typed `Notes` is listed under "Calls", a call on a value with no type under "Possible", and a call on a field typed `Tags` is only counted as left out
+
+### Requirement: Code mentions in a note resolve to one place or to none
+
+`code_mentions` takes `text`, a note's markdown or names one per line, and SHALL answer JSON `{links, unlinked}`. `links` holds `{text, url}` for each inline code span that names exactly one declaration outside tests, or one tracked file. Every other span SHALL be in `unlinked` with the reason, and up to 5 candidates when something has that name. Spans that are links already and fenced code are skipped.
+
+#### Scenario: a method and its bare name
+
+- **WHEN** two classes declare `save`, and a note mentions `Notes/save` and `save()`
+- **THEN** `Notes/save` is linked to its lines, and `save()` is unlinked with both declarations as candidates
+
+### Requirement: A code link opens for anyone who can read the repository
+
+The `url` of a code mention SHALL be a GitHub address at a commit that is on the remote, with the lines the declaration has in that commit. A commit the branch shares with `stage` or `main` SHALL be taken before the branch's own.
+
+#### Scenario: a function that is not pushed
+
+- **WHEN** a note mentions a function that exists only in the checkout's uncommitted files
+- **THEN** it is unlinked, and the reason says it is not pushed yet
+
+### Requirement: A name that may not be this repository's code is not linked
+
+A span SHALL be left unlinked when the name alone may not mean this repository's code: a lower-case word that is not written as a call or under its class, a name the JavaScript platform has too, a field or property written without its class, and a file such as `settings.json` or `README.md` written without its folder.
+
+#### Scenario: a settings file
+
+- **WHEN** a note mentions `settings.json` and the repository has one
+- **THEN** it is unlinked, with that file as a candidate
 
 ### Requirement: A Workflow job is prepared as a wf task
 

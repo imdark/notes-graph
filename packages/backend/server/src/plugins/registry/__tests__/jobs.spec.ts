@@ -1279,7 +1279,17 @@ test('a claimed job carries how to run it, the same for every runner', async t =
   }
   t.deepEqual(
     code?.profile?.automation.tools.map(tool => tool.name),
-    ['install_deps', 'run_tests', 'typecheck']
+    [
+      'install_deps',
+      'run_tests',
+      'typecheck',
+      'code_def',
+      'code_callers',
+      'code_callees',
+      'code_importers',
+      'code_outline',
+      'code_mentions',
+    ]
   );
   // Each links the install shared between jobs, so none waits on install_deps.
   for (const tool of code?.profile?.automation.tools ?? []) {

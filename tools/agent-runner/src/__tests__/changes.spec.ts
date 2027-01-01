@@ -43,6 +43,11 @@ describe('recording what a run changed', () => {
       replace: 'b',
     });
     r.onToolResult('e4', text({ success: true }), false);
+    r.onToolUse('e5', 'mcp__notesgraph__link_code_mentions', {
+      docId: 'd5',
+      links: [{ text: 'save', url: 'https://example.com/save.ts' }],
+    });
+    r.onToolResult('e5', text({ success: true }), false);
     r.onToolUse('l1', 'mcp__notesgraph__link_document', {
       parentDocId: 'd2',
       childDocId: 'd1',
@@ -64,6 +69,7 @@ describe('recording what a run changed', () => {
           { docId: 'd2', title: 'Shows' },
           { docId: 'd3' },
           { docId: 'd4' },
+          { docId: 'd5' },
         ],
         linked: [{ parentDocId: 'd2', childDocId: 'd1' }],
       },

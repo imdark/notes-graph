@@ -86,6 +86,8 @@ const TOOL_TIERS = {
   start_agent_run: { ...adds, openWorld: true },
   // Makes the day's page when there is none, else answers the one there is.
   ensure_journal: { tier: 'write', destructive: false, idempotent: true },
+  // Code that is a link already keeps the link it has.
+  link_code_mentions: { tier: 'write', destructive: false, idempotent: true },
 
   update_document: sets,
   update_document_meta: sets,

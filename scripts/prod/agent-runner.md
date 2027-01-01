@@ -405,10 +405,15 @@ and only when `tools/agent-runner` or `yarn.lock` changed.
 
 ## Disk
 
-A code task's tools (`install_deps`, `run_tests`, `typecheck`) don't
-install into its worktree. They link one install shared by every job with
+A code task's tools (`install_deps`, `run_tests`, `typecheck` and the
+`code_*` ones) don't install into its worktree. They link one install shared by every job with
 the same `yarn.lock` and `package.json` files (`scripts/shared-deps.sh`).
 That install is a few GB in `/work/cache/deps/<key>`. The first job after a
 manifest change makes it, in a few minutes; later jobs link it in seconds.
 A new install deletes the ones nobody has linked for two days. Keep the
 space for two of them free.
+
+The `code_*` tools (`scripts/code-graph.mjs`, `scripts/code-mentions.mjs`) keep parsed files in
+`/work/cache/code-graph`: about 30 MB for one checkout, and at most about three
+times that as branches differ. It is safe to delete: the next call
+parses the repo again.

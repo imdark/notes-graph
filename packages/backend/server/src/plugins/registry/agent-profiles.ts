@@ -581,6 +581,105 @@ const WITH_DEPS =
   `mkdir -p ${SHIMS} && corepack enable --install-directory ${SHIMS} && ` +
   `${WITH_SHIMS} && scripts/shared-deps.sh {cache}/deps`;
 
+const SYMBOL_PARAMS = {
+  symbol: {
+    description: 'A name (createDoc), or Class/member (DocsService/createDoc).',
+    required: true,
+  },
+  path: {
+    description:
+      'Only the one declared in this file, folder or file:line, relative to the repo root.',
+  },
+};
+
+/**
+ * One question to the repo's symbol index (scripts/code-graph.mjs). Parsed
+ * files are kept in {cache}/code-graph by content, so only the first call on
+ * a runner parses the whole repo.
+ */
+const codeGraphTool = (
+  name: string,
+  description: string,
+  params: NonNullable<AutomationTool['params']>
+): AutomationTool => ({
+  name: `code_${name}`,
+  description,
+  // What linking the dependencies prints is not part of the answer.
+  run:
+    `{ ${WITH_DEPS}; } >/dev/null && ` +
+    `node scripts/code-graph.mjs ${name} --cache {cache}/code-graph -- ` +
+    Object.keys(params)
+      .map(param => `"$ARG_${param.toUpperCase()}"`)
+      .join(' '),
+  params,
+  // The dependencies may have to be installed first.
+  timeout: 2400,
+});
+
+const CODE_GRAPH_TOOLS = [
+  codeGraphTool(
+    'def',
+    'Where a function, class, method or type is declared, with its source when one matches. ' +
+      'TypeScript, JavaScript, Rust and Python.',
+    SYMBOL_PARAMS
+  ),
+  codeGraphTool(
+    'callers',
+    'Who calls a function or method, or creates or renders a class or component. Calls are matched ' +
+      "by import and type, so another class's method of the same name is left out. Calls it can't " +
+      'settle, and other lines a text search finds, are listed apart: read those before you change ' +
+      'or delete the symbol.',
+    SYMBOL_PARAMS
+  ),
+  codeGraphTool(
+    'callees',
+    'What a function, method or class calls, each with the file and line it is declared at.',
+    SYMBOL_PARAMS
+  ),
+  codeGraphTool(
+    'importers',
+    'Which files import a file, also through a re-export, or import a package. ' +
+      'TypeScript, JavaScript and Python.',
+    {
+      module: {
+        description:
+          'A file relative to the repo root, or a module as an import writes it (yjs, @notesgraph/debug).',
+        required: true,
+      },
+    }
+  ),
+  codeGraphTool(
+    'outline',
+    "A file's classes, members, functions and types with their line ranges. " +
+      'Read it before a long file, then read only the lines you need.',
+    {
+      file: {
+        description: 'File to outline, relative to the repo root.',
+        required: true,
+      },
+    }
+  ),
+  {
+    name: 'code_mentions',
+    description:
+      'Which code the inline code (`name`) of a note names: GitHub links to the declaration or file, ' +
+      'pinned to a commit. Run it on a note you wrote about this repo, then pass its `links` to ' +
+      "NotesGraph's link_code_mentions. A name that fits several declarations, or none, is under " +
+      '`unlinked` with the reason: write it as Class/member or with its path, or leave it.',
+    run:
+      `{ ${WITH_DEPS}; } >/dev/null && ` +
+      `node scripts/code-mentions.mjs --cache {cache}/code-graph -- "$ARG_TEXT"`,
+    params: {
+      text: {
+        description:
+          "The note's markdown, or names without backticks, one per line.",
+        required: true,
+      },
+    },
+    timeout: 2400,
+  },
+];
+
 /**
  * A code task works in its own worktree of the repo on a fresh branch, the
  * way wf gives a claude-code job a worktree of the runner's checkout. One
@@ -648,6 +747,7 @@ const CODE_AUTOMATION: Automation = {
       },
       timeout: 3600,
     },
+    ...CODE_GRAPH_TOOLS,
   ],
   teardown: [
     keepUnpushed('{job_dir}/repo'),

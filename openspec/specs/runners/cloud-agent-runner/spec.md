@@ -489,7 +489,7 @@ The runner SHALL report `changes` with the notes the run created, edited and lin
 
 ### Requirement: Note changes are read from the notes tools' own calls
 
-The runner SHALL count a note as created from a `create_document` call that answers with a doc id, as linked from `link_document`, and as edited from `update_document`, `update_document_meta`, `update_block`, `replace_text`, `delete_blocks` or `update_task`. A call that failed, or that answers `success: false`, counts for nothing. A note the run created SHALL NOT also be listed as edited, and each note or link is listed once.
+The runner SHALL count a note as created from a `create_document` call that answers with a doc id, as linked from `link_document`, and as edited from `update_document`, `update_document_meta`, `update_block`, `replace_text`, `link_code_mentions`, `delete_blocks` or `update_task`. A call that failed, or that answers `success: false`, counts for nothing. A note the run created SHALL NOT also be listed as edited, and each note or link is listed once.
 
 #### Scenario: a note is created and then edited
 

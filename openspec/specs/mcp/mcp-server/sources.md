@@ -21,7 +21,7 @@
 - `packages/backend/server/src/models/registry-job.ts`: the job read for the run header and the list of created targets kept on it.
 - `packages/backend/server/src/plugins/registry/agent-profiles.ts`: the access levels `read`, `write`, `manage`, `full`; the tools a run at `read` may call, taken from `tool-tiers.ts`.
 - `packages/backend/server/src/plugins/registry/agent-memory-facts.ts`: the titles `Agent memory` and `Agent lessons`, and how the notes linked from them are found.
-- `packages/backend/server/src/core/doc/text-edit.ts`: the stamp block added by `replace_text` and `delete_blocks`.
+- `packages/backend/server/src/core/doc/text-edit.ts`: the stamp block added by `replace_text`, `link_code_mentions` and `delete_blocks`.
 - `packages/backend/server/src/core/doc/effect.ts`: an edit that changes nothing, which is not written and so not stamped.
 - `packages/common/native/src/doc_parser/write/task.rs`: the stamp block added by `update_block`, refreshed in place.
 - `tools/agent-runner/src/run-job.ts`: the runner side: sends `X-NotesGraph-Run` with the job id and a bearer token to this endpoint.
