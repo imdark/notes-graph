@@ -549,6 +549,21 @@ fn apply_inline_attributes(
     }
   }
 
+  // Markdown inside backticks is literal text, so nothing may open inside code:
+  // it is closed here and opened again below, innermost.
+  let code = InlineStyle::Code.key();
+  let in_code = el.borrow().format.as_deref() == Some(code);
+  let opens_more = attrs
+    .iter()
+    .any(|(attr, value)| is_inline_attribute(attr) && any_truthy(value) && active_inline.get(attr) != Some(value));
+  if in_code && opens_more {
+    let parent = el.borrow().parent.as_ref().and_then(|p| p.upgrade());
+    if let Some(parent) = parent {
+      active_inline.remove(code);
+      *el = parent;
+    }
+  }
+
   for (attr, value) in attrs.iter() {
     if !is_inline_attribute(attr) || !any_truthy(value) {
       continue;
@@ -572,7 +587,8 @@ fn apply_inline_attributes(
     active_inline.insert(attr.clone(), value.clone());
   }
 
-  for attr in first.into_iter().chain(then) {
+  let (inner, outer): (Vec<_>, Vec<_>) = first.into_iter().chain(then).partition(|attr| attr == code);
+  for attr in outer.into_iter().chain(inner) {
     if let Some(node) = inline_node_for_attr(&attr, attrs, options) {
       node.borrow_mut().format = Some(attr.clone());
       Node::append(el, node.clone());
@@ -845,6 +861,44 @@ mod tests {
     let options = DeltaToMdOptions::new(None);
     let rendered = delta_to_markdown_with_options(&delta, &options, false);
     assert_eq!(rendered, "[NotesGraph](https://example.com)");
+  }
+
+  #[test]
+  fn test_delta_to_inline_markdown_keeps_code_innermost() {
+    let span = |text: &str, styles: &[InlineStyle]| {
+      let mut attrs = TextAttributes::new();
+      for style in styles {
+        let value = match style {
+          InlineStyle::Link => Any::String("https://example.com".into()),
+          _ => Any::True,
+        };
+        attrs.insert(style.key().into(), value);
+      }
+      TextDeltaOp::Insert {
+        insert: TextInsert::Text(text.into()),
+        format: Some(attrs),
+      }
+    };
+    let render = |delta: Vec<TextDeltaOp>| {
+      let options = DeltaToMdOptions::new(None);
+      delta_to_markdown_with_options(&delta, &options, false)
+    };
+    use InlineStyle::{Code, Italic, Link};
+
+    assert_eq!(
+      render(vec![span("a", &[Code, Link])]),
+      "[`a`](https://example.com)"
+    );
+    assert_eq!(render(vec![span("a", &[Code, Italic])]), "_`a`_");
+    // The code goes on past the link, and starts before it.
+    assert_eq!(
+      render(vec![span("a", &[Code, Link]), span("b", &[Code])]),
+      "[`a`](https://example.com)`b`"
+    );
+    assert_eq!(
+      render(vec![span("a", &[Code]), span("b", &[Code, Link])]),
+      "`a`[`b`](https://example.com)"
+    );
   }
 
   #[test]

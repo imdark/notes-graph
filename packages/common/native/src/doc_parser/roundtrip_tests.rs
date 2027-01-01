@@ -17,6 +17,12 @@ fn test_roundtrip_inline_styles() {
 }
 
 #[test]
+fn test_roundtrip_linked_code() {
+  let markdown = "See [`createDoc`](https://example.com/a#L1) and `plain`.\n\n";
+  assert_markdown_roundtrip(markdown, markdown);
+}
+
+#[test]
 fn test_roundtrip_list_items() {
   let markdown = "- Item 1\n- Item 2\n- [ ] Task\n- [x] Done";
   let expected = "* Item 1\n* Item 2\n- [ ] Task\n- [x] Done\n";
