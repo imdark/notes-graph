@@ -1156,6 +1156,7 @@ mod tests {
         (">child", "text", vec![link("a")]),
         ("h-home", "h2", vec![plain("Home")]),
         ("last", "text", vec![link("b")]),
+        ("h-garden", "h2", vec![plain("Garden "), link("b")]),
       ],
     );
 
@@ -1190,6 +1191,10 @@ mod tests {
     assert_eq!(
       context("last"),
       json!({ "headings": ["Work", "Home"], "headingBlockId": "h-home" })
+    );
+    assert_eq!(
+      context("h-garden"),
+      json!({ "headings": ["Work", "Garden"], "headingBlockId": "h-garden" })
     );
 
     let typed = result.blocks.iter().find(|block| block.block_id == "typed").unwrap();

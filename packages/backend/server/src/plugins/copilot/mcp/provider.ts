@@ -102,6 +102,7 @@ import {
   repoTag,
   taskLine,
 } from './journal-file';
+import { linkPlaces } from './link-places';
 import {
   DEFAULT_STALE_DAYS,
   DEFAULT_STUB_CHARS,
@@ -1749,7 +1750,7 @@ export class WorkspaceMcpProvider {
       name: 'get_links',
       title: 'Get Outbound Links',
       description:
-        'List documents that the given document links to (its "children"/references). Use this together with get_backlinks to walk the graph outward from a starting document.',
+        'List documents that the given document links to (its "children"/references), each with the places it is linked from (`at`): the linking block, the path and blockId of the heading it is under (pass either to read_section), and `types` when the link is written with one, e.g. ["depends-on"] for `depends-on:: [[Note]]`. Use this together with get_backlinks to walk the graph outward from a starting document.',
       parser: z.object({ docId: z.string() }),
       inputSchema: {
         type: 'object',
@@ -1785,7 +1786,7 @@ export class WorkspaceMcpProvider {
             ],
           },
           options: {
-            fields: ['refDocId'],
+            fields: ['refDocId', 'blockId', 'additional'],
             pagination: { limit: 200 },
           },
         });
@@ -1793,16 +1794,9 @@ export class WorkspaceMcpProvider {
         const abortedAfterSearch = abortIfNeeded(options.signal);
         if (abortedAfterSearch) return abortedAfterSearch;
 
-        const linkedIds = new Set<string>();
-        for (const node of result.nodes) {
-          const values = node.fields.refDocId;
-          const arr = Array.isArray(values) ? values : [values];
-          for (const value of arr) {
-            const id = typeof value === 'string' ? value : '';
-            if (id && id !== docId) linkedIds.add(id);
-          }
-        }
-        const candidates = [...linkedIds].map(id => ({ docId: id }));
+        const places = linkPlaces(result.nodes);
+        places.delete(docId);
+        const candidates = [...places.keys()].map(id => ({ docId: id }));
         const readable = await this.ac
           .user(userId)
           .workspace(workspaceId)
@@ -1815,7 +1809,11 @@ export class WorkspaceMcpProvider {
         const abortedAfterFilter = abortIfNeeded(options.signal);
         if (abortedAfterFilter) return abortedAfterFilter;
 
-        return toolText(JSON.stringify({ links: titled }));
+        const links = titled.map(link => ({
+          ...link,
+          at: places.get(link.docId),
+        }));
+        return toolText(JSON.stringify({ links }));
       },
     });
 

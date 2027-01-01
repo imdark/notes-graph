@@ -4,6 +4,7 @@
 
 - `packages/backend/server/src/plugins/copilot/mcp/provider.ts`: every tool in this spec: its arguments and limits, the `Doc.Read` checks and where they come after a cut, the answers and error texts, the 20 000-row cap on index reads, the wiring of search, graph, health, deploy, page and Slack helpers.
 - `packages/backend/server/src/plugins/copilot/mcp/outline.ts`: the outline of a note, section boundaries and sizes, the block-id comments, heading paths, and when a long note is answered with its outline.
+- `packages/backend/server/src/plugins/copilot/mcp/link-places.ts`: the `at` items of `get_links`, read from the index rows.
 - `packages/backend/server/src/plugins/copilot/mcp/result-cap.ts`: the size of a page and where it ends.
 - `packages/backend/server/src/plugins/copilot/mcp/controller.ts`: the `mcp-protocol-version` header that tells an MCP client from a script.
 - `packages/backend/server/src/plugins/copilot/mcp/rrf.ts`: reciprocal rank fusion (k = 60), which search supplies a hit's title and passage, and the item and character budget of `search`.
@@ -33,6 +34,7 @@
 - `packages/backend/server/src/__tests__/copilot/mcp-untrusted.spec.ts`: the four-item answer of `read_document` and its wrapping.
 - `packages/backend/server/src/__tests__/copilot/mcp-untrusted-blocks.spec.ts`: `search_blocks` and `list_blocks` answers, hidden notes left out.
 - `packages/backend/server/src/__tests__/copilot/mcp-graph.spec.ts`: `get_neighbors`, `shortest_path`, `query_graph` and `search` through the provider with an unreadable note in the graph.
+- `packages/backend/server/src/__tests__/copilot/mcp-links.spec.ts`: `get_links` through the provider: headings, types, rows without them, an unreadable note, the note itself; and a note read by the native reader into `get_links`.
 - `packages/backend/server/src/plugins/copilot/mcp/__tests__/graph.spec.ts`: neighbourhoods, cycles, path directions, a path from a note to itself, hubs and the 99th percentile, the text and its cut.
 - `packages/backend/server/src/plugins/copilot/mcp/__tests__/rrf.spec.ts`: fusion order, duplicates inside one list, the budget.
 - `packages/backend/server/src/plugins/copilot/__tests__/search-query.spec.ts`: every filter, quoted values, malformed filters, `is:` tokens, date ranges, word filters.
@@ -74,7 +76,7 @@
 - List notes: not tested.
 - List task lines: the `tags`, `props`, `status` and `docId` filters and the date fields are not tested.
 - Read a note's query boards: the tool is not tested; the native reading of board scopes is.
-- Links into and out of a note: not tested.
+- Links into and out of a note: `get_backlinks` and the 200-block read are not tested.
 - Neighbours of a note: the 200-note cap and `omitted` are not tested.
 - Graph walks stay small: the hub rule and the cut are tested; the 20 000-row read is not.
 - Workspace health report: the tool's wiring (readable notes only, `notesChecked`, the row cap) is not tested; the report logic is.
