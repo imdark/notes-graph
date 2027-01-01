@@ -983,11 +983,12 @@ export class RegistryController {
   async takeSteers(
     @CurrentUser() user: CurrentUserType,
     @Param('workspaceId') workspaceId: string,
-    @Param('jobId') jobId: string
+    @Param('jobId') jobId: string,
+    @Body() body: Record<string, unknown> | undefined
   ) {
     this.assertEnabled();
     await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
-    return this.jobs.takeSteers(workspaceId, jobId);
+    return this.jobs.takeSteers(workspaceId, jobId, body?.claim);
   }
 
   /**
@@ -1024,7 +1025,8 @@ export class RegistryController {
     return this.jobs.suspend(
       workspaceId,
       jobId,
-      String(body?.questionId ?? '')
+      String(body?.questionId ?? ''),
+      body?.claim
     );
   }
 
@@ -1130,11 +1132,18 @@ export class RegistryController {
     @Param('workspaceId') workspaceId: string,
     @Param('jobId') jobId: string,
     @Query('name') name: string | undefined,
+    @Query('claim') claim: string | undefined,
     @Body() body: unknown
   ) {
     this.assertEnabled();
     await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
-    if (!Buffer.isBuffer(body)) {
+    // Only raw bytes are a file: a JSON or form body (an array, a string) is
+    // refused before anything reads its length.
+    if (
+      Array.isArray(body) ||
+      typeof body === 'string' ||
+      !Buffer.isBuffer(body)
+    ) {
       throw new BadRequest(
         'Send the file as the request body with Content-Type: application/octet-stream'
       );
@@ -1144,7 +1153,8 @@ export class RegistryController {
         workspaceId,
         jobId,
         name ?? 'artifact',
-        body
+        body,
+        claim
       ),
     };
   }
@@ -1160,6 +1170,7 @@ export class RegistryController {
     @Param('workspaceId') workspaceId: string,
     @Param('jobId') jobId: string,
     @Query('seq') seq: string | undefined,
+    @Query('claim') claim: string | undefined,
     @Body() body: unknown
   ) {
     this.assertEnabled();
@@ -1180,7 +1191,8 @@ export class RegistryController {
         workspaceId,
         jobId,
         typeof seq === 'string' ? seq : undefined,
-        body
+        body,
+        claim
       ),
     };
   }

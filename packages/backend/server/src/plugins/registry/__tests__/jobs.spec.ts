@@ -1,6 +1,11 @@
 import test from 'ava';
 
-import { backInContactNote, logStamp, stampInnerLines } from '../../../models';
+import {
+  backInContactNote,
+  logStamp,
+  ReportRefused,
+  stampInnerLines,
+} from '../../../models';
 import { profileFor } from '../agent-profiles';
 import {
   capChanges,
@@ -1147,6 +1152,46 @@ test('a run stopped by the session limit goes back in the queue', async t => {
   t.true(log.startsWith('partial\n⏸ Claude session limit reached'));
   // Everything else waiting for that device waits with it.
   t.deepEqual(calls.holdQueued[0], [workspaceId, 'laptop', runAfter]);
+});
+
+test('a report or requeue from a lost claim is refused with a 409', async t => {
+  const { service, calls } = makeReportService();
+  const refuse = async () => {
+    throw new ReportRefused({ id: 'job-1', claimSeq: 3 } as any);
+  };
+  (service as any).models.registryJob.report = refuse;
+  (service as any).models.registryJob.requeue = async (...args: any[]) => {
+    calls.requeue.push(args);
+    return refuse();
+  };
+
+  const conflict = await t.throwsAsync(
+    service.report(workspaceId, 'job-1', { status: 'done', claim: 2 })
+  );
+  t.is((conflict as any).status, 409);
+
+  const limit = await t.throwsAsync(
+    service.report(workspaceId, 'job-1', {
+      status: 'error',
+      error: `Claude AI usage limit reached|${Math.floor(Date.now() / 1000)}`,
+      claim: 2,
+    })
+  );
+  t.is((limit as any).status, 409);
+  // The claim goes with the requeue too.
+  t.is(calls.requeue[0][4], 2);
+});
+
+test('a report passes its claim on, and a bad one is refused', async t => {
+  const { service, calls } = makeReportService();
+  await service.report(workspaceId, 'job-1', { status: 'running', claim: 4 });
+  t.is(calls.report[0][2].claim, 4);
+  await service.report(workspaceId, 'job-1', { status: 'running' });
+  t.is(calls.report[1][2].claim, undefined);
+  await t.throwsAsync(
+    service.report(workspaceId, 'job-1', { status: 'running', claim: 'x' }),
+    { message: /claim must be an integer/ }
+  );
 });
 
 test('an ordinary failure is still a failure', async t => {

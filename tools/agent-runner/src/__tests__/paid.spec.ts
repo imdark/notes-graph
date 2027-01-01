@@ -191,6 +191,17 @@ test('a decision that cannot be logged does not lose the yes', async () => {
   expect(lines.some(l => /Could not log.*boom/.test(l))).toBe(true);
 });
 
+test('a yes that arrives once the job is claimed again spends nothing', async () => {
+  const first = run()();
+  await until(() => ng.questions.length === 1);
+  ng.claimLost = true;
+  ng.answer(0, { allowed: true });
+  const { ok, text } = await first;
+  expect(ok).toBe(false);
+  expect(text).toMatch(/^Stop:/);
+  expect(await ran()).toBe('');
+});
+
 test('without a gate a paid tool does not run; a free one is untouched', async () => {
   const shell = { cwd: root, env: { PATH: process.env.PATH } };
   const values = { job_dir: root };

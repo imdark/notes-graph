@@ -15,6 +15,7 @@ import {
 import { z } from 'zod';
 
 import {
+  isLostClaim,
   type NotesGraphApi,
   NotesGraphError,
   type Question,
@@ -37,6 +38,12 @@ const MAX_DETAIL = 200_000;
 const MAX_ARTIFACT_BYTES = 100 * 1_048_576;
 
 export class JobCancelled extends Error {}
+
+/** A refused claim as the end of the run it is; any other error as it was. */
+export const orCancelled = (err: unknown) =>
+  isLostClaim(err)
+    ? new JobCancelled('the job was claimed again by another run')
+    : err;
 
 export interface RunContext {
   api: NotesGraphApi;
@@ -87,11 +94,11 @@ export async function ask(
 ): Promise<Question> {
   const { atEnd, ...kept } = about;
   const askedAt = Date.now();
-  const question = await ctx.api.ask(ctx.workspaceId, ctx.jobId, {
-    kind,
-    text,
-    ...extra,
-  });
+  const question = await ctx.api
+    .ask(ctx.workspaceId, ctx.jobId, { kind, text, ...extra })
+    .catch(err => {
+      throw orCancelled(err);
+    });
   if (question.answeredAt) return question; // allowed by "Allow all"
   for (;;) {
     if (ctx.signal?.aborted) throw new JobCancelled('the run was stopped');
@@ -229,7 +236,8 @@ export async function logDecision(
       evidence: clean(row.evidence),
       result: clean(row.result),
     });
-  } catch (err) {
+  } catch (thrown) {
+    const err = orCancelled(thrown);
     if (err instanceof JobCancelled) return stopOr(err);
     return text(`Could not log the decision (${err}); carry on.`, true);
   }
@@ -365,7 +373,8 @@ export function runServer(
                 `key: ${artifact.key}\nurl: ${artifact.url}\n` +
                 'Pass the key in ask_user attachments to show it with a question.'
             );
-          } catch (err) {
+          } catch (thrown) {
+            const err = orCancelled(thrown);
             if (err instanceof JobCancelled) return stopOr(err);
             return text(`Upload failed: ${err}`, true);
           }
@@ -424,7 +433,9 @@ export function runServer(
               name
             );
             return await withSteers(ctx, `Run renamed to: ${kept}`);
-          } catch (err) {
+          } catch (thrown) {
+            const err = orCancelled(thrown);
+            if (err instanceof JobCancelled) return stopOr(err);
             return text(`Could not rename the run (${err}); carry on.`, true);
           }
         }
