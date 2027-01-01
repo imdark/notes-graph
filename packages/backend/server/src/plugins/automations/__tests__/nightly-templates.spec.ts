@@ -1088,3 +1088,303 @@ test('learn reads recent Claude Code conversations wf published as notes', async
   t.true(markdown.includes(`seen in: ${recent}`));
   t.like(output as object, { runs: 0, conversations: 1 });
 });
+
+interface Night {
+  jobs?: Record<string, unknown>[];
+  logs?: Record<string, string>;
+  /** Notes by title; a note's id is its title with dashes for spaces. */
+  notes?: Record<string, string>;
+  /** Daily notes by how many days ago they are. */
+  days?: Record<number, string>;
+  broken?: RegExp;
+}
+
+/** One night of learn over these runs and notes, and the note it writes. */
+async function night({
+  jobs = [],
+  logs = {},
+  notes = {},
+  days = {},
+  broken,
+}: Night) {
+  const ended = jobs.map(job => ({
+    title: job.id,
+    status: 'done',
+    createdAt: 1_790_000_000,
+    ...job,
+  })) as Record<string, unknown>[];
+  const idOf = (title: string) => title.replaceAll(' ', '-');
+  const dayOf = (ago: number) =>
+    new Date(Date.now() - ago * 86400000).toISOString().slice(0, 10);
+  let markdown = '';
+  const result = await run(LEARN_FROM_RUNS_TEMPLATE, (method, path, body) => {
+    if (broken?.test(path)) throw new Error('HTTP 500');
+    const query = new URL(path, 'https://notes.test').searchParams;
+    if (path.includes('/jobs?')) {
+      const until = query.get('createdUntil');
+      return {
+        jobs: ended
+          .filter(
+            j => !until || (j.createdAt as number) * 1000 <= Date.parse(until)
+          )
+          .slice(0, Number(query.get('limit'))),
+      };
+    }
+    const one = /\/jobs\/([^/?]+)\?logFrom=0$/.exec(path);
+    if (one) {
+      const job = ended.find(j => j.id === one[1]);
+      return { job: { questions: [], log: logs[one[1]] ?? '', ...job } };
+    }
+    if (path.includes('/journal?')) {
+      const ago = Object.keys(days).find(
+        d => dayOf(Number(d)) === query.get('date')
+      );
+      return { docId: null, markdown: ago ? days[Number(ago)] : '' };
+    }
+    if (path.includes('/docs?')) {
+      const q = query.get('q')!;
+      return {
+        docs: Object.keys(notes)
+          .filter(title => q && title.includes(q))
+          .map(title => ({ docId: idOf(title), title })),
+      };
+    }
+    const read = /\/docs\/([^/?]+)\/markdown$/.exec(path);
+    if (read) {
+      const title = Object.keys(notes).find(x => idOf(x) === read[1])!;
+      return { docId: read[1], title, markdown: notes[title] };
+    }
+    if (method === 'POST' || method === 'PUT') {
+      markdown = (body as { markdown: string }).markdown;
+      return { docId: 'note-1' };
+    }
+    throw new Error(`unexpected ${method} ${path}`);
+  });
+  const [filed, known = ''] = markdown.split('\n## Already written down\n');
+  return { ...result, markdown, filed, known };
+}
+
+/** `n` runs that ended with this error. */
+const failedRuns = (n: number, error: string, more: object = {}) =>
+  Array.from({ length: n }, (_, i) => ({
+    id: `${error.slice(0, 12).replace(/\W/g, '')}-${i}`,
+    status: 'error',
+    agentName: 'Coder',
+    error,
+    ...more,
+  }));
+const goodRuns = (n: number, agentName = 'Coder') =>
+  Array.from({ length: n }, (_, i) => ({
+    id: `${agentName}-ok-${i}`,
+    agentName,
+  }));
+
+const PRESTART =
+  'Prestart automation "Keep this Mac awake" timed out: No runner finished it in time';
+
+test('learn reports runs that keep ending with the same error', async t => {
+  const { filed } = await night({
+    jobs: [
+      ...failedRuns(3, PRESTART),
+      ...goodRuns(5),
+      // another agent's runs say nothing about this one's rate
+      ...goodRuns(80, 'Researcher'),
+    ],
+  });
+  t.regex(
+    filed,
+    /\*\*failed runs\*\*: 3 of 8 runs of one agent ended with: Prestart automation \\<q\\> timed out/
+  );
+  t.regex(filed, /e\.g\. `Prestart automation "Keep this Mac awake" timed out/);
+  t.regex(filed, /next time: fix what stops these runs/);
+});
+
+test('learn leaves out a run failure seen twice or in under 5% of runs', async t => {
+  const twice = await night({ jobs: failedRuns(2, PRESTART) });
+  t.deepEqual(
+    twice.calls.filter(c => c.method !== 'GET'),
+    []
+  );
+  const rare = await night({
+    jobs: [...failedRuns(3, PRESTART), ...goodRuns(58)],
+  });
+  t.deepEqual(
+    rare.calls.filter(c => c.method !== 'GET'),
+    []
+  );
+});
+
+test('learn sets infrastructure failures aside before counting', async t => {
+  const call = (error: string) =>
+    transcript(
+      [1, 2, 3].flatMap(() => [
+        '→ Bash  {"command":"wf notes read x"}',
+        `  ✗ ${error}`,
+      ])
+    );
+  const { filed, log } = await night({
+    jobs: [
+      ...failedRuns(40, 'Credit balance is too low'),
+      ...failedRuns(
+        3,
+        'registry unreachable at https://notes.test: Connection reset by peer'
+      ),
+      ...failedRuns(4, "OmniSeek isn't running for the cloud runner"),
+      ...failedRuns(3, "You've hit your session limit · resets 3pm"),
+      ...failedRuns(3, PRESTART),
+      { id: 'throttled' },
+      { id: 'overloaded' },
+      { id: 'refused' },
+    ],
+    logs: {
+      throttled: call('Could not reach NotesGraph to ask: HTTP Error 429'),
+      overloaded: call('API Error: 529 overloaded_error'),
+      // may be a server the run should have started: still counted
+      refused: call('Exit code 7 curl: connection refused'),
+    },
+  });
+  // The 50 set aside don't dilute the rate of the failure that is real.
+  t.regex(filed, /\*\*failed runs\*\*: 3 of 3 runs/);
+  t.regex(filed, /\*\*stuck\*\*: Bash failed .* curl: connection refused/);
+  t.is(filed.match(/^- \[ \]/gm)!.length, 2);
+  t.regex(
+    filed,
+    /set aside before counting: 50 failed runs \(40 no API credit, 7 a service the runner needs was down, 3 usage limit\) and 6 failed calls/
+  );
+  t.true(
+    log.some(line => line.startsWith('Infrastructure failures set aside'))
+  );
+});
+
+const lintBroke = (words: string, times = 3) =>
+  transcript(
+    Array.from({ length: times }, () => [
+      '→ Bash  {"command":"make lint"}',
+      `  ✗ Exit code 2 ${words}`,
+    ]).flat()
+  );
+
+test('learn does not file what a rule, a lesson or an open task already says', async t => {
+  const { filed, known, output, log } = await night({
+    jobs: ['rule', 'lesson', 'task', 'merged', 'fresh'].map(id => ({ id })),
+    logs: {
+      rule: lintBroke('prettier refused stale cache manifest'),
+      lesson: lintBroke('gradle daemon vanished mid build'),
+      task: lintBroke('xcodebuild wants signing team'),
+      merged: lintBroke('docker builder pruned layers'),
+      fresh: lintBroke('tsc ran out of heap'),
+    },
+    notes: {
+      'Agent rules':
+        '* When prettier says "refused: stale cache manifest", delete the cache. (L-1)\n* Keep notes short.',
+      'Agent lessons': '[](/workspace/ws1/Android-builds)',
+      'Android builds':
+        'Applies to: android\n* If the gradle daemon vanished mid build, run it again with --no-daemon.',
+    },
+    days: {
+      3: '- [ ] [-] xcodebuild wants a signing team on the Mac #work',
+      4: '- [x] MERGED docker builder pruned layers\n- [ ] MERGED docker builder pruned layers',
+      // one word in common with "tsc ran out of heap"
+      5: '- [ ] Tidy the heap of papers',
+    },
+  });
+  t.regex(known, /stale cache manifest \(in Agent rules: When prettier/);
+  t.regex(known, /mid build \(in Agent lessons: Android builds: If the gradle/);
+  t.regex(
+    known,
+    /signing team \(in an open task of \d{4}-\d\d-\d\d: xcodebuild/
+  );
+  t.is(known.match(/^- `F-/gm)!.length, 3);
+  t.regex(filed, /docker builder pruned layers/);
+  t.regex(filed, /tsc ran out of heap/);
+  t.is(filed.match(/^- \[ \]/gm)!.length, 2);
+  t.is((output as { findings: string[] }).findings.length, 2);
+  t.true(log.some(line => line.startsWith('2 findings, 3 already written')));
+});
+
+test('learn knows its own finding by the id put in a task', async t => {
+  const runs = {
+    jobs: [{ id: 'a' }],
+    logs: { a: lintBroke('tsc ran out of heap') },
+  };
+  const first = await night(runs);
+  const id = /`(F-[0-9a-f]{6})`/.exec(first.filed)![1];
+  const { filed, known } = await night({
+    ...runs,
+    days: { 0: `- [ ] Give the compiler more memory (${id})` },
+  });
+  t.regex(filed, /No new repeated mistakes found/);
+  t.true(known.includes(id));
+});
+
+test('learn matches an invented name whole, and an ordinary word only beside its tool', async t => {
+  const wrong = (arg: string) =>
+    transcript(
+      [1, 2].flatMap(() => [
+        '→ Read  {"file_path":"/a"}',
+        `  ✗ InputValidationError: An unexpected parameter \`${arg}\` was provided`,
+      ])
+    );
+  const filedWith = async (arg: string, rule: string) =>
+    (
+      await night({
+        jobs: [{ id: 'a' }],
+        logs: { a: wrong(arg) },
+        notes: { 'Agent rules': `* ${rule}` },
+      })
+    ).filed.includes('**invented api**');
+  t.false(await filedWith('lines', 'Read takes offset and limit, not lines.'));
+  t.true(await filedWith('lines', 'Commit messages are two lines at most.'));
+  t.false(await filedWith('max_lines', 'There is no max_lines anywhere.'));
+  t.true(await filedWith('max_lines', 'Use max_lines_total in the config.'));
+});
+
+test('learn files findings even when the rules and daily notes cannot be read', async t => {
+  const { filed, log } = await night({
+    jobs: [{ id: 'a' }],
+    logs: { a: lintBroke('tsc ran out of heap') },
+    broken: /journal|q=Agent/,
+  });
+  t.regex(filed, /tsc ran out of heap/);
+  t.true(log.some(line => line.startsWith('could not check Agent rules')));
+});
+
+test('learn keeps a tick when the counts change, and one from before', async t => {
+  const TITLE = 'Proposed harness changes';
+  const over = (times: number, previous?: string) =>
+    night({
+      jobs: [{ id: 'a' }],
+      logs: { a: lintBroke('tsc ran out of heap', times) },
+      notes: previous ? { [TITLE]: previous } : {},
+    });
+  const first = await over(3);
+  const ticked = first.markdown.replace('- [ ] `F-', '- [x] `F-');
+  const second = await over(5, ticked);
+  t.regex(second.filed, /- \[x\] `F-[0-9a-f]{6}` \*\*stuck\*\*: .*up to 5/);
+
+  // The id an older version gave it: the summary hashed, counts and all.
+  const summary =
+    'Bash failed 3+ times (up to 3) in one run with: tsc ran out of heap';
+  const digest = await webcrypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(`stuck\0${summary}`)
+  );
+  const old = `F-${Buffer.from(digest).toString('hex').slice(0, 6)}`;
+  t.false(first.markdown.includes(old));
+  const upgraded = await over(3, `- [x] \`${old}\` **stuck**: ${summary}`);
+  t.regex(upgraded.filed, /- \[x\] `F-/);
+});
+
+test('learn reads every run of the 14 days and skips plain commands', async t => {
+  const { output, calls } = await night({
+    jobs: Array.from({ length: 450 }, (_, i) => ({
+      id: `job-${i}`,
+      // four runs to a second, so pages end between runs of one moment
+      createdAt: 1_790_000_000 - Math.floor(i / 4),
+      model: i % 3 ? 'command' : 'workflow',
+    })),
+  });
+  t.is(calls.filter(c => c.path.includes('/jobs?')).length, 3);
+  t.is((output as { runs: number }).runs, 150);
+  t.is(calls.filter(c => c.path.includes('logFrom=0')).length, 150);
+});
