@@ -3,9 +3,10 @@ import { LiveData, Service } from '@notesgraph/infra';
 
 import type { FeatureFlagService } from '../../feature-flag';
 import {
+  fromStored,
   layoutFromLegacy,
-  normalizeLayout,
   type SidebarLayout,
+  toStored,
 } from '../layout';
 import type { SidebarLayoutStore } from '../stores/sidebar-layout';
 import type { AppSidebarService } from './app-sidebar';
@@ -31,9 +32,7 @@ export class SidebarLayoutService extends Service {
     this.featureFlagService.flags.enable_sidebar_layout_editor.$;
 
   readonly layout$: LiveData<SidebarLayout> = LiveData.computed(get => {
-    const saved = get(this.editorEnabled$)
-      ? normalizeLayout(get(this.raw$))
-      : null;
+    const saved = get(this.editorEnabled$) ? fromStored(get(this.raw$)) : null;
     if (saved) return saved;
     const sidebar = this.appSidebarService.sidebar;
     return layoutFromLegacy(
@@ -51,12 +50,12 @@ export class SidebarLayoutService extends Service {
   });
 
   /** Whether a layout was saved, rather than derived from the old switches. */
-  readonly customized$ = this.raw$.map(raw => normalizeLayout(raw) !== null);
+  readonly customized$ = this.raw$.map(raw => fromStored(raw) !== null);
 
   update(change: (layout: SidebarLayout) => SidebarLayout) {
     const before = this.layout$.value;
     const after = change(before);
-    if (after !== before) this.store.save(after);
+    if (after !== before) this.store.save(toStored(after));
   }
 
   /** Back to the layout the old switches describe. */
