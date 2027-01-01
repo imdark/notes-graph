@@ -32,7 +32,7 @@
 - `tools/agent-runner/src/moved.ts`: restoring a run that moved here from another device.
 - `tools/agent-runner/src/plan-work.ts`: a plan step's branch and writable paths, and whether the work merged in for it changed code.
 - `tools/agent-runner/Dockerfile`: the image: the user, `HOME`, the work root, the pinned wf.
-- `tools/agent-runner/start.sh`: starts the terminal server and then the runner.
+- `tools/agent-runner/start.sh`: gives up root, starts the terminal server and then the runner.
 - `tools/agent-runner/terminal-serve.py`: serves terminals for the runner's device.
 - `scripts/prod/agent-runner.md`: the operator's guide; read as a doc, not as evidence.
 
@@ -63,7 +63,7 @@
 ## Related specs
 
 - `runners/runner-protocol`: the claim, report, question, suspend, artifact and checkpoint calls the runner makes.
-- `runners/runner-credentials-and-guards`: the credential proxy (and that a proxied run goes without Headroom), the push guard and what it keeps out of teardown, the approval gate, the denied secret files and the rules taken from wf.
+- `runners/runner-credentials-and-guards`: isolation, the credential proxy (and that a proxied run goes without Headroom), the push guard and what it keeps out of teardown, the approval gate, the denied secret files and the rules taken from wf.
 - `runners/device-registry`: the device the runner registers, jobs at once, and what the server does with a health check's result.
 - `runners/remote-terminal`: the terminal events the image's terminal server speaks.
 - `agents/agent-definitions`: the profile a job carries (tools, servers, setup, teardown, skills).
@@ -117,7 +117,8 @@
 - Folders of suspended runs that ended elsewhere are cleaned up: the 10 minute interval, and a job the server answers 404 for.
 - Automation code is stopped at its time and memory limits: the memory limit and the 10,000 character cut.
 - A stop signal makes the runner stop claiming and stop its runs.
-- The image runs the runner as a non-root user beside a terminal server.
+- The image runs the runner as a non-root user beside a terminal server: the terminal server.
+- A container started as root gives it up: checked only by `tools/agent-runner/container-test/isolation.mjs`, which is run by hand.
 - The image carries wf at a pinned commit.
 - The cloud device serves terminals in a clone of the runner's repo.
 - A terminal's Claude Code gets the workspace's notes tools from an owner-only file.

@@ -94,6 +94,11 @@ export interface Job {
   model: string | null;
   status: string;
   title: string | null;
+  /**
+   * Which claim holds the job, sent back with each report so one from a
+   * claim since lost is refused (409). Absent from an older server.
+   */
+  claimSeq?: number;
   /** The agent's step limit; see turnLimit in run-job.ts for how it caps a run. */
   maxSteps?: number;
   /** Stop the run once it has spent this much (USD). */
@@ -179,6 +184,13 @@ export class NotesGraphError extends Error {
 }
 
 /**
+ * The server refused a write to the job: its lease lapsed and it was claimed
+ * again, so it is another run's now and this one is to stop.
+ */
+export const isLostClaim = (err: unknown) =>
+  err instanceof NotesGraphError && err.status === 409;
+
+/**
  * A device's "jobs at once" as the server sends it: null (or absent, from an
  * older server) leaves it to the runner's own setting.
  */
@@ -188,12 +200,55 @@ const asMaxJobs = (value: unknown): number | null =>
     : null;
 
 export class NotesGraphApi {
+  private claimSeq?: number;
+  private onLost?: () => void;
+
   constructor(
     readonly url: string,
     readonly token: string,
     private readonly fetchImpl: typeof fetch = fetch
   ) {
     this.url = url.replace(/\/$/, '');
+  }
+
+  /**
+   * This client for one claimed job: whatever it writes to the job carries
+   * the claim, so the server can refuse it once another run holds the job.
+   * `onLost` hears of each such refusal. `claim` is undefined from a server
+   * that numbers no claims.
+   */
+  withClaim(claim: number | undefined, onLost?: () => void): NotesGraphApi {
+    const bound = new NotesGraphApi(this.url, this.token, this.fetchImpl);
+    bound.claimSeq = claim;
+    bound.onLost = onLost;
+    return bound;
+  }
+
+  /** A write to a claimed job. */
+  private async write<T>(
+    workspaceId: string,
+    jobId: string,
+    call: string,
+    fields: object = {}
+  ): Promise<T> {
+    return await this.hearLost(
+      this.request<T>(
+        'POST',
+        `${this.base(workspaceId)}/jobs/${jobId}/${call}`,
+        this.claimSeq === undefined
+          ? fields
+          : { ...fields, claim: this.claimSeq }
+      )
+    );
+  }
+
+  private async hearLost<T>(write: Promise<T>): Promise<T> {
+    try {
+      return await write;
+    } catch (err) {
+      if (isLostClaim(err)) this.onLost?.();
+      throw err;
+    }
   }
 
   private async request<T>(
@@ -289,9 +344,10 @@ export class NotesGraphApi {
     jobId: string,
     fields: Record<string, unknown>
   ): Promise<Job | null> {
-    const { job } = await this.request<{ job: Job | null }>(
-      'POST',
-      `${this.base(workspaceId)}/jobs/${jobId}/report`,
+    const { job } = await this.write<{ job: Job | null }>(
+      workspaceId,
+      jobId,
+      'report',
       fields
     );
     return job ?? null;
@@ -302,9 +358,10 @@ export class NotesGraphApi {
     jobId: string,
     title: string
   ): Promise<string> {
-    const { job } = await this.request<{ job: Job }>(
-      'POST',
-      `${this.base(workspaceId)}/jobs/${jobId}/title`,
+    const { job } = await this.write<{ job: Job }>(
+      workspaceId,
+      jobId,
+      'title',
       { title }
     );
     return job.title ?? title;
@@ -324,9 +381,10 @@ export class NotesGraphApi {
       to?: string;
     }
   ): Promise<Question> {
-    const { question: asked } = await this.request<{ question: Question }>(
-      'POST',
-      `${this.base(workspaceId)}/jobs/${jobId}/questions`,
+    const { question: asked } = await this.write<{ question: Question }>(
+      workspaceId,
+      jobId,
+      'questions',
       question
     );
     return asked;
@@ -343,9 +401,10 @@ export class NotesGraphApi {
       result?: string;
     }
   ): Promise<{ id: string }> {
-    const { decision } = await this.request<{ decision: { id: string } }>(
-      'POST',
-      `${this.base(workspaceId)}/jobs/${jobId}/decisions`,
+    const { decision } = await this.write<{ decision: { id: string } }>(
+      workspaceId,
+      jobId,
+      'decisions',
       row
     );
     return decision;
@@ -357,9 +416,10 @@ export class NotesGraphApi {
     jobId: string,
     use: { skill: string; found: boolean; argsLen: number; sessionId?: string }
   ): Promise<{ id: string }> {
-    const { skillUse } = await this.request<{ skillUse: { id: string } }>(
-      'POST',
-      `${this.base(workspaceId)}/jobs/${jobId}/skill-uses`,
+    const { skillUse } = await this.write<{ skillUse: { id: string } }>(
+      workspaceId,
+      jobId,
+      'skill-uses',
       use
     );
     return skillUse;
@@ -375,7 +435,16 @@ export class NotesGraphApi {
     name: string,
     bytes: Uint8Array
   ): Promise<Artifact> {
-    const path = `${this.base(workspaceId)}/jobs/${jobId}/artifacts?name=${encodeURIComponent(name)}`;
+    const claim = this.claimSeq === undefined ? '' : `&claim=${this.claimSeq}`;
+    return await this.hearLost(
+      this.sendFile(
+        `${this.base(workspaceId)}/jobs/${jobId}/artifacts?name=${encodeURIComponent(name)}${claim}`,
+        bytes
+      )
+    );
+  }
+
+  private async sendFile(path: string, bytes: Uint8Array): Promise<Artifact> {
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.url}${path}`, {
@@ -443,9 +512,10 @@ export class NotesGraphApi {
 
   /** Take the instructions sent to the job since the last take; each comes once. */
   async takeSteers(workspaceId: string, jobId: string): Promise<Steer[]> {
-    const { steers } = await this.request<{ steers?: Steer[] }>(
-      'POST',
-      `${this.base(workspaceId)}/jobs/${jobId}/steer/take`
+    const { steers } = await this.write<{ steers?: Steer[] }>(
+      workspaceId,
+      jobId,
+      'steer/take'
     );
     return steers ?? [];
   }
@@ -460,11 +530,7 @@ export class NotesGraphApi {
     jobId: string,
     questionId: string
   ): Promise<{ suspended: boolean; jobStatus: string }> {
-    return await this.request(
-      'POST',
-      `${this.base(workspaceId)}/jobs/${jobId}/suspend`,
-      { questionId }
-    );
+    return await this.write(workspaceId, jobId, 'suspend', { questionId });
   }
 
   async getQuestion(

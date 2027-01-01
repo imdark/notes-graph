@@ -99,6 +99,35 @@ describe('automation jobs', () => {
     expect(await runClaimed(options(), 'ws-1', job)).toBe('cancelled');
   });
 
+  test('every report carries the claim the runner holds', async () => {
+    const job = automationJob(
+      'await new Promise(r => setTimeout(r, 50)); console.log("hi"); return 1',
+      { claimSeq: 7 }
+    );
+    expect(await runClaimed(options(), 'ws-1', job)).toBe('done');
+    expect(ng.reports.length).toBeGreaterThan(1);
+    expect(ng.reports.every(r => r.fields.claim === 7)).toBe(true);
+  });
+
+  test('a run whose job was claimed again stops, and reports no failure', async () => {
+    ng.claimLost = true;
+    const job = automationJob(
+      'await new Promise(r => setTimeout(r, 10_000)); return 1',
+      { claimSeq: 1 }
+    );
+    expect(await runClaimed(options(), 'ws-1', job)).toBe('cancelled');
+    expect(ng.reports.some(r => r.fields.status === 'error')).toBe(false);
+  });
+
+  test('a refused final report is not turned into a failure', async () => {
+    ng.claimLost = true;
+    const job = automationJob('return 1', { claimSeq: 1 });
+    // Too quick for a heartbeat: the refusal is the "done" report's.
+    const end = await runClaimed(options({ tickMs: 60_000 }), 'ws-1', job);
+    expect(end).toBe('cancelled');
+    expect(ng.reports.map(r => r.fields.status)).toEqual(['done']);
+  });
+
   test('the runner asks for both kinds of job', async () => {
     ng.queue = [automationJob('return 1')];
     const stop = new AbortController();

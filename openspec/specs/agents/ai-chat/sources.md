@@ -46,6 +46,10 @@
 - `packages/backend/server/src/plugins/copilot/config.ts`: the `copilot.*` config keys.
 - `packages/backend/server/src/plugins/copilot/prompt/service.ts`: `PromptService`, which reads prompts from the built-in catalog.
 - `packages/backend/native/src/llm/assets/prompts/built-in.json`: the built-in prompts: names, default and optional models, pro models, and the chat prompt's tool list.
+- `packages/backend/native/src/llm/core/prompt/session.rs`: the order of system prompt, history and newest message, and `first_kept_turn`, the stepwise trim.
+- `packages/backend/native/src/llm/host/prompt_cache/mod.rs`: `ChatHttpClient`, which adds the `cache_control` marks.
+- `packages/backend/server/src/plugins/copilot/runtime/native-execution-engine.ts`: `logPromptCacheUsage`, the log line per model call.
+- `packages/backend/server/src/plugins/copilot/runtime/execution-metrics.ts`: `recordPromptTokens`, the token counters.
 - `packages/frontend/core/src/blocksuite/ai/runtime/request/action-definitions.ts`: each client action's prompt, stream, `actionId`, time limit and parameters.
 - `packages/frontend/core/src/blocksuite/ai/runtime/request/service.ts`: `AIRequestService.executeAction` and the session, history and context calls.
 - `packages/frontend/core/src/blocksuite/ai/runtime/request/message-transport.ts`: `textToText`, `toImage`, the 50-second default and the image resize.
@@ -83,6 +87,9 @@
 - `packages/backend/server/src/__tests__/copilot/model-ids.spec.ts`: every model ID in the built-in prompts and the source is in the model registry, and its file is listed in the `upgrade-model` skill.
 - `packages/backend/server/src/__tests__/copilot/byok.spec.ts`: who may manage keys, encrypted server keys, partial updates, leases, endpoints, key tests, route order, warnings, usage.
 - `packages/backend/server/src/__tests__/copilot/current-doc-host.spec.ts`: the open note in the prompt: readable, unreadable, missing, long, untitled.
+- `packages/backend/server/src/__tests__/copilot/prompt-cache.spec.ts`: the cache marks each chat path sends to a local Anthropic stand-in, and the logged and counted usage.
+- `packages/backend/native/src/llm/host/prompt_cache/tests.rs`: two turns share a byte-identical prefix, where the marks go, what an edited note loses.
+- `packages/backend/native/src/llm/core/prompt/mod.rs`: history before the newest message, history that opens with an assistant turn, trimming in steps.
 - `packages/backend/server/src/__tests__/copilot/web-tools.spec.ts`: search results, failures as errors, page and file reading, refused file paths, stopping, tools only when configured.
 - `packages/backend/server/src/__tests__/copilot/doc-list-tool.spec.ts`: `doc_list`: trash, untitled, title filter, limit, unreadable notes, errors, and its tie to workspace search.
 - `packages/backend/server/src/__tests__/copilot/transcript-contract.spec.ts`: transcript tasks: hidden until settled, retry rules, quota or key checks, strategy.

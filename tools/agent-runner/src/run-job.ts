@@ -11,7 +11,7 @@
  * line of the transcript goes through `say`, rendered as a Mac's runner
  * renders it (narrate.ts).
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type {
@@ -20,6 +20,7 @@ import type {
   query as sdkQuery,
 } from '@anthropic-ai/claude-agent-sdk';
 
+import { type AgentUser, type JobFiles, ownFiles } from './agent-user';
 import {
   type Job,
   type ModelRoute,
@@ -63,12 +64,12 @@ import {
 import { healthReading, isHealthCheck } from './health';
 import { type ClaudeLogin, isOutOfCredit, LoginRouter } from './login-router';
 import { billingDrift, modelDrift } from './model-check';
-import { restoreMoved } from './moved';
+import { movedGit, restoreMoved } from './moved';
 import { Narrator } from './narrate';
 import { paidGate } from './paid';
 import {
   commitLeftovers,
-  gitWith,
+  gitFor,
   laneHooks,
   mergedCode,
   prepareWork,
@@ -124,6 +125,12 @@ export interface RunnerSettings {
    * job's profile asks for compressed context. Defaults to localhost:8787.
    */
   headroomUrl?: string;
+  /**
+   * Whom Claude Code and the job's commands run as (RUNNER_ISOLATE=1): a user
+   * that can't read this process and that the firewall lets reach only the
+   * credential proxy. Unset, they run as this process does.
+   */
+  agentUser?: AgentUser;
 }
 
 export interface RunDeps {
@@ -426,7 +433,7 @@ export const shellFor = (
   cwd: dir,
   env: {
     PATH: process.env.PATH,
-    HOME: process.env.HOME,
+    HOME: settings.agentUser?.home ?? process.env.HOME,
     LANG: 'C.UTF-8',
     JOB_ID: jobId,
     JOB_DIR: dir,
@@ -438,6 +445,7 @@ export const shellFor = (
       : {}),
   },
   signal,
+  ...(settings.agentUser ? { user: settings.agentUser } : {}),
 });
 
 /** The question as it stands; null when the server can't be reached. */
@@ -526,7 +534,9 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     );
   }
 
-  const workdir = await jobDir(settings.workRoot, job.id, !!before);
+  const user = settings.agentUser;
+  const files = user?.files ?? ownFiles;
+  const workdir = await jobDir(settings.workRoot, job.id, !!before, user);
   const cache = join(settings.workRoot, 'cache');
   await mkdir(cache, { recursive: true });
   const values = {
@@ -540,17 +550,17 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     // What the job asks, for a step that turns it into something (a ticket).
     prompt_file: join(workdir.path, 'prompt.md'),
   };
-  await writeFile(values.prompt_file, jobPrompt(job));
+  await files.write(values.prompt_file, jobPrompt(job));
   // What the job is about, for the ticket's title (`wf agent prepare-task`
   // reads it from the job directory): the note item, not the instructions.
   if (job.title?.trim()) {
-    await writeFile(join(workdir.path, 'title.txt'), job.title.trim());
+    await files.write(join(workdir.path, 'title.txt'), job.title.trim());
   }
   const shell = shellFor(settings, job.id, workdir.path, deps.signal);
 
   const abortController = new AbortController();
   deps.signal.addEventListener('abort', () => abortController.abort());
-  const claude = new ClaudeProcess();
+  const claude = new ClaudeProcess(user?.wrap);
   const suspender = new Suspender(
     job.suspendAfterMs ?? null,
     () => claude.close(),
@@ -566,31 +576,44 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     decisions: before?.decisions,
     granted: answer?.allowed ? before?.question.tool : null,
     paidApproved: new Set(before?.paidApproved),
+    files,
   };
   const ledger = new SkillLedger(use =>
     api.recordSkillUse(workspaceId, job.id, use)
   );
   // Research runs only, with or without OmniSeek up.
   const queryLog = profile.mcpServers.includes('omniseek')
-    ? new QueryLog(!!job.movedFrom, before?.lookups, before?.research)
+    ? new QueryLog(!!job.movedFrom, before?.lookups, before?.research, files)
     : undefined;
   const rules = deps.rules ?? wfRules;
-  const pushes = new PushGuard(ctx, rules, shell.env, before?.pushes);
+  const pushes = new PushGuard(ctx, rules, shell.env, before?.pushes, user);
   if (before?.question.push) {
     pushes.answered(before.question.push, answer?.answer);
   }
-  let proxied: ProxyRun | null = null;
+  let proxied = null as ProxyRun | null;
+  const signIn = (proxy: CredentialProxy) => {
+    proxied = proxy.register(job.id, say);
+    say(
+      '  Credential proxy: API keys are added on the way out; this run holds placeholders.'
+    );
+    return proxied;
+  };
   let suspended = false;
   try {
+    // Shut in, the job's own steps and tools have no other way out either.
+    if (user && deps.credentialProxy) {
+      Object.assign(shell.env, signIn(deps.credentialProxy).env);
+    }
     if (!before) await runSteps('setup', automation.setup, values, shell, say);
-    const handed = await handedOver(workdir.path);
+    const handed = await handedOver(workdir.path, files);
     const skills = await skillsPlugin(
       profile.skills ?? [],
       workdir.path,
       fetchImpl,
       say,
       api,
-      rules.withoutGrants
+      rules.withoutGrants,
+      files
     );
     const plugins = [...(handed.plugins ?? []), ...(skills ? [skills] : [])];
     let cwd =
@@ -609,6 +632,9 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
             repo: settings.repo,
             say,
             findSession: deps.findSession,
+            files,
+            git: movedGit(shell),
+            ...(user ? { configDir: join(user.home, '.claude') } : {}),
           })
         : null;
     if (moved) cwd = moved.cwd;
@@ -617,7 +643,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     // A plan step's code: its own branch, the earlier steps' work merged.
     // Before the base is taken, so the run's changes are its own alone.
     const work = workOf(job.work);
-    const git = gitWith({ ...process.env, ...shell.env });
+    const git = gitFor(shell);
     // A bare mirror's worktree doesn't know the default branch, which is what
     // a push is measured against.
     if (!before) await git(cwd, ['remote', 'set-head', 'origin', '--auto']);
@@ -637,7 +663,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     // for a moved run, where the first device started it.
     const base = before
       ? (before.base ?? undefined)
-      : (moved?.base ?? (await gitBase(cwd)));
+      : (moved?.base ?? (await gitBase(cwd, shell)));
 
     const approvals = new ApprovalGate(profile.gates ?? [], before?.approvals);
     // Its answer came while the run was suspended, so ask_user never got it.
@@ -700,7 +726,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     if (route) say(routeLine(route));
 
     const maxTurns = turnLimit(job);
-    const gate = new VerifyGate(cwd, before ? before.gate : { reviews });
+    const gate = new VerifyGate(cwd, before ? before.gate : { reviews }, files);
     // The conversation a suspended run goes on in, if it is still there.
     const session =
       before?.sessionId &&
@@ -709,12 +735,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
         : undefined;
     if (before && !session)
       say("! The run's conversation is gone, so it starts over in its files.");
-    if (deps.credentialProxy) {
-      proxied = deps.credentialProxy.register(job.id, say);
-      say(
-        '  Credential proxy: API keys are added on the way out; this run holds placeholders.'
-      );
-    }
+    if (deps.credentialProxy && !proxied) signIn(deps.credentialProxy);
     const logins = settings.logins ?? new LoginRouter(settings);
     let login = logins.pick();
     if (login === 'token' && logins.canFallBack) say(SKIPPED_KEY_LINE);
@@ -799,7 +820,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       settingSources: [],
       settings: { permissions: { deny: SECRET_DENIES } },
       abortController,
-      ...(suspender.afterMs === null
+      ...(suspender.afterMs === null && !user
         ? {}
         : { spawnClaudeCodeProcess: claude.spawn }),
       // The CLI counts from this start, so what the run spent before a
@@ -943,7 +964,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     if (billing) say(`! Billing: ${billing}`);
     if (work) await commitLeftovers(cwd, work, git, say);
     // Before teardown, which may remove the checkout.
-    const changes = await collectChanges(recorder, cwd, base);
+    const changes = await collectChanges(recorder, cwd, base, shell);
     if (narrator.result !== null) {
       // The plan would take the verdict and go on: it has to fail here.
       if (gate.unbackedPass(narrator.result)) {
@@ -983,29 +1004,35 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       changes
     );
   } finally {
-    proxied?.dispose();
-    await ledger.flush();
-    if (!suspended) {
-      await queryLog?.save((name, bytes) =>
-        api.uploadArtifact(workspaceId, job.id, name, bytes)
-      );
-      await runSteps(
-        'teardown',
-        await teardownWithin(
-          automation.teardown,
-          [shell.env.AGENT_CWD, join(workdir.path, 'repo')].filter(
-            (folder): folder is string => !!folder
+    // Shut in, teardown still needs its way out.
+    if (!user) proxied?.dispose();
+    try {
+      await ledger.flush();
+      if (!suspended) {
+        await queryLog?.save((name, bytes) =>
+          api.uploadArtifact(workspaceId, job.id, name, bytes)
+        );
+        await runSteps(
+          'teardown',
+          await teardownWithin(
+            automation.teardown,
+            [shell.env.AGENT_CWD, join(workdir.path, 'repo')].filter(
+              (folder): folder is string => !!folder
+            ),
+            pushes,
+            gitFor(shell),
+            (name, bytes) =>
+              api.uploadArtifact(workspaceId, job.id, name, bytes),
+            say
           ),
-          pushes,
-          gitWith({ ...process.env, ...shell.env }),
-          (name, bytes) => api.uploadArtifact(workspaceId, job.id, name, bytes),
+          values,
+          { ...shell, signal: undefined },
           say
-        ),
-        values,
-        { ...shell, signal: undefined },
-        say
-      ).catch(() => {});
-      await workdir.dispose().catch(() => {});
+        ).catch(() => {});
+        await workdir.dispose().catch(() => {});
+      }
+    } finally {
+      if (user) proxied?.dispose();
     }
   }
 }
@@ -1021,10 +1048,10 @@ interface HandOver {
   plugins?: string[];
 }
 
-async function handedOver(jobDir: string): Promise<HandOver> {
+async function handedOver(jobDir: string, files: JobFiles): Promise<HandOver> {
   let raw: string;
   try {
-    raw = await readFile(join(jobDir, 'automation.json'), 'utf8');
+    raw = (await files.read(join(jobDir, 'automation.json'))).toString('utf8');
   } catch {
     return {};
   }

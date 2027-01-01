@@ -1,10 +1,11 @@
 import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import type { HookCallback, HookInput } from '@anthropic-ai/claude-agent-sdk';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 
+import { ownFiles } from '../agent-user';
 import { checksIn, covers, isCheckCommand } from '../check-command';
 import {
   type GateState,
@@ -17,8 +18,8 @@ import {
 const cwd = '/work/repo';
 const base = { session_id: 's', transcript_path: '/tmp/t.jsonl', cwd };
 
-function gate(before?: Partial<GateState>) {
-  const g = new VerifyGate(cwd, before);
+function gate(before?: Partial<GateState>, files = ownFiles) {
+  const g = new VerifyGate(cwd, before, files);
   const hooks = g.hooks()!;
   const at = { transcript_path: base.transcript_path };
   const call = (cb: HookCallback, input: HookInput) =>
@@ -340,6 +341,19 @@ describe('verify gate', () => {
       expect(reason).not.toContain('`yarn test` failed');
     }
   );
+
+  test("its end and its output are read as the run's own user", async () => {
+    const read = vi.fn(ownFiles.read);
+    const run = gate(undefined, { ...ownFiles, read });
+    await run.ok('Edit', edit);
+    const ends = await background(run, 'yarn test');
+    await ends('completed', 'completed (exit code 0)', '12 passed, 0 failed');
+    expect(await run.stop()).toEqual({});
+    expect(read.mock.calls.map(([path]) => basename(path))).toEqual([
+      'transcript.jsonl',
+      'b1.output',
+    ]);
+  });
 
   test('code edited while a check ran is not checked by it', async () => {
     const run = gate();

@@ -15,9 +15,9 @@
  * A skill describes work; it doesn't widen what the run may do. Header
  * fields that would (`allowed-tools`, `hooks`) are left out.
  */
-import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { type JobFiles, ownFiles } from './agent-user';
 import { wfRules } from './wf-rules';
 
 const MAX_SKILL_BYTES = 512 * 1024;
@@ -45,7 +45,8 @@ export async function skillsPlugin(
   fetchImpl: typeof fetch,
   say: (line: string) => void,
   server?: { url: string; token: string },
-  withoutGrants: (text: string) => Promise<string> = wfRules.withoutGrants
+  withoutGrants: (text: string) => Promise<string> = wfRules.withoutGrants,
+  own: JobFiles = ownFiles
 ): Promise<string | null> {
   if (!skills.length) return null;
   const root = join(jobDir, '.skills-plugin');
@@ -59,8 +60,8 @@ export async function skillsPlugin(
       if (text.length > MAX_SKILL_BYTES) throw new Error('too large');
       const clean = await withoutGrants(text);
       const folder = join(root, 'skills', name);
-      await mkdir(folder, { recursive: true });
-      await writeFile(join(folder, 'SKILL.md'), clean);
+      await own.mkdir(folder);
+      await own.write(join(folder, 'SKILL.md'), clean);
       loaded += 1;
       let files = 0;
       for (const file of skill.files ?? []) {
@@ -71,8 +72,8 @@ export async function skillsPlugin(
           if (!reply.ok) throw new Error(`HTTP ${reply.status}`);
           const body = await reply.text();
           if (body.length > MAX_FILE_BYTES) throw new Error('too large');
-          await mkdir(dirname(join(folder, path)), { recursive: true });
-          await writeFile(join(folder, path), body);
+          await own.mkdir(dirname(join(folder, path)));
+          await own.write(join(folder, path), body);
           files += 1;
         } catch (err) {
           say(`⚙ skill · ${name} · ${path} ✗ couldn't fetch it (${err})`);
@@ -84,8 +85,8 @@ export async function skillsPlugin(
     }
   }
   if (!loaded) return null;
-  await mkdir(join(root, '.claude-plugin'), { recursive: true });
-  await writeFile(
+  await own.mkdir(join(root, '.claude-plugin'));
+  await own.write(
     join(root, '.claude-plugin', 'plugin.json'),
     JSON.stringify({
       name: 'notesgraph-skills',

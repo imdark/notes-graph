@@ -18,8 +18,8 @@ use napi::{Env, Result, Task, bindgen_prelude::AsyncTask};
 use crate::llm::{
   LlmDispatchPayload, LlmEmbeddingDispatchPayload, LlmPreparedImageDispatchRoutePayload, LlmRerankDispatchPayload,
   LlmStructuredDispatchPayload, apply_request_middlewares, apply_structured_request_middlewares,
-  core::contracts::LlmImageRequestContract, map_backend_error, map_json_error, parse_embedding_protocol,
-  parse_protocol, parse_rerank_protocol, parse_structured_protocol,
+  core::contracts::LlmImageRequestContract, host::ChatHttpClient, map_backend_error, map_json_error,
+  parse_embedding_protocol, parse_protocol, parse_rerank_protocol, parse_structured_protocol,
 };
 
 pub struct AsyncLlmStructuredDispatchTask {
@@ -44,7 +44,7 @@ impl Task for AsyncLlmDispatchPreparedTask {
   fn compute(&mut self) -> Result<Self::Output> {
     let routes = parse_prepared_dispatch_routes(&self.routes_json)?;
     let (provider_id, response) =
-      dispatch_prepared_with_fallback(&DefaultHttpClient::default(), &routes).map_err(map_backend_error)?;
+      dispatch_prepared_with_fallback(&ChatHttpClient::default(), &routes).map_err(map_backend_error)?;
 
     serde_json::to_string(&serde_json::json!({
       "provider_id": provider_id,

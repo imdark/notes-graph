@@ -8,7 +8,7 @@ import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { type Job, NotesGraphApi } from '../api';
-import { gitWith, mergedCode } from '../plan-work';
+import { gitFor, mergedCode } from '../plan-work';
 import { RunFailed, runJob } from '../run-job';
 import { MAX_ROUNDS } from '../verify-gate';
 import { FakeNotesGraph } from './fake-notesgraph';
@@ -193,7 +193,7 @@ describe('when a review may pass the work', () => {
   });
 
   test('a run moved here is judged by what the merged work changed since the default branch', async () => {
-    const real = gitWith(process.env);
+    const real = gitFor({ env: process.env });
     const repo = await checkoutWith('src/a.ts');
     // As its first device left it: the merge made, nothing new to merge.
     git(repo, 'merge', 'step-1');

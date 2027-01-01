@@ -16,7 +16,7 @@ Every endpoint here SHALL be served under `/api/registry/workspaces/:workspaceId
 
 ### Requirement: A missing job or question answers 404, a bad request 400
 
-An endpoint here SHALL answer 404 for a job that is not in the workspace and 400 with a message that says what is wrong for a request it refuses. The 404 of report, title and the runner's status SHALL carry only "Resource not found."; the 404 of the other endpoints SHALL say "No job '<id>' in this workspace", and for a question that is not that job's, "No question '<id>' on job '<jobId>'".
+An endpoint here SHALL answer 404 for a job that is not in the workspace and 400 with a message that says what is wrong for a request it refuses, except the 409 of a claim since lost. The 404 of report, title and the runner's status SHALL carry only "Resource not found."; the 404 of the other endpoints SHALL say "No job '<id>' in this workspace", and for a question that is not that job's, "No question '<id>' on job '<jobId>'".
 
 #### Scenario: a report on a job that is not there
 
@@ -118,7 +118,7 @@ A claimed job of kind `automation` SHALL carry `secrets`: the workspace secrets 
 
 ### Requirement: A report sends progress or the result
 
-`POST .../jobs/:jobId/report` SHALL take any of `status`, `result`, `error`, `steps`, `costUsd`, `tokens`, `logAppend`, `tmuxSession`, `leaseSeconds` and `changes`, and answer `{job}` as the server now holds it, or 404 for an unknown job. A `status` other than `running`, `done`, `error`, `cancelled` or `moved` SHALL be refused with "status must be one of running, done, error, cancelled, moved". Fields left out SHALL keep their values.
+`POST .../jobs/:jobId/report` SHALL take any of `status`, `result`, `error`, `steps`, `costUsd`, `tokens`, `logAppend`, `tmuxSession`, `leaseSeconds`, `changes` and `claim` (the `claimSeq` the claim's job carried), and answer `{job}` as the server now holds it, or 404 for an unknown job. A `status` other than `running`, `done`, `error`, `cancelled` or `moved` SHALL be refused with "status must be one of running, done, error, cancelled, moved". Fields left out SHALL keep their values.
 
 #### Scenario: an unknown status
 
@@ -129,6 +129,34 @@ A claimed job of kind `automation` SHALL carry `secrets`: the workspace secrets 
 
 - **WHEN** a runner reports `status: "running"`, `logAppend: "→ read_file\n"` and `tmuxSession: "wf-job-1234abcd"`
 - **THEN** the text is appended to the transcript and the answer's job has `tmuxSession: "wf-job-1234abcd"`
+
+### Requirement: Every write to a job is refused from a claim since lost
+
+A report or other write whose `claim` is not the job's current one SHALL be answered 409 and change nothing, whatever the job's status, and also when the job is claimed again while the call is under way; a file already stored for that call is deleted. A call without `claim`, from an older runner, SHALL be taken as before. What a refused report means for the run is in `agents/agent-run-lifecycle`.
+
+#### Scenario: a checkpoint from the runner that lost the job
+
+- **WHEN** runner `a` claims a job, its lease lapses, runner `b` claims the job and uploads a checkpoint, and `a` uploads one with its own claim
+- **THEN** `a` is answered 409, and the job's newest checkpoint is still `b`'s
+
+#### Scenario: messages asked for by the runner that lost the job
+
+- **WHEN** a message waits for a job that `b` now holds, and `a` takes the messages with its own claim
+- **THEN** `a` is answered 409, and `b`'s next take has the message
+
+#### Scenario: a runner that sends no claim
+
+- **WHEN** a runner names a running job's run and sends no `claim`
+- **THEN** the title is taken
+
+### Requirement: A runner sends its claim with each write
+
+Reporting, naming the run, asking, taking messages, suspending, logging a decision and recording a skill use SHALL take `claim` in the JSON body; sending an artifact or a checkpoint SHALL take it as a query parameter. One that is not a whole number SHALL be refused with 400 "claim must be an integer". Polling a question and fetching a checkpoint take no `claim`.
+
+#### Scenario: a claim that is not a number
+
+- **WHEN** a runner sends an artifact with `?claim=x`
+- **THEN** the answer is 400 with "claim must be an integer"
 
 ### Requirement: Each report renews the lease
 

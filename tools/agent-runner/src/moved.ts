@@ -15,12 +15,14 @@
  * told what it has to work from.
  */
 import { execFile } from 'node:child_process';
-import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
+import { asJob, type JobFiles, ownFiles } from './agent-user';
 import type { Job, NotesGraphApi } from './api';
+import type { ShellEnv } from './automation';
 import { repoFromUrl } from './github';
 
 /** The files a checkpoint may hold; anything else in its tar is ignored. */
@@ -151,20 +153,24 @@ interface Git {
   ): Promise<{ ok: boolean; out: string; err: string }>;
 }
 
-const runGit: Git = (cwd, args) =>
-  new Promise(resolve => {
-    execFile(
-      'git',
-      args,
-      { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
-      (err, stdout, stderr) =>
-        resolve({
-          ok: !err,
-          out: String(stdout ?? '').trim(),
-          err: String(stderr ?? '').trim(),
-        })
-    );
-  });
+/** Git as whoever the job runs as; it goes on with the job's files. */
+export const movedGit =
+  (shell: Pick<ShellEnv, 'env' | 'user'>): Git =>
+  (cwd, gitArgs) =>
+    new Promise(resolve => {
+      const { command, args, env } = asJob(shell, 'git', gitArgs);
+      execFile(
+        command,
+        args,
+        { cwd, env, timeout: GIT_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
+        (err, stdout, stderr) =>
+          resolve({
+            ok: !err,
+            out: String(stdout ?? '').trim(),
+            err: String(stderr ?? '').trim(),
+          })
+      );
+    });
 
 const short = (sha?: string) => (sha ? sha.slice(0, 8) : '?');
 
@@ -183,6 +189,8 @@ export interface RestoreDeps {
   /** Whether the SDK finds the session for `cwd`; getSessionInfo in the runner. */
   findSession?: (sessionId: string, cwd: string) => Promise<boolean>;
   git?: Git;
+  /** Writes what is restored, as whoever the job runs as. */
+  files?: JobFiles;
 }
 
 export interface Restored {
@@ -209,9 +217,10 @@ export async function restoreMoved(
   const from = job.movedFrom;
   if (!from) throw new Error('This run was not moved');
   const { api, workspaceId, say } = deps;
-  const git = deps.git ?? runGit;
+  const git = deps.git ?? movedGit({ env: {} });
+  const own = deps.files ?? ownFiles;
   const dir = join(deps.jobDir, 'moved-from');
-  await mkdir(dir, { recursive: true });
+  await own.mkdir(dir);
 
   // The old transcript, for the agent to read what happened.
   const transcript = join(dir, 'transcript.log');
@@ -219,7 +228,7 @@ export async function restoreMoved(
   try {
     const old = await api.getJob(workspaceId, from, 0);
     if (old.log) {
-      await writeFile(transcript, old.log);
+      await own.write(transcript, old.log);
       hasTranscript = true;
     }
   } catch (err) {
@@ -241,7 +250,7 @@ export async function restoreMoved(
   }
   const files = readCheckpoint(packed);
   const manifest = parseManifest(files.get('manifest.json'));
-  for (const [name, bytes] of files) await writeFile(join(dir, name), bytes);
+  for (const [name, bytes] of files) await own.write(join(dir, name), bytes);
   say(
     `↪ Restoring checkpoint #${manifest.seq ?? '?'} of job ${from}` +
       (manifest.device ? `, taken on ${manifest.device}` : '') +
@@ -424,8 +433,9 @@ async function restoreSession(
     deps.say('  Conversation: the working directory is too long to resume in.');
     return undefined;
   }
-  await mkdir(folder, { recursive: true });
-  await writeFile(join(folder, `${id}.jsonl`), session);
+  const own = deps.files ?? ownFiles;
+  await own.mkdir(folder);
+  await own.write(join(folder, `${id}.jsonl`), session);
   if (deps.findSession && !(await deps.findSession(id, cwd))) {
     deps.say(
       "  Conversation: Claude Code doesn't find the restored session, so it starts from the task."

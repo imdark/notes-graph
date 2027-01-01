@@ -3,7 +3,7 @@
  * with what it is expected to cost, and their answer goes in the decision log.
  */
 import type { AutomationTool } from './api';
-import { ask, JobCancelled, type RunContext } from './run-tools';
+import { ask, JobCancelled, orCancelled, type RunContext } from './run-tools';
 
 /** Runs a tool's `paid.minutes` command. */
 export type CountMinutes = (
@@ -90,7 +90,11 @@ export function paidGate(
         evidence: `Estimate: ${minutes.toFixed(1)} billable minutes at $${usdPerMin.toFixed(5)} a minute`,
       });
       ctx.decisions = (ctx.decisions ?? 0) + 1;
-    } catch (err) {
+    } catch (thrown) {
+      const err = orCancelled(thrown);
+      if (err instanceof JobCancelled) {
+        return `Stop: ${err.message}. Do not continue the task.`;
+      }
       // The answer stands whether or not the log could be written.
       say(`! Could not log the paid-tool decision: ${err}`);
     }

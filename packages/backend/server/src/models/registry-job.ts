@@ -46,6 +46,20 @@ export const MOVABLE = ['running', 'error'] as const;
 /** Another move, or the job's end, got there first. */
 class MoveRaced extends Error {}
 
+/**
+ * A report, or another write to the job, from a claim the runner no longer
+ * holds: its lease lapsed and the job was claimed again, so the job is
+ * someone else's run now.
+ */
+export class ReportRefused extends Error {
+  override name = 'ReportRefused';
+  constructor(readonly job: RegistryJob) {
+    super(
+      `job ${job.id} was claimed again (claim ${job.claimSeq}, by ${job.claimedBy ?? '?'})`
+    );
+  }
+}
+
 /** The job fields an open question is listed with. */
 const OPEN_QUESTION_JOB = {
   id: true,
@@ -204,6 +218,11 @@ export interface ReportRegistryJobInput {
   leaseSeconds?: number;
   /** What the run changed; kept only with the report that ends it. */
   changes?: Prisma.InputJsonValue;
+  /**
+   * The claim the runner holds (`claimSeq` as its claim returned it). A
+   * report from an older claim is refused; an older runner sends none.
+   */
+  claim?: number;
 }
 
 /**
@@ -567,6 +586,7 @@ export class RegistryJobModel extends BaseModel {
       data: {
         status: 'running',
         claimedBy: runnerId,
+        claimSeq: { increment: 1 },
         leaseExpiresAt: lease,
         startedAt: candidate.startedAt ?? now,
       },
@@ -614,6 +634,14 @@ export class RegistryJobModel extends BaseModel {
     if (job.status === 'cancelled' || job.status === 'moved') {
       return job;
     }
+    if (input.claim !== undefined && input.claim !== job.claimSeq) {
+      throw new ReportRefused(job);
+    }
+
+    // Every write below holds only while the job is as read: a cancel, or a
+    // new claim, landing in between wins, and nothing of this report is kept.
+    const asRead = Prisma.sql`AND "claim_seq" = ${job.claimSeq}
+      AND "status" = ${job.status}`;
 
     // Its log said contact was lost; this report is the runner back, so say
     // so before what it sent. Guarded on the lapsed lease, so two reports
@@ -623,20 +651,20 @@ export class RegistryJobModel extends BaseModel {
       await this.appendLog(
         id,
         back,
-        Prisma.sql`AND "lease_expires_at" = ${job.leaseExpiresAt}
+        Prisma.sql`${asRead} AND "lease_expires_at" = ${job.leaseExpiresAt}
           AND POSITION(${backInContactMarker(job.deviceKey, job.leaseExpiresAt)}::text IN "log") = 0`,
         true
       );
     }
 
     if (input.logAppend) {
-      await this.appendLog(id, input.logAppend);
+      await this.appendLog(id, input.logAppend, asRead);
     }
 
     const status = input.status ?? job.status;
     const terminal = (JOB_TERMINAL as readonly string[]).includes(status);
-    return this.db.registryJob.update({
-      where: { id },
+    const { count } = await this.db.registryJob.updateMany({
+      where: { id, claimSeq: job.claimSeq, status: job.status },
       data: {
         status,
         result: input.result ?? job.result,
@@ -661,17 +689,44 @@ export class RegistryJobModel extends BaseModel {
             : new Date(Date.now() + (input.leaseSeconds ?? 300) * 1000),
       },
     });
+    return count
+      ? this.db.registryJob.findUnique({ where: { id } })
+      : this.afterLostRace(id, input.claim);
+  }
+
+  /**
+   * A runner's write found the job changed since it read it. Cancelled or
+   * moved, the runner is told so and stops; claimed again, its report is
+   * refused. Otherwise another report from the same claim got there first.
+   */
+  private async afterLostRace(
+    id: string,
+    claim: number | undefined
+  ): Promise<RegistryJob | null> {
+    const now = await this.db.registryJob.findUnique({ where: { id } });
+    if (
+      now &&
+      claim !== undefined &&
+      claim !== now.claimSeq &&
+      now.status !== 'cancelled' &&
+      now.status !== 'moved'
+    ) {
+      throw new ReportRefused(now);
+    }
+    return now;
   }
 
   /**
    * Put a job that ended without doing its work back in the queue, not to be
-   * handed out before `runAfter`. A cancelled job stays cancelled.
+   * handed out before `runAfter`. A cancelled job stays cancelled. With
+   * `claim`, as for a report: refused when the job was claimed again since.
    */
   async requeue(
     workspaceId: string,
     id: string,
     runAfter: Date,
-    logAppend?: string
+    logAppend?: string,
+    claim?: number
   ): Promise<RegistryJob | null> {
     const job = await this.get(workspaceId, id);
     // Nor does a moved one: it goes on elsewhere, and its old runner hitting
@@ -679,11 +734,18 @@ export class RegistryJobModel extends BaseModel {
     if (!job || job.status === 'cancelled' || job.status === 'moved') {
       return job;
     }
-    if (logAppend) {
-      await this.appendLog(id, logAppend);
+    if (claim !== undefined && claim !== job.claimSeq) {
+      throw new ReportRefused(job);
     }
-    return this.db.registryJob.update({
-      where: { id },
+    if (logAppend) {
+      await this.appendLog(
+        id,
+        logAppend,
+        Prisma.sql`AND "claim_seq" = ${job.claimSeq} AND "status" = ${job.status}`
+      );
+    }
+    const { count } = await this.db.registryJob.updateMany({
+      where: { id, claimSeq: job.claimSeq, status: job.status },
       data: {
         status: 'queued',
         runAfter,
@@ -694,6 +756,9 @@ export class RegistryJobModel extends BaseModel {
         finishedAt: null,
       },
     });
+    return count
+      ? this.db.registryJob.findUnique({ where: { id } })
+      : this.afterLostRace(id, claim);
   }
 
   /**
@@ -786,19 +851,44 @@ export class RegistryJobModel extends BaseModel {
   }
 
   /**
+   * Lock a job's row for the rest of the transaction, and refuse the write
+   * when `claim` is no longer the job's: a runner whose lease lapsed must not
+   * write to the run of the one that claimed the job since. The lock makes a
+   * claim landing now wait for the write, or the write see that claim. A
+   * runner that sends no claim (an older one) is let through.
+   *
+   * Call it first in a `@Transactional()` write, after only the row of a
+   * question that can be answered: `answer` locks that one before the job.
+   */
+  async holdClaim(id: string, claim: number | undefined): Promise<void> {
+    const [row] = await this.db.$queryRaw<{ claimSeq: number }[]>`
+      SELECT "claim_seq" AS "claimSeq" FROM "registry_jobs"
+      WHERE "id" = ${id}
+      FOR UPDATE`;
+    if (row && claim !== undefined && claim !== row.claimSeq) {
+      throw new ReportRefused(
+        await this.db.registryJob.findUniqueOrThrow({ where: { id } })
+      );
+    }
+  }
+
+  /**
    * Rename a job. Separate from `report`, which renews the lease: the agent
    * names its run from inside the job, not as the runner, and must not
    * shorten the lease the runner holds.
    */
+  @Transactional()
   async setTitle(
     workspaceId: string,
     id: string,
-    title: string
+    title: string,
+    claim?: number
   ): Promise<RegistryJob | null> {
     const job = await this.get(workspaceId, id);
     if (!job) {
       return null;
     }
+    await this.holdClaim(id, claim);
     return this.db.registryJob.update({ where: { id }, data: { title } });
   }
 
@@ -928,6 +1018,7 @@ export class RegistryJobModel extends BaseModel {
    * behalf (the run has "Allow all"), so the runner's first poll finds it
    * answered and the run's questions still show what it did.
    */
+  @Transactional()
   async ask(
     jobId: string,
     input: {
@@ -940,8 +1031,10 @@ export class RegistryJobModel extends BaseModel {
       allowedBy?: string | null;
       /** Refused on the spot, with this as the answer the runner sees. */
       refused?: string;
-    }
+    },
+    claim?: number
   ): Promise<RegistryJobQuestion> {
+    await this.holdClaim(jobId, claim);
     const allowed = input.allowedBy !== undefined;
     return this.db.registryJobQuestion.create({
       data: {
@@ -1024,13 +1117,15 @@ export class RegistryJobModel extends BaseModel {
   async suspend(
     jobId: string,
     questionId: string,
-    note: string
+    note: string,
+    claim?: number
   ): Promise<boolean> {
     const [question] = await this.db.$queryRaw<{ answered: boolean }[]>`
       SELECT "answered_at" IS NOT NULL AS "answered"
       FROM "registry_job_questions"
       WHERE "id" = ${questionId} AND "job_id" = ${jobId}
       FOR UPDATE`;
+    await this.holdClaim(jobId, claim);
     if (!question || question.answered) return false;
     const { count } = await this.db.registryJob.updateMany({
       where: { id: jobId, status: 'running', suspendedOn: null },
@@ -1204,14 +1299,19 @@ export class RegistryJobModel extends BaseModel {
   }
 
   /** Record a file the run sent back; the bytes are already in blob storage. */
-  async addArtifact(input: {
-    jobId: string;
-    workspaceId: string;
-    key: string;
-    name: string;
-    mime: string;
-    size: number;
-  }): Promise<RegistryJobArtifact> {
+  @Transactional()
+  async addArtifact(
+    input: {
+      jobId: string;
+      workspaceId: string;
+      key: string;
+      name: string;
+      mime: string;
+      size: number;
+    },
+    claim?: number
+  ): Promise<RegistryJobArtifact> {
+    await this.holdClaim(input.jobId, claim);
     return this.db.registryJobArtifact.create({ data: input });
   }
 
@@ -1272,6 +1372,7 @@ export class RegistryJobModel extends BaseModel {
    * Add a row to a run's decision log, and a line for it to the transcript,
    * where the log is later checked against what the run did.
    */
+  @Transactional()
   async addDecision(
     jobId: string,
     entry: {
@@ -1279,8 +1380,10 @@ export class RegistryJobModel extends BaseModel {
       why: string;
       evidence: string | null;
       result: string | null;
-    }
+    },
+    claim?: number
   ): Promise<RegistryJobQuestion> {
+    await this.holdClaim(jobId, claim);
     const row = await this.db.registryJobQuestion.create({
       data: {
         jobId,
@@ -1316,9 +1419,12 @@ export class RegistryJobModel extends BaseModel {
    * same statement so two hooks firing at once cannot both deliver one.
    * Each taken message is written into the transcript as its own line.
    */
+  @Transactional()
   async takeSteers(
-    jobId: string
+    jobId: string,
+    claim?: number
   ): Promise<{ id: string; text: string; createdAt: Date }[]> {
+    await this.holdClaim(jobId, claim);
     const taken = await this.db.$queryRaw<
       { id: string; text: string; created_at: Date }[]
     >`
@@ -1363,10 +1469,13 @@ export class RegistryJobModel extends BaseModel {
    * the key of the checkpoint it replaces, for its blob to be dropped, or
    * null when the job has stopped running and the upload is not kept.
    */
+  @Transactional()
   async saveCheckpoint(
     id: string,
-    checkpoint: JobCheckpoint
+    checkpoint: JobCheckpoint,
+    claim?: number
   ): Promise<{ replaced: string | null } | null> {
+    await this.holdClaim(id, claim);
     const job = await this.db.registryJob.findUnique({
       where: { id },
       select: { status: true, checkpointKey: true },

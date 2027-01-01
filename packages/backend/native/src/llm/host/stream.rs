@@ -4,7 +4,7 @@ use std::sync::{
 };
 
 use llm_adapter::{
-  backend::{BackendConfig, BackendError, BackendHttpClient, DefaultHttpClient},
+  backend::{BackendConfig, BackendError, BackendHttpClient},
   core::StreamEvent,
   router::{PreparedChatRoute, RoutedBackend, dispatch_prepared_stream_with_pipeline},
 };
@@ -14,7 +14,9 @@ use napi::{
   threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode},
 };
 
-use super::{STREAM_CALLBACK_DISPATCH_FAILED_REASON, STREAM_END_MARKER, callback_dispatch_failed_reason, tool_loop};
+use super::{
+  ChatHttpClient, STREAM_CALLBACK_DISPATCH_FAILED_REASON, STREAM_END_MARKER, callback_dispatch_failed_reason, tool_loop,
+};
 use crate::llm::{
   LlmDispatchPayload, LlmRoutedBackendPayload, LlmStreamHandle, STREAM_ABORTED_REASON, StreamPipeline,
   backend_transport_error, map_json_error, parse_prepared_chat_routes_with_middleware,
@@ -134,7 +136,7 @@ fn dispatch_prepared_stream_with_fallback(
   callback: &ThreadsafeFunction<String, ()>,
   aborted: &AtomicBool,
 ) -> std::result::Result<String, BackendError> {
-  dispatch_prepared_stream_with_fallback_using_client(&DefaultHttpClient::default(), routes, aborted, |event| {
+  dispatch_prepared_stream_with_fallback_using_client(&ChatHttpClient::default(), routes, aborted, |event| {
     emit_stream_event(callback, event)
   })
 }

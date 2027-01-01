@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   commitLeftovers,
-  gitWith,
+  gitFor,
   inLane,
   laneHooks,
   prepareWork,
@@ -106,7 +106,7 @@ describe('branches', () => {
     GIT_COMMITTER_EMAIL: 't@example.invalid',
     GIT_CONFIG_GLOBAL: '/dev/null',
   };
-  const git = gitWith(env);
+  const git = gitFor({ env });
   const sh = (cwd: string, ...args: string[]) =>
     execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
   const said: string[] = [];
