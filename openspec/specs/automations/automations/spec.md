@@ -297,7 +297,7 @@ When the job is claimed the run SHALL become `running`. When the job ends the ru
 
 ### Requirement: A failed run is tried again while attempts remain
 
-When a run ends `failed` or `timed_out`, its automation is still enabled and the run's attempt number is not above `maxRetries`, the server SHALL start a new run with the same trigger, input and target and the next attempt number. The retry SHALL run the version deployed to that target at that moment. Runs that check, install or update tools SHALL never be retried.
+When a run ends `failed` or `timed_out`, its automation is still enabled and the run's attempt number is not above `maxRetries`, the server SHALL queue a new run with the same trigger, input and target and the next attempt number. Runs that check, install or update tools SHALL never be retried.
 
 #### Scenario: an automation turned off before its run failed
 
@@ -313,6 +313,29 @@ When a run ends `failed` or `timed_out`, its automation is still enabled and the
 
 - **WHEN** an install run of an automation with `maxRetries: 2` ends in an error
 - **THEN** nothing more is queued
+
+### Requirement: A retry waits 1, 5, then 15 minutes
+
+No runner SHALL get a retry until 1 minute after the first attempt failed, 5 minutes after the second, and 15 minutes after the third and each later one. The retry SHALL run the version deployed to its target when it was queued, not one deployed during the wait.
+
+#### Scenario: every attempt fails
+
+- **WHEN** an automation with `maxRetries: 5` fails on each attempt
+- **THEN** its retries wait 1, 5, 15, 15 and 15 minutes, and nothing is queued after the sixth attempt
+
+### Requirement: A waiting retry is called off with its automation
+
+When an automation is turned off, deleted or undeployed from a target, the server SHALL cancel its retries that have not started (on that target, when undeployed). Each such run SHALL end `cancelled` with the error "The automation was turned off or undeployed before this retry"; a deleted automation's runs are deleted with it. Any other edit SHALL leave a waiting retry in place.
+
+#### Scenario: turned off during the wait
+
+- **WHEN** an automation is disabled while its attempt 2 waits
+- **THEN** attempt 2 is `cancelled` and no runner gets it
+
+#### Scenario: renamed during the wait
+
+- **WHEN** an automation is renamed while its attempt 2 waits
+- **THEN** attempt 2 runs once its wait is over
 
 ### Requirement: Runs are listed newest first and only the newest are kept
 
@@ -573,6 +596,34 @@ When code is saved at creation, or a save answers version 1, and the automation 
 
 - **WHEN** the list is read
 - **THEN** its ids are, in order, `title-untitled-notes`, `learn-from-runs`, `living-answers`, `interview-events`, `preseed-discover`, `youtube-transcripts`, `go-board-from-media`, `whatsapp-chats`, `fail-tasks-on-error` and `require-instructions`
+
+### Requirement: The learn template lists repeated mistakes by the time they cost
+
+The `learn-from-runs` template SHALL list at most 10 findings, sorted by time lost, then by runs, then by count, each with its time lost. Time lost SHALL come from the stamps in a run's log and the times of its questions, count calls made side by side once, and count one call or wait for 15 minutes at most.
+
+#### Scenario: a slow mistake in one run, a quick one in four
+
+- **WHEN** one run failed the same way three times at 2 minutes each, and four runs each hit another error for 3 seconds
+- **THEN** the first is listed first with "6 min", and the second after it with "12 s"
+
+#### Scenario: no times to go by
+
+- **WHEN** a finding was seen only in conversation notes, which carry no times
+- **THEN** it is listed after the timed ones and says its time lost was not measured
+
+### Requirement: The learn template reports invented names and calls resent unchanged
+
+Beside stuck runs, recurring errors, repeated questions and rereads, the `learn-from-runs` template SHALL report a name that does not exist (a tool, option, argument or method) called 2 or more times, and one call failing 2 or more times in a run with nothing changed in between.
+
+#### Scenario: a failing call sent again
+
+- **WHEN** a call fails, and the same call fails again after nothing, or after only a file read
+- **THEN** it is reported as a repeated failure; after an edit, a successful command or a question to the person in between, it is not
+
+#### Scenario: an option that does not exist
+
+- **WHEN** two runs give a command `--fast` and it answers that there is no such option
+- **THEN** one finding names `--fast`, and the same failures are not reported again as another kind
 
 ### Requirement: The Automations page lets only owners and admins change things
 

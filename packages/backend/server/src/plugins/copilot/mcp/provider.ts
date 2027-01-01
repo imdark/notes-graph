@@ -129,6 +129,7 @@ import {
   READ_URL_MAX_CHARS,
   readUrls,
 } from './read-url';
+import { capResult, maxResultBytes, pageOf } from './result-cap';
 import { applyBudget, fuseRanked } from './rrf';
 import {
   MAX_EXCLUSION_CHARS,
@@ -316,6 +317,52 @@ function toolMarkdown(
       {
         type: 'text',
         text: `revision: ${revision}\nPass it as baseRevision to update_document, so a change made to the note after this read is not overwritten.`,
+      },
+    ],
+  };
+}
+
+/** Room in a page's answer for the text around the markdown. */
+const PAGE_NOTES_BYTES = 1_200;
+
+/**
+ * toolMarkdown's answer when it fits in `maxBytes` and starts at the top, else
+ * the page of it from character `offset`. A page carries no revision: an
+ * update_document needs the whole note, and this isn't it. `again` is the call
+ * that reads the next page.
+ */
+function toolMarkdownPage(
+  markdown: string,
+  revision: string,
+  {
+    offset,
+    maxBytes,
+    again,
+  }: { offset: number; maxBytes: number; again: string }
+): WorkspaceMcpToolResult {
+  if (offset === 0) {
+    const whole = toolMarkdown(markdown, revision);
+    if (capResult('', whole, maxBytes) === whole) return whole;
+  } else if (offset >= markdown.length) {
+    return toolError(
+      `offset ${offset} is past the end: there are ${markdown.length} characters.`
+    );
+  }
+  const page = pageOf(markdown, offset, maxBytes - PAGE_NOTES_BYTES);
+  const end = offset + page.length;
+  const next =
+    end < markdown.length
+      ? `To read on, call ${again} and offset: ${end}.`
+      : 'This is the last part.';
+  const envelope = untrusted('note');
+  return {
+    content: [
+      { type: 'text', text: `${envelope.header}\n${envelope.open}` },
+      { type: 'text', text: page },
+      { type: 'text', text: envelope.close },
+      {
+        type: 'text',
+        text: `[Characters ${offset} to ${end} of ${markdown.length}. ${next} Never write a part back with update_document: it would replace the whole note. Change blocks with update_block or replace_text, and add lines with append_to_section.]`,
       },
     ],
   };
@@ -959,9 +1006,10 @@ export class WorkspaceMcpProvider {
    * The workspace's MCP server for `userId`. `run` is the agent run making
    * the calls, when its runner says so: its edits' stamps link to it.
    * `wholeNotes` makes read_document always answer with the whole note, for a
-   * script that doesn't know long notes come as an outline. `readOnly` offers
-   * only the tools that read; a run at `read` access gets that set whatever
-   * the caller asks for.
+   * script that doesn't know long notes come as an outline, and leaves every
+   * result uncut: a script may write back what it read. `readOnly` offers only
+   * the tools that read; a run at `read` access gets that set whatever the
+   * caller asks for.
    */
   async for(
     userId: string,
@@ -976,12 +1024,19 @@ export class WorkspaceMcpProvider {
     const readOnly = asksReadOnly || (await this.isReadRun(workspaceId, run));
     const stampLinks = await this.runLinks(workspaceId, run);
     const guard = await this.writeGuard(workspaceId, run);
+    const maxBytes = wholeNotes
+      ? Infinity
+      : maxResultBytes(readEnv('NOTESGRAPH_MCP_MAX_RESULT_BYTES', ''));
 
     const readDocument = defineTool({
       name: 'read_document',
       title: 'Read Document',
-      description: `Read a document with given ID, as markdown followed by the document's revision. Pass that revision as baseRevision when you update_document, so the write is refused if the note changed after you read it. A note over ${LONG_NOTE_CHARS} characters with headings comes back as its outline (each heading's size and blockId) and intro instead: read_section the parts you need, or pass full: true for all of it, as you must before an update_document.`,
-      parser: z.object({ docId: z.string(), full: z.boolean().optional() }),
+      description: `Read a document with given ID, as markdown followed by the document's revision. Pass that revision as baseRevision when you update_document, so the write is refused if the note changed after you read it. A note over ${LONG_NOTE_CHARS} characters with headings comes back as its outline (each heading's size and blockId) and intro instead: read_section the parts you need, or pass full: true for all of it, as you must before an update_document. A note too big for one answer comes in pages: each says which offset to pass for the next. A page has no revision and can't be written back; change such a note with the tools that edit one block or section.`,
+      parser: z.object({
+        docId: z.string(),
+        full: z.boolean().optional(),
+        offset: z.number().int().min(0).optional(),
+      }),
       inputSchema: {
         type: 'object',
         properties: {
@@ -989,13 +1044,18 @@ export class WorkspaceMcpProvider {
           full: {
             type: 'boolean',
             description:
-              'Return the whole note however long it is (default false).',
+              'Return the note itself, not its outline, however long it is (default false).',
+          },
+          offset: {
+            type: 'number',
+            description:
+              'Read the note itself from this character on, for the next page of a note too big for one answer.',
           },
         },
         required: ['docId'],
         additionalProperties: false,
       },
-      execute: async ({ docId, full = wholeNotes }, options) => {
+      execute: async ({ docId, full = wholeNotes, offset }, options) => {
         const notFoundError = toolError(`Doc with id ${docId} not found.`);
 
         const accessible = await this.ac
@@ -1024,14 +1084,22 @@ export class WorkspaceMcpProvider {
         const abortedAfterRead = abortIfNeeded(options.signal);
         if (abortedAfterRead) return abortedAfterRead;
 
-        if (!full && content.markdown.length > LONG_NOTE_CHARS) {
+        if (
+          !full &&
+          offset === undefined &&
+          content.markdown.length > LONG_NOTE_CHARS
+        ) {
           const overview = longNoteOverview(
             outlineSourceOf(workspaceId, docId, doc.bin)
           );
           if (overview) return toolOverview(overview, content.markdown.length);
         }
 
-        return toolMarkdown(content.markdown, revision);
+        return toolMarkdownPage(content.markdown, revision, {
+          offset: offset ?? 0,
+          maxBytes,
+          again: 'read_document again with the same docId',
+        });
       },
     });
 
@@ -2170,16 +2238,22 @@ export class WorkspaceMcpProvider {
       name: 'read_section',
       title: 'Read Document Section',
       description:
-        "Read one section of a document as markdown: a heading with its text and sub-sections, up to the next heading of the same or a higher level. Name it by heading, a path such as `Work/notes graph` (no doc_outline call needed), or by blockId (from doc_outline); pass one of the two. Pass the outline's intro blockId to read the content before the first heading. Each block is preceded by a `<!-- block_id=… flavour=… -->` comment, so you can target a block with update_block / update_task. The section is followed by the whole document's revision, for update_document's baseRevision.",
+        "Read one section of a document as markdown: a heading with its text and sub-sections, up to the next heading of the same or a higher level. Name it by heading, a path such as `Work/notes graph` (no doc_outline call needed), or by blockId (from doc_outline); pass one of the two. Pass the outline's intro blockId to read the content before the first heading. Each block is preceded by a `<!-- block_id=… flavour=… -->` comment, so you can target a block with update_block / update_task. The section is followed by the whole document's revision, for update_document's baseRevision. A section too big for one answer comes in pages without a revision: each says which offset to pass for the next.",
       parser: z.object({
         docId: z.string(),
         blockId: z.string().optional(),
         heading: z.string().optional(),
+        offset: z.number().int().min(0).optional(),
       }),
       inputSchema: {
         type: 'object',
         properties: {
           docId: { type: 'string' },
+          offset: {
+            type: 'number',
+            description:
+              'Read the section from this character on, for the next page of a section too big for one answer.',
+          },
           blockId: {
             type: 'string',
             description:
@@ -2194,7 +2268,7 @@ export class WorkspaceMcpProvider {
         required: ['docId'],
         additionalProperties: false,
       },
-      execute: async ({ docId, blockId: id, heading }, options) => {
+      execute: async ({ docId, blockId: id, heading, offset }, options) => {
         if ((id === undefined) === (heading === undefined)) {
           return toolError('read_section needs either heading or blockId.');
         }
@@ -2226,7 +2300,11 @@ export class WorkspaceMcpProvider {
             `Doc ${docId} has no top-level block ${blockId}; get heading blockIds from doc_outline.`
           );
         }
-        return toolMarkdown(section.markdown, docRevision(loaded.bin));
+        return toolMarkdownPage(section.markdown, docRevision(loaded.bin), {
+          offset: offset ?? 0,
+          maxBytes,
+          again: `read_section again with the same docId, blockId: "${blockId}"`,
+        });
       },
     });
 
@@ -3126,12 +3204,13 @@ export class WorkspaceMcpProvider {
                   : baseRevision === undefined
                     ? WRITE_LANDED
                     : `${WRITE_LANDED} ${NO_NEED_TO_REREAD}`,
-                ...effectAnswer(effect),
                 revision,
                 ...(baseRevision === undefined && {
                   warning:
                     'No baseRevision was passed, so anything added to the note since you read it may have been deleted. Pass the revision from read_document as baseRevision.',
                 }),
+                // Last, as its lists of ids are what a size cap may cut.
+                ...effectAnswer(effect),
               })
             );
           } catch (error) {
@@ -5385,7 +5464,14 @@ export class WorkspaceMcpProvider {
     return {
       name: `NotesGraph MCP Server for Workspace ${workspaceId}`,
       version: '1.0.1',
-      tools: readOnly ? tools.filter(tool => tool.tier === 'read') : tools,
+      tools: (readOnly
+        ? tools.filter(tool => tool.tier === 'read')
+        : tools
+      ).map(tool => ({
+        ...tool,
+        execute: async (args, options) =>
+          capResult(tool.name, await tool.execute(args, options), maxBytes),
+      })),
     };
   }
 

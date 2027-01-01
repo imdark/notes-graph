@@ -73,7 +73,7 @@ A folder with no `spec.md`, a `sources.md` beside a `spec.md`, and anything unde
 
 ### Requirement: The page is reached at /specs while its flag is on
 
-With the flag `enable_specs_page` on (its default) the desktop sidebar SHALL offer `Specs`, as one of the operations links, and the phone's home header SHALL have a button named `Specs`; both open `/specs`. With the flag off neither SHALL be shown, and `/specs` SHALL say "The Specs page is turned off in Settings, under Experimental features."
+With the flag `enable_specs_page` on (its default) the desktop sidebar SHALL offer `Specs`, as one of the operations links, unless the person removed it from their layout, and the phone's home header SHALL have a button named `Specs`; both open `/specs`. With the flag off neither SHALL be shown, and `/specs` SHALL say "The Specs page is turned off in Settings, under Experimental features."
 
 #### Scenario: the flag is turned off
 

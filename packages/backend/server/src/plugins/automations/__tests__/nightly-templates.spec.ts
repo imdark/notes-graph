@@ -707,6 +707,309 @@ test('learn counts the same read three times as a reread, but not a file read in
   ]);
 });
 
+/** A log whose lines are stamped at the given seconds. */
+const timed = (lines: [seconds: number, line: string][]) =>
+  lines
+    .map(([s, line]) => {
+      const at = new Date(Date.UTC(2026, 10, 6, 3) + s * 1000).toISOString();
+      return `[${at}] ${line}`;
+    })
+    .join('\n');
+
+interface LearnRun {
+  log: string;
+  questions?: object[];
+}
+
+/** The findings learn writes for these runs and conversations, in order. */
+async function learned(
+  runs: Record<string, LearnRun>,
+  conversations: Record<string, string> = {}
+) {
+  let markdown = '';
+  await run(LEARN_FROM_RUNS_TEMPLATE, (method, path, body) => {
+    const jobs = Object.keys(runs).map(id => ({
+      id,
+      title: id,
+      status: 'done',
+    }));
+    if (path.startsWith('/api/registry/workspaces/ws1/jobs?')) return { jobs };
+    const one = /\/jobs\/([^/?]+)\?logFrom=0$/.exec(path);
+    if (one) return { job: { id: one[1], questions: [], ...runs[one[1]] } };
+    if (path === '/api/notes/workspaces/ws1/docs?q=&limit=1000') {
+      const day = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      return {
+        docs: Object.keys(conversations).map(id => ({
+          docId: id,
+          title: `${day} TASK-1 · ${id}`,
+        })),
+      };
+    }
+    if (path.startsWith('/api/notes/workspaces/ws1/docs?q='))
+      return { docs: [] };
+    const note = /\/docs\/([^/?]+)\/markdown$/.exec(path);
+    if (note) return { markdown: conversations[note[1]] };
+    if (method === 'POST') {
+      markdown = (body as { markdown: string }).markdown;
+      return { docId: 'note-1' };
+    }
+    throw new Error(`unexpected ${method} ${path}`);
+  });
+  return markdown
+    .split('\n\n')
+    .filter(block => block.startsWith('- [ ]'))
+    .map(block => ({
+      summary: /\*\*.*/.exec(block)![0],
+      lost: /\n {2}- time lost: (.*)/.exec(block)?.[1],
+      block,
+    }));
+}
+
+test('learn reports a name that does not exist, called twice', async t => {
+  const once = (tool: string, input: string, error: string) =>
+    transcript([`→ ${tool}  ${input}`, `  ✗ ${error}`]);
+  const cases: [tool: string, name: string, errors: [string, string]][] = [
+    [
+      'mcp__notes__find',
+      'mcp__notes__find',
+      [
+        '<tool_use_error>Error: No such tool available: mcp__notes__find</tool_use_error>',
+        '<tool_use_error>Error: No such tool available: mcp__notes__find</tool_use_error>',
+      ],
+    ],
+    [
+      'Read',
+      'lines',
+      [
+        '<tool_use_error>InputValidationError: An unexpected parameter `lines` was provided</tool_use_error>',
+        '<tool_use_error>InputValidationError: An unexpected parameter `lines` was provided</tool_use_error>',
+      ],
+    ],
+    // One name, two errors: grouped by the name.
+    [
+      'Bash',
+      '--fast',
+      [
+        "Exit code 1 error: unknown option '--fast'",
+        'Exit code 2 app: error: unrecognized arguments: --fast',
+      ],
+    ],
+    [
+      'Bash',
+      'docs.fetchAll',
+      [
+        'Exit code 1 TypeError: docs.fetchAll is not a function',
+        'Exit code 1 file:///x.mjs:3 TypeError: docs.fetchAll is not a function',
+      ],
+    ],
+    [
+      'Bash',
+      'get_all',
+      [
+        "Exit code 1 AttributeError: 'Client' object has no attribute 'get_all'",
+        "Exit code 1 AttributeError: 'Client' object has no attribute 'get_all'",
+      ],
+    ],
+  ];
+  for (const [tool, name, [first, second]] of cases) {
+    const found = await learned({
+      a: { log: once(tool, '{"n":1}', first) },
+      b: { log: once(tool, '{"n":2}', second) },
+    });
+    t.deepEqual(
+      found.map(f => f.summary.replace(/\\/g, '')),
+      [
+        `**invented api**: ${tool} was given ${name}, which does not exist, 2 times in 2 runs`,
+      ]
+    );
+    t.regex(found[0].block, /next time: look the name up before calling it/);
+  }
+});
+
+test('learn does not call a missing install, a null or a type error an invented api', async t => {
+  for (const error of [
+    'Exit code 127 /bin/sh: jq: command not found',
+    "Exit code 1 AttributeError: 'NoneType' object has no attribute 'id'",
+    "Exit code 2 typecheck FAILED src/a.ts(1,2): error TS2339: Property 'x' does not exist on type 'Y'.",
+  ]) {
+    const log = transcript(['→ Bash  {"command":"make"}', `  ✗ ${error}`]);
+    t.deepEqual(await learned({ a: { log }, b: { log } }), []);
+  }
+});
+
+test('learn reports an invented name once, not again as stuck', async t => {
+  const found = await learned({
+    a: {
+      log: transcript(
+        [1, 2, 3].flatMap(() => [
+          '→ Bash  {"command":"app --fast"}',
+          "  ✗ Exit code 1 error: unknown option '--fast'",
+        ])
+      ),
+    },
+  });
+  t.is(found.length, 1);
+  t.regex(found[0].summary, /invented api.* 3 times in one run/);
+});
+
+test('learn reports one call failing again with nothing changed in between', async t => {
+  const fail = ['→ Bash  {"command":"make lint"}', '  ✗ Exit code 2 broke'];
+  const between = (...lines: string[]) =>
+    learned({ a: { log: transcript([...fail, ...lines, ...fail]) } });
+
+  const [found, ...others] = await between();
+  t.is(others.length, 0);
+  t.regex(
+    found.summary,
+    /\*\*repeated failure\*\*: The same Bash call failed 2 times in one run, nothing changed in between, with: broke/
+  );
+  t.regex(found.block, /next time: do not send a call that just failed again/);
+
+  // Looking changes nothing.
+  t.is((await between('→ Read  {"file_path":"/a.ts"}', '  ← ok')).length, 1);
+  // These could have fixed it.
+  t.deepEqual(await between('→ Edit  {"file_path":"/a.ts"}', '  ← ok'), []);
+  t.deepEqual(await between('→ Bash  {"command":"make fix"}', '  ← ok'), []);
+  t.deepEqual(
+    await between('? asking you: Is it up now?  (answer in NotesGraph)'),
+    []
+  );
+  // Another input is another call, and a cut one may be.
+  t.deepEqual(
+    await between(
+      '→ Edit  {"file_path":"/a.ts"}',
+      '  ← ok',
+      fail[0],
+      fail[1]
+    ).then(f => f.length),
+    1
+  );
+  const cut = ['→ Bash  {"command":"make a long…', '  ✗ Exit code 2 broke'];
+  t.deepEqual(await learned({ a: { log: transcript([...cut, ...cut]) } }), []);
+});
+
+test('learn sorts findings by the time they cost, not by runs or count', async t => {
+  const quick = timed([
+    [0, '→ Bash  {"command":"rg x /a"}'],
+    [1, '  ✗ Exit code 2 no such directory'],
+    [3, '→ Bash  {"command":"ls"}'],
+    [4, '  ← ok'],
+  ]);
+  const found = await learned({
+    q1: { log: quick },
+    q2: { log: quick },
+    q3: { log: quick },
+    q4: { log: quick },
+    slow: {
+      log: timed([
+        [0, '→ Bash  {"command":"make all"}'],
+        [100, '  ✗ Exit code 2 build broke'],
+        // to the next step: 120 s
+        [120, '→ Bash  {"command":"make all"}'],
+        [220, '  ✗ Exit code 2 build broke'],
+        [240, '→ Bash  {"command":"make all"}'],
+        [340, '  ✗ Exit code 2 build broke'],
+        [360, '→ Bash  {"command":"ls"}'],
+        [361, '  ← ok'],
+      ]),
+    },
+  });
+  t.deepEqual(
+    found.map(f => [/\*\*(.*)\*\*/.exec(f.summary)![1], f.lost]),
+    [
+      ['stuck', '6 min'],
+      ['recurring error', '12 s'],
+    ]
+  );
+});
+
+test('learn counts calls side by side once and one call for 15 minutes at most', async t => {
+  const call = '→ Bash  {"command":"make"}';
+  const fail = '  ✗ Exit code 2 broke';
+  const parallel = await learned({
+    a: {
+      log: timed([
+        [0, call],
+        [0, call],
+        [0, call],
+        [60, fail],
+        [60, fail],
+        [60, fail],
+        [120, '→ Bash  {"command":"ls"}'],
+      ]),
+    },
+  });
+  t.is(parallel[0].lost, '2 min');
+  const asleep = await learned({
+    a: {
+      log: timed([
+        [0, call],
+        [10, fail],
+        [10, call],
+        [20, fail],
+        [20, call],
+        [36000, fail],
+      ]),
+    },
+  });
+  t.is(asleep[0].lost, '15 min');
+});
+
+test('learn charges only the repeats of a read and the wait for an answer', async t => {
+  const read = '→ Read  {"file_path":"/src/same.ts"}';
+  const reread = await learned({
+    a: {
+      log: timed([
+        [0, read],
+        [100, '  ← ok'],
+        [100, read],
+        [105, '  ← ok'],
+        [110, read],
+        [115, '  ← ok'],
+        [120, '→ Bash  {"command":"ls"}'],
+      ]),
+    },
+  });
+  t.is(reread[0].lost, '20 s');
+  const question = (createdAt: number, answeredAt: number | null) => [
+    { kind: 'question', text: 'Which workspace is it?', createdAt, answeredAt },
+  ];
+  const asked = await learned({
+    a: { log: '', questions: question(1000, 1090) },
+    b: { log: '', questions: question(2000, null) },
+  });
+  t.is(asked[0].lost, '2 min in 1 of 2 runs, the rest not measured');
+});
+
+test('learn puts findings it could not time last and says so', async t => {
+  const fence = '```';
+  const failed = [
+    `### Tool call: \`Bash\`\n\n${fence}\n{"command": "make docs"}\n\n${fence}`,
+    `### Tool result\n\n${fence}\nExit code 2\ndocs broke\n${fence}`,
+  ].join('\n\n');
+  const conversation = Array.from({ length: 5 }, () => failed).join('\n\n');
+  const found = await learned(
+    {
+      a: {
+        log: timed([
+          [0, '→ Bash  {"command":"make"}'],
+          [1, '  ✗ Exit code 2 broke'],
+          [2, '→ Bash  {"command":"make"}'],
+          [3, '  ✗ Exit code 2 broke'],
+        ]),
+      },
+    },
+    { abcdef01: conversation, abcdef02: conversation }
+  );
+  t.deepEqual(
+    found.map(f => [/\*\*(.*)\*\*/.exec(f.summary)![1], f.lost]),
+    [
+      ['repeated failure', '1 s'],
+      ['stuck', 'not measured (no start and end time on record)'],
+    ]
+  );
+});
+
 test('learn with no runs and no note writes nothing', async t => {
   const { output, calls } = await run(LEARN_FROM_RUNS_TEMPLATE, (_m, path) => {
     if (path.startsWith('/api/registry/workspaces/ws1/jobs?'))

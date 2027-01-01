@@ -114,7 +114,7 @@ When every prestart hook succeeded and none said no, the held run SHALL be queue
 
 ### Requirement: A failed hook with retries left is tried again before the run is decided
 
-A hook run that ends `failed` or `timed_out` SHALL be retried like any automation run, while its automation is enabled and has attempts left under `maxRetries`. The retry SHALL wrap the same agent run, and the run SHALL be decided on the retry's result.
+A hook run that ends `failed` or `timed_out` SHALL be retried like any automation run, after the same waits, while its automation is enabled and has attempts left under `maxRetries`. The retry SHALL wrap the same agent run, and the run SHALL be decided on the retry's result; an agent run held for a prestart hook stays held through the wait. When a waiting prestart retry is called off because its automation was turned off or undeployed, the agent run SHALL be failed.
 
 #### Scenario: a flaky hook
 

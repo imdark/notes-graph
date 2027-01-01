@@ -5,6 +5,7 @@ import {
   addLink,
   addPanel,
   addTopSection,
+  fromStored,
   hiddenLinks,
   hiddenPanels,
   landingIndex,
@@ -23,6 +24,7 @@ import {
   type SidebarLayout,
   type SidebarTopEntry,
   TOP_LINKS,
+  toStored,
 } from '../layout';
 
 const defaults: LegacySidebarFlags = {
@@ -98,6 +100,75 @@ describe('layoutFromLegacy', () => {
       'Operations'
     );
     expect(ids(layout)).toEqual(['notes', 'projects']);
+  });
+});
+
+describe('a link the app got after the layout was saved', () => {
+  const link = (id: string) => ({ type: 'link', id });
+  const operations = (...items: string[]) => ({
+    type: 'section',
+    id: OPERATIONS_SECTION_ID,
+    title: 'Operations',
+    items: items.map(link),
+  });
+  const topIds = (raw: unknown) =>
+    fromStored(raw)?.links.map(l =>
+      l.type === 'section' ? l.items.map(i => i.id) : l.id
+    );
+
+  test('is shown after its neighbour, wherever that was moved', () => {
+    // As saved before layouts recorded the links they knew.
+    const old = {
+      links: [
+        link('graph'),
+        operations('agents', 'automations', 'deployments', 'monitoring'),
+      ],
+      sections: [{ kind: 'panel', id: 'notes' }],
+    };
+    expect(topIds(old)).toEqual([
+      'graph',
+      ['agents', 'automations', 'deployments', 'specs', 'monitoring'],
+    ]);
+    expect(ids(fromStored(old)!)).toEqual(['notes']);
+  });
+
+  test('is shown before the next one when none comes before it', () => {
+    expect(
+      topIds({ links: [operations('secrets', 'monitoring')], sections: [] })
+    ).toEqual([['secrets', 'specs', 'monitoring']]);
+  });
+
+  test('goes at the end of the top links when its group is all hidden', () => {
+    expect(topIds({ links: [link('graph')], sections: [] })).toEqual([
+      'graph',
+      'specs',
+    ]);
+  });
+
+  test('leaves links that were taken out hidden', () => {
+    const layout = fromStored({ links: [link('agents')], sections: [] })!;
+    expect(hiddenLinks(layout)).toEqual([
+      'graph',
+      'discover',
+      'journals',
+      'automations',
+      'deployments',
+      'monitoring',
+      'secrets',
+    ]);
+  });
+
+  test('stays out once it is removed and the layout saved', () => {
+    const shown = fromStored({ links: [link('deployments')], sections: [] })!;
+    expect(linkIds(shown)).toEqual(['deployments', 'specs']);
+    const saved = toStored(removeItem(shown, TOP_LINKS, 1));
+    expect(linkIds(fromStored(saved)!)).toEqual(['deployments']);
+  });
+
+  test('is not listed twice when the layout already has it', () => {
+    expect(
+      topIds({ links: [link('specs'), link('deployments')], sections: [] })
+    ).toEqual(['specs', 'deployments']);
   });
 });
 

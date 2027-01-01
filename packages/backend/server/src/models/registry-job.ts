@@ -814,7 +814,11 @@ export class RegistryJobModel extends BaseModel {
     return count;
   }
 
-  /** The latest time a device's queued jobs are held to, if still ahead. */
+  /**
+   * The latest time a device's queue is held to by a session limit, if still
+   * ahead. An automation's retry also waits on `runAfter`, but alone: it has
+   * not started, where a job put back for the limit has.
+   */
   async heldUntil(
     workspaceId: string,
     deviceKey: string
@@ -825,6 +829,7 @@ export class RegistryJobModel extends BaseModel {
         deviceKey,
         status: 'queued',
         runAfter: { gt: new Date() },
+        OR: [{ kind: 'agent' }, { startedAt: { not: null } }],
       },
       orderBy: { runAfter: 'desc' },
       select: { runAfter: true },

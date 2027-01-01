@@ -2,7 +2,7 @@
 
 ## Code
 
-- `packages/frontend/core/src/modules/app-sidebar/layout.ts`: the layout's shape, the default from the old switches (`layoutFromLegacy`), cleaning a stored value (`normalizeLayout`), and every edit: move, add, remove, rename, pick pages.
+- `packages/frontend/core/src/modules/app-sidebar/layout.ts`: the layout's shape, the default from the old switches (`layoutFromLegacy`), cleaning a stored value (`normalizeLayout`), the links the app got since it was saved (`fromStored`), and every edit: move, add, remove, rename, pick pages.
 - `packages/frontend/core/src/modules/app-sidebar/services/sidebar-layout.ts`: `SidebarLayoutService`: the layout in use (saved or built from the switches), the editor flag, saving only on a change, reset.
 - `packages/frontend/core/src/modules/app-sidebar/stores/sidebar-layout.ts`: `SidebarLayoutStore`: the `sidebarLayout` row in the person's settings for the workspace.
 - `packages/frontend/core/src/modules/app-sidebar/entities/app-sidebar.ts`: `AppSidebar`: the link ids, the operations links, the old switches and their defaults, open state and width.
@@ -24,7 +24,7 @@
 
 ## Tests
 
-- `packages/frontend/core/src/modules/app-sidebar/__tests__/layout.spec.ts`: the default layout from the switches, cleaning stored values, every edit, landing places of a drag, sections among the top links.
+- `packages/frontend/core/src/modules/app-sidebar/__tests__/layout.spec.ts`: the default layout from the switches, cleaning stored values, links added by a later release, every edit, landing places of a drag, sections among the top links.
 - `packages/frontend/core/src/modules/app-sidebar/entities/__tests__/app-sidebar.spec.ts`: default open state and width, storing them, the Operations switch and hidden buttons.
 
 ## Related specs
@@ -61,6 +61,7 @@
 
 ## Open questions
 
+- A layout saved between the release that added Specs and the one that added `known` does not say whether Specs was removed, so a person who removed it then sees it once more.
 - `enable_sidebar_top_sections` only hides the `New section` button of the top links. With it off, sections already among the top links are still drawn, and a custom section can still be dragged into the top links.
 - The mobile app's navigation does not read the layout; it is a desktop sidebar feature only.
 - With a saved layout, the old switches no longer change anything, but they are still stored, and `Reset to default` goes back to whatever they say.

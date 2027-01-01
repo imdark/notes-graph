@@ -284,8 +284,8 @@ nightly passes live there as code the person can read and change:
   version of the template keeps its old code until its code is replaced.
 - **Learn from agent runs nightly** (cron `0 4 * * *`): the counting half of
   `wf learn` (see `wf-learn.md`) over the last 14 days of runs, kept as
-  to-dos in "Proposed harness changes" under `ai / proposals`. Proposals
-  only.
+  to-dos in "Proposed harness changes" under `ai / proposals`, the ones that
+  cost the most time first. Proposals only.
 
 A third is weekly:
 

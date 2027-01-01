@@ -11,6 +11,8 @@ import { isAbsolute, relative, resolve } from 'node:path';
 
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 
+import { isCodeFile } from './verify-gate';
+
 export interface StepWork {
   /** The branch the run's commits go on; null for a step that only reads. */
   branch: string | null;
@@ -168,6 +170,28 @@ export async function prepareWork(
     say(`  Merged ${branch}.`);
   }
   return top.out.split('\n')[0];
+}
+
+/**
+ * Whether the work merged into the checkout since `from` changed code, not
+ * only prose. When git can't say, it did.
+ */
+export async function mergedCode(
+  cwd: string,
+  top: string,
+  from: string | undefined,
+  git: Git
+): Promise<boolean> {
+  if (!from) return true;
+  // -z: a name with an accent in it would come quoted otherwise.
+  const changed = await git(cwd, [
+    'diff',
+    '--name-only',
+    '-z',
+    `${from}...HEAD`,
+  ]);
+  if (changed.code !== 0) return true;
+  return changed.out.split('\0').some(path => isCodeFile(path, top));
 }
 
 /**

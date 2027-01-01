@@ -1,7 +1,7 @@
 import { LiveData, Store } from '@notesgraph/infra';
 
 import type { WorkspaceDBService } from '../../db';
-import type { SidebarLayout } from '../layout';
+import type { StoredSidebarLayout } from '../layout';
 
 const KEY = 'sidebarLayout';
 
@@ -23,7 +23,7 @@ export class SidebarLayoutStore extends Store {
       .map(rows => rows?.[0]?.value);
   }
 
-  save(layout: SidebarLayout) {
+  save(layout: StoredSidebarLayout) {
     this.dbService.userdataDB$.value.settings.create({
       key: KEY,
       value: layout,
