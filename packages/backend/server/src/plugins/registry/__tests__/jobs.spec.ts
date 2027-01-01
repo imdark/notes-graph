@@ -1288,6 +1288,7 @@ test('a claimed job carries how to run it, the same for every runner', async t =
       'code_callees',
       'code_importers',
       'code_outline',
+      'code_mentions',
     ]
   );
   // Each links the install shared between jobs, so none waits on install_deps.

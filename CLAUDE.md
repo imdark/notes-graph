@@ -52,6 +52,11 @@ and lists the calls it can't settle apart. An agent run has the same answers as
 its `code_def`, `code_callers`, `code_callees`, `code_importers` and
 `code_outline` tools.
 
+To link the code a note mentions, run `wf notes read <docId> | node
+scripts/code-mentions.mjs` (`code_mentions` in an agent run) and pass its `links`
+to NotesGraph's `link_code_mentions`. It links a name only when one declaration or
+file fits.
+
 Before you rename or delete, get the exact references:
 `node scripts/code-refs.mjs DocsService/createDoc`. It takes about 20 s and up to
 5 GB of memory, so run it on a local computer only, one at a time.

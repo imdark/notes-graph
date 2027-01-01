@@ -659,6 +659,25 @@ const CODE_GRAPH_TOOLS = [
       },
     }
   ),
+  {
+    name: 'code_mentions',
+    description:
+      'Which code the inline code (`name`) of a note names: GitHub links to the declaration or file, ' +
+      'pinned to a commit. Run it on a note you wrote about this repo, then pass its `links` to ' +
+      "NotesGraph's link_code_mentions. A name that fits several declarations, or none, is under " +
+      '`unlinked` with the reason: write it as Class/member or with its path, or leave it.',
+    run:
+      `{ ${WITH_DEPS}; } >/dev/null && ` +
+      `node scripts/code-mentions.mjs --cache {cache}/code-graph -- "$ARG_TEXT"`,
+    params: {
+      text: {
+        description:
+          "The note's markdown, or names without backticks, one per line.",
+        required: true,
+      },
+    },
+    timeout: 2400,
+  },
 ];
 
 /**

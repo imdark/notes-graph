@@ -413,7 +413,7 @@ manifest change makes it, in a few minutes; later jobs link it in seconds.
 A new install deletes the ones nobody has linked for two days. Keep the
 space for two of them free.
 
-The `code_*` tools (`scripts/code-graph.mjs`) keep parsed files in
+The `code_*` tools (`scripts/code-graph.mjs`, `scripts/code-mentions.mjs`) keep parsed files in
 `/work/cache/code-graph`: about 30 MB for one checkout, and at most about three
 times that as branches differ. It is safe to delete: the next call
 parses the repo again.
