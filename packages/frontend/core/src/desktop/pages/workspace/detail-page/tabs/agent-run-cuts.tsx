@@ -105,6 +105,7 @@ const CutBoard = ({
       const cut = playing.current;
       if (!video || !cut || video.paused) return;
       if (!video.seeking && video.currentTime >= cut.end - LAST_FRAME) {
+        playing.current = null;
         video.pause();
         return;
       }
@@ -177,7 +178,9 @@ const CutBoard = ({
           onError={() => setFailed(true)}
           onSeeking={onSeeking}
           onTimeUpdate={onTime}
-          onPause={() => {
+          // A cut paused midway and played on still stops at its end.
+          onPlay={watchEnd}
+          onEnded={() => {
             playing.current = null;
           }}
           data-testid="agent-run-cuts-player"

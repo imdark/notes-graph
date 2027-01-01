@@ -74,6 +74,7 @@ const fakePlayer = (duration: number) => {
     // A video that is playing already says nothing when told to play.
     if (!paused) return;
     paused = false;
+    fireEvent.play(video);
     fireEvent.playing(video);
   };
   video.pause = () => {
@@ -149,6 +150,23 @@ describe('the cuts of a video run', () => {
     fireEvent.click(cards[1]);
     playTo(video, 4.97);
     expect(video.paused).toBe(true);
+  });
+
+  test('a cut paused midway and played on still stops at its end', async () => {
+    render(<AgentRunCuts edl={file('edl.json')} video={file('preview.mp4')} />);
+    const cards = await screen.findAllByTestId('agent-run-cut');
+    const video = fakePlayer(6);
+    fireEvent.click(cards[1]);
+    playTo(video, 3);
+    act(() => video.pause());
+    playTo(video, 3);
+    await act(() => video.play());
+    playTo(video, 4.97);
+    expect(video.paused).toBe(true);
+    // Its cut is over, so playing on from here is the reader's own.
+    await act(() => video.play());
+    playTo(video, 5.5);
+    expect(video.paused).toBe(false);
   });
 
   test('played from its own controls, the video runs on and marks each cut', async () => {
