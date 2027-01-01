@@ -2066,6 +2066,97 @@ test('a run started from another keeps its parent, only when it is a run here', 
   );
 });
 
+/** A service whose queue holds `jobs`, and a start asked for by one of them. */
+function chainService(jobs: Record<string, Record<string, unknown>>) {
+  const { service, created } = makeService({ device: agentTarget });
+  const registryJob = (service as any).models.registryJob;
+  registryJob.get = async (_ws: string, id: string) =>
+    jobs[id] ? storedJob({ id, ...jobs[id] }) : null;
+  registryJob.startLinks = registryJob.get;
+  const start = (parentJobId: string, limitChain = true) =>
+    service.enqueue(
+      workspaceId,
+      userId,
+      'laptop',
+      { agentId: 'a1', instructions: 'go' },
+      { parentJobId, limitChain }
+    );
+  return { start, created };
+}
+
+test('an agent may start a run with three above it, and not one with four', async t => {
+  const { start, created } = chainService({
+    one: {},
+    two: { parentJobId: 'one' },
+    three: { parentJobId: 'two' },
+    four: { parentJobId: 'three' },
+  });
+  await start('three');
+  t.is(created.length, 1);
+  await t.throwsAsync(start('four'), {
+    message: /3 starts below the first run of its chain, the most allowed/,
+  });
+  t.is(created.length, 1);
+  // A run the server starts after another is not held to it.
+  await start('four', false);
+  t.is(created.at(-1).parentJobId, 'four');
+});
+
+test('a moved run and a follow-up keep their place in the chain, and add none', async t => {
+  const { start, created } = chainService({
+    one: {},
+    two: { parentJobId: 'one' },
+    'two-moved': { movedFrom: 'two' },
+    three: { parentJobId: 'two-moved' },
+    'three-again': { continues: 'three' },
+    four: { parentJobId: 'three-again' },
+    'four-moved': { movedFrom: 'four' },
+  });
+  await start('three-again');
+  t.is(created.length, 1);
+  await t.throwsAsync(start('four-moved'), { message: /most allowed/ });
+});
+
+test('a follow-up that a run started counts as a start', async t => {
+  const { start, created } = chainService({
+    one: {},
+    two: { parentJobId: 'one', continues: 'one' },
+    three: { parentJobId: 'two', continues: 'two' },
+    four: { parentJobId: 'three', continues: 'three' },
+  });
+  await start('three');
+  t.is(created.length, 1);
+  await t.throwsAsync(start('four'), { message: /most allowed/ });
+});
+
+test('the steps of a plan follow each other, which is not a chain of starts', async t => {
+  const { start, created } = chainService({
+    s1: { planStepId: 's1' },
+    s2: { planStepId: 's2', parentJobId: 's1' },
+    s3: { planStepId: 's3', parentJobId: 's2' },
+    s4: { planStepId: 's4', parentJobId: 's3' },
+    s5: { planStepId: 's5', parentJobId: 's4' },
+    below: { parentJobId: 's5' },
+    lower: { parentJobId: 'below' },
+    lowest: { parentJobId: 'lower' },
+  });
+  await start('s5');
+  await start('lower');
+  t.is(created.length, 2);
+  await t.throwsAsync(start('lowest'), { message: /most allowed/ });
+});
+
+test('a chain that loops back on itself is walked once', async t => {
+  const { start, created } = chainService({
+    a: { parentJobId: 'b' },
+    b: { parentJobId: 'a' },
+    self: { parentJobId: 'self' },
+  });
+  await start('a');
+  await start('self');
+  t.is(created.length, 2);
+});
+
 test('what a run’s answer must be is kept in its payload', async t => {
   const { service, created } = makeService({ device: agentTarget });
   const output = { schema: { type: 'object' }, exclusion: ['Acme'] };

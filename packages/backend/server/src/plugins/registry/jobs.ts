@@ -571,6 +571,12 @@ const MAX_RATING_NOTE = 2000;
 const MAX_DECISION_FIELD = 2000;
 /** Most runs one catch-up reads besides its own: each comes with its log. */
 const MAX_CATCH_UP_RUNS = 20;
+/**
+ * The most runs that may stand above one an agent starts, so a chain holds at
+ * most four. Automations that call each other have their own limit
+ * (MAX_CALL_DEPTH).
+ */
+export const MAX_RUN_ANCESTORS = 3;
 
 // The run's own tools only talk back to NotesGraph: naming the run, asking
 // the person something, logging a decision. A runner that still puts them to
@@ -890,6 +896,12 @@ export class RegistryJobService {
        */
       parentJobId?: string | null;
       /**
+       * An agent asked for this run (start_agent_run), so MAX_RUN_ANCESTORS
+       * applies. Runs the server starts after another (a research review, a
+       * hand-off answer) keep their parent without it: they start no others.
+       */
+      limitChain?: boolean;
+      /**
        * The question this run answers (a plan hand-off): its final message
        * is the answer. Kept in the job's payload; only the conductor says so.
        */
@@ -959,6 +971,9 @@ export class RegistryJobService {
     const parent = origin.parentJobId
       ? await this.models.registryJob.get(workspaceId, origin.parentJobId)
       : null;
+    if (parent && origin.limitChain) {
+      await this.assertChainMayGrow(workspaceId, parent.id);
+    }
     // A gate (an automation's prestart hook) may need to see the job before
     // any runner can take it.
     const held =
@@ -1047,6 +1062,34 @@ export class RegistryJobService {
       }
     }
     return toJobDto(job);
+  }
+
+  /**
+   * Refuse a run that `starterId` asks for when it would have more than
+   * MAX_RUN_ANCESTORS runs above it. A moved run, and a follow-up no run
+   * started, are the run they go on from, so that link is walked but not
+   * counted. A plan step's parent is the step before it, not its starter: the
+   * plan began that chain.
+   */
+  private async assertChainMayGrow(workspaceId: string, starterId: string) {
+    const seen = new Set<string>();
+    let ancestors = 1;
+    let next: string | null = starterId;
+    while (next && !seen.has(next)) {
+      seen.add(next);
+      const job = await this.models.registryJob.startLinks(workspaceId, next);
+      if (!job || job.planStepId) break;
+      if (job.parentJobId && !seen.has(job.parentJobId)) ancestors++;
+      if (ancestors > MAX_RUN_ANCESTORS) {
+        throw new BadRequest(
+          `this run is ${MAX_RUN_ANCESTORS} starts below the first run of its chain, ` +
+            'the most allowed, so it may not start another. Do the work in ' +
+            'this run, or say in your answer what is left for the run that ' +
+            'started you.'
+        );
+      }
+      next = job.parentJobId ?? job.movedFrom ?? job.continues;
+    }
   }
 
   /**
