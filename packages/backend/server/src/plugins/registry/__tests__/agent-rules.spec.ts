@@ -10,10 +10,12 @@ import {
   docTagNames,
   inlineTags,
   MAX_AGENT_RULES_CHARS,
+  REVIEW_FINDINGS_SENTENCE,
   SCOPED_RULES_SENTENCE,
   withAgentRules,
 } from '../agent-rules';
 import { RegistryJobService } from '../jobs';
+import { NOT_A_RULE } from '../rule-quotes';
 
 /**
  * The "Agent rules" note: found by title, read as whoever started the run,
@@ -325,4 +327,109 @@ test("a job's run context: its agent, its note's project and tags, and its #tags
     }),
     { agents: ['W', 'a1'], projects: [], tags: [] }
   );
+});
+
+test('the section tells a review to quote the rule or say OPINION', t => {
+  const section = agentRulesSection('* w1')!;
+  t.true(section.includes(`\n${REVIEW_FINDINGS_SENTENCE}\n\n<agent-rules>\n`));
+  t.regex(REVIEW_FINDINGS_SENTENCE, /`Agent rule: "/);
+  t.regex(REVIEW_FINDINGS_SENTENCE, /"OPINION:"/);
+});
+
+/** report() of a run in the project "atlas", against the note `markdown`. */
+async function reportedResult(
+  result: string | undefined,
+  options: { markdown?: string; getFails?: boolean } = {}
+) {
+  const { rules } = makeRules({
+    ids: ['rules'],
+    docs: options.markdown === undefined ? {} : { rules: options.markdown },
+  });
+  const job = {
+    id: 'job-1',
+    workspaceId,
+    agentId: 'a1',
+    agentName: 'Reviewer',
+    context: 'Project: atlas (projectId: p1)',
+    status: 'running',
+    tools: [],
+    createdBy: 'user-1',
+    createdAt: new Date(0),
+  };
+  const saved: any[] = [];
+  let gets = 0;
+  const models: any = {
+    registryJob: {
+      get: async () => {
+        gets++;
+        if (options.getFails) throw new Error('db down');
+        return job;
+      },
+      report: async (_ws: string, _id: string, patch: any) => {
+        saved.push(patch);
+        return { ...job, result: patch.result };
+      },
+    },
+  };
+  const service = new RegistryJobService(
+    models,
+    undefined,
+    undefined,
+    undefined,
+    rules
+  );
+  await service.report(workspaceId, 'job-1', { result });
+  return { result: saved[0].result, gets };
+}
+
+const REVIEW_NOTE = [
+  '* Commit after each step that passes.',
+  '## For project: atlas',
+  '* Atlas notes are in English.',
+  '## For project: borealis',
+  '* Borealis notes are in French.',
+].join('\n');
+
+test('a reported answer has the rules it quotes checked against the note', async t => {
+  const own = 'Agent rule: "Commit after each step that passes."';
+  const scoped = 'Agent rule: "Atlas notes are in English."';
+  const madeUp = ' "Never commit on a Friday."';
+  const otherProject = ' "Borealis notes are in French."';
+  const { result } = await reportedResult(
+    [own, scoped, `Agent rule:${madeUp}`, `Agent rule:${otherProject}`].join(
+      '\n'
+    ),
+    { markdown: REVIEW_NOTE }
+  );
+  t.is(
+    result,
+    [
+      own,
+      scoped,
+      `${NOT_A_RULE}${madeUp}`,
+      `${NOT_A_RULE}${otherProject}`,
+    ].join('\n')
+  );
+});
+
+test('an answer is saved as it is when its quotes cannot be checked', async t => {
+  const answer = 'Agent rule: "Never commit on a Friday."';
+  t.is((await reportedResult(answer)).result, answer);
+  const failed = await reportedResult(answer, {
+    markdown: REVIEW_NOTE,
+    getFails: true,
+  });
+  t.is(failed.result, answer);
+});
+
+test('an answer that quotes no rule is not looked up', async t => {
+  const options = { markdown: REVIEW_NOTE };
+  t.deepEqual(await reportedResult('Done.', options), {
+    result: 'Done.',
+    gets: 0,
+  });
+  t.deepEqual(await reportedResult(undefined, options), {
+    result: undefined,
+    gets: 0,
+  });
 });
