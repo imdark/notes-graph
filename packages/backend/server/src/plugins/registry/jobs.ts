@@ -434,6 +434,9 @@ export function toJobDto(
     ...(options.logFrom === undefined
       ? {}
       : { ...sliceLog(job, options.logFrom), changes: job.changes ?? null }),
+    ...(options.artifacts
+      ? { artifacts: options.artifacts.map(toArtifactDto) }
+      : {}),
     // Steers and decisions share the questions table but are no question:
     // anything reading `questions` for what the run waits on must not see them.
     ...(options.questions

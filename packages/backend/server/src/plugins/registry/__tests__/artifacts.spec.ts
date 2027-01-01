@@ -216,6 +216,42 @@ test('an artifact row reads back as the wire shape', t => {
   );
 });
 
+test('a read of one run with its log carries its files, a listing does not', async t => {
+  const job = {
+    id: 'job-1',
+    workspaceId,
+    kind: 'agent',
+    status: 'done',
+    log: '',
+    logDropped: 0,
+    createdAt: new Date(0),
+  };
+  const row = {
+    id: 'a1',
+    jobId: job.id,
+    workspaceId,
+    key: 'agent-job-1-abc-edl.json',
+    name: 'edl.json',
+    mime: 'application/json',
+    size: 12,
+    createdAt: new Date(5000),
+  };
+  const models: any = {
+    registryJob: {
+      get: async () => job,
+      list: async () => [job],
+      listQuestions: async () => [],
+      listArtifacts: async () => [row],
+      latestStates: async () => new Map(),
+    },
+  };
+  const service = new RegistryJobService(models);
+  const read = await service.get(workspaceId, job.id, 0);
+  t.deepEqual(read?.artifacts, [toArtifactDto(row as any)]);
+  const [listed] = await service.list(workspaceId);
+  t.false('artifacts' in listed);
+});
+
 test('a server without blob storage says so instead of crashing', async t => {
   const models: any = {
     registryJob: {
