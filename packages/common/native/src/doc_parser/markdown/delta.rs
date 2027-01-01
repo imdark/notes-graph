@@ -11,6 +11,7 @@ use super::{
     any_as_string, any_as_u64, any_truthy, build_reference_payload, params_any_map_to_json, value_to_any,
   },
   inline::InlineStyle,
+  link_type::LinkTypeReader,
 };
 
 #[derive(Debug, Clone)]
@@ -26,6 +27,26 @@ struct InlineReference {
 pub(crate) struct InlineReferencePayload {
   pub(crate) doc_id: String,
   pub(crate) payload: String,
+  /// What the link was written as: `depends-on` for `depends-on:: [[Note]]`.
+  pub(crate) link_types: Vec<String>,
+}
+
+impl InlineReferencePayload {
+  /// Adds the link, or only its types when `refs` already has the link.
+  pub(crate) fn merge_into(self, refs: &mut Vec<InlineReferencePayload>) {
+    let known = refs
+      .iter_mut()
+      .find(|known| known.doc_id == self.doc_id && known.payload == self.payload);
+    let Some(known) = known else {
+      refs.push(self);
+      return;
+    };
+    for link_type in self.link_types {
+      if !known.link_types.contains(&link_type) {
+        known.link_types.push(link_type);
+      }
+    }
+  }
 }
 
 #[derive(Debug, Clone)]
@@ -82,38 +103,56 @@ pub(crate) fn delta_ops_to_plain_text(ops: &[TextDeltaOp]) -> String {
   out
 }
 
-pub(crate) fn extract_inline_references(delta: &[TextDeltaOp]) -> Vec<InlineReferencePayload> {
-  let mut refs = Vec::new();
-  let mut seen: HashSet<(String, String)> = HashSet::new();
+/// Gathers the links of one text, each once, with the types written before it.
+#[derive(Default)]
+struct ReferenceCollector {
+  refs: Vec<InlineReferencePayload>,
+  types: LinkTypeReader,
+}
 
-  for op in delta {
-    let attrs = match op {
-      TextDeltaOp::Insert {
-        format: Some(format), ..
-      } => format,
-      _ => continue,
-    };
+impl ReferenceCollector {
+  /// `text` is None for an embed.
+  fn push(&mut self, text: Option<&str>, attrs: Option<&TextAttributes>) {
+    let attr = |key: &str| attrs.and_then(|attrs| attrs.get(key));
 
-    let reference = match attrs.get(InlineStyle::Reference.key()).and_then(parse_inline_reference) {
-      Some(reference) => reference,
-      None => continue,
-    };
+    if let Some(value) = attr(InlineStyle::Reference.key()) {
+      let reference =
+        parse_inline_reference(value).and_then(|reference| Some((inline_reference_payload(&reference)?, reference)));
+      match reference {
+        Some((payload, reference)) => {
+          let link_types = self.types.link().into_iter().collect();
+          InlineReferencePayload {
+            doc_id: reference.page_id,
+            payload,
+            link_types,
+          }
+          .merge_into(&mut self.refs);
+        }
+        None => self.types.stop(),
+      }
+      return;
+    }
 
-    let payload = match inline_reference_payload(&reference) {
-      Some(payload) => payload,
-      None => continue,
-    };
-
-    let key = (reference.page_id.clone(), payload.clone());
-    if seen.insert(key.clone()) {
-      refs.push(InlineReferencePayload {
-        doc_id: key.0,
-        payload: key.1,
-      });
+    let is_chip = attrs.is_some_and(|attrs| org_annotation_text(attrs).is_some());
+    match text {
+      Some(text) if !is_chip && attr(InlineStyle::Code.key()).is_none() => self.types.text(text),
+      _ => self.types.stop(),
     }
   }
+}
 
-  refs
+pub(crate) fn extract_inline_references(delta: &[TextDeltaOp]) -> Vec<InlineReferencePayload> {
+  let mut collector = ReferenceCollector::default();
+  for op in delta {
+    if let TextDeltaOp::Insert { insert, format } = op {
+      let text = match insert {
+        TextInsert::Text(text) => Some(text.as_str()),
+        TextInsert::Embed(_) => None,
+      };
+      collector.push(text, format.as_ref());
+    }
+  }
+  collector.refs
 }
 
 pub(crate) fn extract_inline_references_from_value(value: &Value) -> Vec<InlineReferencePayload> {
@@ -133,34 +172,15 @@ fn extract_inline_references_from_any(value: &Any) -> Vec<InlineReferencePayload
     return Vec::new();
   };
 
-  let mut refs = Vec::new();
-  let mut seen: HashSet<(String, String)> = HashSet::new();
-
-  for op in ops {
-    let reference = match op
-      .attributes
-      .get(InlineStyle::Reference.key())
-      .and_then(parse_inline_reference)
-    {
-      Some(reference) => reference,
-      None => continue,
+  let mut collector = ReferenceCollector::default();
+  for op in &ops {
+    let text = match &op.insert {
+      DeltaInsert::Text(text) => Some(text.as_str()),
+      DeltaInsert::Embed(_) => None,
     };
-
-    let payload = match inline_reference_payload(&reference) {
-      Some(payload) => payload,
-      None => continue,
-    };
-
-    let key = (reference.page_id.clone(), payload.clone());
-    if seen.insert(key.clone()) {
-      refs.push(InlineReferencePayload {
-        doc_id: key.0,
-        payload: key.1,
-      });
-    }
+    collector.push(text, Some(&op.attributes));
   }
-
-  refs
+  collector.refs
 }
 
 fn parse_inline_reference(value: &Any) -> Option<InlineReference> {
