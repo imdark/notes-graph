@@ -209,6 +209,8 @@ export function videoMakerAutomation(readCommands: string[]): Automation {
           },
         },
         timeout: 1800,
+        // All four: /hyperframes sends the agent to the other three.
+        skills: HYPERFRAMES_SKILLS.map(skill => skill.name),
       },
       {
         name: 'preview',

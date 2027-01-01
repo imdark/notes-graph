@@ -11,6 +11,8 @@
 - `packages/frontend/core/src/desktop/dialogs/setting/workspace-setting/agents/agent-editor.tsx`: the editor: what can be saved, which fields show, the default tools.
 - `packages/frontend/core/src/modules/db/schema/schema.ts`: the `agents` table in the workspace and the user-data schemas.
 - `packages/backend/server/src/plugins/registry/agent-profiles.ts`: the profiles (`PROFILES`, `profileFor`), the skill catalog, the access levels (`withAccess`, `parseAccess`), what always asks (`alwaysAsks`, `permissionAlwaysAsks`), the code, workflow and research automations, `keepUnpushed`, `wfProjectStep`, `fetchSourceTool`, `paidTool`.
+- `packages/backend/server/src/plugins/registry/video-maker.ts`: the HyperFrames skills and the `hyperframes` tool that brings them.
+- `packages/backend/server/src/plugins/registry/skill-urls.ts`, `packages/backend/server/scripts/check-skill-urls.ts`, `.github/workflows/check-skill-urls.yml`: the daily check of the catalog's URLs.
 - `packages/backend/server/src/plugins/registry/shell-commands.ts`: reads a shell command into the commands it runs, for the always-ask check.
 - `packages/backend/server/src/plugins/registry/profile-requires.ts`: the `tools` setup step (`requiresStep`, `withRequires`).
 - `packages/backend/server/src/plugins/registry/media-profiles.ts`: the media profiles and the render wrapper that frames and checks a video.
@@ -22,7 +24,8 @@
 - `packages/frontend/core/src/modules/agents/services/remote-runner.spec.ts`: `savedPlacement` and `editorHarness`.
 - `packages/frontend/core/src/modules/agents/services/notes-health.spec.ts`: the notes-health template is in the list and runs on the server's runner.
 - `packages/backend/server/src/plugins/registry/__tests__/agent-access.spec.ts`: the four levels' tools, an unknown level, and every always-ask case.
-- `packages/backend/server/src/plugins/registry/__tests__/profile-tools.spec.ts`: each profile's prompt against its tools.
+- `packages/backend/server/src/plugins/registry/__tests__/profile-tools.spec.ts`: each profile's prompt against its tools, and the skills its tools bring.
+- `packages/backend/server/src/plugins/registry/__tests__/skill-urls.spec.ts`: which answers from a skill URL are reported or tried again.
 - `packages/backend/server/src/plugins/registry/__tests__/paid-tools.spec.ts`: the one paid tool, its estimate, and the refusal without `PAID_APPROVED`.
 - `packages/backend/server/src/plugins/registry/__tests__/profile-requires.spec.ts`: the `tools` step.
 - `packages/backend/server/src/plugins/registry/__tests__/media-profiles.spec.ts`: rendering to a profile and its limits (skipped where ffmpeg and Python are missing).
@@ -66,6 +69,7 @@
 - Templates place their agents where they can run: `video-editor`, `video-maker` and `ponytail-review`.
 - A claimed agent job carries the profile of its model: the 24 hour tool timeout and the list of models.
 - Each profile names its MCP servers, work directory and default skills.
+- Every catalog skill's URL is checked daily: the schedule and the 10 second limit. What is reported and tried again is tested.
 - Research and device preparation allow a few more tools: the `prepare-device` look-ups.
 - A Claude Code job works in its own worktree on its own branch.
 - A Workflow job is prepared as a wf task: the checkout and `prepare-task` steps. The `wf project` step is tested.
@@ -76,7 +80,7 @@
 ## Open questions
 
 - `docs/reference/agents-on-blocks.md` is a design note marked "Status: design". It says phase 1 is web only with read-only tools, lists nine tools, and names files (`services/tools.ts`) that do not exist. The code has since added remote and cloud runs, write access, kinds and permission levels. The note was not used as a source.
-- The agent editor offers 13 skills (`AGENT_SKILLS`), while the server's catalog has 17: the four HyperFrames skills are missing from the editor. A video-maker agent whose skills were changed in the editor keeps them only because the editor starts from the model's default list.
+- The agent editor offers 13 skills (`AGENT_SKILLS`), while the server's catalog has 17: the four HyperFrames skills are missing from the editor. A video-maker run gets them whatever the editor saved, because its `hyperframes` tool brings them.
 - A blank new agent in the editor gets `list_documents` among its five default tools, while `DEFAULT_AGENT_TOOLS` in `services/agents.ts` lists `search_blocks` instead. `newDraft`, which uses that list, is not called.
 - The same level names are kept in two places, the app (`AGENT_ACCESS_LEVELS`) and the server (`ACCESS_LEVELS`), with nothing that checks they agree.
 - `manage` and `full` give the same allowed tools; they differ only in that `full` starts with Allow all. Whether `manage` should also differ in what the MCP server lets it write is decided in `mcp/mcp-server`.
