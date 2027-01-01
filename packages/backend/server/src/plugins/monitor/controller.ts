@@ -20,6 +20,7 @@ import {
   type MonitorAlerts,
   MonitorService,
   type MonitorSpec,
+  runsElsewhere,
 } from './service';
 
 /** Wire shape for a monitor. Times are epoch seconds, like the job DTOs. */
@@ -107,7 +108,9 @@ function parseDefinition(body: Record<string, any>, partial: boolean) {
 
 /**
  * A person's monitors in a workspace. Listing needs workspace read; making,
- * changing or running one needs edit access to the note it writes into.
+ * changing or running one needs edit access to the note it writes into, and
+ * the right to change the workspace's settings unless the server reads its
+ * value itself (a URL check).
  */
 @Controller('/api/workspaces/:workspaceId/monitors')
 export class MonitorController {
@@ -154,6 +157,9 @@ export class MonitorController {
       spec: definition.spec ?? {},
       intervalMinutes: definition.intervalMinutes,
     });
+    if (runsElsewhere(definition)) {
+      await this.monitors.assertCanRunElsewhere(workspaceId, user.id);
+    }
     const monitor = await this.models.monitor.create({
       workspaceId,
       createdBy: user.id,
@@ -180,9 +186,12 @@ export class MonitorController {
     const changes = parseDefinition(body ?? {}, true) as any;
     const docId = changes.docId ?? existing.docId;
     await this.assertCanWrite(user, workspaceId, docId);
+    const kind = changes.kind ?? existing.kind;
+    const source =
+      changes.source !== undefined ? changes.source : existing.source;
     this.monitors.validate({
-      kind: changes.kind ?? existing.kind,
-      source: changes.source !== undefined ? changes.source : existing.source,
+      kind,
+      source,
       deviceKey:
         changes.deviceKey !== undefined
           ? changes.deviceKey
@@ -190,6 +199,12 @@ export class MonitorController {
       spec: changes.spec ?? (existing.spec as MonitorSpec),
       intervalMinutes: changes.intervalMinutes ?? existing.intervalMinutes,
     });
+    // Its maker can always stop it.
+    const stopping =
+      changes.enabled === false && Object.keys(changes).length === 1;
+    if (runsElsewhere({ kind, source }) && !stopping) {
+      await this.monitors.assertCanRunElsewhere(workspaceId, user.id);
+    }
     // Turning a paused monitor back on gives it a clean slate.
     const resuming = changes.enabled === true && !existing.enabled;
     const monitor = await this.models.monitor.update(id, {
@@ -218,6 +233,9 @@ export class MonitorController {
   ) {
     const monitor = await this.monitors.getOwned(workspaceId, user.id, id);
     await this.assertCanWrite(user, workspaceId, monitor.docId);
+    if (runsElsewhere(monitor)) {
+      await this.monitors.assertCanRunElsewhere(workspaceId, user.id);
+    }
     await this.monitors.schedule(monitor.id);
     return { queued: true };
   }

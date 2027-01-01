@@ -301,6 +301,7 @@ export function openAssignToAgentMenu({
       popMenu(popupTargetFromElement(anchor), {
         options: {
           title: { text: 'Assign to agent' },
+          search: { placeholder: 'Search agents' },
           onClose,
           items: [
             ...(project ? [menu.group({ items: [project] })] : []),

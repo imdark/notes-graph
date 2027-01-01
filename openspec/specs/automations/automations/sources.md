@@ -36,6 +36,7 @@
 ## Tests
 
 - `packages/backend/server/src/plugins/automations/__tests__/service.spec.ts`: starting runs, the payload, time limits, finishing, retries, tools runs, events, the doc.updated limit, calls.
+- `packages/backend/server/src/__tests__/models/automation-retry-wait.spec.ts`: when a retry can be claimed, that it holds up nothing else on its device, and what calls it off, on a real database.
 - `packages/backend/server/src/plugins/automations/__tests__/triggers.spec.ts`: trigger checks, next run time, time zones, event matching.
 - `packages/backend/server/src/plugins/automations/__tests__/text-triggers.spec.ts`: text triggers end to end against a fake note.
 - `packages/backend/server/src/plugins/automations/__tests__/task-triggers.spec.ts`: task triggers.
@@ -69,7 +70,7 @@
 
 ## Requirements with no test
 
-- Reading automations needs workspace read and changing them needs settings access (no test drives the controller).
+- Reading automations needs workspace read and changing them needs settings access (no test checks the refusals).
 - An automation is created from a name and a list of triggers.
 - A definition's description, note, secrets and switch are cleaned: all but the description's shape.
 - A definition's runtime, time limit and retries are checked.
@@ -84,7 +85,8 @@
 - A run goes only to a device that takes its creator's code: the unknown device and the device that is not an agent target. The admin-only refusal is tested.
 - A run's input is at most 256 KiB.
 - A run follows its job to an end: `queued` to `running` at the claim, the revoked token, the 100,000 character cut.
-- A failed run is tried again while attempts remain: a disabled automation is not retried, and which version a retry runs.
+- A failed run is tried again while attempts remain: a disabled automation is not retried.
+- A retry waits 1, 5, then 15 minutes: which version a retry runs. The waits are tested.
 - Runs are listed newest first and only the newest are kept.
 - Schedules are started by a poll every minute.
 - A workspace event starts the automations that listen for it: `run.started`, `run.failed` and `monitor.reading` being raised. Matching and `job.finished` are tested.

@@ -11,6 +11,11 @@ Needs a cloud workspace: starting a run, run detail and its ask chat, plans
 and plan runs (started from the Assign menu, shown on this page), monitors,
 the terminal.
 
+The "Assign to agent" menu works signed out (checked 2026-12-31): hover a
+to-do line and click `agent-assign-button` at its end. For a long list,
+`seedAgentsAndTasks` in `tests/kit/src/utils/agents.ts` makes 40 agents at
+once. Picking one starts a run that only shows in the side panel.
+
 Runs without a real device (checked 2026-12-22), on a local backend:
 
 1. `scripts/debug-local-server.sh up`, then `launch`. Sign in from `eval` with

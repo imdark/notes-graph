@@ -50,6 +50,7 @@
 - `packages/backend/server/src/core/queue-dashboard/__tests__/security.spec.ts`: 404 for a non-administrator.
 - `packages/backend/server/src/core/entitlement/__tests__/service.spec.ts`: an administrator's grant: the team seats, replacing a grant, the wrong plan, the self-hosted refusal.
 - `packages/backend/server/src/__tests__/payment/service.spec.ts`: prices, checkout, cancel, resume, billing period, lifetime, team, disputes.
+- `packages/backend/server/src/__tests__/e2e/payment/team-plan.spec.ts`: who may cancel, resume or change a team plan.
 - `packages/backend/server/src/__tests__/payment/event.spec.ts`: the Stripe webhook's stored events and replay, seats on a plan change.
 - `packages/backend/server/src/__tests__/payment/revenuecat.spec.ts`: the RevenueCat webhook and product mapping.
 - `packages/backend/server/src/__tests__/e2e/workspace/team.spec.ts`: what happens to members when a team plan ends.

@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { Monitor, Prisma } from '@prisma/client';
 
 import {
+  ActionForbidden,
   BadRequest,
   EventBus,
   JobQueue,
@@ -95,6 +96,11 @@ export const MAX_FAILURES = 5;
 const PENDING_STALE_MS = 2 * 60 * 60_000;
 /** How much of a page or API response is read. */
 const MAX_FETCH_BYTES = 5 * 1024 * 1024;
+/** Everything but a URL check, which the server reads itself, runs elsewhere. */
+export const runsElsewhere = (monitor: {
+  kind: string;
+  source?: string | null;
+}) => !(monitor.kind === 'check' && monitor.source === 'url');
 /** Who the block's "Edited by" stamp names. */
 const editorName = (monitor: Pick<Monitor, 'name'>) =>
   `Monitor: ${monitor.name}`;
@@ -122,6 +128,23 @@ export class MonitorService {
     @Optional() private readonly automations?: AutomationService,
     @Optional() private readonly judge?: PageChangeJudge
   ) {}
+
+  /**
+   * A command, an agent and an automation run on someone's machine or with
+   * the workspace's secrets, so they need the right that starting one
+   * directly does, and not only edit access to the note.
+   */
+  async assertCanRunElsewhere(workspaceId: string, userId: string) {
+    const allowed = await this.ac
+      .user(userId)
+      .workspace(workspaceId)
+      .can('Workspace.Settings.Update');
+    if (!allowed) {
+      throw new ActionForbidden(
+        "A monitor that runs a command, an agent or an automation needs the right to change this workspace's settings"
+      );
+    }
+  }
 
   /** Queue a run now (the cron and "Run now" both come through here). */
   async schedule(monitorId: string) {
@@ -166,6 +189,8 @@ export class MonitorService {
         );
         return;
       }
+      // Asked at every run: its maker may have lost the right since.
+      await this.assertCanRunElsewhere(monitor.workspaceId, monitor.createdBy);
       if (monitor.kind === 'check' && monitor.source === 'command') {
         await this.queueDeviceJob(monitor, {
           model: 'command',

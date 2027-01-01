@@ -180,7 +180,7 @@ The server SHALL save a subscription and its invoices from Stripe's subscription
 
 ### Requirement: A subscriber cancels, resumes and changes the billing period
 
-`cancelSubscription` SHALL stop the subscription at the end of its paid period: it stays active and gets a cancel time. `resumeSubscription` SHALL undo that before the period ends, and `updateSubscriptionRecurring` SHALL switch between monthly and yearly. `createCustomerPortal` SHALL answer a Stripe page for payment methods. A lifetime subscription and one bought through an app store SHALL NOT be changed by these. For the team plan each takes the `workspaceId`.
+`cancelSubscription` SHALL stop the subscription at the end of its paid period: it stays active and gets a cancel time. `resumeSubscription` SHALL undo that before the period ends, and `updateSubscriptionRecurring` SHALL switch between monthly and yearly. `createCustomerPortal` SHALL answer a Stripe page for payment methods. A lifetime or app store subscription SHALL NOT be changed by these. For the team plan each takes the `workspaceId` and needs `Workspace.Payment.Manage`, the owner's.
 
 #### Scenario: cancelling a yearly pro plan
 
@@ -191,6 +191,16 @@ The server SHALL save a subscription and its invoices from Stripe's subscription
 
 - **WHEN** a user with a lifetime pro subscription calls `cancelSubscription`
 - **THEN** the call fails with "Onetime payment subscription cannot be canceled."
+
+#### Scenario: a team plan and someone who is not the owner
+
+- **WHEN** a workspace's admin, a member, or a user outside it calls one of the three for its team plan
+- **THEN** the call fails with "You do not have permission to access Space <id>." and nothing changes
+
+#### Scenario: the owner of a read-only workspace
+
+- **WHEN** a workspace is read-only because it is over its storage limit and its owner cancels its team plan
+- **THEN** the plan is cancelled
 
 ### Requirement: App store purchases arrive through a RevenueCat webhook
 

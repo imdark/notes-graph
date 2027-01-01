@@ -8,7 +8,7 @@ The desktop sidebar is arranged by a layout: the links at its top and an ordered
 
 ### Requirement: The sidebar is drawn from a layout of top links and sections
 
-The layout SHALL hold `links`, an ordered list for the top of the sidebar, and `sections`, an ordered list drawn below it. An item is an app link (`graph`, `discover`, `journals`, `agents`, `automations`, `deployments`, `specs`, `monitoring`, `secrets`) or a page. A section is a built-in panel (`notes`, `favorites`, `tags`, `collections`, `projects`) or a custom section with a title and items. A link, page or panel that the layout leaves out MUST NOT be shown in the sidebar.
+The layout SHALL hold `links`, an ordered list for the top of the sidebar, and `sections`, an ordered list drawn below it. An item is an app link (`graph`, `discover`, `journals`, `agents`, `automations`, `deployments`, `specs`, `monitoring`, `secrets`) or a page. A section is a built-in panel (`notes`, `favorites`, `tags`, `collections`, `projects`) or a custom section with a title and items. What the layout leaves out MUST NOT be shown, except a link newer than the layout.
 
 #### Scenario: A panel left out
 
@@ -80,6 +80,34 @@ A stored value that is not an object with a `links` list and a `sections` list S
 
 - **WHEN** a top section `t1` holds `graph` (already a top link), `journals`, a nested section and the page `d1`, and is followed by a second section `t1`, a section with a number for an id, and a section `t1` below
 - **THEN** one section `t1` remains, holding `journals` and `d1`, and there are no sections below
+
+### Requirement: A link added by a later release is shown in a saved layout
+
+A saved layout SHALL record, as `known`, every link the app has at that time. A link that is neither in `known` nor in the layout SHALL be shown; one that is in `known` and left out of the layout stays hidden. A layout with no `known` SHALL count as knowing every link except `specs`.
+
+#### Scenario: A layout saved before Specs existed
+
+- **WHEN** the saved layout has no `known` and a section among the top links with `agents`, `automations`, `deployments` and `monitoring`
+- **THEN** the section shows `specs` between `deployments` and `monitoring`, and `secrets` stays hidden
+
+#### Scenario: The new link is removed
+
+- **WHEN** a person removes `specs` in the editor and reloads the app
+- **THEN** `specs` stays hidden, and `Add link` offers it
+
+### Requirement: A new link is placed beside its neighbour
+
+A link shown because the saved layout did not know it SHALL come right after the nearest shown link before it in the app's order, wherever that one was moved to. With none before it, it SHALL come right before the nearest one after it, and with none at all, last among the top links. Only links of its own group count: the operations links, or the others.
+
+#### Scenario: Its neighbours were moved
+
+- **WHEN** a section holds `secrets` and then `monitoring`, no other operations link is shown, and `specs` is new
+- **THEN** the section shows `secrets`, `specs`, `monitoring`
+
+#### Scenario: No operations link is shown
+
+- **WHEN** the only link shown is `graph` and `specs` is new
+- **THEN** the top links are `graph`, `specs`
 
 ### Requirement: The layout editor can be switched off
 

@@ -12,6 +12,8 @@
 - `blocksuite/notesgraph/shared/src/utils/org-status.ts`: `orgStatusLabel`, which says which statuses read as to-do and as in progress in the app.
 - `packages/frontend/core/src/modules/agents/services/run-session.ts`: which runs claim in the app (`claimsHere`), the claim when a run is asked for, the start at the first step, the hand-back at the end and on `dequeue`.
 - `packages/frontend/core/src/blocksuite/view-extensions/agents/assign-widget.ts`: when the assign button shows on a line.
+- `packages/frontend/core/src/blocksuite/view-extensions/agents/block-actions.ts`: `openAssignToAgentMenu`, what the assign button's menu lists.
+- `blocksuite/notesgraph/components/src/context-menu/menu-renderer.ts`: the menu itself: its height, the side it opens on, its scrolling and its search.
 - `packages/frontend/core/src/blocksuite/view-extensions/mobile/block-toolbar-items.ts`: the phone toolbar's assign item, disabled on a line that is neither an open task nor plain.
 - `packages/frontend/core/src/mobile/dialogs/agent-block-runs.tsx`: the phone's dialog that hands a block to another agent: stop its runs, reopen its tasks, start the new agent.
 
@@ -24,6 +26,8 @@
 - `packages/backend/server/src/__tests__/copilot/mcp-subtask-runs.spec.ts`: a subtask start that joined an existing run says `shared`.
 - `packages/frontend/core/src/modules/agents/services/task-claim.spec.ts`: the app's marking, starting, handing back and reopening; open and plain lines; the tasks under a parent; the second chip.
 - `packages/frontend/core/src/modules/agents/services/run-session.spec.ts`: a run claims at once; a device run leaves its tasks to the server; a dequeued run hands back; in progress at the first step; hand-back at the end unless asked for again.
+- `tests/notesgraph-local/e2e/blocksuite/agent-menu.spec.ts`: the menu with 2 and with 40 agents in a browser: on the screen, scrolling, search, keyboard.
+- `tests/notesgraph-mobile/e2e/agent-menu.spec.ts`: the same menu as a phone's sheet.
 
 ## Related specs
 

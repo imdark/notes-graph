@@ -114,11 +114,11 @@ test('a key in the wrong case, or with an underscore, is matched to the one mean
 
   t.is(
     text(await call('read_document', { docID: 'doc-1' })),
-    "Invalid arguments: unknown argument 'docID' (valid: docId, full; did you mean docId?)"
+    "Invalid arguments: unknown argument 'docID' (valid: docId, full, offset; did you mean docId?)"
   );
   t.is(
     text(await call('read_document', { doc_id: 'doc-1' })),
-    "Invalid arguments: unknown argument 'doc_id' (valid: docId, full; did you mean docId?)"
+    "Invalid arguments: unknown argument 'doc_id' (valid: docId, full, offset; did you mean docId?)"
   );
 });
 
@@ -127,7 +127,7 @@ test('an unknown argument with nothing close only lists the valid ones; several 
 
   t.is(
     text(await call('read_document', { docId: 'doc-1', agent: 'claude' })),
-    "Invalid arguments: unknown argument 'agent' (valid: docId, full)"
+    "Invalid arguments: unknown argument 'agent' (valid: docId, full, offset)"
   );
   t.is(
     text(
