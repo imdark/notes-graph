@@ -625,6 +625,58 @@ Beside stuck runs, recurring errors, repeated questions and rereads, the `learn-
 - **WHEN** two runs give a command `--fast` and it answers that there is no such option
 - **THEN** one finding names `--fast`, and the same failures are not reported again as another kind
 
+#### Scenario: an error one run got stuck on and others met once
+
+- **WHEN** one run fails the same way 3 times and three more runs fail that way once
+- **THEN** one stuck finding covers all four runs, in its text, its confidence and its time lost
+
+### Requirement: The learn template reports runs that keep failing
+
+The `learn-from-runs` template SHALL report "failed runs" when 3 or more runs ended with the same error and they are at least 5% of the finished runs of the agents they belong to. It SHALL read every agent run that ended in the last 14 days, and SHALL leave out runs of a plain command.
+
+#### Scenario: an error that ends one run in ten
+
+- **WHEN** 3 of an agent's 30 runs ended with the same error
+- **THEN** a finding says so with both numbers
+
+#### Scenario: too few or too rare
+
+- **WHEN** an error ended 2 runs, or 3 runs of 100
+- **THEN** no "failed runs" finding is made
+
+### Requirement: The learn template sets infrastructure failures aside first
+
+Before counting anything, the `learn-from-runs` template SHALL set aside failures of the infrastructure: no API credit, a usage or rate limit, an overloaded or unreachable server, a dropped connection. They SHALL count towards no finding and no rate, and the note SHALL say how many runs and calls were set aside and why. A request the server refused with another 4xx status SHALL still be counted.
+
+#### Scenario: rate limits in several runs
+
+- **WHEN** three runs each fail a call with "HTTP Error 429"
+- **THEN** no finding is made of it, and the note counts 3 failed calls under "rate limit"
+
+#### Scenario: a refused request
+
+- **WHEN** three runs each fail a call with "HTTP Error 400: Bad Request"
+- **THEN** it is reported as a recurring error
+
+### Requirement: The learn template does not file what is already written
+
+Before filing a finding, the `learn-from-runs` template SHALL look for it in the "Agent rules" note, the notes linked from "Agent lessons" and the open tasks of the last 30 daily notes. One it finds SHALL be listed under "Already written down" with where it is, not as a to-do. A note that cannot be read SHALL be skipped. An id SHALL stay the same when a finding's counts change.
+
+#### Scenario: what counts as written
+
+- **WHEN** a line has the finding's id, the name it is about, 3 or more words of the error in a row in quotes, or three quarters of the error's telling words in one sentence
+- **THEN** the finding is already written there
+
+#### Scenario: a rule has it
+
+- **WHEN** a bullet in "Agent rules" has the finding's id
+- **THEN** the finding is under "Already written down", naming Agent rules, and takes none of the 10 places
+
+#### Scenario: the task is done
+
+- **WHEN** the only task with the finding is ticked, or starts with DONE or MERGED
+- **THEN** the finding is filed again
+
 ### Requirement: The Automations page lets only owners and admins change things
 
 The app's Automations page SHALL show every member who can read the workspace the automations with their triggers, devices and runs. Only workspace owners and admins SHALL get "New automation" (blank or from a template), "Run now" (disabled while nothing is deployed), "Edit" and the More menu; others SHALL be told "Only workspace owners and admins can add or change them." In a local workspace the page SHALL say that automations run on the server and offer none.

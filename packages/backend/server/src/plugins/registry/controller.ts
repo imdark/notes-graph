@@ -715,7 +715,9 @@ export class RegistryController {
     @Query('docId') docId?: string,
     @Query('agentId') agentId?: string,
     /** Only runs whose title or transcript contains this, any case. */
-    @Query('q') q?: string
+    @Query('q') q?: string,
+    /** ISO time: only runs queued at or before it, to page back past `limit`. */
+    @Query('createdUntil') createdUntil?: string
   ) {
     this.assertEnabled();
     await this.ac.user(user.id).workspace(workspaceId).assert('Workspace.Read');
@@ -746,6 +748,7 @@ export class RegistryController {
           kind: kind || undefined,
           finishedSince,
           createdSince: queuedSince,
+          createdUntil: isoDate(createdUntil, 'createdUntil'),
           docId: docId || undefined,
           agentId: agentId || undefined,
           text: text || undefined,
