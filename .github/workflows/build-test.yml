@@ -89,6 +89,8 @@ jobs:
           full-cache: true
       - name: Check specs
         run: scripts/check-specs.sh
+      - name: Check skills
+        run: node scripts/check-skills.mjs
       - name: Run oxlint
         run: yarn lint:ox
       - name: Run i18n codegen
