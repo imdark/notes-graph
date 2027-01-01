@@ -1,0 +1,14 @@
+{
+  "name": "notesgraph",
+  "description": "NotesGraph for Claude Code",
+  "owner": {
+    "name": "NotesGraph"
+  },
+  "plugins": [
+    {
+      "name": "notesgraph",
+      "source": "./plugins/notesgraph",
+      "description": "Search, read and write your NotesGraph notes from Claude Code, with skills that file a source into your notes and check them for problems."
+    }
+  ]
+}

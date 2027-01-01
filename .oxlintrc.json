@@ -61,6 +61,7 @@
     "tools/notesgraph-plugin-server/data",
     "packages/common/theme/src",
     "packages/common/theme/fonts",
+    "plugins/notesgraph/skills",
     "openspec",
     ".agents",
     ".claude/skills/openspec*"

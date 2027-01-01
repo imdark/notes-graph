@@ -82,6 +82,7 @@ A small change edits the spec directly. A large feature can start as a proposal 
 
 ### mcp
 
+- `mcp/claude-code-plugin`: The Claude Code plugin in this repo: its marketplace, the MCP server it sets up, its options, its skills and the check that they match their source
 - `mcp/mcp-agent-control`: MCP tools that start and follow agent work: start_agent_run, catch_up, one tool per runnable automation
 - `mcp/mcp-comments`: MCP tools for comments: read, reply, comment on text
 - `mcp/mcp-create-content`: MCP tools that make rich content: diagrams, canvas, widgets, flashcards, plugins, attachments
