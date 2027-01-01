@@ -287,6 +287,18 @@ mod tests {
 
   const DEMO_BIN: &[u8] = include_bytes!("../../../../common/native/fixtures/demo.ydoc");
   const DEMO_JSON: &[u8] = include_bytes!("../../../../common/native/fixtures/demo.ydoc.json");
+  const TASK_FIELDS: [&str; 10] = [
+    "todo_status",
+    "org_status",
+    "scheduled_at",
+    "deadline_at",
+    "started_at",
+    "closed_at",
+    "created_at",
+    "tags",
+    "props",
+    "todo_trail",
+  ];
 
   fn temp_workspace_dir() -> PathBuf {
     std::env::temp_dir().join(format!("notesgraph-native-{}", Uuid::new_v4()))
@@ -320,7 +332,15 @@ mod tests {
 
     let result = storage.crawl_doc_data("demo-doc").await.unwrap();
 
-    let expected: Value = serde_json::from_slice(DEMO_JSON).unwrap();
+    // The fixture is shared with the server's reader, whose blocks also carry
+    // task fields. This index has none, and the demo doc has no tasks.
+    let mut expected: Value = serde_json::from_slice(DEMO_JSON).unwrap();
+    for block in expected["blocks"].as_array_mut().unwrap() {
+      let block = block.as_object_mut().unwrap();
+      for field in TASK_FIELDS {
+        assert_eq!(block.remove(field), Some(Value::Null), "{field}");
+      }
+    }
     let actual = serde_json::to_value(&result).unwrap();
     assert_eq!(expected, actual);
 

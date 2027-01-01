@@ -11,13 +11,17 @@
 - `packages/backend/server/src/plugins/indexer/tables/doc.ts`: the `doc` table's schema and mappings.
 - `packages/backend/server/src/plugins/indexer/event.ts`: `IndexerEvent`: what queues the index jobs, and the 30 second cron.
 - `packages/backend/server/src/plugins/indexer/job.ts`: `IndexerJob`: `indexDoc`, `deleteDoc`, `indexWorkspace`, `deleteWorkspace`, `autoIndexWorkspaces`.
-- `packages/backend/server/src/plugins/indexer/service.ts`: `IndexerService`: `indexDoc`, `deleteDoc`, `search`, `aggregate`, `searchDocsByKeyword`, `parseInput` (the query language and its refusals), `createTables`, `rebuildManticoreIndexes`.
+- `packages/backend/server/src/plugins/indexer/service.ts`: `IndexerService`: `indexDoc`, `deleteDoc`, `search`, `aggregate`, `searchDocsByKeyword`, `parseInput` (the query language and its refusals), `createTables`, `rebuildManticoreIndexes`, `reindexAllWorkspaces`.
 - `packages/backend/server/src/plugins/indexer/resolver.ts`: the GraphQL fields `search`, `aggregate` and `searchDocs`, and the readable-notes filter on team plans.
 - `packages/backend/server/src/plugins/indexer/types.ts`: the GraphQL input and result types.
 - `packages/backend/server/src/core/utils/blocksuite.ts`: `readAllBlocksFromDocSnapshot`, which turns a note into the rows indexed.
+- `packages/common/native/src/doc_parser/read/mod.rs`: `parse_doc_from_binary`, the reader behind it, and `add_link_context`, which adds the headings and types of links.
+- `packages/common/native/src/doc_parser/read/sections.rs`: which headings a block is under.
+- `packages/common/native/src/doc_parser/markdown/link_type.rs`: reads the `key::` before a link.
 - `packages/backend/server/src/data/migrations/1745211351719-create-indexer-tables.ts`: creates the tables.
 - `packages/backend/server/src/data/migrations/1763800000000-rebuild-manticore-mixed-script-indexes.ts`: a rebuild of the Manticore tables.
 - `packages/backend/server/src/data/migrations/1784500000000-rebuild-block-task-entity-index.ts`: another rebuild.
+- `packages/backend/server/src/data/migrations/1798800000000-reindex-link-context.ts`: indexes every note again for the headings and types of links.
 - `packages/common/graphql/src/graphql/indexer-search-docs.gql`: the client's `searchDocs` query.
 - `packages/backend/server/src/plugins/copilot/config.ts`: `copilot.embedding.url` and `copilot.embedding.model`.
 - `packages/backend/server/src/plugins/copilot/embedding/client.ts`: `OpenAICompatibleEmbeddingClient` (batches of 4, one in flight, 5 minute timeout, query prefix, relevance cutoff), `ProductionEmbeddingClient` (the hosted model and rerank), `CopilotEmbeddingClientService` (which one is used).
@@ -40,6 +44,8 @@
 - `packages/backend/server/src/plugins/indexer/__tests__/event.spec.ts`: which events queue which jobs, and nothing when off.
 - `packages/backend/server/src/plugins/indexer/__tests__/job.spec.ts`: the index jobs, the 180 day rule.
 - `packages/backend/server/src/plugins/indexer/__tests__/service.spec.ts`: writes, the query language, search, aggregation, deletes, keyword search, the Manticore rebuild.
+- `packages/backend/server/src/plugins/indexer/__tests__/reindex.spec.ts`: the migration that indexes every note again.
+- `packages/common/native/src/doc_parser/read/mod.rs`, `packages/common/native/src/doc_parser/markdown/link_type.rs`: their own tests cover the headings and types of links.
 - `packages/backend/server/src/plugins/indexer/__tests__/providers/elasticsearch.spec.ts`: Elasticsearch requests and results.
 - `packages/backend/server/src/plugins/indexer/__tests__/providers/manticoresearch.spec.ts`: Manticore requests and results, Chinese, Korean and Japanese matching.
 - `packages/backend/server/src/plugins/copilot/embedding/__tests__/openai-compatible.spec.ts`: batches, order, errors, one request at a time, the query prefix, the relevance cutoff, the retry.
@@ -67,6 +73,7 @@
 - The search engine's settings can come from the environment: all of it.
 - Requests to the search engine are authenticated and bounded: all of it. The provider tests talk to a real engine without auth and do not cover the limits.
 - An error answer from the search engine fails the request: all of it.
+- A linking block's row names the headings it is under: a section that runs across note blocks, and a link outside every note block, are not tested.
 - Chinese, Japanese and Korean text can be searched: Korean and Japanese on Elasticsearch. Chinese is tested on both engines.
 - Indexing a note replaces its rows: the skip of an empty note and the failure that is logged and not tried again. The rows and the queued embedding update are tested.
 - Results can be grouped by note or by flavour: what `limit` bounds and what a count holds on each engine.

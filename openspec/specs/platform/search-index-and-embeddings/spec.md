@@ -50,6 +50,38 @@ The `doc` table SHALL hold, per note, its workspace id, note id, title, summary,
 - **WHEN** a note with a title and two blocks is indexed
 - **THEN** the `doc` table has one row for it and the `block` table one row per block, each naming the workspace and the note
 
+### Requirement: A linking block's row names the headings it is under
+
+The extra data of a block that links to notes SHALL hold `headings`, the titles of the headings it is under from the top-level one down, and `headingBlockId`, the block id of the last of them. Only headings directly in a note block count. A section runs to the next heading of the same or a higher level, also across note blocks, and a heading is under itself. A block before the first heading or outside every note block, and a block without links, SHALL have neither.
+
+#### Scenario: a link two headings deep
+
+- **WHEN** a linking block is under `notes graph`, a level 3 heading under the level 1 heading `Work`
+- **THEN** its extra data has `headings` `["Work", "notes graph"]` and the block id of `notes graph`
+
+#### Scenario: the next heading of the same level
+
+- **WHEN** a linking block follows two level 2 headings, `Kitchen` and then `Garden`
+- **THEN** its `headings` name `Garden` and not `Kitchen`
+
+### Requirement: A linking block's row holds the types of its links
+
+A link written after a key and two colons, as in `depends-on:: [[Note]]`, has a type: the key in lowercase with hyphens between its words. The block's extra data SHALL hold `linkTypes`, the types by the id of the note linked to. The type also covers the links that follow with only commas, `&` or "and" between them.
+
+#### Scenario: a typed list of links
+
+- **WHEN** a block reads `Depends on:: [[A]], [[B]] and not [[C]]`
+- **THEN** its `linkTypes` has `["depends-on"]` for A and for B, and nothing for C
+
+### Requirement: A key that cannot be told from the sentence gives no type
+
+The key of a link's type SHALL be one word joined by hyphens or underscores, or up to 3 words that start at the start of the line or after punctuation or a hashtag. When it is unclear where the key starts, the link SHALL have no type.
+
+#### Scenario: a sentence that runs into a key
+
+- **WHEN** a block reads `Fix the login page blocked by:: [[A]]`
+- **THEN** its row has no `linkTypes`
+
 ### Requirement: Chinese, Japanese and Korean text can be searched
 
 Titles and block content in Chinese SHALL be findable by a word of the text, and content in Korean and in Japanese kana by a single character of it, on both search engines.
@@ -234,6 +266,15 @@ A data migration SHALL create the `doc` and `block` tables in the configured eng
 
 - **WHEN** the Manticore tables are rebuilt while two workspaces are marked indexed
 - **THEN** both are marked not indexed and an `indexer.indexWorkspace` job is queued for each
+
+### Requirement: Notes are indexed again for the headings and types of links
+
+The data migration that brings headings and types to the links already indexed SHALL keep the tables and their rows, mark every workspace as not indexed, and queue `indexer.indexWorkspace` for each with a delay of 10 minutes, so that the new server takes the jobs and not the one it replaces.
+
+#### Scenario: links already in the index
+
+- **WHEN** the migration for headings and types runs with 150 workspaces
+- **THEN** one `indexer.indexWorkspace` job per workspace is queued with a delay of 10 minutes, and no table is dropped
 
 ### Requirement: Embeddings need a vector-capable database
 

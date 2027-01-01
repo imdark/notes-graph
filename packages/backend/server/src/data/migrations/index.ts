@@ -7,3 +7,4 @@ export * from './1763800000000-rebuild-manticore-mixed-script-indexes';
 export * from './1765500000000-backfill-permission-projection';
 export * from './1765600000000-backfill-entitlement-projection';
 export * from './1784500000000-rebuild-block-task-entity-index';
+export * from './1798800000000-reindex-link-context';

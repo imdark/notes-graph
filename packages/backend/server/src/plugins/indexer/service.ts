@@ -155,6 +155,14 @@ export class IndexerService {
       await searchProvider.recreateTable(table, mappings[table]);
     }
 
+    await this.reindexAllWorkspaces();
+  }
+
+  /**
+   * Queues every note to be indexed again, after `delay` ms. The rows stay
+   * searchable until each note's are replaced.
+   */
+  async reindexAllWorkspaces(delay = 0) {
     let lastWorkspaceSid = 0;
     while (true) {
       const workspaces = await this.models.workspace.list(
@@ -180,6 +188,7 @@ export class IndexerService {
           {
             jobId: `indexWorkspace/${workspace.id}`,
             priority: 100,
+            delay,
           }
         );
       }

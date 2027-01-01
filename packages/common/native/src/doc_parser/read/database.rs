@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use y_octo::{Any, Map, Value};
 
@@ -182,7 +182,6 @@ pub(super) fn collect_database_cell_references(block: &Map) -> Vec<InlineReferen
   };
 
   let mut refs = Vec::new();
-  let mut seen: HashSet<(String, String)> = HashSet::new();
 
   for row in cells_map.values() {
     let Some(row_map) = row.to_map() else {
@@ -196,10 +195,7 @@ pub(super) fn collect_database_cell_references(block: &Map) -> Vec<InlineReferen
         continue;
       };
       for reference in extract_inline_references_from_value(&value) {
-        let key = (reference.doc_id.clone(), reference.payload.clone());
-        if seen.insert(key) {
-          refs.push(reference);
-        }
+        reference.merge_into(&mut refs);
       }
     }
   }

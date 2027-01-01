@@ -1,7 +1,8 @@
 mod database;
 mod org_task;
+mod sections;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
@@ -10,6 +11,7 @@ use y_octo::{Any, Map};
 pub(crate) use self::database::database_markdown;
 use self::database::{collect_database_cell_references, database_summary_text, gather_database_texts};
 use self::org_task::{collect_hashtags, collect_org_task_props};
+use self::sections::OpenHeadings;
 use super::{
   ParseError,
   block_spec::{BlockFlavour, BlockSpec, ImageSpec},
@@ -17,7 +19,7 @@ use super::{
     DocContext, collect_child_ids, get_block_id, get_flavour, get_list_depth, get_string, nearest_by_flavour,
   },
   doc_loader::load_doc,
-  markdown::{DeltaToMdOptions, MarkdownRenderer, extract_inline_references},
+  markdown::{DeltaToMdOptions, InlineReferencePayload, MarkdownRenderer, extract_inline_references},
   schema::{NOTE_FLAVOUR, PAGE_FLAVOUR},
   value::{any_as_string, any_truthy, build_reference_payload, params_value_to_json, value_to_string},
 };
@@ -485,6 +487,7 @@ pub fn parse_doc_from_binary(doc_bin: Vec<u8>, doc_id: String) -> Result<CrawlRe
   let mut blocks: Vec<BlockInfo> = Vec::with_capacity(context.block_pool.len());
   let mut doc_title = String::new();
   let mut summary = SummaryBuilder::new(SUMMARY_LIMIT as isize);
+  let mut headings = OpenHeadings::default();
 
   while let Some((parent_block_id, block_id)) = walker.next() {
     let block = match context.block_pool.get(&block_id) {
@@ -506,6 +509,14 @@ pub fn parse_doc_from_binary(doc_bin: Vec<u8>, doc_id: String) -> Result<CrawlRe
 
     // enqueue children first to keep traversal order similar to JS implementation
     walker.enqueue_children(&block_id, block);
+
+    // the same headings as the outline: only blocks directly in a note count
+    if flavour == "notesgraph:paragraph" && block_level(&block_id, &context.root_block_id, &context.parent_lookup) == 2
+    {
+      headings.enter(&block_id, block);
+    }
+    // the canvas is outside every section
+    let section = note_block.is_some().then_some(&headings);
 
     let build_block = |database_name: Option<&String>| {
       BlockInfo::base(
@@ -545,10 +556,7 @@ pub fn parse_doc_from_binary(doc_bin: Vec<u8>, doc_id: String) -> Result<CrawlRe
 
         let mut info = build_block(database_name.as_ref());
         info.content = Some(vec![content.clone()]);
-        if !refs.is_empty() {
-          info.ref_doc_id = Some(refs.iter().map(|r| r.doc_id.clone()).collect());
-          info.ref_info = Some(refs.into_iter().map(|r| r.payload).collect());
-        }
+        apply_inline_refs(&mut info, refs, section);
 
         // task-entity fields, mirroring the TS reader
         // (packages/common/reader/src/reader.ts)
@@ -596,6 +604,7 @@ pub fn parse_doc_from_binary(doc_bin: Vec<u8>, doc_id: String) -> Result<CrawlRe
         let mut info = build_block(None);
         let payload = embed_ref_payload(block, &page_id);
         apply_doc_ref(&mut info, page_id, payload);
+        add_link_context(&mut info, section, &[]);
         blocks.push(info);
       }
       continue;
@@ -641,10 +650,7 @@ pub fn parse_doc_from_binary(doc_bin: Vec<u8>, doc_id: String) -> Result<CrawlRe
       );
       info.content = Some(texts);
       let refs = collect_database_cell_references(block);
-      if !refs.is_empty() {
-        info.ref_doc_id = Some(refs.iter().map(|r| r.doc_id.clone()).collect());
-        info.ref_info = Some(refs.into_iter().map(|r| r.payload).collect());
-      }
+      apply_inline_refs(&mut info, refs, section);
       blocks.push(info);
       continue;
     }
@@ -848,6 +854,44 @@ fn apply_doc_ref(info: &mut BlockInfo, page_id: String, payload: Option<String>)
   }
 }
 
+fn apply_inline_refs(info: &mut BlockInfo, refs: Vec<InlineReferencePayload>, section: Option<&OpenHeadings>) {
+  if refs.is_empty() {
+    return;
+  }
+  add_link_context(info, section, &refs);
+  info.ref_doc_id = Some(refs.iter().map(|r| r.doc_id.clone()).collect());
+  info.ref_info = Some(refs.into_iter().map(|r| r.payload).collect());
+}
+
+/// Adds to a linking block's `additional` the headings it sits under, from the
+/// top-level one down (`headings`, and the last one's `headingBlockId`), and
+/// the types of its links by the note they go to (`linkTypes`).
+fn add_link_context(info: &mut BlockInfo, section: Option<&OpenHeadings>, refs: &[InlineReferencePayload]) {
+  let mut payload = info
+    .additional
+    .as_deref()
+    .and_then(|additional| serde_json::from_str::<JsonMap<String, JsonValue>>(additional).ok())
+    .unwrap_or_default();
+
+  if let Some((titles, block_id)) = section.and_then(OpenHeadings::path) {
+    payload.insert("headings".into(), titles.into());
+    payload.insert("headingBlockId".into(), block_id.into());
+  }
+
+  let mut link_types: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+  for reference in refs.iter().filter(|reference| !reference.link_types.is_empty()) {
+    link_types
+      .entry(&reference.doc_id)
+      .or_default()
+      .extend(reference.link_types.iter().map(String::as_str));
+  }
+  if !link_types.is_empty() {
+    payload.insert("linkTypes".into(), serde_json::json!(link_types));
+  }
+
+  info.additional = Some(JsonValue::Object(payload).to_string());
+}
+
 fn embed_ref_payload(block: &Map, page_id: &str) -> Option<String> {
   let params = block.get("prop:params").as_ref().and_then(params_value_to_json);
   Some(build_reference_payload(page_id, params))
@@ -1023,6 +1067,138 @@ mod tests {
         Some(json!({"mode": "page"}))
       )])
     );
+  }
+
+  /// A note holding `children`, each `(id, type, delta)`; a `>` before the id
+  /// puts the block inside the one before it.
+  fn doc_with_paragraphs(doc_id: &str, children: &[(&str, &str, Vec<TextDeltaOp>)]) -> Vec<u8> {
+    let doc = DocOptions::new().with_guid(doc_id.to_string()).build();
+    let mut blocks = doc.get_or_create_map("blocks").unwrap();
+    let mut insert = |id: &str, flavour: &str, child_ids: &[&str], text: Option<(&str, &[TextDeltaOp])>| {
+      let mut block = doc.create_map().unwrap();
+      block.insert("sys:id".into(), id).unwrap();
+      block.insert("sys:flavour".into(), flavour).unwrap();
+      let mut ids = doc.create_array().unwrap();
+      for child in child_ids {
+        ids.push(*child).unwrap();
+      }
+      block.insert("sys:children".into(), Value::Array(ids)).unwrap();
+      if let Some((kind, delta)) = text {
+        block.insert("prop:type".into(), kind).unwrap();
+        let mut value = doc.create_text().unwrap();
+        value.apply_delta(delta).unwrap();
+        block.insert("prop:text".into(), Value::Text(value)).unwrap();
+      }
+      blocks.insert(id.into(), Value::Map(block)).unwrap();
+    };
+
+    let top: Vec<&str> = children.iter().map(|c| c.0).filter(|id| !id.starts_with('>')).collect();
+    insert("page", "notesgraph:page", &["note"], None);
+    insert("note", "notesgraph:note", &top, None);
+    for (i, (id, kind, delta)) in children.iter().enumerate() {
+      let nested: Vec<&str> = children[i + 1..].iter().map_while(|c| c.0.strip_prefix('>')).collect();
+      let nested = if id.starts_with('>') { vec![] } else { nested };
+      insert(
+        id.trim_start_matches('>'),
+        "notesgraph:paragraph",
+        &nested,
+        Some((*kind, delta.as_slice())),
+      );
+    }
+    doc.encode_update_v1().unwrap()
+  }
+
+  fn plain(text: &str) -> TextDeltaOp {
+    TextDeltaOp::Insert {
+      insert: TextInsert::Text(text.into()),
+      format: None,
+    }
+  }
+
+  fn link(doc_id: &str) -> TextDeltaOp {
+    let mut reference = AHashMap::default();
+    reference.insert("type".into(), Any::String("LinkedPage".into()));
+    reference.insert("pageId".into(), Any::String(doc_id.into()));
+    let mut attrs = TextAttributes::new();
+    attrs.insert("reference".into(), Any::Object(Box::new(reference)));
+    TextDeltaOp::Insert {
+      insert: TextInsert::Text(" ".into()),
+      format: Some(attrs),
+    }
+  }
+
+  #[test]
+  fn test_links_carry_their_headings_and_types() {
+    let doc_id = "sections-doc";
+    let doc_bin = doc_with_paragraphs(
+      doc_id,
+      &[
+        ("intro", "text", vec![plain("see "), link("a")]),
+        ("h-work", "h1", vec![plain("Work")]),
+        ("h-graph", "h3", vec![plain("notes graph "), link("a")]),
+        ("no-link", "text", vec![plain("nothing here")]),
+        (
+          "typed",
+          "text",
+          vec![
+            plain("Depends on:: "),
+            link("a"),
+            plain(", "),
+            link("b"),
+            plain(" and not "),
+            link("c"),
+            plain("; supports:: "),
+            link("a"),
+          ],
+        ),
+        // a heading inside another block opens no section in the outline
+        (">h-nested", "h2", vec![plain("Nested")]),
+        (">child", "text", vec![link("a")]),
+        ("h-home", "h2", vec![plain("Home")]),
+        ("last", "text", vec![link("b")]),
+        ("h-garden", "h2", vec![plain("Garden "), link("b")]),
+      ],
+    );
+
+    let result = parse_doc_from_binary(doc_bin, doc_id.into()).unwrap();
+    let context = |id: &str| {
+      let block = result.blocks.iter().find(|block| block.block_id == id).unwrap();
+      let mut additional: JsonValue = serde_json::from_str(block.additional.as_deref().unwrap()).unwrap();
+      let fields = additional.as_object_mut().unwrap();
+      fields.remove("displayMode");
+      fields.remove("noteBlockId");
+      additional
+    };
+
+    assert_eq!(context("intro"), json!({}));
+    assert_eq!(context("no-link"), json!({}));
+    assert_eq!(
+      context("h-graph"),
+      json!({ "headings": ["Work", "notes graph"], "headingBlockId": "h-graph" })
+    );
+    assert_eq!(
+      context("typed"),
+      json!({
+        "headings": ["Work", "notes graph"],
+        "headingBlockId": "h-graph",
+        "linkTypes": { "a": ["depends-on", "supports"], "b": ["depends-on"] },
+      })
+    );
+    assert_eq!(
+      context("child"),
+      json!({ "headings": ["Work", "notes graph"], "headingBlockId": "h-graph" })
+    );
+    assert_eq!(
+      context("last"),
+      json!({ "headings": ["Work", "Home"], "headingBlockId": "h-home" })
+    );
+    assert_eq!(
+      context("h-garden"),
+      json!({ "headings": ["Work", "Garden"], "headingBlockId": "h-garden" })
+    );
+
+    let typed = result.blocks.iter().find(|block| block.block_id == "typed").unwrap();
+    assert_eq!(typed.ref_doc_id, Some(vec!["a".into(), "b".into(), "c".into()]));
   }
 
   #[test]

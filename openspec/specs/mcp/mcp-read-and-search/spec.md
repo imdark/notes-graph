@@ -284,12 +284,26 @@ Dates SHALL be whole UTC days. A `+` or `-` word is looked for in each passage b
 
 ### Requirement: Links into and out of a note
 
-`get_backlinks` takes `docId` and SHALL answer `{backlinks: [{docId, title}]}`, the readable notes that link to it. `get_links` takes `docId` and SHALL answer `{links: [{docId, title}]}`, the readable notes it links to, read from at most 200 of its linking blocks. Both leave out the note itself and list each note once. The given note must be readable.
+`get_backlinks` takes `docId` and SHALL answer `{backlinks: [{docId, title}]}`, the readable notes that link to it. `get_links` takes `docId` and SHALL answer `{links: [{docId, title, at}]}`, the readable notes it links to, read from at most 200 of its linking blocks. Both leave out the note itself and list each note once. The given note must be readable.
 
 #### Scenario: A note that links to itself and to another
 
 - **WHEN** a caller runs `get_links` on a note that links to itself and to one other readable note
 - **THEN** `links` holds only the other note, with its title
+
+### Requirement: get_links says where each link is and its type
+
+The `at` of each note `get_links` answers SHALL hold one item per block that links to it: its `blockId`; when the block is under a heading, `heading`, the heading's path as `read_section` takes it, and `headingBlockId`; and when the link has a type, `types`. `platform/search-index-and-embeddings` sets what counts as under a heading and as a type. A block whose index row carries neither is listed with its `blockId` alone.
+
+#### Scenario: A typed link under a heading
+
+- **WHEN** a note has the block `Blocked by:: [[Middle]]` under the heading `Work`, and a caller runs `get_links` on it
+- **THEN** the link to `Middle` has one item in `at`, with the block's `blockId`, `heading` `/Work`, the heading's `headingBlockId` and `types` `["blocked-by"]`
+
+#### Scenario: A row indexed before links carried a heading
+
+- **WHEN** the index row of a linking block names no heading and no type
+- **THEN** its item in `at` holds only `blockId`
 
 ### Requirement: Neighbours of a note
 

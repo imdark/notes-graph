@@ -1,5 +1,6 @@
 mod delta;
 mod inline;
+mod link_type;
 mod parser;
 mod render;
 
