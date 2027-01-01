@@ -261,7 +261,7 @@ For a profile that names `omniseek`, the runner SHALL check before the run that 
 
 ### Requirement: Steps and tools never see the Claude credentials
 
-The shell environment of setup steps, teardown steps and the profile's tools SHALL hold only `PATH`, `HOME`, `LANG`, `JOB_ID`, `JOB_DIR`, `AGENT_CWD`, and `GH_TOKEN` and `NOTESGRAPH_NO_DEV_SERVER` when the runner has them. It SHALL NOT hold `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` or the runner's NotesGraph token.
+The shell environment of setup steps, teardown steps and the profile's tools SHALL hold only `PATH`, `HOME`, `LANG`, `JOB_ID`, `JOB_DIR`, `AGENT_CWD`, and `GH_TOKEN` and `NOTESGRAPH_NO_DEV_SERVER` when the runner has them, and in an isolated run the credential proxy's variables. It SHALL NOT hold `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` or the runner's NotesGraph token.
 
 #### Scenario: a tool prints its environment
 
@@ -851,6 +851,15 @@ The container image SHALL run as the non-root user `node`, with `HOME` at `/work
 
 - **WHEN** the terminal server exits while the job runner works
 - **THEN** it is started again after 10 seconds, and the job runner goes on
+
+### Requirement: A container started as root gives it up
+
+Started as root, which isolation needs, the start script SHALL run the job runner and the terminals as `node`, and nothing after itself as root.
+
+#### Scenario: the container starts as root without isolation
+
+- **WHEN** it starts as root with `RUNNER_ISOLATE` unset or 0, on a volume an isolated runner used
+- **THEN** the job, cache and home folders go back to `node`, and the runner and its runs work as `node`
 
 ### Requirement: The image carries wf at a pinned commit
 

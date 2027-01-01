@@ -43,6 +43,9 @@ container, holding none of the server's secrets.
 - **How Claude sees them:** Claude sees the GitHub token, so it can push its
   branch and open a PR. Setup steps and automation tools never see the Claude
   token or key.
+- **Shut in (optional):** with `RUNNER_ISOLATE=1`, runs get a user of their own
+  that can't read the runner's secrets and can reach only the credential proxy.
+  See "Runs with their own user" below.
 
 ## What a run may not do by itself
 
@@ -140,6 +143,10 @@ NOTESGRAPH_NO_DEV_SERVER=the cloud runner shares the production host
 # RUNNER_HEADROOM_URL=http://headroom:8787
 # A policy file turns on the credential proxy (see "Credential proxy" below).
 # RUNNER_CREDENTIAL_PROXY=/etc/notesgraph/credential-policy.json
+# Runs with their own user, reaching only that proxy (see "Runs with their own
+# user" below; it also needs a change in compose.yml).
+# RUNNER_ISOLATE=1
+# RUNNER_CREDENTIAL_PROXY_PORT=3128
 ```
 
 ## Suspended runs
@@ -154,7 +161,8 @@ the job again, and the claim that follows resumes the same Claude session.
 - **A run is only suspended when it is idle.** With another tool call, a
   subagent or a background task still going, it keeps waiting as before.
 - **What is kept:** the job's directory with `suspended.json` in it, under
-  `/work/jobs/<job id>`, and Claude's session in `/work/home`. Both are on the
+  `/work/jobs/<job id>`, and Claude's session in `/work/home` (`/work/agent`
+  with `RUNNER_ISOLATE=1`). Both are on the
   volume, so a suspended run outlives a restart or a new image. Don't delete
   them while the job waits. If the session is gone, the run starts over in the
   files it left.
@@ -191,10 +199,9 @@ HEADROOM_TELEMETRY=off headroom proxy --port 8787
 
 With `RUNNER_CREDENTIAL_PROXY=<policy.json>` set, the runner starts a local
 HTTPS proxy and Claude Code goes out through it with placeholders where the
-API keys were. The proxy reads the real key from the macOS Keychain and puts
-it in the request's header, replacing any value the run sent. It is a first
-version, for a Mac runner: on Linux there is no Keychain, so every request
-that needs a key gets 503.
+API keys were. The proxy reads the real key, from the macOS Keychain or from
+the runner's own environment, and puts it in the request's header, replacing
+any value the run sent.
 
 ```json
 {
@@ -224,6 +231,10 @@ that needs a key gets 503.
 - A rule with `header` and `keychain` intercepts TLS and injects the generic
   password whose service is `keychain` (`account` narrows it). A rule without
   them only tunnels the connection.
+- Where there is no Keychain (this box), give `env` instead of `keychain`: the
+  name of the runner's variable that holds the key. Use it with
+  `RUNNER_ISOLATE=1`; without it a run can read that variable from the
+  runner's process.
 - `placeholderEnv` vars get `credential-proxy-placeholder` in the run's env,
   in place of the real key.
 - Store a key with `security add-generic-password -s notesgraph-agent-anthropic
@@ -236,21 +247,107 @@ that needs a key gets 503.
 - Other answers: 503 when the key can't be read, 502 when the host can't be
   reached.
 
-Limits of this first version:
+Limits:
 
-- **A process can still bypass the proxy.** Nothing forces traffic through
-  it: anything that ignores `HTTPS_PROXY` goes straight out. The follow-up is
-  to enforce it with pf rules that allow only the proxy's user to reach the
-  network, with the agent running as a separate user.
-- The agent runs as the same user as the runner, so it can read the same
-  Keychain items with `security` itself. Running the proxy as another user,
-  or as a helper the item's access list names, closes that gap.
-- Plain HTTP doesn't go through the proxy (no `HTTP_PROXY`).
+- **By itself it doesn't stop a process that ignores `HTTPS_PROXY`**, and the
+  run is still the runner's own user. `RUNNER_ISOLATE=1` closes both on Linux.
+  On a Mac both stay open: that takes pf rules and a separate user.
+- Without `RUNNER_ISOLATE=1`, plain HTTP doesn't go through the proxy, and
+  Claude Code can't reach a NotesGraph whose address is `http://` on another
+  host, as it is on this box. Turn the two on together here.
 - Headroom is turned off for runs while the proxy is on. Claude Code would
   reach it directly, and it would send the placeholder key on to the API.
 - Claude Code's own extras (npm update checks, telemetry hosts) are refused
   unless the policy names them. With them refused, Claude Code still made
   its API call through the proxy in testing.
+
+## Runs with their own user (optional, off by default)
+
+With `RUNNER_ISOLATE=1`, Claude Code and everything else a run starts (setup
+steps, tools, git, teardown) run as the user `agent` (uid 1001), not as the
+runner's `node`:
+
+- **The runner's secrets are closed to it.** It can't read the runner's
+  environment, the proxy's CA key, or `/work/home`. Its own home is
+  `/work/agent`.
+- **The credential proxy is its only way out.** A firewall rule on that user
+  (`iptables -m owner`) lets it connect to `127.0.0.1:3128` and rejects the
+  rest: DNS, IPv6 and other local ports too. The runner's own calls are not
+  limited.
+- **It fails shut.** The container stops with exit code 2 and the reason when
+  it isn't root, has no `NET_ADMIN` or has no policy. Before its first job the
+  runner also tries both as `agent`, reading its environment and connecting to
+  NotesGraph, and stops if either works.
+
+`start.sh` needs root for the firewall and the folders' owners. It then drops
+to `node`, keeping the four capabilities it takes to start and stop a process
+as `agent` and give it its folder. The run gets none.
+
+### Turning it on
+
+1. Write `/opt/notesgraph/credential-policy.json`. Everything a run may reach
+   has to be in it; NotesGraph and OmniSeek are added on their own:
+
+   ```json
+   {
+     "rules": [
+       {
+         "host": "api.anthropic.com",
+         "header": "x-api-key",
+         "env": "ANTHROPIC_API_KEY",
+         "placeholderEnv": "ANTHROPIC_API_KEY"
+       },
+       { "host": "github.com" },
+       { "host": "*.github.com" },
+       { "host": "*.githubusercontent.com" },
+       { "host": "registry.npmjs.org" }
+     ]
+   }
+   ```
+
+   A host has one rule, so one key. To run on the subscription instead, leave
+   `ANTHROPIC_API_KEY` out of the env file and use `"header": "authorization"`,
+   `"prefix": "Bearer "` and `CLAUDE_CODE_OAUTH_TOKEN` in both `env` and
+   `placeholderEnv`. Don't set both here: the change to the other sign-in when
+   a key is out of credit doesn't work behind such a rule.
+
+2. In `compose.yml`, on `agent-runner`:
+
+   ```yaml
+   user: root
+   cap_add: [NET_ADMIN]
+   volumes:
+     - /opt/notesgraph/data/agent-runner:/work
+     - /opt/notesgraph/credential-policy.json:/etc/notesgraph/credential-policy.json:ro
+   ```
+
+3. In `.env.agent-runner`: `RUNNER_ISOLATE=1` and
+   `RUNNER_CREDENTIAL_PROXY=/etc/notesgraph/credential-policy.json`.
+4. Apply (below). The first start hands `/work/cache` and the job folders to
+   `agent` and copies the wf home and Claude's sessions to `/work/agent`. With
+   a large cache that takes a while; suspended runs go on afterwards.
+
+To turn it off, set `RUNNER_ISOLATE=0` and start it once **with `user: root`
+still there**, which gives the folders back to `node`. Then take the compose
+lines out.
+
+### What changes for a run
+
+- A host missing from the policy gets 403, and the run's log names it:
+  `Credential proxy: refused <host>`. Add it to the policy and restart.
+- A server a run starts for its own tests can't be reached on `127.0.0.1`.
+- `GH_TOKEN` and the tokens of the run's MCP servers are still handed to it.
+- Runs share the one user, so `RUNNER_MAX_JOBS` above 1 doesn't keep them from
+  each other.
+- Terminals are not runs: they stay on `node`, with the runner's secrets.
+  `RUNNER_TERMINALS=0` turns them off.
+
+### Checking it
+
+`node tools/agent-runner/container-test/isolation.mjs <image>` starts the image
+with stand-ins for the API, NotesGraph and the internet, in about 40 seconds,
+with no keys. It runs one probe with isolation off, on, after a restart and off
+again, and tries three starts that must be refused.
 
 ## Interactive terminals
 
@@ -301,6 +398,10 @@ and only when `tools/agent-runner` or `yarn.lock` changed.
   `docker exec notesgraph_agent_runner gh api -X POST repos/imdark/notes-graph/actions/workflows/no-such.yml/dispatches -f ref=main`
 - **Isolation:** from inside the runner, postgres is unreachable:
   `docker exec notesgraph_agent_runner sh -c 'timeout 3 bash -c "</dev/tcp/postgres/5432"' && echo REACHABLE || echo blocked`
+- **Runs with their own user:** the log says `runs are isolated: user agent
+(uid 1001)`, and as that user nothing answers directly:
+  `docker exec -u agent notesgraph_agent_runner curl -sS -m 5 https://api.github.com`
+  fails with "Could not resolve host".
 
 ## Disk
 

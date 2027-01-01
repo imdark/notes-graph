@@ -13,7 +13,7 @@ import {
 } from './api';
 import { CodeCancelled, CodeFailed, runCode } from './code-runner';
 import type { CredentialProxy } from './credential-proxy';
-import { gitWith } from './plan-work';
+import { gitFor } from './plan-work';
 import { PushGuard, teardownWithin } from './push-guard';
 import {
   RunFailed,
@@ -66,6 +66,20 @@ export interface ServeOptions {
   rules?: WfRules;
 }
 
+/**
+ * What that teardown runs with. Shut in, its git goes out through the
+ * credential proxy like the run's, whose own sign-in ended with it.
+ */
+const shellAfterSuspend =
+  (opts: ServeOptions, say: (line: string) => void) =>
+  (jobId: string, dir: string) => {
+    const shell = shellFor(opts.settings, jobId, dir);
+    if (!shell.user || !opts.credentialProxy) return shell;
+    const signIn = opts.credentialProxy.register(`${jobId}-teardown`, say);
+    Object.assign(shell.env, signIn.env);
+    return { ...shell, close: () => signIn.dispose() };
+  };
+
 /** The teardown of a run stopped while suspended: it pushes nothing unapproved. */
 const stepsAfterSuspend =
   (opts: ServeOptions, say: (line: string) => void) =>
@@ -77,9 +91,10 @@ const stepsAfterSuspend =
         { api: opts.api, workspaceId: run.workspaceId, jobId: run.jobId },
         opts.rules ?? wfRules,
         shell.env,
-        run.pushes
+        run.pushes,
+        shell.user
       ),
-      gitWith({ ...process.env, ...shell.env }),
+      gitFor(shell),
       (name, bytes) =>
         opts.api.uploadArtifact(run.workspaceId, run.jobId, name, bytes),
       say
@@ -309,7 +324,7 @@ export async function runClaimed(
           await discardSuspended(
             opts.settings.workRoot,
             job.id,
-            (id, dir) => shellFor(opts.settings, id, dir),
+            shellAfterSuspend(opts, say),
             say,
             stepsAfterSuspend(opts, say)
           );
@@ -449,7 +464,7 @@ export async function serve(opts: ServeOptions): Promise<void> {
       sweeping = sweepSuspended(
         opts.settings.workRoot,
         opts.api,
-        (id, dir) => shellFor(opts.settings, id, dir),
+        shellAfterSuspend(opts, log),
         log,
         stepsAfterSuspend(opts, log)
       ).catch(err => log(`cleaning up suspended jobs failed: ${err}`));

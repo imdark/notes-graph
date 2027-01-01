@@ -27,7 +27,7 @@ FROM node:22-slim
 ARG WF_REF=9b2153b08e7f5b79892115f6108d0e67393bec22
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git python3 python3-venv \
+ && apt-get install -y --no-install-recommends ca-certificates curl git iptables python3 python3-venv \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
@@ -42,7 +42,9 @@ RUN apt-get update \
  && python3 -m venv /opt/wf \
  && /opt/wf/bin/pip install --no-cache-dir "git+https://github.com/imdark/workflow@${WF_REF}" \
  && ln -s /opt/wf/bin/wf /usr/local/bin/wf \
- # Jobs run as the image's own unprivileged `node` user (uid 1000).
+ # The runner is the image's own unprivileged `node` user (uid 1000), and so
+ # are its jobs, unless RUNNER_ISOLATE=1 gives them `agent` (start.sh).
+ && useradd --uid 1001 --user-group --home-dir /work/agent --shell /bin/bash agent \
  && mkdir -p /work && chown node:node /work
 
 WORKDIR /app

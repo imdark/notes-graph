@@ -19,6 +19,12 @@ export interface CredentialRule {
   prefix?: string;
   /** The Keychain item (its service name) holding the secret. */
   keychain?: string;
+  /**
+   * Instead of `keychain`: the variable of the runner's own environment
+   * holding the secret, where there is no Keychain. Only safe with
+   * RUNNER_ISOLATE=1, or a run can read that environment itself.
+   */
+  env?: string;
   /** The Keychain item's account, when the service name alone is ambiguous. */
   account?: string;
   /** An env var the run gets a placeholder in, e.g. ANTHROPIC_API_KEY. */
@@ -61,8 +67,17 @@ export function parsePolicy(raw: unknown): CredentialPolicy {
       if (!HOST.test(host)) throw new Error(`${where}: bad host "${r?.host}"`);
       const header = text('header')?.toLowerCase();
       const keychain = text('keychain');
-      if (!!header !== !!keychain) {
-        throw new Error(`${where}: "header" and "keychain" go together`);
+      const env = text('env');
+      if (keychain && env) {
+        throw new Error(`${where}: give "keychain" or "env", not both`);
+      }
+      if (!!header !== !!(keychain || env)) {
+        throw new Error(
+          `${where}: "header" and "keychain" (or "env") go together`
+        );
+      }
+      if (env && !ENV.test(env)) {
+        throw new Error(`${where}: bad env "${env}"`);
       }
       if (header && !HEADER.test(header)) {
         throw new Error(`${where}: bad header "${header}"`);
@@ -77,7 +92,9 @@ export function parsePolicy(raw: unknown): CredentialPolicy {
       }
       return {
         host,
-        ...(header ? { header, keychain } : {}),
+        ...(header ? { header } : {}),
+        ...(keychain ? { keychain } : {}),
+        ...(env ? { env } : {}),
         ...(prefix ? { prefix } : {}),
         ...(text('account') ? { account: text('account') } : {}),
         ...(placeholderEnv ? { placeholderEnv } : {}),
