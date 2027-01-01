@@ -399,6 +399,63 @@ jobs:
       - name: Compare the skills with their source
         run: node scripts/plugin-skills.mjs
 
+  # Not in test-done: it informs the reviewer and blocks nothing.
+  affected:
+    name: What this PR affects
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # The checkout is the PR merged into its base; the base is its first parent.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - name: Install TypeScript alone
+        run: |
+          version="$(node -p "require('./package.json').devDependencies.typescript")"
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/typescript" "typescript@$version"
+      - name: Test the script
+        run: node --test scripts/lib/affected.test.mjs
+        env:
+          TYPESCRIPT_DIR: ${{ runner.temp }}/typescript
+      - name: Write the report
+        run: |
+          node scripts/affected.mjs --base HEAD^1 --markdown --typescript "$RUNNER_TEMP/typescript" > "$RUNNER_TEMP/affected.md"
+          if [ -s "$RUNNER_TEMP/affected.md" ]; then
+            cat "$RUNNER_TEMP/affected.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No file outside this PR uses what it changes." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # A fork's or Dependabot's token can't comment: they get the summary only.
+      - name: Show it on the PR
+        if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          report="$RUNNER_TEMP/affected.md"
+          marker='<!-- notesgraph:affected -->'
+          ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")"
+          id="${ids%%$'\n'*}"
+          if [ -z "$id" ] && [ ! -s "$report" ]; then
+            exit 0
+          fi
+          if [ ! -s "$report" ]; then
+            printf '%s\n%s\n' "$marker" 'No file outside this PR uses what it changes now.' > "$report"
+          fi
+          if [ -n "$id" ]; then
+            gh api --silent -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F "body=@$report"
+          else
+            gh api --silent "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F "body=@$report"
+          fi
+
   e2e-blocksuite-test:
     name: E2E BlockSuite Test
     runs-on: ubuntu-24.04

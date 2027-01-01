@@ -2,9 +2,45 @@
 
 ## Purpose
 
-Work merges into a base branch (`stage`). A release moves the deploy branch (`main`) forward to it and starts the GitHub Actions workflow that deploys production. This spec covers the release command, the deploy and rollback workflow as it is started and read, the deploy record a build carries, the Android APK build and its publishing, the server API that reads GitHub and acts on it, the task statuses it keeps in step, and the Deployments screen. What happens on the production host during a deploy is in `platform/production-operations`.
+Work merges into a base branch (`stage`). A release moves the deploy branch (`main`) forward to it and starts the GitHub Actions workflow that deploys production. This spec covers the report of what a pull request affects, the release command, the deploy and rollback workflow as it is started and read, the deploy record a build carries, the Android APK build and its publishing, the server API that reads GitHub and acts on it, the task statuses it keeps in step, and the Deployments screen. What happens on the production host during a deploy is in `platform/production-operations`.
 
 ## Requirements
+
+### Requirement: What a change affects is found from its imports
+
+`node scripts/affected.mjs` SHALL compare the checkout, uncommitted and new files included, with where it left `--base` (default `origin/stage`), and list the other files that use a changed name through TypeScript and JavaScript imports, up to `--depth` steps away (default 2). A re-export SHALL NOT count as a step, a comment or spacing change SHALL affect nothing, and a removed name or file SHALL lead to what still imports it.
+
+#### Scenario: an edit in a private function
+
+- **WHEN** only the body of a function that `add` calls changed, in a file that also exports `half`
+- **THEN** the files that import `add` are listed, and those that import only `half` are not
+
+### Requirement: What is affected can be asked before the change
+
+Given files, `file#Name`s or exported names, `scripts/affected.mjs` SHALL start from those instead of from a comparison. It SHALL exit with 2 for a start that does not exist or bad usage, and with 1 when it failed.
+
+#### Scenario: a name that is not there
+
+- **WHEN** it is given `src/a.ts#Missing` and `src/a.ts` has no such name
+- **THEN** it says so and exits with 2
+
+### Requirement: Pieces of work are checked against each other
+
+With `--pieces`, `scripts/affected.mjs` SHALL say which pieces share files, which use what another one's files export, and which groups can run at the same time.
+
+#### Scenario: two pieces, one using the other
+
+- **WHEN** `--pieces a=src/a.ts b=src/b.ts` is given and `src/b.ts` imports a name of `src/a.ts`
+- **THEN** it says b uses what a changes, names the import, and puts both in one group
+
+### Requirement: A pull request shows what it affects
+
+On each pull request CI SHALL write what it affects to the job summary and to one comment, which later pushes edit in place. The report names the changed files that others use, the files outside the pull request that use them, the tests among those, and the changed files it cannot follow. No comment SHALL be made while nothing outside is affected. A pull request from a fork or by Dependabot gets the summary only. `test-done` SHALL NOT wait for the job.
+
+#### Scenario: a second push that affects nothing outside
+
+- **WHEN** a pull request has the comment and a new push leaves no file outside it affected
+- **THEN** the same comment reads "No file outside this PR uses what it changes now."
 
 ### Requirement: The release command lists what ships
 
