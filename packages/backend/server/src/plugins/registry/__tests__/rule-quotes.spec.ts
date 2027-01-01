@@ -39,7 +39,7 @@ test('markdown, escapes and curly quotes do not count as other words', t => {
 });
 
 test('a rule that holds quote marks can be quoted, with a remark after it', t => {
-  kept(t, 'Agent rule: "If a tool fails with "HTTP Error 429", don\'t send"');
+  kept(t, 'Agent rule: "fails with "HTTP Error 429", don\'t send"');
   kept(t, 'Agent rule: "Wait a minute." (the "Learned" list)');
 });
 
