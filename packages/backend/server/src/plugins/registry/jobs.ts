@@ -56,6 +56,12 @@ import { grantFor, libraryRefId } from './library/refs';
 import { type ModelRoute, parseRoute, routeModel } from './model-router';
 import { AgentPushService } from './push';
 import { quietLimits, type RunKind } from './run-progress';
+import {
+  type DeclaredNeeds,
+  declaredNeeds,
+  type RunSurroundings,
+  surroundings,
+} from './run-surroundings';
 import { isSessionLimit, sessionLimitRunAfter } from './session-limit';
 import { SkillNoteService } from './skill-notes';
 import { JobTaskClaims } from './task-claims';
@@ -1795,15 +1801,50 @@ export class RegistryJobService {
   private async libraryGrant(job: RegistryJob) {
     const refs = Array.isArray(job.skills) ? job.skills : [];
     const ids = refs.map(libraryRefId).filter((id): id is string => !!id);
-    if (!ids.length) return { skills: [], permissions: [] };
+    const none = { skills: [], permissions: [], needs: declaredNeeds([]) };
+    if (!ids.length) return none;
     try {
       const items = await this.models.library.getMany(job.workspaceId, ids);
-      return grantFor(job.workspaceId, refs, items);
+      return {
+        ...grantFor(job.workspaceId, refs, items),
+        needs: declaredNeeds(items),
+      };
     } catch (err) {
       // A run goes on without what it can't have, as with skill notes.
       this.logger.warn(`library for job ${job.id} failed: ${err}`);
-      return { skills: [], permissions: [] };
+      return none;
     }
+  }
+
+  /** Best effort: what can't be read is left out, and the claim goes on. */
+  private async surroundings(
+    job: RegistryJob,
+    needs: DeclaredNeeds
+  ): Promise<RunSurroundings> {
+    let name: string | undefined;
+    let saved: Set<string> | null = null;
+    try {
+      const device = await this.models.registryDevice.get(
+        job.workspaceId,
+        job.deviceKey
+      );
+      name = device?.name || undefined;
+    } catch (err) {
+      this.logger.warn(`device of job ${job.id} not read: ${err}`);
+    }
+    if (needs.secrets.size) {
+      try {
+        const rows = await this.models.workspaceSecret.list(job.workspaceId);
+        saved = new Set(rows.map(row => row.name));
+      } catch (err) {
+        this.logger.warn(`secret names for job ${job.id} not read: ${err}`);
+      }
+    }
+    return surroundings(
+      { key: job.deviceKey, ...(name ? { name } : {}) },
+      needs,
+      saved
+    );
   }
 
   private async profile(job: RegistryJob): Promise<AgentProfile | null> {
@@ -1831,6 +1872,7 @@ export class RegistryJobService {
     const profile = base && {
       ...base,
       routing: await this.route(job, base.workdir),
+      surroundings: await this.surroundings(job, library.needs),
     };
     if (!profile || !this.rules) return profile;
     const rules = await this.rules.read(job.workspaceId, job.createdBy);

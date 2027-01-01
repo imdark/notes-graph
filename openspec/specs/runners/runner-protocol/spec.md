@@ -93,6 +93,20 @@ A claimed agent job SHALL be the job as the server holds it (times in epoch seco
 - **WHEN** a job whose model is `command`, or none, is claimed
 - **THEN** its `profile` is `null`
 
+### Requirement: A claimed agent job says where it runs and what its skills need
+
+The `profile` SHALL carry `surroundings`: the device's `key` and `name`, the `commands` and `secrets` its library items declare, each with the items that do, and for each secret `saved`, whether the workspace has one of that name. It SHALL hold no secret's value. What cannot be read SHALL be left out (`saved` is then `null`) and the job claimed all the same.
+
+#### Scenario: two skills read the same secret
+
+- **WHEN** a job has the analyzed library skills `pdf` and `forms`, both declaring `SHARED_KEY`, and the workspace has a secret of that name
+- **THEN** `surroundings.secrets` has `{name: "SHARED_KEY", skills: ["pdf", "forms"], saved: true}`
+
+#### Scenario: the device and the secret names cannot be read
+
+- **WHEN** both look-ups fail
+- **THEN** the job is claimed, with the device's key alone and `saved: null`
+
 ### Requirement: A claimed automation job carries its secrets
 
 A claimed job of kind `automation` SHALL carry `secrets`: the workspace secrets its payload names, read at the claim, with names that have no secret left out, plus `NOTESGRAPH_WORKSPACE` and `NOTESGRAPH_TOKEN`, an access token for the automation's creator that expires 120 seconds after the run's timeout, which counts as at least 60 seconds. `secrets` SHALL be in claims only and never in a job read or listing.

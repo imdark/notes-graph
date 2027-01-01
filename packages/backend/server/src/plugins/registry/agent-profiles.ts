@@ -19,6 +19,7 @@ import {
 } from './media-profiles';
 import type { ModelRoute } from './model-router';
 import { FFMPEG, type ToolRequirement, withRequires } from './profile-requires';
+import type { RunSurroundings } from './run-surroundings';
 import { shellCommands } from './shell-commands';
 import {
   CLIP_SECONDS,
@@ -111,8 +112,9 @@ export interface Automation {
   /** Where the agent starts, e.g. "{job_dir}/repo"; default {job_dir}. */
   cwd?: string;
   /**
-   * The tools it needs on the device. Listed for people to read; the setup
-   * step withRequires adds (profile-requires.ts) is what installs them.
+   * The tools it needs on the device. The setup step withRequires adds
+   * (profile-requires.ts) installs them; the cloud runner then tells the
+   * agent which are there.
    */
   requires?: ToolRequirement[];
 }
@@ -147,6 +149,11 @@ export interface AgentProfile {
    * job-gates.ts, which holds a whole job back before it starts.)
    */
   gates?: ToolGate[];
+  /**
+   * The run's device and what its library skills need, for the "Available
+   * here" block the runner adds to systemPrompt. Set when the job is claimed.
+   */
+  surroundings?: RunSurroundings;
 }
 
 /** Each call of `tool` is refused until the person answers `answer` to a question about it. */
