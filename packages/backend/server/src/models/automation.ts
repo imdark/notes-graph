@@ -176,6 +176,13 @@ export class AutomationModel extends BaseModel {
     });
   }
 
+  /** An automation's retries that have not started, on one target or all. */
+  async listWaitingRetries(automationId: string, target?: string) {
+    return await this.db.automationRun.findMany({
+      where: { automationId, target, status: 'queued', attempt: { gt: 1 } },
+    });
+  }
+
   /**
    * Unfinished prestart runs that started before `before`, or were queued
    * before it and have not started.

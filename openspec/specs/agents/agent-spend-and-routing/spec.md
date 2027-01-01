@@ -360,7 +360,12 @@ A text SHALL be read as Claude's limit message when it is at most 2,000 characte
 
 ### Requirement: The rest of the device's queue waits for the limit too
 
-When a job is put back for a session limit, the server SHALL hold every other queued job of that device in the workspace until at least the same time. A job queued for, or moved to, a device whose queue is held SHALL get the latest time that queue is held to as its `runAfter`. A queued job SHALL NOT be handed to a runner before its `runAfter`.
+When a job is put back for a session limit, the server SHALL hold every other queued job of that device in the workspace until at least the same time. A job queued for, or moved to, a device whose queue is held SHALL get the latest time that queue is held to as its `runAfter`. A queued job SHALL NOT be handed to a runner before its `runAfter`. An automation's retry that waits on its own `runAfter` SHALL NOT count as the queue being held.
+
+#### Scenario: an automation's retry is waiting
+
+- **WHEN** a run is queued for a device where only an automation's retry has a `runAfter` ahead
+- **THEN** the new job has no `runAfter` and can be claimed at once
 
 #### Scenario: the queue behind the stopped run
 

@@ -346,6 +346,7 @@ export class AutomationController {
           ? {}
           : { webhookTokenHash: null }),
     });
+    if (!enabled) await this.automations.cancelWaitingRetries(automation);
     return {
       automation: toAutomationDto(
         automation,
@@ -362,7 +363,9 @@ export class AutomationController {
     @Param('id') id: string
   ) {
     await this.assertManage(user, workspaceId);
-    await this.automations.getOwned(workspaceId, id);
+    const automation = await this.automations.getOwned(workspaceId, id);
+    // First, while the runs that name the waiting jobs still exist.
+    await this.automations.cancelWaitingRetries(automation);
     await this.models.automation.delete(id);
     return { deleted: true };
   }
@@ -460,8 +463,9 @@ export class AutomationController {
     @Param('target') target: string
   ) {
     await this.assertManage(user, workspaceId);
-    await this.automations.getOwned(workspaceId, id);
+    const automation = await this.automations.getOwned(workspaceId, id);
     await this.models.automation.undeploy(id, target);
+    await this.automations.cancelWaitingRetries(automation, target);
     return { deleted: true };
   }
 

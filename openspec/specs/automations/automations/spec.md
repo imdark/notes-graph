@@ -297,7 +297,7 @@ When the job is claimed the run SHALL become `running`. When the job ends the ru
 
 ### Requirement: A failed run is tried again while attempts remain
 
-When a run ends `failed` or `timed_out`, its automation is still enabled and the run's attempt number is not above `maxRetries`, the server SHALL start a new run with the same trigger, input and target and the next attempt number. The retry SHALL run the version deployed to that target at that moment. Runs that check, install or update tools SHALL never be retried.
+When a run ends `failed` or `timed_out`, its automation is still enabled and the run's attempt number is not above `maxRetries`, the server SHALL queue a new run with the same trigger, input and target and the next attempt number. Runs that check, install or update tools SHALL never be retried.
 
 #### Scenario: an automation turned off before its run failed
 
@@ -313,6 +313,29 @@ When a run ends `failed` or `timed_out`, its automation is still enabled and the
 
 - **WHEN** an install run of an automation with `maxRetries: 2` ends in an error
 - **THEN** nothing more is queued
+
+### Requirement: A retry waits 1, 5, then 15 minutes
+
+No runner SHALL get a retry until 1 minute after the first attempt failed, 5 minutes after the second, and 15 minutes after the third and each later one. The retry SHALL run the version deployed to its target when it was queued, not one deployed during the wait.
+
+#### Scenario: every attempt fails
+
+- **WHEN** an automation with `maxRetries: 5` fails on each attempt
+- **THEN** its retries wait 1, 5, 15, 15 and 15 minutes, and nothing is queued after the sixth attempt
+
+### Requirement: A waiting retry is called off with its automation
+
+When an automation is turned off, deleted or undeployed from a target, the server SHALL cancel its retries that have not started (on that target, when undeployed). Each such run SHALL end `cancelled` with the error "The automation was turned off or undeployed before this retry"; a deleted automation's runs are deleted with it. Any other edit SHALL leave a waiting retry in place.
+
+#### Scenario: turned off during the wait
+
+- **WHEN** an automation is disabled while its attempt 2 waits
+- **THEN** attempt 2 is `cancelled` and no runner gets it
+
+#### Scenario: renamed during the wait
+
+- **WHEN** an automation is renamed while its attempt 2 waits
+- **THEN** attempt 2 runs once its wait is over
 
 ### Requirement: Runs are listed newest first and only the newest are kept
 

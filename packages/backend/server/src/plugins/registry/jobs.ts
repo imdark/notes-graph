@@ -1158,14 +1158,16 @@ export class RegistryJobService {
 
   /**
    * Queue an automation's code for a device. Same consent as an agent run:
-   * code only goes to a device registered as an agent target.
+   * code only goes to a device registered as an agent target. With
+   * `runAfter`, no runner gets it before then (a retry's wait).
    */
   async enqueueAutomation(
     workspaceId: string,
     userId: string,
     deviceKey: string,
     automation: { id: string; name: string },
-    payload: Prisma.InputJsonValue
+    payload: Prisma.InputJsonValue,
+    runAfter: Date | null = null
   ): Promise<RegistryJob> {
     const device = await this.models.registryDevice.get(workspaceId, deviceKey);
     if (!device) {
@@ -1188,9 +1190,11 @@ export class RegistryJobService {
       createdBy: userId,
       kind: 'automation',
       payload,
+      runAfter,
     });
     this.logger.log(
-      `queued automation job ${job.id} for ${workspaceId}/${deviceKey}`
+      `queued automation job ${job.id} for ${workspaceId}/${deviceKey}` +
+        (runAfter ? ` (held until ${runAfter.toISOString()})` : '')
     );
     return job;
   }
