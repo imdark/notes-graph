@@ -14,7 +14,7 @@ import type { ModelRoute } from './api';
 /** Claude Code's background helper; its use says nothing about the routed model. */
 const HELPER = 'haiku';
 
-/** Whether a model id belongs to an alias's family: claude-opus-5-5 is opus. */
+/** Whether a model id belongs to an alias's family: `claude-opus-…` is opus. */
 export const ofFamily = (model: string, alias: string) =>
   model.toLowerCase().includes(alias.toLowerCase());
 
