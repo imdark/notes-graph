@@ -14,6 +14,9 @@
 - `packages/backend/server/src/plugins/registry/shell-commands.ts`: reads a shell command into the commands it runs, for the always-ask check.
 - `packages/backend/server/src/plugins/registry/profile-requires.ts`: the `tools` setup step (`requiresStep`, `withRequires`).
 - `packages/backend/server/src/plugins/registry/media-profiles.ts`: the media profiles and the render wrapper that frames and checks a video.
+- `scripts/code-graph.mjs`: what the `code_*` tools run: the questions, the groups an answer lists, the character limit.
+- `scripts/lib/code-graph-index.mjs`: the parsed-file cache, and which declaration a call or import leads to.
+- `scripts/lib/code-graph-parse.mjs`: the tree-sitter queries for each language.
 - `packages/backend/server/src/plugins/registry/jobs.ts`: `profile` and `claimed` (the profile sent with a claimed job), `enqueue` (stores the level, full starts with Allow all), `ask` (the read-level refusal).
 
 ## Tests
@@ -30,7 +33,8 @@
 - `packages/backend/server/src/plugins/registry/__tests__/wf-project.spec.ts`: the `wf project` step.
 - `packages/backend/server/src/plugins/registry/__tests__/fetch-source.spec.ts`: `fetch_source`.
 - `packages/backend/server/src/plugins/registry/__tests__/skill-notes.spec.ts`: a job's skill list replaces the defaults, with catalog names and skill notes.
-- `packages/backend/server/src/plugins/registry/__tests__/jobs.spec.ts`: a job keeps its level, full starts with Allow all, the read-level refusal.
+- `packages/backend/server/src/plugins/registry/__tests__/jobs.spec.ts`: a job keeps its level, full starts with Allow all, the read-level refusal; the code profile's tools.
+- `scripts/lib/code-graph.test.mjs`: the symbol index's answers on a small repo made for the test.
 
 ## Related specs
 
