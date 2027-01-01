@@ -6,6 +6,7 @@ import { getStreamAsBuffer } from 'get-stream';
 
 import { ListObjectsMetadata } from '../providers';
 import { FsStorageProvider } from '../providers/fs';
+import { parseByteRange } from '../providers/range';
 
 const config = {
   path: join(process.cwd(), 'node_modules', '.cache/notesgraph-test-storage'),
@@ -46,6 +47,71 @@ test('put & get', async t => {
 
   t.deepEqual(await getStreamAsBuffer(result.body!), body);
   t.is(result.metadata?.contentLength, body.length);
+});
+
+test('a range header for one part is read, anything else is left alone', t => {
+  t.deepEqual(parseByteRange('bytes=2-5'), { start: 2, end: 5 });
+  t.deepEqual(parseByteRange('bytes=2-'), { start: 2 });
+  t.deepEqual(parseByteRange('bytes=-3'), { suffix: 3 });
+  for (const header of [
+    undefined,
+    '',
+    'bytes=-',
+    'bytes=5-2',
+    'bytes=0-1,4-5',
+    'items=0-1',
+  ]) {
+    t.is(parseByteRange(header), undefined, String(header));
+  }
+});
+
+test('get sends only the bytes of the range asked for', async t => {
+  const provider = createProvider();
+  await provider.put('testKey', Buffer.from('0123456789'));
+
+  const read = async (header: string) => {
+    const { body, range } = await provider.get(
+      'testKey',
+      false,
+      parseByteRange(header)
+    );
+    return {
+      text: body && (await getStreamAsBuffer(body)).toString(),
+      range,
+    };
+  };
+
+  t.deepEqual(await read('bytes=2-5'), {
+    text: '2345',
+    range: { start: 2, end: 5, size: 10 },
+  });
+  t.deepEqual(await read('bytes=7-'), {
+    text: '789',
+    range: { start: 7, end: 9, size: 10 },
+  });
+  t.deepEqual(await read('bytes=-3'), {
+    text: '789',
+    range: { start: 7, end: 9, size: 10 },
+  });
+  t.deepEqual(await read('bytes=8-99'), {
+    text: '89',
+    range: { start: 8, end: 9, size: 10 },
+  });
+});
+
+test('get says when no byte of the object is in the range', async t => {
+  const provider = createProvider();
+  await provider.put('testKey', Buffer.from('0123456789'));
+
+  const past = await provider.get('testKey', false, { start: 10 });
+  t.is(past.body, undefined);
+  t.is(past.unsatisfiableSize, 10);
+
+  const none = await provider.get('testKey', false, { suffix: 0 });
+  t.is(none.unsatisfiableSize, 10);
+
+  const missing = await provider.get('nope', false, { start: 0 });
+  t.is(missing.unsatisfiableSize, undefined);
 });
 
 test('list - one level', async t => {

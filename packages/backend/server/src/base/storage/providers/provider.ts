@@ -1,5 +1,7 @@
 import type { Readable } from 'node:stream';
 
+import type { ByteRange, ByteRangeRequest } from './range';
+
 export interface GetObjectMetadata {
   /**
    * @default 'application/octet-stream'
@@ -24,6 +26,16 @@ export interface ListObjectsMetadata {
 
 export type BlobInputType = Buffer | Readable | string;
 export type BlobOutputType = Readable;
+
+export interface GetObjectResult {
+  redirectUrl?: string;
+  body?: BlobOutputType;
+  metadata?: GetObjectMetadata;
+  /** Set when `body` is only these bytes of the object. */
+  range?: ByteRange;
+  /** Set, with no `body`, when no byte of an object this size was in range. */
+  unsatisfiableSize?: number;
+}
 
 export interface PresignedUpload {
   url: string;
@@ -73,12 +85,10 @@ export interface StorageProvider {
   head(key: string): Promise<GetObjectMetadata | undefined>;
   get(
     key: string,
-    signedUrl?: boolean
-  ): Promise<{
-    redirectUrl?: string;
-    body?: BlobOutputType;
-    metadata?: GetObjectMetadata;
-  }>;
+    signedUrl?: boolean,
+    /** A provider may ignore this and send the whole object. */
+    range?: ByteRangeRequest
+  ): Promise<GetObjectResult>;
   list(prefix?: string): Promise<ListObjectsMetadata[]>;
   delete(key: string): Promise<void>;
 }

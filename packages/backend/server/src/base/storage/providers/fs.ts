@@ -12,17 +12,18 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, parse } from 'node:path';
-import { Readable } from 'node:stream';
 
 import { Logger } from '@nestjs/common';
 
 import {
   BlobInputType,
   GetObjectMetadata,
+  GetObjectResult,
   ListObjectsMetadata,
   PutObjectMetadata,
   StorageProvider,
 } from './provider';
+import { ByteRangeRequest, resolveByteRange } from './range';
 import { autoMetadata, toBuffer } from './utils';
 
 function normalizeStorageKey(key: string): string {
@@ -115,18 +116,19 @@ export class FsStorageProvider implements StorageProvider {
     return metadata;
   }
 
-  async get(key: string): Promise<{
-    body?: Readable;
-    metadata?: GetObjectMetadata;
-  }> {
+  async get(
+    key: string,
+    _signedUrl?: boolean,
+    range?: ByteRangeRequest
+  ): Promise<GetObjectResult> {
     key = normalizeStorageKey(key);
 
     try {
       const metadata = this.readMetadata(key);
-      const stream = this.readObject(this.join(key));
+      const object = this.readObject(this.join(key), range);
       this.logger.verbose(`Read object \`${key}\``);
       return {
-        body: stream,
+        ...object,
         metadata,
       };
     } catch (e) {
@@ -248,14 +250,19 @@ export class FsStorageProvider implements StorageProvider {
     return join(this.path, ...paths);
   }
 
-  private readObject(file: string): Readable | undefined {
+  private readObject(
+    file: string,
+    asked?: ByteRangeRequest
+  ): Pick<GetObjectResult, 'body' | 'range' | 'unsatisfiableSize'> {
     const state = statSync(file, { throwIfNoEntry: false });
 
-    if (state?.isFile()) {
-      return createReadStream(file);
-    }
+    if (!state?.isFile()) return {};
+    if (!asked) return { body: createReadStream(file) };
 
-    return undefined;
+    const range = resolveByteRange(asked, state.size);
+    if (!range) return { unsatisfiableSize: state.size };
+    const { start, end } = range;
+    return { body: createReadStream(file, { start, end }), range };
   }
 
   private writeObject(key: string, blob: Buffer) {

@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Head,
+  HttpStatus,
   Logger,
   Param,
   Query,
@@ -22,6 +23,7 @@ import {
   DocNotFound,
   getRequestTrackerId,
   InvalidHistoryTimestamp,
+  parseByteRange,
   SpaceAccessDenied,
 } from '../../base';
 import { DocMode, Models, PublicDocMode } from '../../models';
@@ -111,6 +113,7 @@ export class WorkspacesController {
     @Param('id') workspaceId: string,
     @Param('name') name: string,
     @Query('redirect') redirect: string | undefined,
+    @Req() req: Request,
     @Res() res: Response
   ) {
     const canReadWorkspace = await this.ac
@@ -122,11 +125,15 @@ export class WorkspacesController {
     if (!canReadWorkspace && !canReadSharedWorkspaceBlobs) {
       throw new SpaceAccessDenied({ spaceId: workspaceId });
     }
-    const { body, metadata, redirectUrl } = await this.storage.get(
-      workspaceId,
-      name,
-      true
-    );
+    // Seeking in a video needs ranges. `If-Range` is not read, because what a
+    // blob's key holds never changes.
+    const { body, metadata, redirectUrl, range, unsatisfiableSize } =
+      await this.storage.get(
+        workspaceId,
+        name,
+        true,
+        req.method === 'GET' ? parseByteRange(req.headers.range) : undefined
+      );
 
     if (redirectUrl) {
       // redirect to signed url
@@ -137,6 +144,11 @@ export class WorkspacesController {
       } else {
         return res.redirect(redirectUrl);
       }
+    }
+
+    if (unsatisfiableSize !== undefined) {
+      res.setHeader('content-range', `bytes */${unsatisfiableSize}`);
+      return res.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE).end();
     }
 
     if (!body) {
@@ -159,12 +171,22 @@ export class WorkspacesController {
     } else {
       this.logger.warn(`Blob ${workspaceId}/${name} has no metadata`);
     }
+    if (range) {
+      const { start, end, size } = range;
+      res.status(HttpStatus.PARTIAL_CONTENT);
+      res.setHeader('accept-ranges', 'bytes');
+      res.setHeader('content-range', `bytes ${start}-${end}/${size}`);
+      res.setHeader('content-length', end - start + 1);
+    }
     applyAttachHeaders(res, {
       contentType: metadata?.contentType,
       filename: name,
     });
 
     res.setHeader('cache-control', 'public, max-age=2592000, immutable');
+    // A player drops the request on every seek; `pipe` alone would leave the
+    // file open.
+    res.on('close', () => body.destroy());
     body.pipe(res);
   }
 
