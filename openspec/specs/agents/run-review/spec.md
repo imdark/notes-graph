@@ -307,6 +307,11 @@ With the `enable_run_rating` flag on, the Log tab of an ended device or cloud ru
 
 With the `enable_cuts_tab` flag on, the run window SHALL have a Cuts tab when the run sent a cut list: the newest JSON file with the word `edl` in its name, such as `edl.json` or `edit-edl.json`. The tab SHALL show one card per cut, in the list's order, with a frame from the middle of the cut, its number and beat, source, in and out points, and reason.
 
+#### Scenario: a preview sent while the window is open
+
+- **WHEN** a running run's cut list is on screen without a video and the run then sends `preview.mp4`, writing nothing to its log
+- **THEN** the video appears and the cards can be pressed, without a reload
+
 #### Scenario: a run with no cut list
 
 - **WHEN** a run sent a video and no cut list

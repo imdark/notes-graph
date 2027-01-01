@@ -192,7 +192,7 @@ const CutBoard = ({
             : 'The run sent no preview video, so these cuts can only be read.'}
         </p>
       )}
-      <p className={agentStyles.hint}>
+      <p className={styles.summary}>
         {cuts.length} cut{cuts.length === 1 ? '' : 's'}, {formatTimecode(total)}{' '}
         in total.
         {canPlay ? ' Press a card to play its cut.' : ''}

@@ -9,10 +9,18 @@ export const board = style({
   minWidth: 0,
 });
 
-/** A fixed height, so a tall video doesn't push the strip off the screen. */
+/** Not the shared `hint` style, whose grey is under 4.5:1 on the dialog. */
+export const summary = style({
+  margin: 0,
+  fontSize: cssVar('fontXs'),
+  color: cssVarV2('text/secondary'),
+});
+
+/** As tall as its video, up to where it would push the strip off the screen. */
 export const player = style({
   width: '100%',
-  height: 'min(40vh, 360px)',
+  aspectRatio: 'auto 16 / 9',
+  maxHeight: 'min(40vh, 360px)',
   objectFit: 'contain',
   borderRadius: 6,
   background: cssVarV2('layer/background/secondary'),

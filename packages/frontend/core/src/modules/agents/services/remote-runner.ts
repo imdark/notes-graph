@@ -1362,8 +1362,9 @@ export class RemoteAgentRunnerService extends Service {
 
   /**
    * Poll a job to completion, yielding whenever its status or title changes,
-   * its transcript grows, or what it is waiting to be answered changes. Only
-   * the new part of the transcript is fetched each time.
+   * its transcript grows, it sends a file, or what it is waiting to be
+   * answered changes. Only the new part of the transcript is fetched each
+   * time.
    *
    * With `cancelOnAbort` (the default — the tab that started the run), an
    * abort cancels the job server-side before returning: leaving a device
@@ -1386,6 +1387,7 @@ export class RemoteAgentRunnerService extends Service {
     let lastState: string | undefined;
     let lastOpen = '';
     let lastWaiting = '';
+    let lastFiles = '';
     let lastTitle: string | null | undefined;
     let lastAllowAll: boolean | undefined;
     let lastMoveTo: string | null | undefined;
@@ -1422,6 +1424,7 @@ export class RemoteAgentRunnerService extends Service {
         const waiting = waitingSteers(job)
           .map(s => s.id)
           .join(',');
+        const files = (job.artifacts ?? []).map(a => a.id).join(',');
         const now = Date.now();
         // Counted from when this watch saw it queued and free to run (not
         // held for a session limit), so a hold's wait is not counted.
@@ -1435,6 +1438,7 @@ export class RemoteAgentRunnerService extends Service {
           logDelta ||
           open !== lastOpen ||
           waiting !== lastWaiting ||
+          files !== lastFiles ||
           job.title !== lastTitle ||
           job.allowAllTools !== lastAllowAll ||
           job.moveTo !== lastMoveTo ||
@@ -1444,6 +1448,7 @@ export class RemoteAgentRunnerService extends Service {
           lastState = job.state;
           lastOpen = open;
           lastWaiting = waiting;
+          lastFiles = files;
           lastTitle = job.title;
           lastAllowAll = job.allowAllTools;
           lastMoveTo = job.moveTo;
