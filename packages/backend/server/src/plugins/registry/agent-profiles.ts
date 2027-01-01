@@ -829,7 +829,7 @@ export function fetchSourceTool(
     run:
       'cd {job_dir}/sources && name="$(basename "${ARG_URL%%\\?*}")" && ' +
       `python3 -I -c '${fetchSourceScript(blocked)}' "\${name:-source}" && ` +
-      'echo "saved {job_dir}/sources/${name:-source} ($(wc -c < "${name:-source}") bytes)"',
+      'echo "saved {job_dir}/sources/${name:-source} ($(($(wc -c < "${name:-source}"))) bytes)"',
     params: {
       url: { description: 'The http(s) URL to download.', required: true },
     },
