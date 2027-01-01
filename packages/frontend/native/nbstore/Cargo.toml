@@ -52,5 +52,7 @@ tokio = { workspace = true, features = ["full"] }
 
 
 [dev-dependencies]
-serde_json = { workspace = true }
-uuid       = { workspace = true, features = ["v4"] }
+# the tests build this crate alone, where no parent turns on napi_utils
+notesgraph_common = { workspace = true, features = ["napi"] }
+serde_json        = { workspace = true }
+uuid              = { workspace = true, features = ["v4"] }
