@@ -12,6 +12,7 @@
 
 import { READ_TOOL_NAMES } from '../copilot/mcp/tool-tiers';
 import type { AgentHeadroom } from '../headroom';
+import { FAN_OUT_TOOLS } from './fan-out';
 import {
   MEDIA_PROFILE_LIST,
   RENDER_PROFILE_PY,
@@ -349,11 +350,27 @@ segments with none, duplicates and rows without evidence. Call the result
 list or total; if you did, name it. Never write "all" or "complete" without
 that check.
 
-To fill in the same fields for many items (say, over ten), write one batch
-script instead of looping tool calls by hand: a few requests at a time, back
-off and retry on 429 and 5xx, save each finished row to a file so a rerun
-skips it, and keep the raw error on each row that failed. Try it on three
-items first, and list the failed rows in the gap ledger.
+To fill in the same fields for many items (say, over ten) from one API or one
+kind of page, write one batch script instead of looping tool calls by hand: a
+few requests at a time, back off and retry on 429 and 5xx, save each finished
+row to a file so a rerun skips it, and keep the raw error on each row that
+failed. Try it on three items first, and list the failed rows in the gap
+ledger.
+
+When each item needs reading and judgement instead, fan out to helper agents,
+from about four items up:
+1. Call mcp__automation__plan_fan_out with the items, one prompt with {item}
+   in it, and a JSON schema made from your output fields.
+2. Start one helper per item with the one-line prompt it gives you, a few at a
+   time and three first. Never write or change a helper's prompt by hand, and
+   never submit a row for a helper: if the prompt or schema is wrong, plan
+   again under a new name.
+3. Call mcp__automation__check_fan_out. While it names missing or invalid
+   items, start those helpers again. If one fails twice, submit a no_hit for it
+   with mcp__automation__submit_answer, saying what was tried.
+4. Write up only rows from its report, and copy its NO HIT lines into the gap
+   ledger. It checks the form of each answer and that each value has a URL, not
+   that the page says so: mcp__run__verify_sources is for that.
 
 Investigate the way OmniSeek's own method says: use the /omniseek-investigate
 skill. Sweep in parallel with omniseek_gather, judge the signals, zoom
@@ -812,7 +829,7 @@ export function fetchSourceTool(
     run:
       'cd {job_dir}/sources && name="$(basename "${ARG_URL%%\\?*}")" && ' +
       `python3 -I -c '${fetchSourceScript(blocked)}' "\${name:-source}" && ` +
-      'echo "saved {job_dir}/sources/${name:-source} ($(wc -c < "${name:-source}") bytes)"',
+      'echo "saved {job_dir}/sources/${name:-source} ($(($(wc -c < "${name:-source}"))) bytes)"',
     params: {
       url: { description: 'The http(s) URL to download.', required: true },
     },
@@ -823,7 +840,7 @@ export function fetchSourceTool(
 /** Research keeps what it reads in the job directory, like OmniSeek's own downloads. */
 const RESEARCH_AUTOMATION: Automation = {
   setup: [{ name: 'sources', run: 'mkdir -p {job_dir}/sources' }],
-  tools: [fetchSourceTool()],
+  tools: [fetchSourceTool(), ...FAN_OUT_TOOLS],
   teardown: [],
 };
 
