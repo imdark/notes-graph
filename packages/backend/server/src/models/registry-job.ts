@@ -420,6 +420,19 @@ export class RegistryJobModel extends BaseModel {
     return job && job.workspaceId === workspaceId ? job : null;
   }
 
+  /** What a run came from, without its transcript: for walking up a chain. */
+  async startLinks(workspaceId: string, id: string) {
+    return this.db.registryJob.findFirst({
+      where: { id, workspaceId },
+      select: {
+        parentJobId: true,
+        continues: true,
+        movedFrom: true,
+        planStepId: true,
+      },
+    });
+  }
+
   async list(
     workspaceId: string,
     filter: {

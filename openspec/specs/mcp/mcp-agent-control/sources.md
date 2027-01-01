@@ -9,9 +9,9 @@
 - `packages/backend/server/src/plugins/copilot/mcp/automation-tools.ts`: which automations are runnable (`notRunnableReason`), tool names and descriptions, the run's answer (`automationRunAnswer`) and the wait (`waitForRun`).
 - `packages/backend/server/src/plugins/registry/catch-up.ts`: the catch-up: waiting decisions, thread tags and details, the next move and the text.
 - `packages/backend/server/src/plugins/registry/run-progress.ts`: side effects read from a transcript (`sideEffects`), kinds of run, `minutes` and quiet limits.
-- `packages/backend/server/src/plugins/registry/jobs.ts`: `enqueue` (what the queue keeps and refuses), `get`, `quietLimits` and `catchUp` (the run and at most 20 runs it started, `MAX_CATCH_UP_RUNS`).
+- `packages/backend/server/src/plugins/registry/jobs.ts`: `enqueue` (what the queue keeps and refuses), the chain limit (`MAX_RUN_ANCESTORS`, `assertChainMayGrow`), `get`, `quietLimits` and `catchUp` (the run and at most 20 runs it started, `MAX_CATCH_UP_RUNS`).
 - `packages/backend/server/src/plugins/registry/duplicate-starts.ts`: which starts may share a run already going (`mayShareRun`): not one that carries a payload, such as an output schema.
-- `packages/backend/server/src/models/registry-job.ts`: `list` (newest first, the title and transcript search) and `latestStates`.
+- `packages/backend/server/src/models/registry-job.ts`: `list` (newest first, the title and transcript search), `startLinks` (what a run came from) and `latestStates`.
 - `packages/backend/server/src/plugins/automations/describe-run.ts`: `cleanDescription` and the 600 character limit.
 - `packages/backend/server/src/plugins/copilot/mcp/secret-guard.ts`: `guardSecrets`, called on what `start_agent_run` is given.
 - `packages/backend/server/src/plugins/copilot/mcp/controller.ts`: builds the tool list on every request and answers "Tool not found" for a name that is no longer in it.
@@ -25,7 +25,8 @@
 - `packages/backend/server/src/__tests__/copilot/mcp-automation-tools.spec.ts`: the automation tools, their names and descriptions, the loop and deletion refusals, `automation_run_status` and `set_automation_description`.
 - `packages/backend/server/src/plugins/registry/__tests__/catch-up.spec.ts`: picks, waiting decisions, thread tags, the next move and the text.
 - `packages/backend/server/src/plugins/registry/__tests__/run-progress.spec.ts`: side effects in a transcript, an automation's output lines, and quiet limits.
-- `packages/backend/server/src/plugins/registry/__tests__/jobs.spec.ts`: the job service's `catchUp`: the starter first, then the runs it started, oldest first.
+- `packages/backend/server/src/plugins/registry/__tests__/jobs.spec.ts`: the job service's `catchUp`: the starter first, then the runs it started, oldest first; the chain limit over moved runs, follow-ups, plan steps and loops; a parent that is not a run here is dropped.
+- `packages/backend/server/src/__tests__/models/registry-run-chain.spec.ts`: a run that keeps starting its own task, from the tool to a real database.
 
 ## Related specs
 
@@ -46,7 +47,6 @@
 - start_agent_run bounds its text arguments.
 - The run's title comes from the task's text: the 120 character cut and the "Subtask in <note title>" title.
 - The run's context says where the task is and who started it: the "Untitled" note title.
-- parentJobId records which run started this one: that the queue drops an id that is not a run of this workspace.
 - The output asked of a run is handed to it and kept with it: the limits on `exclusion` (200 entries, 300 characters).
 - previousRunId goes on from an ended run: an earlier run that left no result.
 - A start the queue refuses is reported, and a shared run is flagged: the "Couldn't start the run:" error.
