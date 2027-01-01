@@ -2119,10 +2119,11 @@ test('a moved run and a follow-up keep their place in the chain, and add none', 
 
 test('a follow-up that a run started counts as a start', async t => {
   const { start, created } = chainService({
+    older: {},
     one: {},
-    two: { parentJobId: 'one', continues: 'one' },
-    three: { parentJobId: 'two', continues: 'two' },
-    four: { parentJobId: 'three', continues: 'three' },
+    two: { parentJobId: 'one' },
+    three: { parentJobId: 'two', continues: 'older' },
+    four: { parentJobId: 'three', continues: 'older' },
   });
   await start('three');
   t.is(created.length, 1);
@@ -2149,7 +2150,8 @@ test('the steps of a plan follow each other, which is not a chain of starts', as
 test('a chain that loops back on itself is walked once', async t => {
   const { start, created } = chainService({
     a: { parentJobId: 'b' },
-    b: { parentJobId: 'a' },
+    b: { parentJobId: 'c' },
+    c: { parentJobId: 'a' },
     self: { parentJobId: 'self' },
   });
   await start('a');
