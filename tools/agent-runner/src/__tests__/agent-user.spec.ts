@@ -150,12 +150,23 @@ describe('the check before the first job', () => {
 
   test('finds an address the user reaches, and nothing once it does not', async () => {
     const { server, target } = await listening();
-    expect(await isolationGap(user, target)).toBe(
+    // The stand-in is this process's own user, who may read its environment:
+    // Linux has no process 0, so here only the network counts.
+    expect(await isolationGap(user, target, 0)).toBe(
       `it can reach 127.0.0.1:${target.port} without the credential proxy`
     );
     await new Promise(r => server.close(r));
-    expect(await isolationGap(user, target)).toBeNull();
+    expect(await isolationGap(user, target, 0)).toBeNull();
   });
+
+  test.runIf(process.platform === 'linux')(
+    "finds the runner's environment when the user can read it",
+    async () => {
+      expect(await isolationGap(user, { host: '127.0.0.1', port: 1 })).toBe(
+        "it can read the runner's environment"
+      );
+    }
+  );
 
   test('a user nothing can be run as is not taken for one shut in', async () => {
     const broken = new AgentUser('agent', root, 1, () => ['false', []]);

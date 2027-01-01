@@ -7,7 +7,7 @@
 - `tools/agent-runner/src/agent-user.ts`: runs as the user `agent`: starting a command, the job's files, the check before the first job.
 - `tools/agent-runner/start.sh`: `RUNNER_ISOLATE`: the firewall rules, the folders' owners, the capabilities the runner keeps, the refused starts.
 - `tools/agent-runner/src/push-guard.ts`: the push question, what a yes covers, the plan step's push, the teardown filter and `not-pushed.patch`.
-- `tools/agent-runner/src/approval-gate.ts`: the profile's gates and how an answer is compared.
+- `tools/agent-runner/src/approval-gate.ts`: the profile's gates, the held call, how an answer is compared, and when an approval is spent or lapses.
 - `tools/agent-runner/src/wf-rules.ts`: asking the wf in the image which files a push sends and what a skill header may hold; the denied secret files.
 - `tools/agent-runner/src/run-job.ts`: where a run gets the proxy's environment, the denials, the push guard and the gate; the Headroom skip.
 - `tools/agent-runner/src/main.ts`: `RUNNER_CREDENTIAL_PROXY`, `RUNNER_ISOLATE`, the start log and the warning off macOS.
@@ -68,6 +68,7 @@
 ## Open questions
 
 - A host's certificate is made once and reused from disk. Nothing renews it after its 397 days, or the CA after its 3,650.
+- An approval covers a gated call's input, not the files it reads: `render` with the same arguments renders whatever `edit/edl.json` holds by then.
 - The push guard takes only the exact answer `Push it`; `push it` or `Push it.` is a refusal, while the approval gate ignores case and end punctuation.
 - A run moved here from another device starts with no approvals on record and asks again (stated in the code's notes; no test).
 - The policy is read after the runner has registered its device, so a runner with a bad policy file registers as an agent target and then stops.

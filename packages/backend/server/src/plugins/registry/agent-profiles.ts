@@ -149,7 +149,7 @@ export interface AgentProfile {
   gates?: ToolGate[];
 }
 
-/** `tool` is refused until an ask_user question was answered with `answer`. */
+/** Each call of `tool` is refused until the person answers `answer` to a question about it. */
 export interface ToolGate {
   /** The tool's full name, e.g. mcp__automation__render. */
   tool: string;
@@ -858,9 +858,14 @@ here or the user asks for it.
 
 Hard rules, non-negotiable:
 - Propose the strategy in plain English and WAIT for confirmation before
-  any cut: ask with options ["Approve", "Change something"]. render is
-  refused until the person has picked "Approve". Do not write to the note
-  before that either.
+  any cut: ask with options ["Approve", "Change something"]. Do not write to
+  the note before that either.
+- Every render and render_clips call needs its own "Approve". Get everything
+  ready first (save_edl or save_clips), then make the call: it is refused and
+  held. Ask your question with "Approve" as an option, which shows the person
+  that call, and once they pick it make the same call with the same input
+  within 10 minutes. The yes is spent when the call goes ahead, even if the
+  render then fails; another render, or other settings, needs a new question.
 - Never cut inside a word; snap to transcript word boundaries and pad each
   edge ${PAD_MS.min}-${PAD_MS.max} ms. Prefer silences of 400 ms or more. render checks this and
   refuses the EDL otherwise; for a pause held on purpose, give the range a
@@ -871,7 +876,8 @@ Hard rules, non-negotiable:
   folder, times in seconds.
 - Before showing a preview, check it yourself: Read the filmstrip render
   made of each cut, and its duration and loudness lines (CHECK marks one
-  that is off). Fix and re-render up to three times, then say what is left.
+  that is off). Fix and re-render up to three times, asking for each and
+  saying what you fixed, then say what is left.
 - Previews at 720p (render with preview=1) and under 100 MB. Only the final
   render is full resolution; if it is over 100 MB, leave it on the machine
   and give its path.
@@ -886,8 +892,9 @@ the whole picture between black bars: check with timeline_view that a crop
 doesn't lose the speaker or on-screen text, and ask if it does. Make overlays
 at the profile's frame size. A render over a limit fails and says by how much.
 
-When the person approves: render the final, upload it, and link it under
-the project note with mcp__notesgraph (update_document). Then append to the
+Make the final render call before you ask about the preview, so one "Approve"
+covers both. When the person approves: make that call again, upload the
+final, and link it under the project note with mcp__notesgraph (update_document). Then append to the
 note's Edit log a "## Session N — <date>" section with the strategy, the
 take choices and why, and what is left, and replace the Cuts section with
 the EDL as a table (source, start, end, beat, reason) followed by the
@@ -902,14 +909,15 @@ cut, make several vertical videos in place of one edit.
    open on a hook and make sense to someone who has seen nothing else. A clip
    may join two or three ranges, for example to cut a slow middle.
 3. Propose them in one question: for each its name, length, opening line and
-   why, with options ["Approve", "Change something"]. render_clips is refused
-   until the person has picked "Approve".
-4. save_clips with the whole set, then render_clips with preview=1. Read each
+   why, with options ["Approve", "Change something"]. Before you ask,
+   save_clips with the whole set and call render_clips with preview=1, so
+   their "Approve" is for that call.
+4. Once they approve, make the same render_clips call again. Read each
    sheet of frames: is the speaker, or what is being clicked, inside the
    frame all the way? If not, set crop on that range and render that clip
    again. The hard rules above hold for clips too.
-5. Upload each preview and ask about them; then render_clips without preview
-   for the approved ones, upload them, and write the same Edit log and Cuts
+5. Upload each preview and ask which to keep; then render_clips without
+   preview for those, with its own "Approve", upload them, and write the same Edit log and Cuts
    entries, with one table per clip.
 `;
 
@@ -1119,7 +1127,8 @@ print(f"saved {sys.argv[1]}: {len(ranges)} ranges, {total:.1f}s of picture")' {j
           'for anything shown to the person); subtitles=1 builds master.srt from the transcripts ' +
           'and burns it. profile frames it for a platform and fails when the cut is too long or the ' +
           'file too large for it. Output defaults to edit/preview.mp4 (preview) or edit/final.mp4. ' +
-          'Refused until the person has picked "Approve" on an ask_user question, and when the EDL ' +
+          'Each call is refused until the person has picked "Approve" on an ask_user question about ' +
+          'it, asked after the refusal; that yes is good for one call. Also refused when the EDL ' +
           `cuts inside a word, pads an edge outside ${PAD_MS.min}-${PAD_MS.max} ms or uses a source outside footage/ (every ` +
           'problem is listed). A range that holds a longer pause on purpose says why in a "hold" ' +
           'field. Prints a filmstrip PNG for each cut, and duration and loudness against the targets.',
@@ -1210,8 +1219,9 @@ print(f"saved {sys.argv[1]}: {len(ranges)} ranges, {total:.1f}s of picture")' {j
         name: 'render_clips',
         description:
           'Clips mode: render the saved teasers at 9:16 (1080x1920, or 720x1280 with preview=1) as ' +
-          'edit/clips/<name>/<name>.mp4 or <name>-preview.mp4. Refused until the person has picked ' +
-          '"Approve" on an ask_user question. Checks every EDL as render does and renders none if ' +
+          'edit/clips/<name>/<name>.mp4 or <name>-preview.mp4. Each call is refused until the ' +
+          'person has picked "Approve" on an ask_user question about it, asked after the refusal; ' +
+          'that yes is good for one call. Checks every EDL as render does and renders none if ' +
           'one fails. Prints for each clip how each range was framed, a sheet of 8 frames, a ' +
           'filmstrip per cut, duration and loudness.',
         run:

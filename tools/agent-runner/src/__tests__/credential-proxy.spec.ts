@@ -233,9 +233,10 @@ describe.skipIf(!hasOpenssl)('CredentialProxy', () => {
     let notesUrl: string;
 
     beforeAll(async () => {
-      notes = createHttpServer((req, res) =>
-        res.end(JSON.stringify({ headers: req.headers, url: req.url }))
-      );
+      notes = createHttpServer((req, res) => {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ headers: req.headers, url: req.url }));
+      });
       await new Promise<void>(r => notes.listen(0, '127.0.0.1', r));
       notesUrl = `http://127.0.0.1:${(notes.address() as AddressInfo).port}`;
       // A port the system had free a moment ago.

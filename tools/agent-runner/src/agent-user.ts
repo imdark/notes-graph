@@ -260,10 +260,12 @@ setTimeout(done, 5000);
  */
 export async function isolationGap(
   user: AgentUser,
-  target: { host: string; port: number }
+  target: { host: string; port: number },
+  /** The process whose environment must stay out of reach: this one. */
+  pid = process.pid
 ): Promise<string | null> {
   const { code, out } = await user.node(PROBE, [
-    String(process.pid),
+    String(pid),
     target.host,
     String(target.port),
   ]);

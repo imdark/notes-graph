@@ -660,7 +660,11 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     const approvals = new ApprovalGate(profile.gates ?? [], before?.approvals);
     // Its answer came while the run was suspended, so ask_user never got it.
     if (before?.question.kind === 'question' && !before.question.push) {
-      approvals.answered(answer?.answer ?? null, before.question.to);
+      approvals.answered(
+        answer?.answer,
+        before.question.approves,
+        before.question.to
+      );
     }
     const mcpServers: Record<string, McpServerConfig> = {};
     if (profile.mcpServers.includes('notesgraph')) {
@@ -676,9 +680,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       };
     }
     if (profile.mcpServers.includes('run')) {
-      mcpServers.run = runServer(ctx, queryLog, (answer, to) =>
-        approvals.answered(answer, to)
-      );
+      mcpServers.run = runServer(ctx, queryLog, approvals);
     }
     if (seek) {
       mcpServers.omniseek = {
@@ -716,7 +718,11 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     if (route) say(routeLine(route));
 
     const maxTurns = turnLimit(job);
-    const gate = new VerifyGate(cwd, before ? before.gate : { reviews });
+    const gate = new VerifyGate(
+      cwd,
+      before ? before.gate : { reviews },
+      files
+    );
     // The conversation a suspended run goes on in, if it is still there.
     const session =
       before?.sessionId &&

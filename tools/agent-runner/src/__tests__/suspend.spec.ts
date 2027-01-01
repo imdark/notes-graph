@@ -9,9 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { type Job, NotesGraphApi, type Question } from '../api';
+import { ApprovalGate } from '../approval-gate';
 import { runClaimed, type ServeOptions } from '../serve';
 import {
   answerNote,
@@ -255,6 +258,15 @@ describe('suspending a run that waits', () => {
         },
       } as Job;
     };
+    /** What a question about the call `refused` makes would approve. */
+    const heldCall = async () => {
+      const gate = new ApprovalGate([{ tool: GATED, answer: 'Approve' }]);
+      await refused({ hooks: gate.hooks() });
+      return gate.asking(['Approve'])!.approves;
+    };
+    const approvedFor = async (ms: number) => ({
+      approvals: [{ call: (await heldCall()).call, until: Date.now() + ms }],
+    });
     const saveWith = async (change: (run: SuspendedRun) => SuspendedRun) => {
       const file = join(jobPath(root, ID), 'suspended.json');
       const run = JSON.parse(await readFile(file, 'utf8')) as SuspendedRun;
@@ -302,24 +314,93 @@ describe('suspending a run that waits', () => {
       return seen[1].options;
     };
 
-    test('an approval that answers the open question opens the gate', async () => {
-      expect(await refused(await resumeWith({}, 'Approve'))).toBe(false);
+    test('an approval that answers the open question opens its call once', async () => {
+      const options = await resumeWith(
+        { approves: await heldCall() },
+        'Approve'
+      );
+      expect(await refused(options)).toBe(false);
+      expect(await refused(options)).toBe(true);
+    });
+
+    test('an Approve to a question about no call opens nothing', async () => {
+      expect(await refused(await resumeWith({}, 'Approve'))).toBe(true);
+    });
+
+    test('ask_user keeps the call it is about when the run is suspended on it', async () => {
+      const query = ((params: { options: Options }) => {
+        const { options } = params;
+        const run = (async function* () {
+          const child = options.spawnClaudeCodeProcess!({
+            command: 'sleep',
+            args: ['60'],
+            env: process.env,
+            signal: options.abortController!.signal,
+          }) as ChildProcess;
+          const died = new Promise<void>(end => child.on('exit', () => end()));
+          yield message({
+            type: 'system',
+            subtype: 'init',
+            model: 'claude-x',
+            session_id: 's1',
+          });
+          await refused(options);
+          yield toolUse('t0');
+          const [here, there] = InMemoryTransport.createLinkedPair();
+          await (options.mcpServers!.run as any).instance.connect(there);
+          const client = new Client({ name: 'test', version: '1' });
+          await client.connect(here);
+          client
+            .callTool({
+              name: 'ask_user',
+              arguments: { question: 'Render it?', options: ['Approve'] },
+            })
+            .catch(() => {});
+          await died;
+          throw new Error('Claude Code process terminated by signal SIGKILL');
+        })();
+        return Object.assign(run, {
+          usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET:
+            async () => {
+              throw new Error('no usage here');
+            },
+        });
+      }) as any;
+      expect(await runClaimed(serving(query), 'ws', gated())).toBe('suspended');
+      expect((await readSuspended(root, ID))!.question.approves).toEqual(
+        await heldCall()
+      );
     });
 
     test('another answer does not', async () => {
-      expect(await refused(await resumeWith({}, 'Change it'))).toBe(true);
+      expect(
+        await refused(
+          await resumeWith({ approves: await heldCall() }, 'Change it')
+        )
+      ).toBe(true);
     });
 
     test("a role's Approve is not the person's", async () => {
-      expect(await refused(await resumeWith({ to: 'editor' }, 'Approve'))).toBe(
-        true
-      );
+      expect(
+        await refused(
+          await resumeWith(
+            { to: 'editor', approves: await heldCall() },
+            'Approve'
+          )
+        )
+      ).toBe(true);
     });
 
     test('an approval from before still counts', async () => {
       expect(
-        await refused(await resumeWith({}, 'Blue', { approvals: ['approve'] }))
+        await refused(await resumeWith({}, 'Blue', await approvedFor(60_000)))
       ).toBe(false);
+    });
+
+    test('one that lapsed meanwhile does not', async () => {
+      expect(
+        await refused(await resumeWith({}, 'Blue', await approvedFor(-1)))
+      ).toBe(true);
     });
 
     test('the query log has the lookups from both halves', async () => {

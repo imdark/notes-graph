@@ -138,9 +138,16 @@ function passOn(
   up.end(data);
 }
 
+/** A request whose body can't be read is dropped. */
+const answering =
+  (answer: (req: IncomingMessage, res: ServerResponse) => Promise<void>) =>
+  (req: IncomingMessage, res: ServerResponse) => {
+    answer(req, res).catch(() => res.destroy());
+  };
+
 createTlsServer(
   { key: readFileSync('/test/tls.key'), cert: readFileSync('/test/tls.pem') },
-  async (req, res) => {
+  answering(async (req, res) => {
     const data = await body(req);
     const key = String(req.headers['x-api-key'] ?? 'none');
     if (!state.keys.includes(key)) state.keys.push(key);
@@ -155,14 +162,16 @@ createTlsServer(
     if (seen.length) state.results[name] = seen;
     save();
     passOn(req, res, models[name].port, data);
-  }
+  })
 ).listen(443, '::');
 
-createServer(async (req, res) => {
-  const data = await body(req);
-  if (req.url?.endsWith('/mcp')) state.mcpCalls += 1;
-  passOn(req, res, Number(new URL(ng.url).port), data);
-}).listen(3010, '::');
+createServer(
+  answering(async (req, res) => {
+    const data = await body(req);
+    if (req.url?.endsWith('/mcp')) state.mcpCalls += 1;
+    passOn(req, res, Number(new URL(ng.url).port), data);
+  })
+).listen(3010, '::');
 
 createServer((_req, res) => res.end('outside')).listen(80, '::');
 

@@ -118,11 +118,13 @@ A fourth entry in `PROFILES`, keyed by the agent's `model`:
 - **allowedTools**: `CLAUDE_CODE_ALLOWED_TOOLS` + `mcp__automation`.
 - **toolTimeoutMs**: 24 h (a preview waits for a person).
 - **gates**: `mcp__automation__render` and `mcp__automation__render_clips`,
-  each with `answer: 'Approve'`. The runner refuses the tool (a PreToolUse hook) until an `ask_user` question to
-  the user was answered with that option. One approval opens it for the rest
-  of the run, so the strategy's "Approve" lets the preview render; waiting
-  for the preview's own "Approve" before the final is still a prompt rule.
-  A resumed run asks again.
+  each with `answer: 'Approve'`. The runner refuses each call (a PreToolUse
+  hook) and holds it. The next `ask_user` question to the user with that
+  option shows the held call, and picking it opens that tool with that input
+  once, for 10 minutes. The preview, every re-render and the final each need
+  their own. The approval covers the call's input, not the cut list file it
+  reads. A suspended run keeps its approvals; a run moved to another device
+  asks again.
 
 **What `render` checks and reports** (`video-editor-scripts.ts`, part of the
 tool's command, so every runner has it):

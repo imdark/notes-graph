@@ -20,6 +20,7 @@ import {
   type Question,
   type Steer,
 } from './api';
+import type { ApprovalGate } from './approval-gate';
 import { localOnlyReason } from './local-only';
 import type { QueryLog } from './query-log';
 import {
@@ -81,7 +82,7 @@ export async function ask(
     /** In a plan: the role to ask, or 'user'. */
     to?: string;
   } = {},
-  about: Pick<OpenQuestion, 'tool' | 'push'> & {
+  about: Pick<OpenQuestion, 'tool' | 'push' | 'approves'> & {
     /** Asked as the agent ends its turn, so no tool call is open. */
     atEnd?: boolean;
   } = {}
@@ -240,12 +241,12 @@ export async function logDecision(
 /**
  * The `run` MCP server: mcp__run__ask_user, set_title, upload_artifact,
  * verify_sources and log_decision, plus query_log on a run that keeps one.
- * `onAnswer` hears each answer to ask_user and whom it was put to.
+ * `approvals` says which held call a question is about and hears its answer.
  */
 export function runServer(
   ctx: RunContext,
   queryLog?: QueryLog,
-  onAnswer?: (answer: string | null, to?: string) => void
+  approvals?: ApprovalGate
 ) {
   return createSdkMcpServer({
     name: 'run',
@@ -291,16 +292,27 @@ export function runServer(
           const asked = question.trim();
           if (!asked) return text('question is required', true);
           try {
-            const answer = await ask(ctx, 'question', asked, {
-              options: (options ?? []).map(o => o.trim()).filter(Boolean),
-              ...(attachments?.length
-                ? {
-                    attachments: attachments.map(a => a.trim()).filter(Boolean),
-                  }
-                : {}),
-              ...(to?.trim() ? { to: to.trim() } : {}),
-            });
-            onAnswer?.(answer.answer, to);
+            const choices = (options ?? []).map(o => o.trim()).filter(Boolean);
+            const held = approvals?.asking(choices, to);
+            const answer = await ask(
+              ctx,
+              'question',
+              asked,
+              {
+                options: choices,
+                ...(held ? { detail: held.detail } : {}),
+                ...(attachments?.length
+                  ? {
+                      attachments: attachments
+                        .map(a => a.trim())
+                        .filter(Boolean),
+                    }
+                  : {}),
+                ...(to?.trim() ? { to: to.trim() } : {}),
+              },
+              held ? { approves: held.approves } : {}
+            );
+            approvals?.answered(answer.answer, held?.approves, to);
             return await withSteers(ctx, answer.answer ?? '');
           } catch (err) {
             return stopOr(err);
