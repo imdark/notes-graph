@@ -24,6 +24,7 @@ import {
   RECORD_WEB_SCRIPT,
   recordTerminalScript,
 } from './video-maker-scripts';
+import { makerPublishTool } from './video-publish';
 
 /**
  * HyperFrames, pinned: its SKILL.md files are instructions the agent obeys,
@@ -129,6 +130,20 @@ missing) with mcp__notesgraph (update_document). Over 100 MB, leave it on the
 machine and give its path. Then append to the note's Video log a "## Session
 N, <date>" section: what was made, the choices and why, what is left.
 Finish with one line: what was delivered and where.
+
+Publish section: for each version rendered as final.mp4, call publish_pack
+with a title, a description and, when it is long enough for three, chapters
+at the times its scenes start in the composition. Say only what the note or
+the video says, in the video's language. If a voice speaks, make captions
+first: ["transcribe", "final.mp4", "--dir", "captions", "--model",
+"small.en"] (another language: "--model", "small", "--language", "<code>").
+Keep that --dir: without it the composition's own captions are rewritten.
+Correct captions/transcript.json where it misheard a word, writing Lexicon
+terms in their display form and leaving the times alone, and pass it as
+captions. Upload the SRT file the tool names, put its url in place of
+SRT_URL, and write the section into the note as printed. Keep one Publish
+section, each version under its own heading; a new final replaces its part.
+This is text for the person to paste; never post it.
 `;
 
 /** The read-only wf commands record_terminal may type (agent-profiles.ts). */
@@ -142,6 +157,12 @@ export const VIDEO_MAKER_REQUIRES: ToolRequirement[] = [
     for: 'HyperFrames and the recorders',
   },
   FFMPEG,
+  {
+    command: 'python3',
+    brew: 'python@3.12',
+    apt: 'python3',
+    for: 'the publish pack',
+  },
   {
     command: 'vhs',
     for: 'recording wf in a terminal',
@@ -321,6 +342,7 @@ export function videoMakerAutomation(readCommands: string[]): Automation {
         },
         timeout: 300,
       },
+      makerPublishTool(ENV),
     ],
     teardown: [],
     cwd: '{job_dir}/video',

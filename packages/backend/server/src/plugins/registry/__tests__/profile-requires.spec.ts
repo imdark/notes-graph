@@ -155,6 +155,7 @@ test('the video agents install their tools before anything else', t => {
     [
       ['node', false],
       ['ffmpeg', false],
+      ['python3', false],
       ['vhs', true],
     ]
   );

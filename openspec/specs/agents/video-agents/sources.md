@@ -2,11 +2,12 @@
 
 ## Code
 
-- `packages/backend/server/src/plugins/registry/agent-profiles.ts`: the `video-editor` profile: `VIDEO_AUTOMATION` (setup step `video-use` and the tools `link_footage`, `inventory`, `transcribe`, `transcribe_hosted`, `timeline_view`, `save_edl`, `render`, `find_clips`, `save_clips`, `render_clips`, `grade`, `media_info`), `paidTool`, `SCRIBE_USD_PER_MIN`, `SCRIBE_MINUTES_SCRIPT`, `PAID_TOOLS` and `alwaysAsks`, the gates, the system prompt, and `WF_READ_SUBCOMMANDS` used by the terminal recorder.
+- `packages/backend/server/src/plugins/registry/agent-profiles.ts`: the `video-editor` profile: `VIDEO_AUTOMATION` (setup step `video-use` and the tools `link_footage`, `inventory`, `transcribe`, `transcribe_hosted`, `timeline_view`, `save_edl`, `render`, `find_clips`, `save_clips`, `render_clips`, `grade`, `media_info`, `publish_pack`), `paidTool`, `SCRIBE_USD_PER_MIN`, `SCRIBE_MINUTES_SCRIPT`, `PAID_TOOLS` and `alwaysAsks`, the gates, the system prompt, and `WF_READ_SUBCOMMANDS` used by the terminal recorder.
 - `packages/backend/server/src/plugins/registry/video-editor-scripts.ts`: `EDL_LINT_SCRIPT` (the cut-list check, `PAD_MS`, the silence threshold) and `CUT_REPORT_SCRIPT` (filmstrips, duration, loudness).
 - `packages/backend/server/src/plugins/registry/video-editor-clips.ts`: the `find_clips` scoring, the `save_clips` checks and files, the `render_clips` crop, click following, framing lines and frame sheet, `CLIP_SECONDS`.
 - `packages/backend/server/src/plugins/registry/media-profiles.ts`: the platform profiles, `profileOf`, `profileProblems`, `RENDER_PROFILE_PY` (the editor's render wrapper), `SHORT_SIDE_720`, the recorder viewports.
-- `packages/backend/server/src/plugins/registry/video-maker.ts`: the `video-maker` profile: `HYPERFRAMES_TAG`, `HYPERFRAMES_VERSION`, the pinned skills, the setup steps `hyperframes` and `recorders`, the tools `hyperframes`, `preview`, `record_web`, `record_terminal`, `link_footage`, `media_info`, and the system prompt.
+- `packages/backend/server/src/plugins/registry/video-maker.ts`: the `video-maker` profile: `HYPERFRAMES_TAG`, `HYPERFRAMES_VERSION`, the pinned skills, the setup steps `hyperframes` and `recorders`, the tools `hyperframes`, `preview`, `record_web`, `record_terminal`, `link_footage`, `media_info`, `publish_pack`, and the system prompt.
+- `packages/backend/server/src/plugins/registry/video-publish.ts`: `PUBLISH_SCRIPT` (chapters, captions, the YouTube limits, the printed section) and the `publish_pack` tool of each profile.
 - `packages/backend/server/src/plugins/registry/video-maker-scripts.ts`: `RECORD_WEB_SCRIPT` (`demoUrl`, `parseSteps`), `recordTerminalScript` (`allowedCommand`, `parseCommands`, `tape`), `HF_SCRIPT` (`checkArgs`, `withProfile`, `compositionInfo`, the preview branch).
 - `packages/backend/server/src/plugins/registry/profile-requires.ts`: `withRequires` and the `tools` setup step that both profiles get first.
 - `tools/plugin-template/video-editor/index.js`: the plugin: the three commands, the project note's sections, `ensureAgent`, `pickDevice`, `installAgent`, the panel with its device choice and project list.
@@ -26,6 +27,7 @@
 - `packages/backend/server/src/plugins/registry/__tests__/paid-tools.spec.ts`: the one paid tool and its price, "Allow all" not covering it, the estimate, the missing key, the refusal without approval, the model sent.
 - `packages/backend/server/src/plugins/registry/__tests__/video-maker.spec.ts`: the profile and its skills, telemetry off, the device scripts, the terminal allow-list, the HyperFrames allow-list, demo mode and step parsing, profiles on init and render.
 - `packages/backend/server/src/plugins/registry/__tests__/profile-requires.spec.ts`: the `tools` step first and the required commands of both profiles.
+- `packages/backend/server/src/plugins/registry/__tests__/video-publish.spec.ts`: `publish_pack` in both profiles: chapter times, joining and names, captions moved to the cut, the text limits, a final of another cut, clips, refused chapters and captions.
 - `tools/plugin-template/video-editor/index.spec.tsx`: the plugin's commands and panel, the project note, no open note, installing once, reusing an agent, the device pick.
 
 ## Related specs
@@ -57,6 +59,7 @@
 - A failed step keeps what was filmed.
 - Recording a terminal: the command checks and the tape are tested; the recording and the missing `vhs` failure are not.
 - Footage and file facts for the maker.
+- Publish section for a finished video: uploading the SRT file and writing the section into the note are instructions to the agent, not tested.
 - Video agents in the agent editor.
 - Installing the agent from the plugin: the notices are not tested; the device pick through this command is.
 - Video editor panel.

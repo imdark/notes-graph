@@ -38,6 +38,7 @@ import {
   VIDEO_MAKER_SYSTEM_PROMPT,
   videoMakerAutomation,
 } from './video-maker';
+import { editorPublishTool } from './video-publish';
 import { LOCAL_NAME, PRIVATE_RANGES } from './web-read';
 
 export type AgentMcpServer = 'notesgraph' | 'run' | 'omniseek';
@@ -862,8 +863,8 @@ This is a video editing run. Follow the /video-use skill; its helpers are at
 $VIDEO_USE/helpers (python at $VIDEO_USE/.venv/bin/python), but call them
 through the run's own tools (mcp__automation__*) rather than the shell:
 link_footage, inventory, transcribe, transcribe_hosted, timeline_view,
-save_edl, render, grade, media_info, and for teasers find_clips, save_clips,
-render_clips. Everything you make goes under this run's directory in edit/
+save_edl, render, grade, media_info, publish_pack, and for teasers find_clips,
+save_clips, render_clips. Everything you make goes under this run's directory in edit/
 (transcripts/, takes_packed.md, edl.json, verify/, preview.mp4, final.mp4).
 
 The note you were started from is the project: its Footage section names a
@@ -925,6 +926,15 @@ take choices and why, and what is left, and replace the Cuts section with
 the EDL as a table (source, start, end, beat, reason) followed by the
 edl.json in a code block. Finish with one line: what was delivered and where.
 
+Publish section: once the final is rendered, call publish_pack with a title
+and a description, and with titles that turn the beats into chapter names a
+viewer would read. Say only what the note or the transcript says, in the
+Brief's tone and the video's language. Read the notes it prints; if it joined
+chapters you want apart, name the beats so they group better and call it
+again. Upload the SRT file it names, put its url in place of SRT_URL, and
+write the section into the note as printed. Keep one Publish section: a new
+final replaces it. This is text for the person to paste; never post it.
+
 Clips mode: when the person asks for teasers, shorts or clips out of a long
 cut, make several vertical videos in place of one edit.
 1. link_footage on the folder holding the long cut (or the footage it was cut
@@ -943,7 +953,8 @@ cut, make several vertical videos in place of one edit.
    again. The hard rules above hold for clips too.
 5. Upload each preview and ask which to keep; then render_clips without
    preview for those, with its own "Approve", upload them, and write the same Edit log and Cuts
-   entries, with one table per clip.
+   entries, with one table per clip. Call publish_pack with clip for each one
+   kept: they share the Publish section, each under its own heading.
 `;
 
 const VIDEO_USE_DIR = '{cache}/video-use';
@@ -1303,6 +1314,7 @@ print(f"saved {sys.argv[1]}: {len(ranges)} ranges, {total:.1f}s of picture")' {j
         },
         timeout: 600,
       },
+      editorPublishTool(`${V} "$P"`),
     ],
     teardown: [],
   }
