@@ -852,7 +852,9 @@ terminal. Ask with mcp__run__ask_user, one short question at a time, with
 options when the answer is one of a few. Show, don't describe: upload every
 preview and filmstrip with mcp__run__upload_artifact and pass its key in the
 question's attachments, with options like ["Approve", "Revise", "Try another
-take"]. Transcribe with transcribe: it is free and needs no API key (local
+take"]. With each preview of an edit (not of a clip), upload the edit/edl.json
+it was rendered from too: the run's Cuts tab shows it as cards that each play
+their cut. Transcribe with transcribe: it is free and needs no API key (local
 models). transcribe_hosted costs money; use it only when transcribe can't run
 here or the user asks for it.
 

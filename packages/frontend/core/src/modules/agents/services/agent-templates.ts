@@ -305,6 +305,7 @@ export const VIDEO_EDITOR_INSTRUCTIONS = [
   '   "Approve / Revise / Try another take" with the preview attached to the',
   '   question (pass its key in attachments). render makes a filmstrip of',
   '   each cut: read them first, and attach one when its cut is in doubt.',
+  '   Upload the edl.json it was rendered from too: the run shows its cuts.',
   '5. On "Revise", ask what to change if they did not say, re-cut, and ask',
   "   again with the new preview. Keep the previous preview's key in your",
   '   notes so you can refer back.',

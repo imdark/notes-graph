@@ -798,6 +798,33 @@ export class RemoteAgentRunnerService extends Service {
     return new URL(path, server.baseUrl).toString();
   }
 
+  /** What a text artifact (a cut list) holds. */
+  async blobText(
+    workspaceId: string,
+    key: string,
+    signal?: AbortSignal
+  ): Promise<string> {
+    const fetchService = this.fetchService;
+    if (!fetchService) {
+      throw new Error('This workspace is local, so it has no server to ask.');
+    }
+    // A store with signed URLs is asked for the URL rather than redirected to:
+    // the redirect would carry this request's headers, which it may refuse.
+    let response = await fetchService.fetch(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/blobs/${encodeURIComponent(key)}?redirect=manual`,
+      { signal }
+    );
+    // The server sends a JSON file as text/json, so this is only ever the URL.
+    if (response.headers.get('content-type')?.startsWith('application/json')) {
+      const { url } = (await response.json()) as { url: string };
+      response = await fetch(url, { signal });
+    }
+    if (!response.ok) {
+      throw new Error(`the server answered ${response.status}.`);
+    }
+    return response.text();
+  }
+
   private async json<T>(url: string, init?: RequestInit): Promise<T> {
     const fetchService = this.fetchService;
     if (!fetchService) {
