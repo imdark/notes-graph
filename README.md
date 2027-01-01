@@ -131,6 +131,28 @@ Agents can run in three places besides your browser:
 - **Through MCP.** Tools and runners sign in with a personal access token from
   **Settings → Integrations → MCP server**.
 
+### Claude Code plugin
+
+The plugin connects Claude Code to one workspace. It adds two skills: `compile-into-notes` files an
+article or PDF into the notes it touches, and `notes-health-check` lists broken links, duplicates and
+stale facts.
+
+```sh
+claude plugin marketplace add imdark/notes-graph --sparse .claude-plugin plugins
+claude plugin install notesgraph@notesgraph
+```
+
+Then run `/plugin configure notesgraph@notesgraph` in Claude Code and fill in:
+
+- **Workspace ID:** the part of a note's address after `/workspace/`, up to the next slash.
+- **Access token:** create one in **Settings → Integrations → MCP server**. Claude Code keeps it in its
+  credential store, not in `settings.json`.
+- **Server address:** only if you run your own server.
+
+The skills are copies from the [`workflow`](https://github.com/imdark/workflow/tree/main/claude/skills)
+repo. Change them there, then run `node scripts/plugin-skills.mjs --write` here. CI fails while the two
+differ.
+
 ## Develop
 
 **You need:**

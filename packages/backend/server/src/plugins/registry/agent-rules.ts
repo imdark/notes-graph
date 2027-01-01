@@ -6,6 +6,7 @@ import { PermissionAccess } from '../../core/permission';
 import { readAllDocIdsFromWorkspaceSnapshot } from '../../core/utils/blocksuite';
 import { Models } from '../../models';
 import type { AgentProfile } from './agent-profiles';
+import { checkRuleQuotes, quotesRules } from './rule-quotes';
 import { type AgentRunContext, filterAgentRules } from './scoped-rules';
 
 export type { AgentRunContext } from './scoped-rules';
@@ -34,6 +35,13 @@ export const SCOPED_RULES_SENTENCE =
   'Sections headed "For project/tag/agent: …" were included because they match this run; sections for other projects, tags or agents were left out.';
 
 /**
+ * How a review backs its findings. It goes with the rules, so every run that
+ * reviews something gets it, whichever agent or skill does the review.
+ */
+export const REVIEW_FINDINGS_SENTENCE =
+  'When you review work, back each finding that something should be different with the rule below that it rests on: under the finding, on one line, write `Agent rule: "<the rule\'s words, copied exactly>"`. If no rule below says it, start the finding with "OPINION:". A quote that is not in the rules counts as OPINION. A finding of fact (a failing check, a bug you saw, a dead link) needs neither: show its evidence.';
+
+/**
  * The rules as a system-prompt section, or null for a note with nothing in
  * it for this run. The note's "For project/tag/agent: …" sections are kept
  * only when they match `ctx` (see scoped-rules.ts), and the cap applies to
@@ -52,6 +60,7 @@ export function agentRulesSection(
     `These rules are from the user's note titled "${AGENT_RULES_TITLE}". Follow them;`,
     'they take precedence over any built-in conventions you were given.',
     ...(keptScoped ? [SCOPED_RULES_SENTENCE] : []),
+    REVIEW_FINDINGS_SENTENCE,
     '',
     '<agent-rules>',
     clipped ? text.slice(0, MAX_AGENT_RULES_CHARS) : text,
@@ -120,6 +129,24 @@ export class AgentRules {
       );
     }
     return null;
+  }
+
+  /**
+   * A run's answer with the rules it quotes checked against the ones that
+   * apply to it (rule-quotes.ts). As it was when it quotes none, or when
+   * there is no note to check against.
+   */
+  async checkQuotes(
+    job: Parameters<AgentRules['runContext']>[0] & {
+      createdBy?: string | null;
+    },
+    answer: string
+  ): Promise<string> {
+    if (!quotesRules(answer)) return answer;
+    const markdown = await this.read(job.workspaceId, job.createdBy);
+    if (!markdown) return answer;
+    const { text } = filterAgentRules(markdown, await this.runContext(job));
+    return checkRuleQuotes(answer, text);
   }
 
   /**

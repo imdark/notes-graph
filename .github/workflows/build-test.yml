@@ -384,6 +384,21 @@ jobs:
           yarn set version "$yarn_version"
           git diff --exit-code
 
+  # Not in test-done: a skill edited in the workflow repo turns this red on
+  # every PR here until someone runs `node scripts/plugin-skills.mjs --write`.
+  plugin-skills:
+    name: Claude Code plugin
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - name: Test the plugin and its skill check
+        run: node --test scripts/lib/plugin-skills.test.mjs
+      - name: Compare the skills with their source
+        run: node scripts/plugin-skills.mjs
+
   e2e-blocksuite-test:
     name: E2E BlockSuite Test
     runs-on: ubuntu-24.04
