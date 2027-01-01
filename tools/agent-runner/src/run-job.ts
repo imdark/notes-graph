@@ -37,6 +37,14 @@ import {
   type ShellEnv,
 } from './automation';
 import {
+  type Available,
+  availableBlock,
+  listNotesTools,
+  missingLine,
+  probeTools,
+  secretStates,
+} from './available';
+import {
   ChangeRecorder,
   collectChanges,
   gitBase,
@@ -671,9 +679,11 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       mcpServers.notesgraph = {
         type: 'http',
         url: `${api.url}/api/workspaces/${workspaceId}/mcp`,
-        // Naming the run lets NotesGraph link its edits' stamps to it.
+        // The run's own token, not the runner's, which could stop other runs
+        // and claim their secrets. Naming the run lets NotesGraph link its
+        // edits' stamps to it.
         headers: {
-          Authorization: `Bearer ${api.token}`,
+          Authorization: `Bearer ${job.runToken ?? api.token}`,
           'X-NotesGraph-Run': job.id,
         },
         timeout: profile.toolTimeoutMs,
@@ -745,6 +755,28 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       if (as === 'token') delete env.ANTHROPIC_API_KEY;
       return env;
     };
+    const env = envFor(login);
+    const notes = mcpServers.notesgraph as
+      | { url: string; headers?: Record<string, string> }
+      | undefined;
+    const [tools, notesTools] = await Promise.all([
+      probeTools(
+        automation.requires ?? [],
+        profile.surroundings?.commands ?? [],
+        shell
+      ),
+      notes && listNotesTools(notes, fetchImpl, deps.signal),
+    ]);
+    const here: Available = {
+      device: profile.surroundings?.device,
+      tools,
+      servers: Object.keys(mcpServers),
+      notesTools,
+      profileTools: automation.tools.map(t => t.name),
+      secrets: secretStates(profile.surroundings?.secrets ?? [], env),
+    };
+    const missing = missingLine(here);
+    if (missing) say(missing);
     let options: Options = {
       cwd,
       ...((session ?? moved?.resume)
@@ -763,9 +795,11 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       systemPrompt: {
         type: 'preset',
         preset: 'claude_code',
-        append: seekMissing
-          ? `${profile.systemPrompt}\n\n${WITHOUT_OMNISEEK}`
-          : profile.systemPrompt,
+        append: [
+          profile.systemPrompt,
+          ...(seekMissing ? [WITHOUT_OMNISEEK] : []),
+          availableBlock(here),
+        ].join('\n\n'),
       },
       allowedTools,
       canUseTool: permissionPrompt(ctx),
@@ -804,7 +838,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       ...(plugins.length
         ? { plugins: plugins.map(path => ({ type: 'local' as const, path })) }
         : {}),
-      env: envFor(login),
+      env,
     };
 
     const recorder = new ChangeRecorder(cwd, before?.changes);

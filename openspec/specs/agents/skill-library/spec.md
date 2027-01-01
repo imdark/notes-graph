@@ -291,6 +291,15 @@ When a job whose skills name `library:<id>` is claimed, the server SHALL look th
 - **WHEN** a job with access `read` names a skill with `Bash(qpdf:*)` approved
 - **THEN** the run gets the skill and `Bash(qpdf:*)` is not allowed
 
+### Requirement: A job is told what its library items say they need
+
+The commands and secret names in the analysis of every library item a claimed job was given SHALL be in the profile's `surroundings`, each with the items that declare it. An item that is not analyzed declares nothing.
+
+#### Scenario: two skills read the same secret
+
+- **WHEN** a job names the analyzed skills `pdf` and `forms`, both declaring `SHARED_KEY`
+- **THEN** `SHARED_KEY` is given once, with `pdf` and `forms`
+
 ### Requirement: A library skill's files are served by path
 
 `GET /library/:id/SKILL.md` SHALL answer the skill's main file as `text/markdown`, as an attachment named `<name>-SKILL.md`, and `GET /library/:id/file?path=<path>` one of its stored files as plain text. An unknown item, an agent item, an item of another workspace, a missing `path` or a path that is not one of the stored files SHALL answer 404.

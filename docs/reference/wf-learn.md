@@ -49,7 +49,8 @@ nightly-templates.ts`, see `automations.md`). Start it from the Automations
 page: it runs on a device the workspace registered (the cloud runner on a
 self-hosted box) every night at 4am, reads the last 14 days of agent runs
 with their transcripts and questions through the registry API as its
-creator, applies its six detectors (below), and keeps a note titled
+creator (all of them, 200 to a page; runs of a plain command are left out),
+applies its seven detectors (below), and keeps a note titled
 "Proposed harness changes" current under `ai / proposals`, with at most 10
 findings as to-dos, the ones that cost the most time first. A to-do the person ticked stays ticked on later nights; a
 finding no longer seen is dropped. A finding whose runs read web content
@@ -58,7 +59,8 @@ automation.
 
 The detectors:
 
-- **stuck**: one tool failing the same way 3+ times in one run;
+- **stuck**: one tool failing the same way 3+ times in one run. When 3+ runs
+  hit that error, the finding covers them all, not only the stuck ones;
 - **recurring error**: the same failure in 3+ runs;
 - **repeated question**: the same question asked of the person in 2+ runs;
 - **reread**: one file or note read 3+ times with no write in between;
@@ -69,7 +71,31 @@ The detectors:
 - **repeated failure**: the very same call failing 2+ times with nothing
   changed in between (PERSONAL-687). A successful call that is not a plain
   read or search, or a question to the person, starts the count again. An
-  input the log cut short is skipped, since two of those may differ.
+  input the log cut short is skipped, since two of those may differ;
+- **failed runs**: 3+ runs ending with the same error, and at least 5% of the
+  finished runs of the agents it hit (PERSONAL-710).
+
+Infrastructure failures are set aside before any of that is counted
+(PERSONAL-710): no API credit, a usage or rate limit, an overloaded or
+unreachable server, a dropped connection. They are in no finding and no rate;
+the note says how many there were. The patterns (`INFRA` in the template) take
+only wordings that can't be the run's own doing: a refused connection is often
+a dev server nobody started, and an HTTP 400 is a bad request, so both still
+count.
+
+A finding that is already written is not filed again (PERSONAL-710). The
+template reads the Agent rules note, the notes linked from Agent lessons and
+the open tasks of the last 30 daily notes, and lists a match under "Already
+written down" with where it is. A line matches when it has:
+
+- the finding's F- id, the sure way: put it in the rule or task you write;
+- the name an invented api or reread finding is about;
+- three or more words of the error in a row, in quotes;
+- or, in one sentence, three quarters of the error's telling words.
+
+A rule that rewords the error without any of these is missed, and the finding
+is filed. Ids come from what failed, not from the counts, so they stay the
+same from night to night; ticks made on the older ids are kept.
 
 Time lost comes from the stamps on a run's log lines, good to about 2 s:
 
@@ -94,7 +120,8 @@ skills ask of a lesson (PERSONAL-580), still without a model:
 - a "next time" line, fixed per kind: stop after the second identical failure
   (stuck), fix it where it starts (recurring error), write the answer into
   Agent memory (repeated question), read it once (reread), look the name up
-  first (invented api), don't resend it unchanged (repeated failure);
+  first (invented api), don't resend it unchanged (repeated failure), fix what
+  stops the runs before starting more (failed runs);
 - "in N repos (…)" when its runs worked in two or more repos: a rule for
   every repo rather than one repo's own.
 

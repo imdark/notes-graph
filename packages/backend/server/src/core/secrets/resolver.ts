@@ -11,7 +11,7 @@ import {
 
 import { BadRequest, NotFound, Throttle } from '../../base';
 import { Models } from '../../models';
-import { CurrentUser } from '../auth';
+import { CurrentUser, RunPermission } from '../auth';
 import { PermissionAccess } from '../permission';
 import { WorkspaceType } from '../workspaces';
 
@@ -89,6 +89,7 @@ export class WorkspaceSecretResolver {
 
   @Throttle('strict')
   @Mutation(() => WorkspaceSecretType)
+  @RunPermission('secret.change')
   async setWorkspaceSecret(
     @CurrentUser() user: CurrentUser,
     @Args('input') input: SetWorkspaceSecretInput
@@ -119,6 +120,7 @@ export class WorkspaceSecretResolver {
 
   @Throttle('strict')
   @Mutation(() => WorkspaceSecretType)
+  @RunPermission('secret.change')
   async renameWorkspaceSecret(
     @CurrentUser() user: CurrentUser,
     @Args('workspaceId') workspaceId: string,
@@ -150,6 +152,7 @@ export class WorkspaceSecretResolver {
 
   @Throttle('strict')
   @Mutation(() => Boolean)
+  @RunPermission('secret.change')
   async deleteWorkspaceSecret(
     @CurrentUser() user: CurrentUser,
     @Args('workspaceId') workspaceId: string,

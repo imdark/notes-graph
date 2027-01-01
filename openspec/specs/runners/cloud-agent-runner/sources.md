@@ -19,6 +19,7 @@
 - `tools/agent-runner/src/verify-urls.ts`: fetching and judging the pages `verify_sources` checks.
 - `tools/agent-runner/src/fetch-guard.ts`: refusing a site that failed twice.
 - `tools/agent-runner/src/skills.ts`: fetching the profile's skills into one plugin.
+- `tools/agent-runner/src/available.ts`: the "Available here" block: looking for commands, listing NotesGraph's tools, which secrets are set.
 - `tools/agent-runner/src/skill-ledger.ts`: recording each `Skill` call.
 - `tools/agent-runner/src/paid.ts`: asking before a paid tool's first call.
 - `tools/agent-runner/src/login-router.ts`: which sign-in a run starts on after a key ran out of credit.
@@ -48,6 +49,7 @@
 - `tools/agent-runner/src/__tests__/fetch-guard.spec.ts`: the fetch guard.
 - `tools/agent-runner/src/__tests__/github.spec.ts`: Deployments requests and the workflow permission check.
 - `tools/agent-runner/src/__tests__/skills.spec.ts`: skill files and the stripped header.
+- `tools/agent-runner/src/__tests__/available.spec.ts`: the "Available here" block, tools too old, names kept out of the shell.
 - `tools/agent-runner/src/__tests__/skill-ledger.spec.ts`: the skill ledger.
 - `tools/agent-runner/src/__tests__/paid.spec.ts`: paid tools.
 - `tools/agent-runner/src/__tests__/model-check.spec.ts`: model and billing drift.
@@ -110,6 +112,8 @@
 - A skill's files are limited in size and time: both size limits, the 20 second timeout and the line for a file that could not be fetched. The path check is tested.
 - A paid tool asks before its first call: the 120 second limit on the `minutes` command.
 - Only node automations run on the cloud runner.
+- The system prompt ends with what is available to the run: the block on a run that goes on after a suspension.
+- A run starts even when what is available cannot be read: the 10 second limit on the tool list.
 - Folders of suspended runs that ended elsewhere are cleaned up: the 10 minute interval, and a job the server answers 404 for.
 - Automation code is stopped at its time and memory limits: the memory limit and the 10,000 character cut.
 - A stop signal makes the runner stop claiming and stop its runs.

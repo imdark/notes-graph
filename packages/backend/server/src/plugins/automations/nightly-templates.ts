@@ -126,7 +126,12 @@ export const LEARN_FROM_RUNS_TEMPLATE = String.raw`// Counts over the last 14 da
 // file or note read 3+ times with no write between (reread), a tool, option,
 // argument or method that does not exist called 2+ times (invented api), the
 // very same call failing 2+ times in a row with nothing changed in between
-// (repeated failure). The findings
+// (repeated failure), 3+ runs of the same agents ending with the same error
+// (failed runs). Failures of the infrastructure (no credit, a rate limit, a
+// dropped connection) are set aside before any of that is counted, and the
+// note says how many. A finding the Agent rules, an Agent lessons note or an
+// open task of the last 30 days already has is not filed again: it is listed
+// under "Already written down" with where it is. The findings
 // keep the note "Proposed harness changes" current, under ai / proposals.
 // A to-do you ticked stays ticked; a finding no longer seen is dropped.
 // Nothing is applied: these are proposals for the Agent rules note, a skill
@@ -154,7 +159,27 @@ const QUESTION_MIN_RUNS = 2;
 const REREAD_MIN = 3;
 const INVENTED_MIN = 2;
 const REPEATED_MIN = 2;
+const FAILED_RUNS_MIN = 3;
+// Of the finished runs of the agents it stopped, infrastructure failures out.
+const FAILED_RUNS_MIN_RATE = 0.05;
+const TASK_DAYS = 30;
 const MAX_LOST_MS = 15 * 60000;
+// Failures no rule or skill can prevent. Only wordings that can't be the
+// run's own doing: a refused connection is often a dev server nobody started,
+// and a host that does not resolve may be a made-up one.
+const INFRA = [
+  [/credit balance is too low|spend(?:ing)? limit/i, 'no API credit'],
+  [/usage limit reached|\blimit\b.{0,40}\b(?:resets|will reset)\b/i, 'usage limit'],
+  [/\b(?:HTTP(?: Error)?|status(?: code)?|API Error):? 429\b|too many requests|rate_limit_error|rate.?limited|rate limit (?:reached|exceeded|hit)/i, 'rate limit'],
+  [/overloaded_error|\b(?:HTTP(?: Error)?|status(?: code)?|API Error):? (?:502|503|504|529)\b|502 Bad Gateway|503 Service (?:Temporarily )?Unavailable|504 Gateway Time-?out/i, 'server overloaded or down'],
+  // a 4xx is an answer: the request was wrong, not the service down
+  [/registry unreachable|could not reach NotesGraph(?!.*HTTP Error 4)|OmniSeek isn't running/i, 'a service the runner needs was down'],
+  [/ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|connection reset by peer|handshake (?:operation )?timed out|temporary failure in name resolution/i, 'network'],
+];
+const infraCause = text => {
+  const hit = INFRA.find(([re]) => re.test(text));
+  return hit ? hit[1] : null;
+};
 // What to do the next time the signal shows up, and where that goes.
 const NEXT_TIME = {
   stuck: 'after the second identical failure, stop retrying and change the approach (read the error, check the command and the path) - for the Agent rules note',
@@ -163,6 +188,7 @@ const NEXT_TIME = {
   reread: 'read it once in full, or keep what you need from it, instead of reading it again - for the Agent rules note',
   'invented api': 'look the name up before calling it (the tool schema, --help, the type definitions), and write the right one where runs read it - for the Agent rules note or a skill',
   'repeated failure': 'do not send a call that just failed again unchanged: change it, or fix what it needs first - for the Agent rules note',
+  'failed runs': 'fix what stops these runs (the device, the setup step, the agent\'s settings) before starting more of them',
 };
 // More runs behind a finding, more likely it is a pattern and not one bad run.
 const confidence = runs => Math.round(Math.min(0.9, 0.3 + 0.15 * (runs - 1)) * 100) / 100;
@@ -307,6 +333,7 @@ function scan(run) {
   const peak = new Map();
   const repos = new Map();
   let untrusted = false;
+  const infra = [];
   for (const raw of (run.log || '').split('\n')) {
     const unstamped = raw.replace(/^\[[^\]]*\]\s?/, '');
     const stamp = /^\[(\d{4}-[^\]]*)\]/.exec(raw);
@@ -364,7 +391,13 @@ function scan(run) {
         continue;
       }
       // conversationLog puts the rest of the error after a tab
-      const sig = signature(result[2].split('\t')[0]);
+      const said = result[2].split('\t')[0];
+      const cause = infraCause(said);
+      if (cause) {
+        infra.push(cause);
+        continue;
+      }
+      const sig = signature(said);
       if (!sig) continue;
       const error = { tool: c.tool, sig, call: c, invented: inventedName(result[2]), example: short(redact(field(c.input, 'command') || c.input), 120) };
       errors.push(error);
@@ -387,7 +420,14 @@ function scan(run) {
     const k = tool + '\t' + target;
     reads.set(k, Math.max(reads.get(k) || 0, n));
   }
-  return { id: run.id, title: (run.title || '').trim() || run.id.slice(0, 8), untrusted, errors, rows, reads, again, questions, repo: repoOf(repos) };
+  const failure = run.status === 'error' && run.error ? String(run.error) : null;
+  const stopped = failure && infraCause(failure);
+  return {
+    id: run.id, title: (run.title || '').trim() || run.id.slice(0, 8), untrusted, errors, rows, reads, again, questions, repo: repoOf(repos), infra,
+    agent: run.kind === 'conversation' ? null : run.agentName || '',
+    stopped,
+    failure: failure && !stopped ? { sig: signature(redact(failure)), example: short(redact(failure)), span: span((run.startedAt || run.createdAt) * 1000, run.finishedAt * 1000) } : null,
+  };
 }
 
 function detect(scans) {
@@ -418,7 +458,7 @@ function detect(scans) {
     if (seen.length < INVENTED_MIN) continue;
     const [tool, name] = key.split('\t');
     const ids = new Set(seen.map(x => x.id));
-    const f = { kind: 'invented api', summary: tool + ' was given ' + name + ', which does not exist, ' + seen.length + ' times in ' + (ids.size === 1 ? 'one run' : ids.size + ' runs'), count: seen.length, runs: runs(ids), examples: [...new Set(seen.map(x => x.error.example))].slice(0, 3), untrusted: anyUntrusted([...ids]), lost: new Map() };
+    const f = { kind: 'invented api', key, name, tool, summary: tool + ' was given ' + name + ', which does not exist, ' + seen.length + ' times in ' + (ids.size === 1 ? 'one run' : ids.size + ' runs'), count: seen.length, runs: runs(ids), examples: [...new Set(seen.map(x => x.error.example))].slice(0, 3), untrusted: anyUntrusted([...ids]), lost: new Map() };
     for (const { id, error } of seen) {
       reported.add(error);
       lose(f, id, [took(error)]);
@@ -449,18 +489,22 @@ function detect(scans) {
       const [tool, target] = key.split('\t');
       const f = { lost: new Map() };
       lose(f, s.id, (s.again.get(key) || []).map(c => span(c.at, c.end)));
-      findings.push({ ...f, kind: 'reread', summary: short(target, 100) + ' read ' + n + ' times in one run (' + tool + '), no write in between', count: n, runs: runs([s.id]), examples: [], untrusted: untrusted.has(s.id) });
+      findings.push({ ...f, kind: 'reread', key, name: target, summary: short(target, 100) + ' read ' + n + ' times in one run (' + tool + '), no write in between', count: n, runs: runs([s.id]), examples: [], untrusted: untrusted.has(s.id) });
     }
   }
   for (const [key, e] of stuck) {
     const [tool, sig] = key.split('\t');
-    const where = e.runs.size === 1 ? 'one run' : e.runs.size + ' runs';
-    findings.push({ kind: 'stuck', summary: tool + ' failed ' + STUCK_MIN + '+ times (up to ' + e.peak + ') in ' + where + ' with: ' + sig, count: e.peak, lost: e.lost, runs: runs(e.runs), examples: e.examples, untrusted: anyUntrusted([...e.runs]) });
+    // One stuck run among many that hit the error must not hide the many.
+    const every = bySig.get(key);
+    const wide = every.runs.size >= RECURRING_MIN_RUNS && every.runs.size > e.runs.size;
+    const { runs: ids, lost } = wide ? every : e;
+    const where = (e.runs.size === 1 ? 'one run' : e.runs.size + ' runs') + (wide ? ', and at least once in ' + ids.size + ' runs,' : '');
+    findings.push({ kind: 'stuck', key, says: sig, summary: tool + ' failed ' + STUCK_MIN + '+ times (up to ' + e.peak + ') in ' + where + ' with: ' + sig, count: e.peak, lost, runs: runs(ids), examples: e.examples, untrusted: anyUntrusted([...ids]) });
   }
   for (const [key, e] of bySig) {
     if (stuck.has(key) || e.runs.size < RECURRING_MIN_RUNS) continue;
     const [tool, sig] = key.split('\t');
-    findings.push({ kind: 'recurring error', summary: tool + ' failed in ' + e.runs.size + ' runs with: ' + sig, count: e.count, lost: e.lost, runs: runs(e.runs), examples: e.examples, untrusted: anyUntrusted([...e.runs]) });
+    findings.push({ kind: 'recurring error', key, says: sig, summary: tool + ' failed in ' + e.runs.size + ' runs with: ' + sig, count: e.count, lost: e.lost, runs: runs(e.runs), examples: e.examples, untrusted: anyUntrusted([...e.runs]) });
   }
   // The same call failing over and over, unless a stuck or invented api
   // finding already has it.
@@ -475,8 +519,8 @@ function detect(scans) {
       repeated.set(key, e);
     }
   }
-  for (const { row, runs: ids, count, lost } of repeated.values()) {
-    findings.push({ kind: 'repeated failure', summary: 'The same ' + row[0].tool + ' call failed ' + count + ' times in ' + (ids.size === 1 ? 'one run' : ids.size + ' runs') + ', nothing changed in between, with: ' + row[0].sig, count, lost, runs: runs(ids), examples: [row[0].example], untrusted: anyUntrusted([...ids]) });
+  for (const [key, { row, runs: ids, count, lost }] of repeated) {
+    findings.push({ kind: 'repeated failure', key, says: row[0].sig, summary: 'The same ' + row[0].tool + ' call failed ' + count + ' times in ' + (ids.size === 1 ? 'one run' : ids.size + ' runs') + ', nothing changed in between, with: ' + row[0].sig, count, lost, runs: runs(ids), examples: [row[0].example], untrusted: anyUntrusted([...ids]) });
   }
   const groups = [];
   for (const s of scans) {
@@ -490,7 +534,21 @@ function detect(scans) {
   }
   for (const g of groups) {
     if (g.runs.size < QUESTION_MIN_RUNS) continue;
-    findings.push({ kind: 'repeated question', summary: 'Asked the user in ' + g.runs.size + ' runs: ' + short(g.question), count: g.runs.size, lost: g.lost, runs: runs(g.runs), examples: [], untrusted: anyUntrusted([...g.runs]) });
+    findings.push({ kind: 'repeated question', key: [...g.words].sort().join(' '), says: g.question, summary: 'Asked the user in ' + g.runs.size + ' runs: ' + short(g.question), count: g.runs.size, lost: g.lost, runs: runs(g.runs), examples: [], untrusted: anyUntrusted([...g.runs]) });
+  }
+  const failed = new Map();
+  for (const s of scans) {
+    if (s.failure && s.failure.sig) failed.set(s.failure.sig, [...(failed.get(s.failure.sig) || []), s]);
+  }
+  for (const [sig, hit] of failed) {
+    if (hit.length < FAILED_RUNS_MIN) continue;
+    const agents = new Set(hit.map(s => s.agent));
+    const of = scans.filter(s => agents.has(s.agent) && !s.stopped).length;
+    if (hit.length / of < FAILED_RUNS_MIN_RATE) continue;
+    const ids = hit.map(s => s.id);
+    const f = { kind: 'failed runs', key: sig, says: sig, summary: hit.length + ' of ' + of + ' runs of ' + (agents.size === 1 ? 'one agent' : agents.size + ' agents') + ' ended with: ' + sig, count: hit.length, lost: new Map(), runs: runs(ids), examples: [...new Set(hit.map(s => s.failure.example))].slice(0, 3), untrusted: anyUntrusted(ids) };
+    for (const s of hit) lose(f, s.id, [s.failure.span]);
+    findings.push(f);
   }
   // One repo for a finding only when every run of it that worked in a repo
   // worked in the same one.
@@ -508,18 +566,112 @@ function detect(scans) {
   return findings;
 }
 
-// A stable id per finding, so a ticked box survives the nightly rewrite.
-async function findingId(f) {
-  const data = new TextEncoder().encode(f.kind + '\0' + f.summary);
+// A stable id per finding, so a ticked box survives the nightly rewrite and a
+// rule or task can name it. From what failed, not from the summary, whose
+// counts change from night to night.
+async function findingId(kind, key) {
+  const data = new TextEncoder().encode(kind + '\0' + key);
   const digest = await crypto.subtle.digest('SHA-256', data);
   return 'F-' + [...new Uint8Array(digest)].slice(0, 3).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 const BT = String.fromCharCode(96);
 const md = text => String(text).replace(/[\\\u0060*_\[\]<>]/g, c => '\\' + c);
 
+const notes = '/api/notes/workspaces/' + ws;
+// The note with exactly this title, as { docId, markdown }, or null.
+async function noteTitled(title) {
+  const { docs } = await notesgraph.fetch(notes + '/docs?q=' + encodeURIComponent(title) + '&limit=20');
+  const doc = docs.find(d => d.title.trim().toLowerCase() === title.toLowerCase());
+  return doc ? noteById(doc.docId) : null;
+}
+async function noteById(docId) {
+  const { title, markdown } = await notesgraph.fetch(notes + '/docs/' + encodeURIComponent(docId) + '/markdown');
+  return { docId, title, markdown: String(markdown || '') };
+}
+
+// A task that is over, whether or not its box is ticked.
+const OVER = /^(?:DONE|MERGED|DEPLOYED|CANCELLED|CANCELED)\b/;
+// Every line a finding may already be written in: rules, lessons, open tasks.
+async function writtenLines() {
+  const lines = [];
+  const take = (where, markdown, pattern) => {
+    for (const line of markdown.split(/\r?\n/)) {
+      const m = pattern.exec(line);
+      if (m && m[1] && !OVER.test(m[1])) lines.push({ where, text: m[1].replace(/\\(?=[^\w\s])/g, '') });
+    }
+  };
+  // One note that can't be read costs its lines, not the night's findings.
+  const attempt = async (what, read) => {
+    try { await read(); } catch (error) { console.log('could not check ' + what + ' for what is already written: ' + error.message); }
+  };
+  const bullet = /^\s*[*-] (.*)$/;
+  await attempt('Agent rules', async () => {
+    const note = await noteTitled('Agent rules');
+    if (note) take('Agent rules', note.markdown, bullet);
+  });
+  await attempt('Agent lessons', async () => {
+    const index = await noteTitled('Agent lessons');
+    if (!index) return;
+    const ids = new Set([...index.markdown.matchAll(/\/workspace\/[\w-]+\/([\w-]+)/g)].map(m => m[1]));
+    for (const id of ids) {
+      await attempt('lesson note ' + id, async () => {
+        const note = await noteById(id);
+        take('Agent lessons: ' + (note.title || id), note.markdown, bullet);
+      });
+    }
+  });
+  for (let ago = 0; ago < TASK_DAYS; ago++) {
+    const date = new Date(Date.now() - ago * 86400000).toISOString().slice(0, 10);
+    await attempt('the tasks of ' + date, async () => {
+      const { markdown } = await notesgraph.fetch(notes + '/journal?date=' + date);
+      take('an open task of ' + date, String(markdown || ''), /^\s*[*-] \[ \] (?:\[.\] )?(.*)$/);
+    });
+  }
+  return lines;
+}
+// Words most errors share, which say nothing about which one it is.
+const COMMON = new Set('the and for was with from that this has have been not does did can could error errors failed failure fail file files path directory such exist exists found command exit code unknown invalid line call called run runs tool use before first'.split(' '));
+const telling = text => [...words(text.replace(/<(?:q|path|id|n)>/g, ' '))].filter(w => !COMMON.has(w));
+const escaped = text => text.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
+const names = (text, name) => new RegExp('(?<![\\w-])' + escaped(name) + '(?![\\w-])').test(text);
+// The line that already has this finding: by its id, by the name it is about,
+// by quoting three or more words of the error in a row, or by one sentence
+// holding at least three quarters of the error's words.
+function writtenIn(f, lines) {
+  const wanted = f.says ? telling(f.says) : [];
+  return lines.find(({ text }) => {
+    if (text.includes(f.id)) return true;
+    if (f.name) {
+      // An ordinary word ("lines") is the same name only beside its tool.
+      const plain = /^[a-z]+$/.test(f.name) && f.tool;
+      return names(text, f.name) && (!plain || names(text, f.tool.split('__').pop()));
+    }
+    for (const [, quote] of text.matchAll(/["“]([^"“”]+)["”]/g)) {
+      if (quote.trim().split(/\s+/).length >= 3 && f.says.toLowerCase().includes(quote.trim().toLowerCase())) return true;
+    }
+    if (wanted.length < 3) return false;
+    return text.split(/(?<=[.!?;])\s/).some(sentence => {
+      const has = words(sentence);
+      return wanted.filter(w => has.has(w)).length / wanted.length >= 0.75;
+    });
+  });
+}
+
 const since = new Date(Date.now() - DAYS * 86400000).toISOString();
-const { jobs } = await notesgraph.fetch(api + '/jobs?kind=agent&since=' + since + '&limit=200');
-const finished = jobs.filter(j => j.status === 'done' || j.status === 'error' || j.status === 'cancelled');
+// A page at a time, newest first. Each page starts at the last run of the one
+// before, so runs queued in the same moment are not missed.
+const PAGE = 200;
+const jobs = new Map();
+for (let until = ''; ; ) {
+  const { jobs: page } = await notesgraph.fetch(api + '/jobs?kind=agent&since=' + since + until + '&limit=' + PAGE);
+  const before = jobs.size;
+  for (const j of page) jobs.set(j.id, j);
+  if (page.length < PAGE || jobs.size === before) break;
+  until = '&createdUntil=' + new Date(page[page.length - 1].createdAt * 1000).toISOString();
+}
+// Health checks and other plain commands have no agent to learn from, and
+// outnumber the runs that do.
+const finished = [...jobs.values()].filter(j => j.model !== 'command' && (j.status === 'done' || j.status === 'error' || j.status === 'cancelled'));
 console.log(finished.length + ' runs since ' + since.slice(0, 10));
 const scans = [];
 for (const j of finished) {
@@ -568,32 +720,52 @@ const conversations = listed.docs.filter(d => {
 console.log(conversations.length + ' conversations since ' + sinceDay);
 for (const c of conversations) {
   const { markdown } = await notesgraph.fetch('/api/notes/workspaces/' + ws + '/docs/' + encodeURIComponent(c.docId) + '/markdown');
-  scans.push(scan({ id: c.docId, title: c.title.trim(), questions: [], log: conversationLog(markdown) }));
+  scans.push(scan({ id: c.docId, kind: 'conversation', title: c.title.trim(), questions: [], log: conversationLog(markdown) }));
 }
 const seen = finished.length + ' runs and ' + conversations.length + ' conversations';
 
-const all = detect(scans);
-const findings = all.slice(0, MAX_FINDINGS);
-for (const f of findings) f.id = await findingId(f);
-for (const f of findings) console.log(f.id + ' ' + f.kind + ': ' + f.summary);
+// "3 runs (2 no API credit, 1 network)", most first.
+const tally = (causes, what) => {
+  const counts = new Map();
+  for (const c of causes) counts.set(c, (counts.get(c) || 0) + 1);
+  return causes.length + ' ' + what + (causes.length ? ' (' + [...counts].sort((a, b) => b[1] - a[1]).map(([c, n]) => n + ' ' + c).join(', ') + ')' : '');
+};
+const stopped = scans.map(s => s.stopped).filter(Boolean);
+const infraCalls = scans.flatMap(s => s.infra);
+const setAside = stopped.length || infraCalls.length ? 'Infrastructure failures set aside before counting: ' + tally(stopped, 'failed runs') + ' and ' + tally(infraCalls, 'failed calls') + '.' : '';
+if (setAside) console.log(setAside);
 
-const { docs } = await notesgraph.fetch('/api/notes/workspaces/' + ws + '/docs?q=' + encodeURIComponent(NOTE_TITLE) + '&limit=20');
-const existing = docs.find(d => d.title.trim().toLowerCase() === NOTE_TITLE.toLowerCase());
-if (!existing && findings.length === 0) {
+const all = [];
+const known = [];
+const found = detect(scans);
+const written = found.length ? await writtenLines() : [];
+for (const f of found) {
+  f.id = await findingId(f.kind, f.key);
+  f.written = writtenIn(f, written);
+  (f.written ? known : all).push(f);
+}
+const findings = all.slice(0, MAX_FINDINGS);
+for (const f of findings) console.log(f.id + ' ' + f.kind + ': ' + f.summary);
+for (const f of known) console.log(f.id + ' ' + f.kind + ', already in ' + f.written.where + ': ' + f.summary);
+
+const existing = await noteTitled(NOTE_TITLE);
+if (!existing && found.length === 0) {
   console.log('no repeated mistakes in ' + seen + '; no note to write');
   return { runs: finished.length, conversations: conversations.length, findings: [] };
 }
-let kept = new Set();
+const kept = new Set();
 if (existing) {
-  const { markdown } = await notesgraph.fetch('/api/notes/workspaces/' + ws + '/docs/' + encodeURIComponent(existing.docId) + '/markdown');
-  for (const m of String(markdown || '').matchAll(/^- \[x\] \u0060(F-[0-9a-f]{6})\u0060/gim)) kept.add(m[1]);
+  for (const m of existing.markdown.matchAll(/^- \[x\] \u0060(F-[0-9a-f]{6})\u0060/gim)) kept.add(m[1]);
+  // Ticks from before ids left the counts out.
+  for (const f of findings) if (kept.has(await findingId(f.kind, f.summary))) kept.add(f.id);
 }
 const lines = [
-  'Patterns counted over the agent runs and Claude Code conversations of the last ' + DAYS + ' days (' + seen + ' scanned on ' + new Date().toISOString().slice(0, 10) + '), no model. Nothing here is applied: each is a proposal for the "Agent rules" note, a skill or Agent memory. Sorted by the time each cost, most first. Confidence grows with the runs a finding was seen in, from 0.3 for one run to 0.9 for five or more. Tick one once you have acted on it; it stays ticked on later nights.',
+  'Patterns counted over the agent runs and Claude Code conversations of the last ' + DAYS + ' days (' + seen + ' scanned on ' + new Date().toISOString().slice(0, 10) + '), no model. Nothing here is applied: each is a proposal for the "Agent rules" note, a skill or Agent memory. Sorted by the time each cost, most first. Confidence grows with the runs a finding was seen in, from 0.3 for one run to 0.9 for five or more. Tick one once you have acted on it; it stays ticked on later nights. Put its F- id in the rule, lesson or task you write for it, and it is not filed again.',
+  ...(setAside ? ['', setAside] : []),
   '',
   '## Findings',
 ];
-if (findings.length === 0) lines.push('', 'No repeated mistakes found.');
+if (findings.length === 0) lines.push('', known.length ? 'No new repeated mistakes found.' : 'No repeated mistakes found.');
 if (all.length > findings.length) lines.push('', 'The top ' + findings.length + ' of ' + all.length + '; the rest are left out.');
 for (const f of findings) {
   lines.push('', '- ' + (kept.has(f.id) ? '[x]' : '[ ]') + ' ' + BT + f.id + BT + ' **' + f.kind + '**: ' + md(f.summary) + (f.repo ? ' #repo:' + f.repo : ''), '  - seen in: ' + f.runs.map(r => md(r.title)).join(', '));
@@ -604,6 +776,11 @@ for (const f of findings) {
   if (f.repos.length >= 2) lines.push('  - in ' + f.repos.length + ' repos (' + f.repos.map(md).join(', ') + '): a rule for every repo, not for one of them');
   if (f.untrusted) lines.push('  - review closely: a run behind this read web content');
 }
+if (known.length) {
+  lines.push('', '## Already written down', '', 'Still happening, and not filed again. If one keeps coming back, its rule is not working or its task is waiting.', '');
+  for (const f of known.slice(0, MAX_FINDINGS)) lines.push('- ' + BT + f.id + BT + ' **' + f.kind + '**: ' + md(f.summary) + ' (in ' + md(f.written.where) + ': ' + md(short(f.written.text, 100)) + ')');
+  if (known.length > MAX_FINDINGS) lines.push('', 'The top ' + MAX_FINDINGS + ' of ' + known.length + '; the rest are left out.');
+}
 const markdown = lines.join('\n');
 let docId = existing && existing.docId;
 if (docId) {
@@ -612,7 +789,7 @@ if (docId) {
   const created = await notesgraph.fetch('/api/notes/workspaces/' + ws + '/docs', { method: 'POST', body: { title: NOTE_TITLE, markdown, folder: FOLDER } });
   docId = created.docId;
 }
-console.log(findings.length + ' findings; "' + NOTE_TITLE + '" is up to date (' + docId + ')');
+console.log(findings.length + ' findings' + (known.length ? ', ' + known.length + ' already written down' : '') + '; "' + NOTE_TITLE + '" is up to date (' + docId + ')');
 return { runs: finished.length, conversations: conversations.length, findings: findings.map(f => f.id + ' ' + f.summary), docId };
 `;
 

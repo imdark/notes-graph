@@ -12,9 +12,9 @@ import {
 } from '@prisma/client';
 
 import { BadRequest, NotFound, OnEvent } from '../../base';
+import { runTokenName } from '../../core/auth';
 import { JOB_KINDS, Models, RUN_LOG_CAP } from '../../models';
 import { type GateQuery, JobGates, RegistryJobService } from '../registry';
-import { runTokenName } from '../registry/jobs';
 import { describeJobBody } from './describe-run';
 import { endActions, hookJob, prestartVerdict } from './hooks';
 import {

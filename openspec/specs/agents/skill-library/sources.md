@@ -15,6 +15,7 @@
 - `packages/backend/server/src/models/agent-skill-use.ts`: the ledger rows and the grouped count of missed calls.
 - `packages/backend/server/src/plugins/registry/controller.ts`: the `/skills`, `/skills/text`, `/skills/:docId/SKILL.md`, `/jobs/:jobId/skill-uses` and `/skill-gaps` endpoints.
 - `packages/backend/server/src/plugins/registry/jobs.ts`: `profile` and `libraryGrant`: note and library skills and approved permissions added to a claimed job.
+- `packages/backend/server/src/plugins/registry/run-surroundings.ts`: `declaredNeeds`: the commands and secret names the items of a job declare.
 - `packages/backend/server/src/plugins/copilot/mcp/provider.ts`: the MCP tools `import_skills` and `save_library_analysis` (`libraryTools`).
 - `packages/backend/server/src/plugins/registry/releases/service.ts`: `token`: the workspace's `GITHUB_TOKEN` secret, else the server's.
 - `packages/frontend/core/src/desktop/dialogs/setting/workspace-setting/skill-library/index.tsx`: the Skill library page, the import box, `agentDraftFromLibrary`.

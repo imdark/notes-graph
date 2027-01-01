@@ -19,7 +19,8 @@
 # lint:eslint` uses).
 #
 # When a path under openspec/ is among them, it also runs
-# scripts/check-specs.sh, as CI's Lint job does.
+# scripts/check-specs.sh, and for one under .claude/skills/ it runs
+# scripts/check-skills.mjs, as CI's Lint job does.
 #
 # Exits non-zero when any of them finds a problem.
 set -uo pipefail
@@ -63,8 +64,12 @@ fi
 source_file='\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$'
 code=""
 specs=0
+skills=0
 while IFS= read -r path; do
   case "${path#./}" in
+    .claude/skills | .claude/skills/*)
+      skills=1
+      ;;
     openspec | openspec/*)
       specs=1
       continue
@@ -140,6 +145,10 @@ checks="oxlint, eslint, prettier"
 if [ "$specs" -eq 1 ]; then
   run specs scripts/check-specs.sh
   checks="$checks, specs"
+fi
+if [ "$skills" -eq 1 ]; then
+  run skills node scripts/check-skills.mjs
+  checks="$checks, skills"
 fi
 
 count="${#all_files[@]}"

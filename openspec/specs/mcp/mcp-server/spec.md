@@ -281,6 +281,15 @@ A caller MAY send the header `x-notesgraph-run` with the id of the agent run it 
 - **WHEN** agent `test-agent` runs `replace_text` twice on one note
 - **THEN** the note's markdown holds `Edited via MCP by test-agent` exactly once
 
+### Requirement: A run's own token names its run
+
+A request signed in with an agent run's own token SHALL act for that run, whatever the `x-notesgraph-run` header says.
+
+#### Scenario: a header that names another run
+
+- **WHEN** the token of run `job-1` sends a request with `x-notesgraph-run: job-2`
+- **THEN** the request acts for `job-1`
+
 ### Requirement: Stamps link to the run that made the edit
 
 When the call names a run of this workspace, the stamp SHALL be followed by ` · [agent run](<app address>/workspace/<workspaceId>/agents?job=<run id>)` and, when the run was started from a note, ` · [started from](<link to that note in page mode, at the block it was started from>)`. With no such run the stamp MUST carry no links.

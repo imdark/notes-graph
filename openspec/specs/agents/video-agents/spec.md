@@ -303,12 +303,12 @@ Each range of a clip SHALL be cropped to 9:16 at full height. A numeric `crop` b
 
 ### Requirement: Video maker profile and pinned HyperFrames
 
-The `video-maker` profile SHALL require Node 22.19 or newer and `ffmpeg`, with `vhs` optional, and pin HyperFrames to version 0.10.75 for both its skills and its CLI. After the `tools` step, setup runs two steps limited to 900 seconds each: `hyperframes` fetches the skills at the release tag and MUST fail when they are not that version, and `recorders` installs the page recorder and writes the device scripts. Every tool runs with `HYPERFRAMES_NO_TELEMETRY=1`.
+The `video-maker` profile SHALL require Node 22.19 or newer, `ffmpeg` and `python3`, with `vhs` optional, and pin HyperFrames to version 0.10.75 for both its skills and its CLI. After the `tools` step, setup runs two steps limited to 900 seconds each: `hyperframes` fetches the skills at the release tag and MUST fail when they are not that version, and `recorders` installs the page recorder and writes the device scripts. Every tool runs with `HYPERFRAMES_NO_TELEMETRY=1`.
 
 #### Scenario: Required tools
 
 - **WHEN** the profile's requirements are read
-- **THEN** they are `node` and `ffmpeg` as required and `vhs` as optional, and the first setup step is `tools`
+- **THEN** they are `node`, `ffmpeg` and `python3` as required and `vhs` as optional, and the first setup step is `tools`
 
 #### Scenario: Skills of another version
 
@@ -451,6 +451,75 @@ The maker's `link_footage` SHALL link a folder on the device as `video/footage/<
 
 - **WHEN** `media_info` is called with `/etc/hosts` or `../x.mp4`
 - **THEN** it answers "give a path under video/"
+
+### Requirement: Publish section for a finished video
+
+Both profiles SHALL offer `publish_pack`, which takes a `title` and a `description`, prints a "Publish" section as Markdown (title, description with chapter lines, captions link) and writes captions as `<video>.srt` beside the final render, within 120 seconds. It needs no approval, costs nothing and MUST NOT post anything. The instructions tell the agent to call it after the approved final render, upload the SRT file and write the section into the note, replacing an earlier one.
+
+#### Scenario: Nothing was said
+
+- **WHEN** the video has no spoken words
+- **THEN** the section says "Captions: none", no SRT file is written, and a note gives the reason
+
+### Requirement: Title and description YouTube accepts
+
+`publish_pack` SHALL refuse a title over 100 characters, a description that is over 5,000 bytes with its chapters, `<` or `>` in either, and a description that already has chapter times.
+
+#### Scenario: A title that is too long
+
+- **WHEN** the title has 101 characters
+- **THEN** it fails with "the title has 101 characters, YouTube takes 100" and no section is printed
+
+### Requirement: Chapters YouTube accepts
+
+Chapters SHALL start at 0:00, be listed in order in whole seconds, and number at least 3 of at least 10 seconds each. A shorter chapter is joined to the one before it, and a short first one to the next, each with a printed note. With fewer than 3 left, the description has no chapter lines and a note says why.
+
+#### Scenario: A short closing chapter
+
+- **WHEN** chapters start at 0, 20, 40 and 60 s in a 65 s video
+- **THEN** the lines are for 0:00, 0:20 and 0:40, and a note says the last is part of the third
+
+#### Scenario: Too few chapters
+
+- **WHEN** the cut has two beats
+- **THEN** no chapter lines are added and a note says YouTube needs 3
+
+### Requirement: The editor's captions come from the cut
+
+For the video editor, captions SHALL be the transcripts' words moved to where the cut plays them, at most two lines of 42 characters, with no cue shared by two speakers.
+
+#### Scenario: Words from a later take played first
+
+- **WHEN** the first range is 100 to 112 s of the source and a word is spoken at 100.1 s
+- **THEN** its caption starts at 0.1 s
+
+### Requirement: The editor's chapters come from the cut
+
+For the video editor, `publish_pack` SHALL take a chapter from each beat of the EDL at the time it plays in the final render, and name it from `titles` (an object of beat to name) or the beat itself. Ranges in a row with one name are one chapter, and a range with no beat belongs to the one before. It MUST refuse a final render whose length does not match the EDL. `clip` makes the section for one teaser, under its own heading.
+
+#### Scenario: A final of another cut
+
+- **WHEN** the final runs 50 s and the EDL's ranges add up to 67 s
+- **THEN** it fails, saying the final was rendered from another cut
+
+#### Scenario: A name for a beat that is not there
+
+- **WHEN** `titles` names "Outro" and no range has that beat
+- **THEN** it fails and lists the beats the EDL has
+
+### Requirement: The maker's chapters and captions are given
+
+For the video maker, `publish_pack` SHALL take `chapters` (a JSON list of `start` and `title`) and `captions`, a transcript or an SRT file in the project folder, and use the final render `final.mp4` unless `video` names another. Chapters MUST start at 0, go up and start before the video ends. A captions file that is missing, outside the project folder, out of order or longer than the video is refused, never dropped.
+
+#### Scenario: Captions of a longer version
+
+- **WHEN** an SRT file runs to 70 s and the video is 60 s
+- **THEN** it fails with "they are of another version"
+
+#### Scenario: Neither is given
+
+- **WHEN** it is called without `chapters` and `captions`
+- **THEN** the section has the title and description only, and two notes say what was not given
 
 ### Requirement: Video agents in the agent editor
 

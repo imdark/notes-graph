@@ -46,6 +46,7 @@ test('the profile runs on the video-maker model with the HyperFrames skills', t 
       'record_terminal',
       'link_footage',
       'media_info',
+      'publish_pack',
     ]
   );
 });

@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 
 import type { CurrentUser as CurrentUserType } from '../../core/auth';
-import { CurrentUser } from '../../core/auth';
+import { CurrentUser, RunPermission } from '../../core/auth';
 import { PermissionAccess } from '../../core/permission';
 import { catchUpText } from '../registry/catch-up';
 import { planCatchUp } from './catch-up';
@@ -150,6 +150,7 @@ export class PlanController {
   }
 
   /** Answer a gate: `{option, text?}`. */
+  @RunPermission('run.approve')
   @Post('/runs/:id/steps/:stepId/answer')
   async answer(
     @CurrentUser() user: CurrentUserType,
@@ -170,6 +171,7 @@ export class PlanController {
     };
   }
 
+  @RunPermission('run.stop')
   @Post('/runs/:id/stop')
   async stop(
     @CurrentUser() user: CurrentUserType,

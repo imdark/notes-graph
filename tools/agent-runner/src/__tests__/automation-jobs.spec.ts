@@ -203,6 +203,8 @@ describe('automation jobs', () => {
       await until(
         () => ng.reports.filter(r => r.fields.status === 'done').length === 2
       );
+      // The agent run looks at its tools first, so it can start after them.
+      await until(() => started > 0);
       const done = ng.reports.filter(r => r.fields.status === 'done');
       expect(done.map(r => r.jobId)).toEqual(['auto-1', 'auto-2']);
       expect(started).toBe(1);

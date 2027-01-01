@@ -434,6 +434,66 @@ test('a read-only job gets the skill but not the approved permissions', async t 
   t.false(claimed?.profile?.allowedTools.includes('Bash(qpdf:*)'));
 });
 
+const analyzed = (
+  secrets: string[],
+  commands: string[],
+  over: Record<string, unknown> = {}
+) =>
+  item({
+    analysis: {
+      secrets,
+      dependencies: commands.map(command => ({ command })),
+    },
+    analysisState: 'done',
+    ...over,
+  });
+
+test('a claimed job says its device, and the commands and secrets its skills declare', async t => {
+  const { service } = claimWith({ skills: ['library:i1', 'library:i2'] }, [
+    analyzed(['PDF_KEY', 'SHARED_KEY'], ['qpdf']),
+    analyzed(['SHARED_KEY'], ['qpdf', 'pdftk'], { id: 'i2', name: 'forms' }),
+  ]);
+  const asked: string[] = [];
+  const models = (service as any).models;
+  models.registryDevice.get = async (ws: string, key: string) => ({
+    key,
+    name: `Runner of ${ws}`,
+    host: 'box.internal',
+  });
+  // No `reveal`: reading a value would throw.
+  models.workspaceSecret = {
+    list: async (ws: string) => {
+      asked.push(ws);
+      return [{ name: 'SHARED_KEY' }, { name: 'OTHER' }];
+    },
+  };
+  const claimed = await service.claim('ws-1', 'cloud', 'runner');
+  t.deepEqual(claimed?.profile?.surroundings, {
+    device: { key: 'cloud', name: 'Runner of ws-1' },
+    commands: [
+      { command: 'qpdf', skills: ['pdf', 'forms'] },
+      { command: 'pdftk', skills: ['forms'] },
+    ],
+    secrets: [
+      { name: 'PDF_KEY', skills: ['pdf'], saved: false },
+      { name: 'SHARED_KEY', skills: ['pdf', 'forms'], saved: true },
+    ],
+  });
+  t.deepEqual(asked, ['ws-1']);
+});
+
+test('a job is claimed even when its device and the secret names cannot be read', async t => {
+  const { service } = claimWith({ skills: ['library:i1'] }, [
+    analyzed(['PDF_KEY'], []),
+  ]);
+  const claimed = await service.claim('ws-1', 'cloud', 'runner');
+  t.deepEqual(claimed?.profile?.surroundings, {
+    device: { key: 'cloud' },
+    commands: [],
+    secrets: [{ name: 'PDF_KEY', skills: ['pdf'], saved: null }],
+  });
+});
+
 // ── the service, against a fake GitHub ───────────────────────────────────
 
 const SHA = 'a'.repeat(40);

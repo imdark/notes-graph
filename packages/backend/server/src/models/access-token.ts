@@ -68,6 +68,14 @@ export class AccessTokenModel extends BaseModel {
     await this.db.accessToken.deleteMany({ where: { userId, name } });
   }
 
+  /**
+   * Revoke a name's tokens whoever they are for: an agent run's token is its
+   * runner's user's, who need not be the person ending the run.
+   */
+  async revokeAllNamed(name: string) {
+    await this.db.accessToken.deleteMany({ where: { name } });
+  }
+
   async revoke(id: string, userId: string) {
     await this.db.accessToken.deleteMany({
       where: {

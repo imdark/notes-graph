@@ -233,12 +233,58 @@ When a job carries the note item it was started on, the runner SHALL build the p
 
 ### Requirement: The agent gets only the servers, tools and settings its profile names
 
-The runner SHALL start Claude Code with the preset `claude_code` system prompt plus the profile's text, the profile's allowed tools, and only these MCP servers: `notesgraph` (the workspace's endpoint `/api/workspaces/<id>/mcp`, with the runner's token and the header `X-NotesGraph-Run: <job id>`), `run` and `omniseek` when the profile names them, and `automation` when the profile has tools. It SHALL load no settings files or CLAUDE.md of the runner's own.
+The runner SHALL start Claude Code with the preset `claude_code` system prompt plus the profile's text and the "Available here" block, the profile's allowed tools, and only these MCP servers: `notesgraph` (the workspace's endpoint `/api/workspaces/<id>/mcp`, with the runner's token and the header `X-NotesGraph-Run: <job id>`), `run` and `omniseek` when the profile names them, and `automation` when the profile has tools. It SHALL load no settings files or CLAUDE.md of the runner's own.
 
 #### Scenario: a profile with notes, run tools and a shell tool
 
 - **WHEN** a job's profile names the servers `notesgraph` and `run`, allows `mcp__notesgraph` and `mcp__run__ask_user`, and has one tool
 - **THEN** Claude Code is started with the servers `automation`, `notesgraph` and `run` and no others, the allowed tools `mcp__notesgraph`, `mcp__run__ask_user` and `mcp__automation`, and no setting sources
+
+### Requirement: The system prompt ends with what is available to the run
+
+After setup, and again when a suspended run goes on, the runner SHALL end the system prompt with a block headed "## Available here". It names the device, the commands the profile requires and its library skills declare, the MCP servers, the profile's own commands, the workspace automations the run can start, and the secrets those skills declare. A line with nothing to say is left out. Anything missing SHALL also be named on one "Missing here:" line of the transcript.
+
+#### Scenario: an optional tool and a secret are missing
+
+- **WHEN** a profile requires an optional command that could not be installed, and a skill declares a secret that is not set
+- **THEN** the block has the command as MISSING with what it is for and the secret as NOT SET, and the transcript names both after "Missing here:"
+
+#### Scenario: automations the run can start
+
+- **WHEN** NotesGraph lists the tools `search` and `automation_title_notes` for the run
+- **THEN** the block has "notesgraph (2 tools)" and `mcp__notesgraph__automation_title_notes`
+
+### Requirement: Commands are looked for on the runner once setup is done
+
+The runner SHALL look for each command with `command -v` and give it as present or MISSING. A command the profile requires in a minimum version is also asked for its version, and is TOO OLD when that is lower or cannot be read. A command only a skill declares SHALL NOT be run. A name that is not a plain command name SHALL never reach the shell.
+
+#### Scenario: setup installed the tool
+
+- **WHEN** a setup step installs a command the profile requires
+- **THEN** the block has it as present
+
+#### Scenario: an older version
+
+- **WHEN** a profile needs version 1.10 of a tool and the one found says 1.9.3
+- **THEN** it is TOO OLD, with both versions
+
+### Requirement: The block gives a secret's name and whether it is set, never its value
+
+The runner SHALL give each secret the library skills declare as set or NOT SET in the environment the agent gets, and say when one that is not set is saved in the workspace, since agent runs are not given workspace secrets.
+
+#### Scenario: a secret saved in the workspace
+
+- **WHEN** a skill declares `PDF_KEY`, which the workspace has and the run's environment does not
+- **THEN** the block has "PDF_KEY NOT SET" with "saved in the workspace, but agent runs are not given workspace secrets"
+
+### Requirement: A run starts even when what is available cannot be read
+
+A profile without `surroundings`, or a NotesGraph tool list that fails or takes over 10 seconds, SHALL NOT stop the run.
+
+#### Scenario: NotesGraph's tool list cannot be read
+
+- **WHEN** the workspace's MCP endpoint answers `tools/list` with an error
+- **THEN** the run starts, and the block has "notesgraph (its tool list could not be read)"
 
 ### Requirement: A research run goes on without OmniSeek when it cannot be reached
 

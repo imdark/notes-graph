@@ -463,6 +463,8 @@ export class RegistryJobModel extends BaseModel {
       finishedSince?: Date;
       /** Only runs queued at or after this, ended or not. */
       createdSince?: Date;
+      /** Only runs queued at or before this: the next page of a long list. */
+      createdUntil?: Date;
       /** Only runs on this note. */
       docId?: string;
       /** Only runs whose title or transcript contains this (any case). */
@@ -484,8 +486,13 @@ export class RegistryJobModel extends BaseModel {
         ...(filter.finishedSince
           ? { finishedAt: { gte: filter.finishedSince } }
           : {}),
-        ...(filter.createdSince
-          ? { createdAt: { gte: filter.createdSince } }
+        ...(filter.createdSince || filter.createdUntil
+          ? {
+              createdAt: {
+                gte: filter.createdSince,
+                lte: filter.createdUntil,
+              },
+            }
           : {}),
         ...(filter.text
           ? {

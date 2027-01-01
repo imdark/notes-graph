@@ -38,6 +38,10 @@ export class FakeNotesGraph {
   /** The device's "jobs at once" as set in the app; null for the runner's own. */
   maxJobs: number | null = null;
   claims = 0;
+  /** The tools its MCP endpoint lists; null for one that fails. */
+  mcpTools: string[] | null = ['search', 'automation_run_status'];
+  /** The run each tool list was asked for. */
+  toolLists: unknown[] = [];
   /** The job kinds each claim asked for. */
   claimKinds: string[][] = [];
   /** Refuse claims for automation jobs, as for a token without settings access. */
@@ -85,6 +89,12 @@ export class FakeNotesGraph {
           return reply({ artifact: { name } });
         }
         const data = body ? JSON.parse(body) : {};
+        if (path.endsWith('/mcp') && data.method === 'tools/list') {
+          this.toolLists.push(req.headers['x-notesgraph-run']);
+          if (!this.mcpTools) return reply({ message: 'boom' }, 500);
+          const tools = this.mcpTools.map(name => ({ name }));
+          return reply({ jsonrpc: '2.0', id: data.id, result: { tools } });
+        }
         m = path.match(
           /\/jobs\/[^/]+\/(title|decisions|skill-uses|steer\/take|suspend|questions)$/
         );

@@ -608,6 +608,22 @@ describe('steering a run', () => {
 });
 
 describe('running a job', () => {
+  test("the agent works with the run's own token, not its runner's", async () => {
+    const seen: { options?: Options } = {};
+    await runJob(job({ runToken: 'ut_run' }), {
+      api: api(),
+      workspaceId: 'ws-1',
+      settings: settings(),
+      query: fakeQuery([init, success('ok')], seen),
+      say: () => {},
+      signal: new AbortController().signal,
+    });
+    expect(seen.options!.mcpServers!.notesgraph).toMatchObject({
+      headers: { Authorization: 'Bearer ut_run' },
+    });
+    expect(JSON.stringify(seen.options!.env)).not.toContain('"pat"');
+  });
+
   test('prepares with the automation, runs the agent the profile describes, then cleans up', async () => {
     const seen: { options?: Options; prompt?: string; streamed?: boolean } = {};
     const lines: string[] = [];
@@ -649,7 +665,7 @@ describe('running a job', () => {
     expect(options.systemPrompt).toEqual({
       type: 'preset',
       preset: 'claude_code',
-      append: 'Be the agent.',
+      append: expect.stringMatching(/^Be the agent\.\n\n## Available here\n/),
     });
     expect(options.allowedTools).toEqual([
       'mcp__notesgraph',
@@ -1649,7 +1665,8 @@ describe('credential proxy', () => {
         say: line => lines.push(line),
         signal: new AbortController().signal,
         fetchImpl: (async (url: string) => {
-          hits.push(url);
+          // Headroom's calls only: every run also asks NotesGraph for its tools.
+          if (!url.endsWith('/mcp')) hits.push(url);
           return new Response('ok');
         }) as unknown as typeof fetch,
         credentialProxy,
@@ -1682,7 +1699,8 @@ describe('Headroom', () => {
   };
   const answering = (hits: string[]) =>
     (async (url: string) => {
-      hits.push(url);
+      // Headroom's calls only: every run also asks NotesGraph for its tools.
+      if (!url.endsWith('/mcp')) hits.push(url);
       return new Response('ok');
     }) as unknown as typeof fetch;
 

@@ -19,7 +19,7 @@ import type {
 
 import { BadRequest, NotFound, Throttle } from '../../base';
 import type { CurrentUser as CurrentUserType } from '../../core/auth';
-import { CurrentUser, Public } from '../../core/auth';
+import { CurrentUser, Public, RunPermission } from '../../core/auth';
 import { PermissionAccess } from '../../core/permission';
 import { Models, sha256 } from '../../models';
 import { cleanDescription } from './describe-run';
@@ -230,6 +230,7 @@ export class AutomationController {
   }
 
   /** Create one; with `code`, its first version is saved too. */
+  @RunPermission('automation.change')
   @Post('/')
   async create(
     @CurrentUser() user: CurrentUserType,
@@ -309,6 +310,7 @@ export class AutomationController {
     };
   }
 
+  @RunPermission('automation.change')
   @Patch('/:id')
   async update(
     @CurrentUser() user: CurrentUserType,
@@ -356,6 +358,7 @@ export class AutomationController {
     };
   }
 
+  @RunPermission('automation.change')
   @Delete('/:id')
   async remove(
     @CurrentUser() user: CurrentUserType,
@@ -371,6 +374,7 @@ export class AutomationController {
   }
 
   /** Save code as a new version; the same code twice keeps one version. */
+  @RunPermission('automation.change')
   @Post('/:id/versions')
   async saveVersion(
     @CurrentUser() user: CurrentUserType,
@@ -416,6 +420,7 @@ export class AutomationController {
    * Run a version on a device (its latest unless one is named). The device
    * must be an agent target: registering one is not consent to run code.
    */
+  @RunPermission('automation.change')
   @Post('/:id/deploy')
   async deploy(
     @CurrentUser() user: CurrentUserType,
@@ -455,6 +460,7 @@ export class AutomationController {
     };
   }
 
+  @RunPermission('automation.change')
   @Delete('/:id/deployments/:target')
   async undeploy(
     @CurrentUser() user: CurrentUserType,
@@ -566,6 +572,7 @@ export class AutomationController {
   }
 
   /** A new webhook token; the old one stops working at once. */
+  @RunPermission('automation.change')
   @Post('/:id/rotate-token')
   async rotateToken(
     @CurrentUser() user: CurrentUserType,

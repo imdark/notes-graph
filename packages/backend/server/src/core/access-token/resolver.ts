@@ -9,8 +9,9 @@ import {
   Resolver,
 } from '@nestjs/graphql';
 
-import { ActionForbidden, EventBus } from '../../base';
+import { ActionForbidden, BadRequest, EventBus } from '../../base';
 import { Models } from '../../models';
+import { runOfToken, RunPermission } from '../auth/run-permissions';
 import { CurrentUser } from '../auth/session';
 import { UserType } from '../user';
 import { AccessToken, RevealedAccessToken } from './types';
@@ -41,10 +42,15 @@ export class AccessTokenResolver {
   }
 
   @Mutation(() => RevealedAccessToken)
+  @RunPermission('credential.change')
   async generateUserAccessToken(
     @CurrentUser() user: CurrentUser,
     @Args('input') input: GenerateAccessTokenInput
   ): Promise<RevealedAccessToken> {
+    // A name like a run's own token would limit this one to that run.
+    if (runOfToken(input.name)) {
+      throw new BadRequest('That name is kept for the tokens of runs.');
+    }
     const token = await this.models.accessToken.create({
       userId: user.id,
       name: input.name,
@@ -55,6 +61,7 @@ export class AccessTokenResolver {
   }
 
   @Mutation(() => Boolean)
+  @RunPermission('credential.change')
   async revokeUserAccessToken(
     @CurrentUser() user: CurrentUser,
     @Args('id') id: string

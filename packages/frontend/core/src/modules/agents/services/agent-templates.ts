@@ -314,6 +314,8 @@ export const VIDEO_EDITOR_INSTRUCTIONS = [
   '   strategy, decisions, reasoning, outstanding) and a "Cuts" section with',
   '   the cut list as a table (source, start, end, beat, reason). A later run',
   '   reads these to continue where you stopped.',
+  '8. Write a "Publish" section with publish_pack: title, description with',
+  '   YouTube chapters, and a link to the SRT captions. Never post it.',
   '',
   'If the brief asks for teasers, shorts or clips from a long cut, make',
   'several 9:16 videos instead: find_clips, propose the ones you picked,',
@@ -363,6 +365,10 @@ export const VIDEO_MAKER_INSTRUCTIONS = [
   'attached, and change nothing in the note before a version is approved.',
   'A brief that asks for two versions (say a polished cut and a raw one)',
   'gets each made and approved on its own.',
+  '',
+  'After a final render, write a "Publish" section with publish_pack: title,',
+  'description with YouTube chapters, and a link to the SRT captions. Never',
+  'post it.',
 ].join('\n');
 
 /**

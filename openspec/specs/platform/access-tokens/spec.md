@@ -2,7 +2,7 @@
 
 ## Purpose
 
-A personal access token lets a program act as one user without that user's browser session: an MCP client, an agent runner, a script. This spec covers how a token is made, stored, listed and revoked, how the server recognises one on a request, and what a token sign-in may and may not do compared with a session. A token has no scope of its own: it carries a name, an owner and an optional expiry, and it acts with its owner's permissions.
+A personal access token lets a program act as one user without that user's browser session: an MCP client, an agent runner, a script. This spec covers how a token is made, stored, listed and revoked, how the server recognises one on a request, and what a token sign-in may and may not do compared with a session. A token carries a name, an owner and an optional expiry, and it acts with its owner's permissions. Only a token the server made for a run is held to less: its name says which run, and what it may do to runs, secrets and credentials is granted one action at a time.
 
 ## Requirements
 
@@ -120,6 +120,71 @@ Deleting a user SHALL delete that user's access tokens with it, and a token whos
 
 - **WHEN** a user who owns a token is deleted and a request is then sent with that token
 - **THEN** the request is not signed in
+
+### Requirement: A run's token acts on its own run only
+
+A token the server made for a run SHALL act with its owner's permissions, except that reporting on a run, running it again and stopping it MUST be refused on any run but the token's own. An agent run's own run is the job its token names. An automation run's is the job of kind `automation` that carries its run id. Starting another run is allowed.
+
+#### Scenario: an agent run stops itself and another run
+
+- **WHEN** the token of run `job-1` is used to cancel `job-1`, then `job-2`
+- **THEN** the first is handled as any cancel, and the second is refused with "A run may not stop another run."
+
+#### Scenario: an automation run stops an agent's run
+
+- **WHEN** an automation run's token is used to cancel an agent's run
+- **THEN** the request is refused with "A run may not stop another run."
+
+### Requirement: Some actions are never a run's
+
+A run's token MUST be refused, on its own run too, with an action-forbidden error worded `A run may not <what it tried>.`, for an action that speaks for a person, hands out a secret's value, or changes what runs are held to.
+
+#### Scenario: a run asks for a job and its secrets
+
+- **WHEN** a run's token is used to claim a job on any device
+- **THEN** the request is refused with "A run may not claim jobs, which carry secrets."
+
+#### Scenario: a run speaks for a person
+
+- **WHEN** a run's token is used to answer a run's question, allow a run its tools, answer a plan's step, or move, steer or rate a run
+- **THEN** each request is refused
+
+#### Scenario: a run changes secrets or automations
+
+- **WHEN** a run's token is used to set, rename or delete a secret, or to create, change, deploy or delete an automation
+- **THEN** each request is refused
+
+#### Scenario: a run changes the fleet
+
+- **WHEN** a run's token is used to change devices, the push policy, agent routes, the agent budget, the monitoring agent or the deploy repositories
+- **THEN** each request is refused with "A run may not change devices, budgets or routing."
+
+### Requirement: A run's token gets no wider sign-in
+
+A run's token MUST be refused when it creates or revokes an access token, asks for a session or a sign-in code, or asks to change its owner's email or password. A websocket connection with a run's token MUST be refused.
+
+#### Scenario: a run asks for a new token
+
+- **WHEN** a run's token is used for `generateUserAccessToken`
+- **THEN** the request is refused with "A run may not create or remove sign-ins."
+
+### Requirement: Only run tokens are held to what a run may do
+
+A session, and a token that is not a run's, a runner's included, SHALL NOT be refused by these rules.
+
+#### Scenario: a person's token
+
+- **WHEN** a token named `my laptop` is used to cancel any run its owner may cancel
+- **THEN** the run is cancelled
+
+### Requirement: The names of run tokens are kept
+
+`generateUserAccessToken` MUST refuse a `name` of the form `agent-run:<job id>` or `automation:<automation id>:<run id>` with "That name is kept for the tokens of runs.".
+
+#### Scenario: a name kept for runs
+
+- **WHEN** a user creates a token named `agent-run:job-1`
+- **THEN** the request is refused and no token is made
 
 ### Requirement: Token requests skip the client version check
 
