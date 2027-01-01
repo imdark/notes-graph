@@ -101,6 +101,10 @@ function setup(
             ...r,
             automation: automations.find(a => a.id === r.automationId),
           })),
+      listWaitingRetries: async (id: string) =>
+        runs.filter(
+          r => r.automationId === id && r.status === 'queued' && r.attempt > 1
+        ),
       listStalePrestartRuns: async (before: Date) =>
         runs.filter(
           r =>
@@ -203,6 +207,17 @@ test('a failed hook with retries left is tried again before deciding', async t =
   t.like(runs[1], { attempt: 2, hook: 'prestart', hookJobId: 'agent-1' });
   await finish(runs[1], true);
   t.is(calls.released.length, 1);
+});
+
+test('calling off a waiting prestart retry decides the run it held', async t => {
+  const hook = hookAutomation('h1', 'prestart', { maxRetries: 1 });
+  const { service, gate, runs, calls, finish, job } = setup([hook]);
+  await gate().start(job);
+  await finish(runs[0], undefined, 'error', 'flaky' as any);
+  await service.cancelWaitingRetries(hook);
+  t.is(runs[1].status, 'cancelled');
+  t.deepEqual(calls.cancelled, [['ws', runs[1].jobId]]);
+  t.regex(calls.failed[0][2], /"Hook h1" cancelled: .*turned off/);
 });
 
 test('only matching runs are held, and never a health check', async t => {

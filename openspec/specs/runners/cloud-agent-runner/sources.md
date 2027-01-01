@@ -29,7 +29,7 @@
 - `tools/agent-runner/src/workdir.ts`: the job folder's path.
 - `tools/agent-runner/src/query-log.ts`: a research run's record of searches and fetches.
 - `tools/agent-runner/src/moved.ts`: restoring a run that moved here from another device.
-- `tools/agent-runner/src/plan-work.ts`: a plan step's branch and writable paths.
+- `tools/agent-runner/src/plan-work.ts`: a plan step's branch and writable paths, and whether the work merged in for it changed code.
 - `tools/agent-runner/Dockerfile`: the image: the user, `HOME`, the work root, the pinned wf.
 - `tools/agent-runner/start.sh`: gives up root, starts the terminal server and then the runner.
 - `tools/agent-runner/terminal-serve.py`: serves terminals for the runner's device.
@@ -43,6 +43,7 @@
 - `tools/agent-runner/src/__tests__/suspend.spec.ts`: suspending, resuming and cleaning up.
 - `tools/agent-runner/src/__tests__/changes.spec.ts`: the record of what a run changed.
 - `tools/agent-runner/src/__tests__/verify-gate.spec.ts`: the verify gate, which commands are checks and which check covers which.
+- `tools/agent-runner/src/__tests__/loop-stop.spec.ts`: whole runs of plan steps that review code, and what counts as merged code.
 - `tools/agent-runner/src/__tests__/verify-urls.spec.ts`: page text, dead pages, redirects.
 - `tools/agent-runner/src/__tests__/fetch-guard.spec.ts`: the fetch guard.
 - `tools/agent-runner/src/__tests__/github.spec.ts`: Deployments requests and the workflow permission check.
@@ -82,6 +83,7 @@
 
 ## Requirements with no test
 
+- A review passes code only on a check of its own: that a run moved here from another device is compared with `origin/HEAD`. The comparison is tested, the choice of the commit is not.
 - The runner refuses to start without its settings.
 - The runner warns at start when its GitHub token cannot start workflows: the log lines. How a 403, a 404 and anything else are read is tested.
 - The runner registers itself as a device in every workspace it serves.
@@ -123,9 +125,7 @@
 - On a stop signal the log says "finishing running jobs", but the runs are stopped and reported with no end; each is claimed again only after its lease of up to 300 seconds runs out. Whether runs should finish first is undecided.
 - The claim loop's own default for agent runs at once is 2, while the entry point always passes `RUNNER_MAX_JOBS` or 1, so the 2 is never used.
 - `ask_user` tells the agent "at most 10" options and "at most 6" attachments, but the runner does not enforce either number.
-- A test run started in the background counts as passed at once, before its result is known.
 - An edit made by a shell command (`sed`, a here-document) is not seen, so such a run is not sent back for it.
-- Only the cloud runner sends a run back. wf's own runner has no such gate, so the same agent on a wf device can end on a failing test.
 - `verify_sources` checks the first 30 claims and drops the rest without saying so.
 - Only a setup step that names `{repo}` triggers the "no repo" error; tools and teardown steps are not looked at.
 - The Claude sign-in is checked last at start: a runner with neither `ANTHROPIC_API_KEY` nor `CLAUDE_CODE_OAUTH_TOKEN` first registers its device as an agent target in every workspace, and only then exits with code 2.

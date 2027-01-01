@@ -530,6 +530,25 @@ When the agent stops after editing a code file, and no test, typecheck or lint h
 - **WHEN** a run is sent back once, waits on a question long enough to be suspended, and is resumed
 - **THEN** the round it used and its failing checks still count
 
+### Requirement: A check in the background counts when it ends
+
+A check Claude Code runs in the background SHALL count as neither passed nor failed until the session's transcript says it ended. Exit code 0 with no failures in its output SHALL then pass it, and a "failed" status SHALL fail it; one that was killed counts as neither. A pass SHALL NOT count when code was edited while it ran. A check the shell detached with a single `&` SHALL NOT count at all.
+
+#### Scenario: still running, then green
+
+- **WHEN** the agent edits code and starts `yarn test` in the background
+- **THEN** starting it does not make the edit checked, and its end with exit code 0 does
+
+#### Scenario: red in the background
+
+- **WHEN** that `yarn test` ends with exit code 1 and the agent stops
+- **THEN** it is sent back with a reason that says `yarn test` failed and has not passed since
+
+#### Scenario: detached by the shell
+
+- **WHEN** the agent edits code, runs `yarn test > out.log 2>&1 &` and stops
+- **THEN** it is sent back over the unchecked edit
+
 ### Requirement: A failed check is made good only by the same check
 
 A failed check SHALL stay open until a check of the same kind (`vitest`, `tsc`, `yarn test`) passes on the same targets or wider ones, with no filter the failed one did not have. Another kind passing, or the same one on other files, MUST NOT close it. A command that only names a check, such as `rg vitest` or a commit message, is not a run of it, and a check that is not installed is not a failed one.
@@ -551,7 +570,7 @@ A failed check SHALL stay open until a check of the same kind (`vitest`, `tsc`, 
 
 ### Requirement: Saying "Not verified" does not end a run whose check is failing
 
-An answer that holds "Not verified: <why>" SHALL let a run end only when it was already sent back and none of its checks is failing: that is for checks that cannot run on this machine. While a check is failing the run SHALL be sent back whatever the answer says, until its 3 times are used.
+An answer that holds "Not verified: <why>" SHALL let a run end only when it was already sent back, none of its checks is failing and it is not a review passing code unchecked: that is for checks that cannot run on this machine. While a check is failing the run SHALL be sent back whatever the answer says, until its 3 times are used.
 
 #### Scenario: a check that cannot run here
 
@@ -574,7 +593,7 @@ When a run with no open check stops and its last call that changes something fai
 
 ### Requirement: A PASS verdict is sent back while a check the run made is failing
 
-An answer with the line "VERDICT: PASS" SHALL be sent back, up to the same 3 times, while a check the run made is failing, even when the run edited nothing. An answer that says "VERDICT: FAIL" SHALL NOT be sent back for that check: reporting it is the work.
+An answer whose last verdict line is "VERDICT: PASS" SHALL be sent back, up to the same 3 times, while a check the run made is failing, even when the run edited nothing. An answer whose last verdict is "VERDICT: FAIL" SHALL NOT be sent back for that check: reporting it is the work.
 
 #### Scenario: a reviewer whose test run failed
 
@@ -585,6 +604,30 @@ An answer with the line "VERDICT: PASS" SHALL be sent back, up to the same 3 tim
 
 - **WHEN** the same run ends "It breaks." and "VERDICT: FAIL"
 - **THEN** it is let through
+
+### Requirement: A review passes code only on a check of its own
+
+A plan step with no branch of its own that has code of earlier steps merged in SHALL be sent back, up to the same 3 times, when the last verdict of its answer is PASS and no check has passed in the run, before or after a suspension. "Not verified:" SHALL NOT end it sooner. If its final answer is still such a PASS, the run SHALL fail. Merged work that changed no code file needs no check.
+
+#### Scenario: never checked
+
+- **WHEN** such a step runs no check and stops four times with "VERDICT: PASS"
+- **THEN** three stops are sent back with "your verdict is PASS but no test, typecheck or lint command has passed in this run", and the fourth ends the run as failed, with the error "the review passed code it did not check"
+
+#### Scenario: checked after the send-back
+
+- **WHEN** a test passes after the first send-back and it stops with "VERDICT: PASS" again
+- **THEN** the run is done with that answer
+
+#### Scenario: the work is rejected
+
+- **WHEN** its answer quotes an earlier "VERDICT: PASS" and ends "VERDICT: FAIL"
+- **THEN** it may stop with no check run
+
+#### Scenario: prose
+
+- **WHEN** the merged work changed only `docs/guía.md` and the answer is "VERDICT: PASS"
+- **THEN** it may stop with no check run
 
 ### Requirement: A site that failed twice is not fetched again in the run
 

@@ -63,6 +63,7 @@ import {
   commitLeftovers,
   gitFor,
   laneHooks,
+  mergedCode,
   prepareWork,
   pushWork,
   workOf,
@@ -638,11 +639,18 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     // A bare mirror's worktree doesn't know the default branch, which is what
     // a push is measured against.
     if (!before) await git(cwd, ['remote', 'set-head', 'origin', '--auto']);
+    // A moved run's checkout already has the earlier steps' work in it.
+    const unmerged = moved ? 'origin/HEAD' : await gitBase(cwd);
     const top = before
       ? before.top
       : work
         ? await prepareWork(cwd, work, git, say)
         : null;
+    const reviews =
+      !before &&
+      !!work?.merge.length &&
+      !work.branch &&
+      (await mergedCode(cwd, top ?? cwd, unmerged, git));
     // Where the run starts from, to say later what it committed and changed:
     // for a moved run, where the first device started it.
     const base = before
@@ -708,7 +716,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     if (route) say(routeLine(route));
 
     const maxTurns = turnLimit(job);
-    const gate = new VerifyGate(cwd, before?.gate);
+    const gate = new VerifyGate(cwd, before ? before.gate : { reviews });
     // The conversation a suspended run goes on in, if it is still there.
     const session =
       before?.sessionId &&
@@ -924,6 +932,14 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     // Before teardown, which may remove the checkout.
     const changes = await collectChanges(recorder, cwd, base, shell);
     if (narrator.result !== null) {
+      // The plan would take the verdict and go on: it has to fail here.
+      if (gate.unbackedPass(narrator.result)) {
+        throw new RunFailed(
+          `the review passed code it did not check: ${gate.problems(narrator.result).join('; ')}`,
+          usageOf(narrator),
+          changes
+        );
+      }
       // The next step gets this work from the branch, so it has to be up.
       if (work?.branch) await pushes.mayPush(cwd);
       if (work) await pushWork(cwd, work, git, say);

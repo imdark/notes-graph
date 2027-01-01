@@ -12,7 +12,8 @@ import {
  * sections of their own too, among the links, in the part of the sidebar
  * that doesn't scroll; those hold links and pages but no further sections.
  * Anything left out of the layout is hidden, and can be added back from the
- * editor.
+ * editor. A link the app got after the layout was saved is not hidden: it is
+ * shown beside its neighbour (`fromStored`).
  */
 
 export const SIDEBAR_PANELS = [
@@ -211,6 +212,82 @@ export function shownLinks(layout: SidebarLayout): Set<SidebarButton> {
     if (section.kind === 'custom') collect(section.items);
   }
   return out;
+}
+
+/** A layout as it is saved: with the links the app had at the time. */
+export interface StoredSidebarLayout extends SidebarLayout {
+  known: SidebarButton[];
+}
+
+export function toStored(layout: SidebarLayout): StoredSidebarLayout {
+  return { ...layout, known: [...SIDEBAR_BUTTONS] };
+}
+
+/** The links the app had until layouts were saved with `known`. */
+const LINKS_BEFORE_KNOWN: readonly unknown[] = [
+  'graph',
+  'discover',
+  'journals',
+  'agents',
+  'automations',
+  'deployments',
+  'monitoring',
+  'secrets',
+];
+
+/**
+ * The layout a stored value holds, plus the links the app got since it was
+ * saved. A link that was there to choose and is not in the layout was taken
+ * out, and stays out. Null when the value is not a layout.
+ */
+export function fromStored(raw: unknown): SidebarLayout | null {
+  const layout = normalizeLayout(raw);
+  if (!layout) return null;
+  const known =
+    isRecord(raw) && Array.isArray(raw.known) ? raw.known : LINKS_BEFORE_KNOWN;
+  return SIDEBAR_BUTTONS.filter(b => !known.includes(b)).reduce(
+    addNewLink,
+    layout
+  );
+}
+
+/**
+ * Shows a link next to the nearest link of its group (operations or not), in
+ * the app's own order, wherever that one was moved to.
+ */
+function addNewLink(
+  layout: SidebarLayout,
+  button: SidebarButton
+): SidebarLayout {
+  if (shownLinks(layout).has(button)) return layout;
+  const isOperation = OPERATIONS_BUTTONS.includes(button);
+  const group = SIDEBAR_BUTTONS.filter(
+    b => OPERATIONS_BUTTONS.includes(b) === isOperation
+  );
+  const at = group.indexOf(button);
+  const neighbours = [
+    ...group
+      .slice(0, at)
+      .reverse()
+      .map(id => ({ id, offset: 1 })),
+    ...group.slice(at + 1).map(id => ({ id, offset: 0 })),
+  ];
+  const containers: ItemContainer[] = [
+    TOP_LINKS,
+    ...layout.links.filter(e => e.type === 'section').map(e => e.id),
+    ...layout.sections.filter(s => s.kind === 'custom').map(s => s.id),
+  ];
+  for (const { id, offset } of neighbours) {
+    for (const container of containers) {
+      const items = itemsOf(layout, container) ?? [];
+      const index = items.findIndex(i => i.type === 'link' && i.id === id);
+      if (index < 0) continue;
+      const next = [...items];
+      next.splice(index + offset, 0, { type: 'link', id: button });
+      return withItems(layout, container, next);
+    }
+  }
+  return addLink(layout, TOP_LINKS, button);
 }
 
 /** App links the layout leaves out, which the editor offers to add back. */

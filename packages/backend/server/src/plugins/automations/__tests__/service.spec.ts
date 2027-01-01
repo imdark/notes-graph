@@ -184,6 +184,45 @@ test('a failed run is retried while attempts remain', async t => {
   t.is(runs[0].attempt, 2);
 });
 
+test('retries wait 1, 5, then 15 minutes, and 15 from then on', async t => {
+  const waited: number[] = [];
+  for (const attempt of [1, 2, 3, 4, 5]) {
+    const { service, queued } = setup({
+      automation: automationRow({ maxRetries: 5 }),
+      run: {
+        id: 'r9',
+        attempt,
+        automationId: 'a1',
+        target: 'mac',
+        trigger: { type: 'cron' },
+        input: null,
+      },
+    });
+    const before = Date.now();
+    await service.onJobFinished({
+      workspaceId: 'ws',
+      jobId: 'job-1',
+      agentId: 'a1',
+      deviceKey: 'mac',
+      kind: 'automation',
+      status: 'error',
+      result: null,
+      error: 'boom',
+    });
+    const runAfter: Date | undefined = queued[0][5];
+    waited.push(
+      runAfter ? Math.round((runAfter.getTime() - before) / 60_000) : 0
+    );
+  }
+  t.deepEqual(waited, [1, 5, 15, 15, 15]);
+});
+
+test('a first attempt does not wait', async t => {
+  const { service, queued } = setup();
+  await service.start(automationRow(), { type: 'manual' });
+  t.falsy(queued[0][5]);
+});
+
 const REQUIRES = [{ command: 'yt-dlp', install: 'brew install yt-dlp' }];
 
 test('a shell automation with tools it needs is sent behind their check', async t => {

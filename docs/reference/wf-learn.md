@@ -49,12 +49,42 @@ nightly-templates.ts`, see `automations.md`). Start it from the Automations
 page: it runs on a device the workspace registered (the cloud runner on a
 self-hosted box) every night at 4am, reads the last 14 days of agent runs
 with their transcripts and questions through the registry API as its
-creator, applies the four detectors above, and keeps a note titled
+creator, applies its six detectors (below), and keeps a note titled
 "Proposed harness changes" current under `ai / proposals`, with at most 10
-findings as to-dos. A to-do the person ticked stays ticked on later nights; a
+findings as to-dos, the ones that cost the most time first. A to-do the person ticked stays ticked on later nights; a
 finding no longer seen is dropped. A finding whose runs read web content
 says "review closely". Pause, reschedule, run now and read its log like any
 automation.
+
+The detectors:
+
+- **stuck**: one tool failing the same way 3+ times in one run;
+- **recurring error**: the same failure in 3+ runs;
+- **repeated question**: the same question asked of the person in 2+ runs;
+- **reread**: one file or note read 3+ times with no write in between;
+- **invented api**: a tool, option, argument or method that does not exist,
+  called 2+ times (PERSONAL-687). Grouped by the name, whatever the error's
+  wording, and then not counted again as stuck or recurring. A missing
+  install ("command not found") and a type checker's report are not this;
+- **repeated failure**: the very same call failing 2+ times with nothing
+  changed in between (PERSONAL-687). A successful call that is not a plain
+  read or search, or a question to the person, starts the count again. An
+  input the log cut short is skipped, since two of those may differ.
+
+Time lost comes from the stamps on a run's log lines, good to about 2 s:
+
+- a failed call costs from its start to the run's next step, a reread or a
+  repeated failure only its repeats, a question the wait for its answer;
+- calls made side by side count once, and one call or wait counts for 15
+  minutes at most, so a sleeping laptop does not top the list;
+- ties go to the finding seen in more runs, then to the higher count;
+- conversation notes carry no times. A finding seen only there says "not
+  measured" and comes after the timed ones; one seen in both says how many
+  runs its time covers.
+
+The local `wf learn` and a monitor made for the same job have their own rules:
+this list and order are the template's. An automation saved from an older
+version of the template keeps its old code until its code is replaced.
 
 Each finding also carries what ECC's growth-log and continuous-learning
 skills ask of a lesson (PERSONAL-580), still without a model:
@@ -63,7 +93,8 @@ skills ask of a lesson (PERSONAL-580), still without a model:
   run, at most 0.9 (five or more);
 - a "next time" line, fixed per kind: stop after the second identical failure
   (stuck), fix it where it starts (recurring error), write the answer into
-  Agent memory (repeated question), read it once (reread);
+  Agent memory (repeated question), read it once (reread), look the name up
+  first (invented api), don't resend it unchanged (repeated failure);
 - "in N repos (…)" when its runs worked in two or more repos: a rule for
   every repo rather than one repo's own.
 

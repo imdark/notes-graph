@@ -10,6 +10,7 @@
 - `packages/backend/server/src/plugins/copilot/mcp/secret-guard.ts`: the secret patterns and their labels, the placeholder rules, the refusal text, the "already in the note" rule.
 - `packages/backend/server/src/plugins/copilot/mcp/untrusted.ts`: the `untrusted_note`, `untrusted_comment` and `untrusted_slack` tags, the nonce, the explanation text.
 - `packages/backend/server/src/plugins/copilot/mcp/unknown-arguments.ts`: the unknown-argument error line, the nearest-name suggestion, the 60-character cut, the text for a tool with no arguments.
+- `packages/backend/server/src/plugins/copilot/mcp/result-cap.ts`: the size limit of a result and its setting, the cut, the closing tag added after it, the hint for each tool.
 - `packages/backend/server/src/env.ts`: `NODE_ENV`, `NOTESGRAPH_ENV` and `NOTESGRAPH_MCP_WRITE_TOOLS`, read for the write switch.
 - `packages/backend/server/src/core/auth/guard.ts`: the sign-in check every non-public endpoint gets: session cookie, bearer token, personal access token; which of them put a session on the request.
 - `packages/backend/server/src/base/throttler/index.ts`: how a throttled endpoint counts requests, per session id or client address, and when it is skipped.
@@ -30,6 +31,7 @@
 - `packages/backend/server/src/__tests__/copilot/mcp-write-targets.spec.ts`: the write-target guard through the tools: refusals off target, a run on a task block, a run on a whole note, created notes and blocks, memory notes, full access and "Allow all", every level below full that may write.
 - `packages/backend/server/src/__tests__/copilot/mcp-run-attribution.spec.ts`: the stamp line and its links for a run with a block, a run with no note, no run, another workspace's run, an unknown id; refresh in place; links on `update_block`.
 - `packages/backend/server/src/__tests__/copilot/mcp-unknown-arguments.spec.ts`: the unknown-argument refusal, the suggestion for a misspelling, a wrong case and an underscore, several unknown keys, every tool refusing `not_a_parameter`, the one-line limit.
+- `packages/backend/server/src/__tests__/copilot/mcp-result-cap.spec.ts`: the cut between characters, the hints, the closing tag, images, the setting, a cut `doc_outline`, a script's uncut read.
 - `packages/backend/server/src/__tests__/copilot/mcp-untrusted.spec.ts`: `read_document` wraps a note that holds a forged closing tag, with a new nonce on each read.
 - `packages/backend/server/src/__tests__/copilot/mcp-untrusted-blocks.spec.ts`: `search_blocks` and `list_blocks` wrap `text` and `trail`, not ids, and skip unreadable notes.
 - `packages/backend/server/src/plugins/copilot/mcp/__tests__/untrusted.spec.ts`: the tag format, a fresh nonce per result, a fake closing tag, Slack results.

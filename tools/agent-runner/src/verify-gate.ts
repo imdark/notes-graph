@@ -6,13 +6,22 @@
  *     command that failed has not passed since;
  *   - it edited code in its checkout and no such command passed after the
  *     last edit;
+ *   - it reviews a plan's code and passes it, and no such command passed in
+ *     the run at all;
  *   - its last tool call that changes something failed (once only).
  *
- * After MAX_ROUNDS the stop is let through and the run is marked unverified.
- * "Not verified: <why>" ends it sooner only when it was already sent back and
- * no check is failing: that is for checks that can't run here. Adapted from
+ * After MAX_ROUNDS the stop is let through and the run is marked unverified,
+ * or fails when it is such a review (run-job.ts). "Not verified: <why>" ends
+ * it sooner only when it was already sent back, no check is failing and it
+ * passes no work unchecked: that is for checks that can't run here. Adapted from
  * LifeOS's VerificationGate (danielmiessler/LifeOS hooks/VerificationGate.hook.ts).
+ *
+ * A check left running in the background counts when it ends, with the exit
+ * code Claude Code gives it, not when it starts.
+ *
+ * wf keeps the same rules for runs on a device (workflow/deploy/loop_gate.py).
  */
+import { readFile } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve } from 'node:path';
 
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
@@ -62,8 +71,11 @@ const CHECK_TOOL = /__(run_tests|typecheck|lint|test)$/;
 /** The answer the send-back asks for when a check can't run here. */
 const NOT_VERIFIED = /\bnot verified\b\W*:/i;
 
-/** A plan's check step passing the work (plans/spec.ts reads the same line). */
-const PASSES_REVIEW = /^\W*VERDICT:\s*PASS\b/im;
+const VERDICT = /^\W*VERDICT:\s*(PASS|FAIL)\b/gim;
+
+/** A plan's check step passing the work: its last verdict, as plans/spec.ts reads it. */
+const passesReview = (answer: string) =>
+  [...answer.matchAll(VERDICT)].at(-1)?.[1].toUpperCase() === 'PASS';
 
 /** The check never ran: its tool isn't installed here. */
 const NOT_INSTALLED = /\bcommand not found\b|\bexit code 127\b/i;
@@ -95,6 +107,44 @@ const responseText = (response: unknown): string => {
   }
   return JSON.stringify(response ?? '');
 };
+
+/** The background task a shell command was left running as, if it was. */
+const backgroundTask = (response: unknown) => {
+  const id = (response as { backgroundTaskId?: unknown } | null)
+    ?.backgroundTaskId;
+  return typeof id === 'string' ? id : '';
+};
+
+/**
+ * What Claude Code said of each background task that ended, by its id. It
+ * queues a notice for the model, and the transcript has it whether the run was
+ * waiting or at work.
+ */
+async function endedTasks(transcript: string): Promise<Map<string, string>> {
+  const ended = new Map<string, string>();
+  const lines = (await readFile(transcript, 'utf8').catch(() => '')).split(
+    '\n'
+  );
+  for (const line of lines) {
+    if (!line.includes('<task-notification>')) continue;
+    let row: { type?: unknown; content?: unknown };
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue; // half written
+    }
+    if (row.type !== 'queue-operation' || typeof row.content !== 'string') {
+      continue;
+    }
+    const id = /<task-id>([^<]+)<\/task-id>/.exec(row.content)?.[1];
+    if (id) ended.set(id, row.content);
+  }
+  return ended;
+}
+
+const TASK_PASSED = /<status>completed<\/status>[\s\S]*\(exit code 0\)/;
+const TASK_FAILED = /<status>failed<\/status>/;
+const TASK_OUTPUT = /<output-file>([^<]+)<\/output-file>/;
 
 /** The checks a tool call ran: none for most calls. */
 function checksOf(tool: string, input: unknown): Check[] {
@@ -131,6 +181,10 @@ export interface GateState {
   failing: Check[];
   /** Times it was sent back. */
   rounds: number;
+  /** Whether it reviews code: a plan step that only reads what others changed. */
+  reviews: boolean;
+  /** Whether a check has passed in it at all. */
+  checked: boolean;
 }
 
 export class VerifyGate {
@@ -144,10 +198,20 @@ export class VerifyGate {
   private edited = false;
   private failing: Check[] = [];
   private rounds = 0;
+  private readonly reviews: boolean;
+  private checked: boolean;
+  /**
+   * Checks still running, by task, and whether code was edited meanwhile. Not
+   * in the state: they end with the process a suspended run leaves behind.
+   */
+  private readonly background = new Map<
+    string,
+    { checks: Check[]; edited: boolean }
+  >();
 
   constructor(
     private readonly cwd: string,
-    /** Where a suspended run's gate stood (suspend.ts). */
+    /** Where a suspended run's gate stood (suspend.ts), or what a new run is. */
     before?: Partial<GateState>
   ) {
     // Partial: a run suspended by an older runner lacks the newer fields.
@@ -156,6 +220,8 @@ export class VerifyGate {
     this.edited = before?.edited ?? !!this.editedSinceCheck;
     this.failing = before?.failing ?? [];
     this.rounds = before?.rounds ?? 0;
+    this.reviews = before?.reviews ?? false;
+    this.checked = before?.checked ?? false;
   }
 
   state(): GateState {
@@ -165,7 +231,14 @@ export class VerifyGate {
       edited: this.edited,
       failing: this.failing,
       rounds: this.rounds,
+      reviews: this.reviews,
+      checked: this.checked,
     };
+  }
+
+  /** Whether `answer` passes code no check of this run has passed on. */
+  unbackedPass(answer: string): boolean {
+    return this.reviews && !this.checked && passesReview(answer);
   }
 
   /**
@@ -174,7 +247,7 @@ export class VerifyGate {
    * tests has done its job.
    */
   private red(answer: string): Check[] {
-    return this.edited || PASSES_REVIEW.test(answer) ? this.failing : [];
+    return this.edited || passesReview(answer) ? this.failing : [];
   }
 
   /** What is unchecked right now, worded for the model; [] when nothing is. */
@@ -186,6 +259,11 @@ export class VerifyGate {
     if (this.editedSinceCheck) {
       found.push(
         `you edited ${this.editedSinceCheck} and no test, typecheck or lint command has passed since your last code edit`
+      );
+    }
+    if (this.unbackedPass(answer)) {
+      found.push(
+        'your verdict is PASS but no test, typecheck or lint command has passed in this run'
       );
     }
     if (this.lastFailure) {
@@ -203,24 +281,60 @@ export class VerifyGate {
     ];
   }
 
+  private passed(checks: Check[]) {
+    this.editedSinceCheck = null;
+    this.checked = true;
+    this.failing = this.failing.filter(
+      old => !checks.some(now => covers(now, old))
+    );
+  }
+
+  /** Count the background checks that have ended since the last hook. */
+  private async settle(transcript: string) {
+    if (!this.background.size) return;
+    for (const [task, told] of await endedTasks(transcript)) {
+      if (!this.background.has(task)) continue;
+      const output = TASK_OUTPUT.exec(told)?.[1];
+      const printed = output
+        ? await readFile(output, 'utf8').catch(() => '')
+        : '';
+      // Taken after the read: a hook running beside this one may have had it.
+      const run = this.background.get(task);
+      if (!run) continue;
+      this.background.delete(task);
+      const passed = TASK_PASSED.test(told);
+      if (
+        (passed && FAILED_OUTPUT.test(printed)) ||
+        (TASK_FAILED.test(told) && !NOT_INSTALLED.test(told))
+      ) {
+        this.failed(run.checks);
+      } else if (passed && !run.edited) {
+        this.passed(run.checks);
+      }
+    }
+  }
+
   private readonly afterTool: HookCallback = async input => {
     if (input.hook_event_name !== 'PostToolUse') return {};
+    await this.settle(input.transcript_path);
     const { tool_name: tool, tool_input: toolInput } = input;
     const checks = checksOf(tool, toolInput);
+    const task = backgroundTask(input.tool_response);
     if (FILE_TOOLS.has(tool)) {
       const path = fileOf(toolInput);
       if (isCodeFile(path, this.cwd)) {
         this.editedSinceCheck = relative(this.cwd, resolve(this.cwd, path));
         this.edited = true;
+        // Each may have read the code before this edit.
+        for (const run of this.background.values()) run.edited = true;
       }
+    } else if (checks.length && task) {
+      this.background.set(task, { checks, edited: false });
     } else if (checks.length) {
       if (FAILED_OUTPUT.test(responseText(input.tool_response))) {
         this.failed(checks);
       } else {
-        this.editedSinceCheck = null;
-        this.failing = this.failing.filter(
-          old => !checks.some(now => covers(now, old))
-        );
+        this.passed(checks);
       }
     }
     // A subagent's calls don't say how the main run's last step went.
@@ -231,6 +345,7 @@ export class VerifyGate {
   private readonly afterFailure: HookCallback = async input => {
     if (input.hook_event_name !== 'PostToolUseFailure') return {};
     if (input.is_interrupt) return {};
+    await this.settle(input.transcript_path);
     const checks = checksOf(input.tool_name, input.tool_input);
     if (checks.length && !NOT_INSTALLED.test(input.error)) {
       this.failed(checks);
@@ -255,6 +370,7 @@ export class VerifyGate {
     if (input.hook_event_name !== 'Stop') return {};
     // Paused for background work, not done.
     if (input.background_tasks?.length) return {};
+    await this.settle(input.transcript_path);
     // An earlier stop may have been turned down by another hook since.
     this.unverified = null;
     const answer = input.last_assistant_message ?? '';
@@ -262,8 +378,10 @@ export class VerifyGate {
     if (!problems.length) return {};
     const summary = problems.join('; ');
     const red = this.red(answer).length > 0;
-    const cap = red || this.editedSinceCheck ? MAX_ROUNDS : 1;
-    const cannotCheck = !red && this.rounds > 0 && NOT_VERIFIED.test(answer);
+    const unbacked = this.unbackedPass(answer);
+    const cap = red || unbacked || this.editedSinceCheck ? MAX_ROUNDS : 1;
+    const cannotCheck =
+      !red && !unbacked && this.rounds > 0 && NOT_VERIFIED.test(answer);
     if (this.wrappingUp || this.rounds >= cap || cannotCheck) {
       this.unverified = summary;
       return {};
@@ -278,9 +396,14 @@ export class VerifyGate {
             'another check passing does not count for it. Do not weaken or ' +
             'skip a test to get there. If you cannot fix it, your answer ' +
             'must say what still fails.'
-          : 'Run the tests or typecheck for what you changed and fix what ' +
-            "fails, or retry the failed step. If it can't be checked here, " +
-            'say so plainly in your answer ("Not verified: <why>") and stop.'),
+          : unbacked
+            ? 'Run the checks for this work yourself and wait for them to ' +
+              'end. If one fails because of the work, the verdict is FAIL. If ' +
+              'none can run here, do not pass the work: say why. Then give ' +
+              'your full answer again.'
+            : 'Run the tests or typecheck for what you changed and fix what ' +
+              "fails, or retry the failed step. If it can't be checked here, " +
+              'say so plainly in your answer ("Not verified: <why>") and stop.'),
     };
   };
 

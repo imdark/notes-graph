@@ -85,6 +85,11 @@ const DESCRIBE_DEVICE = 'cloud';
 /** Most automations one chain of calls may hold, the first caller included. */
 export const MAX_CALL_DEPTH = 5;
 
+/** How long the first, second and later retries wait after the failure. */
+const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
+const retryDelayMs = (failedAttempt: number) =>
+  RETRY_DELAYS_MS[Math.min(failedAttempt, RETRY_DELAYS_MS.length) - 1];
+
 /** A doc.updated trigger fires at most once in this long, per automation. */
 export const DOC_UPDATED_DEBOUNCE_MS = 60_000;
 /** Longest a run may be given. */
@@ -231,9 +236,12 @@ export class AutomationService implements OnModuleInit {
       hook,
       hookJobId,
       tools,
+      runAfter,
     }: {
       target?: string;
       attempt?: number;
+      /** For a retry: no runner gets it before then. */
+      runAfter?: Date;
       /** For a hook run: which hook, and the agent job it wraps. */
       hook?: AgentHook;
       hookJobId?: string;
@@ -298,7 +306,8 @@ export class AutomationService implements OnModuleInit {
           runtime: automation.runtime,
           // What a runner from before `runtime` reads; it runs no YAML.
           shell: runsCommands(automation.runtime),
-        }
+        },
+        runAfter
       );
       if (!tools) {
         await this.models.automation.update(automation.id, {
@@ -511,6 +520,7 @@ export class AutomationService implements OnModuleInit {
           {
             target: run.target,
             attempt: run.attempt + 1,
+            runAfter: new Date(Date.now() + retryDelayMs(run.attempt)),
             hook: (run.hook as AgentHook | null) ?? undefined,
             hookJobId: run.hookJobId ?? undefined,
           }
@@ -526,6 +536,29 @@ export class AutomationService implements OnModuleInit {
       await this.resolvePrestart(event.workspaceId, run.hookJobId);
     } else if (run.hookJobId && run.hook === 'end' && !retried) {
       await this.applyEnd(event.workspaceId, finished);
+    }
+  }
+
+  /**
+   * Call off an automation's retries that have not started, on one target or
+   * all: it was turned off, deleted or taken off the device while they waited.
+   */
+  async cancelWaitingRetries(automation: Automation, target?: string) {
+    const { workspaceId } = automation;
+    const waiting = await this.models.automation.listWaitingRetries(
+      automation.id,
+      target
+    );
+    for (const run of waiting) {
+      await this.models.automation.updateRun(run.id, {
+        status: 'cancelled',
+        error: 'The automation was turned off or undeployed before this retry',
+        finishedAt: new Date(),
+      });
+      if (run.jobId) await this.jobs.cancel(workspaceId, run.jobId);
+      if (run.hookJobId && run.hook === 'prestart') {
+        await this.resolvePrestart(workspaceId, run.hookJobId);
+      }
     }
   }
 
