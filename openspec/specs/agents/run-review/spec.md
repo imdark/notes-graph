@@ -328,12 +328,22 @@ Sharing SHALL store a copy of the run as it is at that moment: its title, status
 
 ### Requirement: The copy is redacted before it is stored
 
-The server SHALL redact the title, transcript, result, error and each question's text and answer before storing the copy. JWTs become `<jwt>`; bearer and basic tokens, GitHub, Slack and `sk-` tokens `<token>`; AWS access key ids `<aws-key>`; `user:password@` in URLs and values that follow keys such as password, secret, token, api key, auth, session, cookie or private key `<redacted>`; and email addresses `<email>`.
+The server SHALL redact the title, transcript, result, error and each question's text and answer before storing the copy. PEM private keys become `<private-key>`; JWTs `<jwt>`; bearer and basic tokens, GitHub, Slack, Google and `sk-` tokens `<token>`; AWS access key ids `<aws-key>`; `user:password@` in URLs and values after names such as password, secret, token, api key, auth, session, cookie or private key `<redacted>`; and email addresses `<email>`.
 
 #### Scenario: a transcript holding a token
 
 - **WHEN** a run whose transcript holds a bearer token and an email address is shared
 - **THEN** the copy holds `<token>` and `<email>` in their place
+
+#### Scenario: a transcript holding a private key
+
+- **WHEN** a run whose transcript printed a PEM private key over several lines is shared
+- **THEN** the copy holds `<private-key>` in its place, and the text around it
+
+#### Scenario: a longer name that ends in password
+
+- **WHEN** a run whose transcript holds `DB_PASSWORD=hunter2xx` is shared
+- **THEN** the copy holds `DB_PASSWORD=<redacted>`
 
 ### Requirement: Sharing again refreshes the copy and keeps the link
 

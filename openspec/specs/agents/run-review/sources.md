@@ -5,6 +5,7 @@
 - `packages/backend/server/src/plugins/registry/share.ts`: the share service and its controller: making, refreshing, reading and deleting a link, and the public `shared-runs/:token` route.
 - `packages/backend/server/src/models/registry-job-share.ts`: the stored copy and its token.
 - `packages/backend/server/src/plugins/registry/log-patterns.ts`: `redact`, the redaction the copy goes through.
+- `packages/backend/server/src/base/utils/secret-patterns.ts`: the secrets `redact` replaces and what with.
 - `packages/backend/server/src/plugins/registry/controller.ts`: the `changes`, `rating` and `artifacts` routes and their permission checks.
 - `packages/backend/server/src/plugins/registry/jobs.ts`: `changes`, `rate`, `listArtifacts`, `toArtifactDto`, and `toJobDto`, which puts `rating` and `changes` in a job's answer and leaves `artifacts` out.
 - `packages/backend/server/src/models/registry-job.ts`: `report` keeps `changes` only on an ending report; `setRating`; `listArtifacts`.
@@ -37,6 +38,7 @@
 - `packages/backend/server/src/plugins/registry/__tests__/artifacts.spec.ts`: an artifact's key, mime, size and URL, and the listing.
 - `packages/backend/server/src/plugins/registry/__tests__/jobs.spec.ts`: `changes` on a single-job read and not on a listing.
 - `packages/backend/server/src/plugins/registry/__tests__/log-patterns.spec.ts`: `redact`.
+- `packages/backend/server/src/base/utils/__tests__/secret-patterns.spec.ts`: each kind of secret through `redact`.
 - `tools/agent-runner/src/__tests__/changes.spec.ts`: notes and files recorded from tool results, the cuts and caps, the git part in a real checkout.
 - `packages/frontend/core/src/modules/agents/services/run-changes.spec.ts`: `parsePatch`, `changesAreEmpty`.
 - `packages/frontend/core/src/desktop/pages/workspace/detail-page/tabs/agent-run-changes.spec.ts`: the Changes tab registers its renderer.

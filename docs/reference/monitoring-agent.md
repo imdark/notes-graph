@@ -39,13 +39,14 @@ The guide's main source is logs, so the agent reads them too. Code:
 - **Where the lines come from.** With the agent on, the health check
   also runs `journalctl -p warning -o short-iso` since the last scan
   (an hour back the first time), at most 1000 lines. Before the lines
-  leave the machine, `sed` scrubs JWTs, bearer tokens and
-  `password=`/`token=`/`api_key=` values. Machines without journalctl
-  (macOS) send none. Anything else can post lines itself:
-  `POST /devices/:key/logs` with `{ lines, until? }`.
-- **Redact, then mine.** On the server every line is redacted again
-  (JWTs, bearer/basic, AWS/GitHub/Slack/`sk-` keys, URL passwords,
-  `secret=` and similar, emails). Then numbers, ids, hex, UUIDs, IPs and
+  leave the machine, `sed` scrubs the secrets listed in
+  `packages/backend/server/src/base/utils/secret-patterns.ts`. Machines
+  without journalctl (macOS) send none. Anything else can post lines
+  itself: `POST /devices/:key/logs` with `{ lines, until? }`.
+- **Redact, then mine.** On the server every line is redacted again, from
+  the same table (private keys, JWTs, bearer/basic,
+  AWS/GitHub/Slack/Google/`sk-` keys, URL passwords, `secret=` and
+  similar), and of emails. Then numbers, ids, hex, UUIDs, IPs and
   times are masked to `<*>`. Last, the line joins the most similar
   pattern (Drain-style: same word count, same first word, at least half
   the words equal). The words that differ become `<*>`. Raw lines are

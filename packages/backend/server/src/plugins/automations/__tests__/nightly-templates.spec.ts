@@ -560,7 +560,7 @@ test('learn blanks tokens and passwords in the examples it writes', async t => {
   const { markdown } = calls.find(c => c.method === 'POST')!.body as {
     markdown: string;
   };
-  t.regex(markdown, /e\.g\. `curl -H .*<secret>.* https:\/\/api\.github\.com/);
+  t.regex(markdown, /e\.g\. `curl -H .*<token>.* https:\/\/api\.github\.com/);
   t.false(markdown.includes('ghp_'));
   t.false(markdown.includes('hunter2xx'));
   t.false(markdown.includes(bearer.slice(0, 20)));

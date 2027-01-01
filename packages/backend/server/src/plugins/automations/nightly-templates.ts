@@ -10,8 +10,10 @@
  *
  * Both are tested by running them under node against a fake `notesgraph`
  * (__tests__/nightly-templates.spec.ts). Keep the code free of template
- * literals and backticks: it is embedded in String.raw below.
+ * literals and backticks: it is embedded in String.raw below. The one thing
+ * filled in is the learn pass's list of secrets, from the shared table.
  */
+import { secretRedactionsCode } from '../../base';
 
 /**
  * Proposes a title for each untitled note, from its first sentence, and the
@@ -229,22 +231,11 @@ const short = (text, n = 160) => {
 // A failing command kept as an example can carry a credential (a curl with
 // an Authorization header, a password=...). Blanked before it is cut short,
 // so a token cut in half doesn't slip past.
-const SECRETS = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}/g,
-  /\bAIza[0-9A-Za-z_-]{30,}/g,
-  /\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}/g,
-  /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/g,
-];
+const SECRETS = ${secretRedactionsCode()};
 const redact = text => {
   let out = String(text);
-  for (const re of SECRETS) out = out.replace(re, '<secret>');
-  return out
-    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]{8,}/gi, '$1 <secret>')
-    .replace(/\b(password|passwd|pwd|secret|api[_-]?key|token|access[_-]?key)(\\?["']?\s*[:=]\s*\\?["']?)[^\s"'\\&,;]{4,}/gi, '$1$2<secret>');
+  for (const [pattern, replacement] of SECRETS) out = out.replace(pattern, replacement);
+  return out;
 };
 // A string, number or boolean field of a tool input logged as JSON. Read's
 // offset and limit are numbers.
