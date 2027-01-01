@@ -20,6 +20,7 @@ import {
   NotesGraphError,
   type Question,
 } from './api';
+import type { Approval, Asked } from './approval-gate';
 import { type Placeholders, runSteps, type ShellEnv } from './automation';
 import type { RecordedChanges } from './changes';
 import type { Lookup, ResearchLoop } from './query-log';
@@ -36,6 +37,8 @@ export interface OpenQuestion {
   tool?: ToolCall;
   /** For a push held back: the file versions it is about (push-guard.ts). */
   push?: string[];
+  /** The held tool call a yes opens (approval-gate.ts). */
+  approves?: Asked;
 }
 
 export interface ToolCall {
@@ -68,8 +71,8 @@ export interface SuspendedRun {
   lookups?: Lookup[];
   /** Its rounds of searching again, and the gaps it closed. */
   research?: ResearchLoop;
-  /** Answers to ask_user the approval gate counts (approval-gate.ts). */
-  approvals?: string[];
+  /** Gated calls the person approved that have not run (approval-gate.ts). */
+  approvals?: Approval[];
   /** File versions the person agreed to push (push-guard.ts). */
   pushes?: string[];
   changes: RecordedChanges;

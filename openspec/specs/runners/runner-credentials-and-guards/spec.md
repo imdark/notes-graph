@@ -1,7 +1,7 @@
 # runner-credentials-and-guards Specification
 
 ## Purpose
-What keeps a cloud agent run from holding secrets or shipping unreviewed changes on its own. The credential proxy puts API keys into a run's HTTPS requests on the way out, so the run holds placeholders. The push guard asks a person before a run pushes files that run by themselves, in CI or when someone opens the repository. The approval gate holds a tool back until the person picked an approving answer. Which files count for the push guard, and which fields a skill may carry, are wf's rules, asked of the wf installed beside the runner.
+What keeps a cloud agent run from holding secrets or shipping unreviewed changes on its own. The credential proxy puts API keys into a run's HTTPS requests on the way out, so the run holds placeholders. The push guard asks a person before a run pushes files that run by themselves, in CI or when someone opens the repository. The approval gate holds a tool back until the person approved that very call. Which files count for the push guard, and which fields a skill may carry, are wf's rules, asked of the wf installed beside the runner.
 
 ## Requirements
 
@@ -321,7 +321,7 @@ When a run is suspended while its push question waits, the file versions asked a
 
 ### Requirement: A gated tool is refused until the person picks the approving answer
 
-For each `{tool, answer}` in the profile's `gates`, the runner MUST refuse a call of that tool until an `ask_user` answer equal to `answer` is on record in the run. The refusal SHALL start "<tool> waits for the person's approval, and none is on record in this run. Say what you will do and ask with mcp__run__ask_user, with "<answer>" as one of the options, worded exactly so.". Once opened, the gate SHALL stay open for the rest of the run. Other tools are not held.
+For each `{tool, answer}` in the profile's `gates`, the runner MUST refuse a call of that tool unless the person approved that call: the same tool with the same input, whatever the order of the input's keys. The refusal SHALL start "<tool> waits for the person's approval, and none is on record for this call. Say what you will do and ask with mcp__run__ask_user, with "<answer>" as one of the options, worded exactly so". Other tools are not held.
 
 #### Scenario: the agent renders before asking
 
@@ -330,8 +330,41 @@ For each `{tool, answer}` in the profile's `gates`, the runner MUST refuse a cal
 
 #### Scenario: the person changes something, then approves
 
-- **WHEN** the person answers "Change something" to one question and "Approve" to the next
-- **THEN** the tool is refused after the first answer and runs after the second, and still runs after a later answer "Revise"
+- **WHEN** a call was refused, and the person answers "Change something" to one question about it and "Approve" to the next
+- **THEN** the call is refused after the first answer and runs after the second
+
+#### Scenario: other arguments
+
+- **WHEN** the person approved the call with `preview` "1" and the agent calls the tool without it
+- **THEN** that call is refused, and the approved one still runs
+
+### Requirement: The question shows the held call, and a yes opens only that
+
+The refused call is held, and the next `ask_user` question to the person that has `answer` among its options SHALL show it as the question's detail: ""<answer>" allows this one call, once:", the tool and its input. An approving answer SHALL open only the call the question showed; to a question that showed none, it opens nothing.
+
+#### Scenario: the person sees the call
+
+- **WHEN** a call with `profile` "shorts" was refused and the agent asks with `Approve` among the options
+- **THEN** the question's detail names the tool and `"profile": "shorts"`
+
+#### Scenario: approved before any call
+
+- **WHEN** the person answers "Approve" to a question asked before any gated call was refused
+- **THEN** the first call of the gated tool is refused
+
+### Requirement: An approval is good for one call, within 10 minutes
+
+An approval SHALL be spent when its call goes ahead, whether or not the tool then succeeds, and SHALL lapse 10 minutes after the run got the answer. The same call after either MUST be refused until the person approves it again.
+
+#### Scenario: the same call twice
+
+- **WHEN** the person approved a call and the agent makes it twice
+- **THEN** the first runs and the second is refused
+
+#### Scenario: a late call
+
+- **WHEN** the agent makes the approved call 10 minutes after the answer
+- **THEN** it is refused
 
 ### Requirement: An approving answer is compared loosely, and only the person's counts
 
@@ -354,17 +387,17 @@ The runner SHALL compare an answer with the gate's `answer` ignoring letter case
 
 ### Requirement: An approval lasts through a suspension
 
-The answers on record SHALL be kept with a suspended run, and the answer to the question the run was suspended on SHALL be recorded when the run goes on.
+Approvals not spent SHALL be kept with a suspended run and lapse at the same time as without the suspension. The call an open question showed SHALL be kept too, and an approving answer to it SHALL count from when the run goes on.
 
 #### Scenario: approved while suspended
 
-- **WHEN** a run is suspended on a question and the person answers `Approve` meanwhile
-- **THEN** the gated tool runs when the run goes on
+- **WHEN** a run is suspended on a question that showed a held call and the person answers `Approve` meanwhile
+- **THEN** that call runs once when the run goes on
 
 #### Scenario: approved before the suspension
 
-- **WHEN** the person approved, and the run was later suspended on another question
-- **THEN** the gated tool still runs after the run goes on
+- **WHEN** the person approved a call, and the run was suspended on another question before making it
+- **THEN** the call runs after the run goes on within the 10 minutes, and is refused after them
 
 ### Requirement: The runner takes the push and skill rules from the wf in its image
 
