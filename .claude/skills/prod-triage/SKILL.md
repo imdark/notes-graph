@@ -37,41 +37,48 @@ Then the box. Load, memory, disk and containers in one call:
 scripts/prod-exec.sh 'uptime; free -m; df -h /; docker ps -a --format "{{.Names}}\t{{.Status}}"; timeout 30 docker stats --no-stream'
 ```
 
-The server's log, which starts again at each roll, so an older failure is gone
-from it:
+The server's log. It starts again at each roll, so an older failure is gone from
+it, and its first lines are the last boot:
 
 ```bash
 scripts/prod-exec.sh 'timeout 30 docker logs --since 30m notesgraph_server 2>&1 | grep -iE "error|timed out" | tail -40'
 ```
 
-Failures per minute, from the access log:
+Answers per minute by class (2 is 2xx, 5 is 5xx), from the access log:
 
 ```bash
-scripts/prod-exec.sh 'timeout 30 docker exec notesgraph_caddy cat /data/logs/access.log | jq -r "select(.status >= 500) | [(.ts / 60 | floor * 60 | todate), .status] | @tsv" | sort | uniq -c | tail -20'
+scripts/prod-exec.sh 'timeout 30 docker exec notesgraph_caddy cat /data/logs/access.log | jq -r "[(.ts / 60 | floor * 60 | todate), (.status / 100 | floor)] | @tsv" | sort | uniq -c | tail -40'
 ```
 
-That file rotates by size, often within the hour. For an earlier time, run
+To see only the minutes around failures, put `grep -C 3 "5$"` in place of
+`tail -40`. That file rotates by size, often within the hour. For an earlier time, run
 `docker exec notesgraph_caddy ls -ltr /data/logs` and read, with `zcat` in place
 of `cat`, the first `.log.gz` whose name has a later time than the failure. URLs
 in this log keep their query strings, so copy counts and paths into the report
 and leave the rest.
 
-A deploy: `gh run view <id> --json jobs` has the time of each step, and
+A deploy's steps, with their times:
+
+```bash
+gh run view <id> --json jobs --jq '.jobs[].steps[] | select(.name | test("Build and push image|Roll|Verify")) | [.startedAt, .completedAt, .conclusion, .name] | @tsv'
+```
+
 `/home/ubuntu/deploy.log` on the box ends with `DEPLOY-DONE` when the roll
-worked.
+worked. `deployedAt` in `deploy_info` is when the deploy began; the new server
+runs only after "Roll the box", minutes later.
 
 ## By symptom
 
-| Symptom                                              | Usual cause                                                         | What tells it apart                                                 |
-| ---------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| 502 everywhere for about 30 seconds                  | A release. It is expected                                           | The minutes match the "Roll the box" step                           |
-| 502 that goes on, server container up                | The server is still starting, or is short of memory                 | Its log, `free -m`, `docker stats`                                  |
-| Site, SSH and SSM all silent, AWS status checks pass | The box is swapping                                                 | EBS read operations and queue length in CloudWatch                  |
-| The roll fails with an SSM "ipc" timeout             | The disk is full                                                    | `df -h /`, `docker system df`                                       |
-| "another deploy is already running on the box"       | A deploy is running, or one was killed and left its lock            | `gh run list --workflow deploy-prod.yml`: is one in progress?       |
-| A deploy is "queued" for a long time                 | GitHub's limit on jobs at once. Nothing is broken                   | `gh run list --status in_progress`                                  |
-| Bursts of "Timed out fetching a new connection"      | The database connection pool is used up                             | What ran in that minute, in the server's log                        |
-| The deploy passed, the change isn't there            | An open tab keeps the old code, or the commit wasn't in the release | The live commit from `deploy_info`; then close every NotesGraph tab |
+| Symptom                                              | Usual cause                                                         | What tells it apart                                                                |
+| ---------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| 502 everywhere for up to about 30 seconds            | A release. It is expected                                           | They fall inside "Roll the box" and stop when the server's log says "Listening on" |
+| 502 that goes on, server container up                | The server is still starting, or is short of memory                 | Its log, `free -m`, `docker stats`                                                 |
+| Site, SSH and SSM all silent, AWS status checks pass | The box is swapping                                                 | EBS read operations and queue length in CloudWatch                                 |
+| The roll fails with an SSM "ipc" timeout             | The disk is full                                                    | `df -h /`, `docker system df`                                                      |
+| "another deploy is already running on the box"       | A deploy is running, or one was killed and left its lock            | `gh run list --workflow deploy-prod.yml`: is one in progress?                      |
+| A deploy is "queued" for a long time                 | GitHub's limit on jobs at once. Nothing is broken                   | `gh run list --status in_progress`                                                 |
+| Bursts of "Timed out fetching a new connection"      | The database connection pool is used up                             | What ran in that minute, in the server's log                                       |
+| The deploy passed, the change isn't there            | An open tab keeps the old code, or the commit wasn't in the release | The live commit from `deploy_info`; then close every NotesGraph tab                |
 
 These are causes seen before, so they are where to look first. Today's failure
 still needs its own evidence.

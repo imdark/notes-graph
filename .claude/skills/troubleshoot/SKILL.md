@@ -82,6 +82,8 @@ gh pr list --state all --search "<words>" --json number,title,state,mergedAt
 Run `git fetch origin stage` first. `-S` finds the commits that added or
 removed the text, so it also finds the fix when the message is no longer in
 the source. Leave out the parts of the message that are filled in at run time.
+Keep the PR search to two or three words, or search for a commit's short hash to
+get its PR.
 
 If you have them, search earlier sessions (`search_past_conversations`), agent
 runs (`list_agent_runs` with `search`) and the user's notes as well.
@@ -90,9 +92,12 @@ Then say which it is:
 
 - **Match**: same symptom and same cause. If a commit fixes it, check that the
   fix was live at the time of the failure:
-  `git merge-base --is-ancestor <fix> <live commit>` exits 0 when it is in, and
-  the deploy's time tells you since when.
+  `git merge-base --is-ancestor <fix> <live commit>` exits 0 when it is in. For
+  the live commit at that time, take the deploys from
+  `gh run list --workflow deploy-prod.yml --json headSha,updatedAt,conclusion`.
 - **Similar**: same symptom, other trigger or cause. Say what differs.
+- **Expected**: the system is meant to do this. Name the spec, comment or PR
+  that says so.
 - **None**: list the searches you ran.
 
 ## 4. Report
@@ -104,7 +109,7 @@ Area:        <the skill you followed, or none>
 Cause:       <one sentence; "not found" is an answer>
 Seen:        <the error text or the wrong state, when, and for whom>
 Evidence:    <log lines, fields and file:line, each with its source and time>
-Known issue: <PR or commit> match | similar | none found; live since <time> | not live
+Known issue: <PR or commit> match | similar | expected | none found; live since <time> | not live
 Ruled out:   <each other cause you checked, and what cleared it>
 Confidence:  high | medium | low, because <what is proven and what is inferred>
 Next step:   <one action, who takes it, and what it changes or risks>
@@ -116,7 +121,7 @@ Next step:   <one action, who takes it, and what it changes or risks>
   explains every symptom and its timing; medium when one link is inferred; low
   when it is the best guess so far.
 - **Next step** is one action. If the cause is not proven, it is the check that
-  would prove it.
+  would prove it. If the fix is already live, say that nothing is left to do.
 
 Done when every claim under Cause has a line under Evidence.
 

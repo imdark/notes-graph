@@ -26,11 +26,20 @@ A run is a job queued on the server for one device. A runner on that device
 - The runs around it: `agent_runs` (wf-tools) by status, or `list_agent_runs`
   (NotesGraph) with `search` set to the error. Compare device, model and time.
   One failure among successes points at the run; a row of them on one device
-  points at the device or the account.
+  points at the device or the account. `agent_runs` gives times in epoch
+  seconds, its `since` filters on the end time, and its `limit` is 20 unless you
+  raise it.
+- Whether the device was full at some minute: count its runs that had started
+  and not ended then. A laptop runner prints its limit when it starts ("up to N
+  at once").
+- A prestart automation is a job of its own, and the run it holds doesn't name
+  it. Find it in `agent_runs`: same device, created in the same second. Its
+  `started_at` is the one that matters, since a held run never has one.
 - The runner:
   - laptop: `~/.wf/logs/wf-agent.log`. It wraps long lines and most lines carry
     no time, so search for a short piece of the text and place it by the run ids
-    near it.
+    near it. A run that was held never reaches the runner, so search for its
+    prestart job's id.
   - cloud: `scripts/prod-exec.sh 'docker logs --since 2h --tail 200 notesgraph_agent_runner 2>&1'`.
     Read the notes on `prod-exec.sh` in
     [prod-triage](../prod-triage/SKILL.md) first.
@@ -51,15 +60,15 @@ transcript from the Agents page.
 
 ## By error text
 
-| Text                                    | Usual cause                                                                           | What tells it apart                                                                     |
-| --------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| "Lost contact with" a laptop            | The Mac slept, or woke for a moment with its lid closed, took the job and slept again | `pmset -g log` at the minute the run started: a DarkWake there, and a sleep right after |
-| "Prestart automation … timed out"       | The hook's job got no turn on the device                                              | `startedAt` is empty. Was the runner gone, or were all its slots taken?                 |
-| "Credit balance is too low"             | The API key's Console balance is used up. The subscription is a separate account      | Runs on the subscription still pass                                                     |
-| "limit" with "resets", or a spend limit | The Claude account's or organisation's limit                                          | Every run on that login fails from one moment on                                        |
-| "OmniSeek isn't running"                | The container is up but at its memory limit                                           | `docker stats --no-stream notesgraph_omniseek`, and "Killed process" in the kernel log  |
-| "429", "Too Many Requests"              | Too many calls to NotesGraph at once                                                  | How many runs were active in that minute                                                |
-| "waited … for a free slot"              | The queue was longer than the device could work off in a day                          | How many runs were ahead of it                                                          |
+| Text                                    | Usual cause                                                                           | What tells it apart                                                                                                                                                                                                             |
+| --------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Lost contact with" a laptop            | The Mac slept, or woke for a moment with its lid closed, took the job and slept again | `pmset -g log` at the minute the run started: a DarkWake there, and a sleep right after                                                                                                                                         |
+| "Prestart automation … timed out"       | The hook's job never ran, or never ended                                              | "No runner on … picked it up in time": the runner was gone. "It started but did not finish": the hook hung. "No runner finished it in time" is the wording before PR #711, when a device that was only busy failed its runs too |
+| "Credit balance is too low"             | The API key's Console balance is used up. The subscription is a separate account      | Runs on the subscription still pass                                                                                                                                                                                             |
+| "limit" with "resets", or a spend limit | The Claude account's or organisation's limit                                          | Every run on that login fails from one moment on                                                                                                                                                                                |
+| "OmniSeek isn't running"                | The container is up but at its memory limit                                           | `docker stats --no-stream notesgraph_omniseek`, and "Killed process" in the kernel log                                                                                                                                          |
+| "429", "Too Many Requests"              | Too many calls to NotesGraph at once                                                  | How many runs were active in that minute                                                                                                                                                                                        |
+| "waited … for a free slot"              | The queue was longer than the device could work off in a day                          | How many runs were ahead of it                                                                                                                                                                                                  |
 
 These are causes seen before, so they are where to look first. The run in front
 of you still needs its own evidence.
