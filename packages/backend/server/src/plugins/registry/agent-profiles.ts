@@ -648,6 +648,35 @@ const CODE_AUTOMATION: Automation = {
       },
       timeout: 3600,
     },
+    {
+      name: 'code_affected',
+      description:
+        'What a change affects, by following imports backwards: the files that use it, the files ' +
+        'that use those, and the tests among them. With no input it starts from what this branch ' +
+        'changed, committed or not. Give `files` to ask before you edit, or `pieces` to check ' +
+        'whether pieces of work can be done at the same time. TypeScript and JavaScript only.',
+      // Split into words without expanding globs; `--` keeps a value from
+      // being read as an option.
+      run:
+        `${WITH_DEPS} && set -f && ` +
+        'files="$ARG_FILES" pieces="$ARG_PIECES" && ' +
+        'if [ -n "$pieces" ]; then set -- --pieces -- $pieces; ' +
+        'elif [ -n "$files" ]; then set -- -- $files; ' +
+        'else set -- --base origin/{base_branch}; fi && ' +
+        'node scripts/affected.mjs "$@"',
+      params: {
+        files: {
+          description:
+            'Files, `file#Name`s or exported names to start from, separated by spaces.',
+        },
+        pieces: {
+          description:
+            'Two or more pieces of work, separated by spaces, each `name=file,file#Name,folder` ' +
+            '(e.g. "api=packages/a/src/api.ts ui=packages/b/src/view"). Name new files too.',
+        },
+      },
+      timeout: 2400,
+    },
   ],
   teardown: [
     keepUnpushed('{job_dir}/repo'),

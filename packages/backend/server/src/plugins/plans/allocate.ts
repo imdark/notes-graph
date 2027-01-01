@@ -79,6 +79,7 @@ export function splitInstructions(plan: Plan, step: AgentStep): string | null {
     lines.join('\n'),
     `Write each line as "- <step>: <what that agent is to build>", saying enough that the agent knows where its part starts and ends. Write "- <step>: none" for a step with nothing to do: it will not run.`,
     `Give a step more than one line (at most ${MAX_ITEMS}) to have that many agents work at once, one per line. Only for pieces that touch different files: each agent works on a branch of its own and the branches are merged after, so two that change the same file collide. Pieces that share files are one line.`,
+    `If you have the code_affected tool, give it your pieces before you write two lines for one step, as its "pieces" input: it says which share files and which use what another one changes. Where one uses another, make them one line, or say in both lines the exact names and types the two agree on.`,
   ].join('\n');
 }
 

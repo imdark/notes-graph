@@ -376,12 +376,21 @@ A profile tool marked `paid` SHALL carry its price per minute and a command that
 
 ### Requirement: A Claude Code job works in its own worktree on its own branch
 
-The `claude-code` profile's setup SHALL fetch a bare mirror of the runner's repository kept in the runner's cache (cloning it when the fetch fails) and add a worktree at `{job_dir}/repo` on the branch `{branch}` from `origin/{base_branch}`, where the agent starts. Its tools SHALL be `install_deps`, `run_tests` (a `path`) and `typecheck` (a `package`). Its teardown SHALL keep unpushed work, then remove the worktree. Steps that write to the mirror SHALL hold a lock file where `flock` exists.
+The `claude-code` profile's setup SHALL fetch a bare mirror of the repository in the runner's cache (cloning it when the fetch fails) and add a worktree at `{job_dir}/repo` on the branch `{branch}` from `origin/{base_branch}`, where the agent starts. Its tools SHALL be `install_deps`, `run_tests` (a `path`), `typecheck` (a `package`) and `code_affected`. Its teardown SHALL keep unpushed work, then remove the worktree. Steps that write to the mirror SHALL hold a lock file where `flock` exists.
 
 #### Scenario: a Claude Code job is claimed
 
 - **WHEN** a `claude-code` job's profile is read
-- **THEN** its setup steps are `mirror` and `worktree`, its tools `install_deps`, `run_tests` and `typecheck`, its teardown `keep unpushed work` and `worktree`, and its `cwd` is `{job_dir}/repo`
+- **THEN** its setup steps are `mirror` and `worktree`, its tools `install_deps`, `run_tests`, `typecheck` and `code_affected`, its teardown `keep unpushed work` and `worktree`, and its `cwd` is `{job_dir}/repo`
+
+### Requirement: An agent can ask what a change affects
+
+The `claude-code` profile's tool `code_affected` SHALL run the checkout's `scripts/affected.mjs` from `files`, or compare the `pieces` of work given. With neither it SHALL start from what the branch changed since `origin/{base_branch}`.
+
+#### Scenario: no input
+
+- **WHEN** the agent calls `code_affected` with no input
+- **THEN** it gets the files and tests that use what its branch changed, uncommitted edits included
 
 ### Requirement: A Workflow job is prepared as a wf task
 

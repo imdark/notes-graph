@@ -1279,7 +1279,12 @@ test('a claimed job carries how to run it, the same for every runner', async t =
   }
   t.deepEqual(
     code?.profile?.automation.tools.map(tool => tool.name),
-    ['install_deps', 'run_tests', 'typecheck']
+    ['install_deps', 'run_tests', 'typecheck', 'code_affected']
+  );
+  // Without an input it compares with the branch the worktree was made from.
+  t.regex(
+    code?.profile?.automation.tools.at(-1)?.run ?? '',
+    /--base origin\/\{base_branch\}/
   );
   // Each links the install shared between jobs, so none waits on install_deps.
   for (const tool of code?.profile?.automation.tools ?? []) {

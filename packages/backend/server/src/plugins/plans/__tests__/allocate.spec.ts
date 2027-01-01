@@ -183,6 +183,7 @@ test('the step that splits the work is told how, and held to it', t => {
   const told = splitInstructions(PLAN, spec) ?? '';
   t.regex(told, /section headed "Work split"/);
   t.regex(told, /- backend \(backend-builder; owns server\/\*\*\)/);
+  t.regex(told, /code_affected tool, give it your pieces before/);
   t.is(splitInstructions(PLAN, PLAN.steps[2] as AgentStep), null);
 
   t.is(splitProblem(PLAN, spec, split('- backend: x\n- frontend: none')), null);

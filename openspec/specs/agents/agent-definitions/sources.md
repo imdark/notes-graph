@@ -15,6 +15,7 @@
 - `packages/backend/server/src/plugins/registry/profile-requires.ts`: the `tools` setup step (`requiresStep`, `withRequires`).
 - `packages/backend/server/src/plugins/registry/media-profiles.ts`: the media profiles and the render wrapper that frames and checks a video.
 - `packages/backend/server/src/plugins/registry/jobs.ts`: `profile` and `claimed` (the profile sent with a claimed job), `enqueue` (stores the level, full starts with Allow all), `ask` (the read-level refusal).
+- `scripts/affected.mjs`: what the `code_affected` tool runs; specified in `platform/release-and-deploy`.
 
 ## Tests
 
@@ -30,7 +31,7 @@
 - `packages/backend/server/src/plugins/registry/__tests__/wf-project.spec.ts`: the `wf project` step.
 - `packages/backend/server/src/plugins/registry/__tests__/fetch-source.spec.ts`: `fetch_source`.
 - `packages/backend/server/src/plugins/registry/__tests__/skill-notes.spec.ts`: a job's skill list replaces the defaults, with catalog names and skill notes.
-- `packages/backend/server/src/plugins/registry/__tests__/jobs.spec.ts`: a job keeps its level, full starts with Allow all, the read-level refusal.
+- `packages/backend/server/src/plugins/registry/__tests__/jobs.spec.ts`: a job keeps its level, full starts with Allow all, the read-level refusal, the code profile's steps and tools, `code_affected` with its default base.
 
 ## Related specs
 
