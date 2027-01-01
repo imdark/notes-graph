@@ -11,6 +11,7 @@ import {
   runOfToken,
   runTokenName,
 } from '../../../core/auth';
+import { WorkspaceMcpController } from '../../copilot/mcp/controller';
 import { RegistryController } from '../controller';
 import { RegistryJobService } from '../jobs';
 
@@ -123,6 +124,35 @@ test('the routes that stop, approve and claim carry the right action', t => {
     'run.approve'
   );
   t.is(all.get('POST /devices/:key/jobs/claim'), 'secret.read');
+});
+
+test("over MCP a run's token says which run it is, whatever its header says", async t => {
+  const runs: unknown[] = [];
+  const provider: any = {
+    for: async (_user: string, _ws: string, { run }: { run?: string }) => {
+      runs.push(run);
+      return { tools: [] };
+    },
+  };
+  const call = async (token?: string) => {
+    const res: any = { status: () => res, json: () => res, send: () => res };
+    const req = {
+      on: () => {},
+      header: (key: string) =>
+        key.toLowerCase() === 'x-notesgraph-run' ? 'job-2' : undefined,
+      body: { jsonrpc: '2.0', id: 1, method: 'ping' },
+      token: token && { name: token },
+    };
+    await new WorkspaceMcpController(provider).mcp(
+      req as any,
+      res,
+      { id: 'user' } as any,
+      workspaceId
+    );
+  };
+  await call(AGENT);
+  await call('my laptop');
+  t.deepEqual(runs, ['job-1', 'job-2']);
 });
 
 function makeService() {

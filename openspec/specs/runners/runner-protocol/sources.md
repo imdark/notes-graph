@@ -3,7 +3,7 @@
 ## Code
 
 - `packages/backend/server/src/plugins/registry/controller.ts`: `RegistryController`: both URL prefixes, `assertEnabled`, and the routes `claimJob`, `runnerStatus`, `reportJob`, `setJobTitle`, `askQuestion`, `getQuestion`, `takeSteers`, `suspendJob`, `logDecision`, `addArtifact`, `uploadCheckpoint`, `downloadCheckpoint` with their permission checks.
-- `packages/backend/server/src/plugins/registry/jobs.ts`: `RegistryJobService`: `claimNext`, `claimed`, `revealSecrets`, `runIdentity`, `runnerStatus`, `report`, `setTitle`, `getQuestion`, `takeSteers`, `suspend`, `logDecision`, `addArtifact`, `uploadCheckpoint`, `readCheckpoint`; `JobDto`, `QuestionDto`, `ArtifactDto`, `capChanges`, `safeArtifactName`, `mimeFromName`, and the limits (`MAX_CHANGES_BYTES`, `MAX_ARTIFACT_BYTES`, `MAX_ARTIFACTS_PER_JOB`, `MAX_CHECKPOINT_BYTES`, `MAX_DECISION_FIELD`, `MOVE_WAIT_MS`, `RUN_TOKEN_MARGIN_SECONDS`).
+- `packages/backend/server/src/plugins/registry/jobs.ts`: `RegistryJobService`: `claimNext`, `claimed`, `agentToken`, `revokeAgentToken`, `revealSecrets`, `runIdentity`, `runnerStatus`, `report`, `setTitle`, `getQuestion`, `takeSteers`, `suspend`, `logDecision`, `addArtifact`, `uploadCheckpoint`, `readCheckpoint`; `JobDto`, `QuestionDto`, `ArtifactDto`, `capChanges`, `safeArtifactName`, `mimeFromName`, and the limits (`MAX_CHANGES_BYTES`, `MAX_ARTIFACT_BYTES`, `MAX_ARTIFACTS_PER_JOB`, `MAX_CHECKPOINT_BYTES`, `MAX_DECISION_FIELD`, `MOVE_WAIT_MS`, `RUN_TOKEN_MARGIN_SECONDS`, `AGENT_TOKEN_DAYS`).
 - `packages/backend/server/src/models/registry-job.ts`: `RegistryJobModel`: `claim`, `report`, `setTitle`, `suspend`, `addDecision`, `takeSteers`, `saveCheckpoint`, `addArtifact`; `parseJobKinds`, `JOB_KINDS`.
 - `packages/backend/server/src/models/registry-device.ts`: `touchRunner`: records that a runner asked for work, and its version.
 - `packages/backend/server/src/plugins/registry/run-progress.ts`: `sideEffects`: the transcript lines the server reads as tool calls, questions, commits and note writes.
@@ -16,6 +16,7 @@
 ## Tests
 
 - `packages/backend/server/src/plugins/registry/__tests__/jobs.spec.ts`: the report's status check, transcript text and tmux session, cost and tokens, the cap on `changes`, what a claimed job carries, `suspendAfterMs`, the job limit in a claim's answer, marking the runner, decisions, taking messages.
+- `packages/backend/server/src/plugins/registry/__tests__/run-permissions.spec.ts`: whose the run token is, a claim that does not ask, revoking it at the end and on a cancel.
 - `packages/backend/server/src/plugins/registry/__tests__/job-lookups.spec.ts`: the runner's status.
 - `packages/backend/server/src/plugins/registry/__tests__/job-moves.spec.ts`: `moveTo`, the `moved` report and its answers, uploading and reading a checkpoint.
 - `packages/backend/server/src/plugins/registry/__tests__/artifacts.spec.ts`: uploading a file, safe names, the mime, the refusals.
@@ -52,6 +53,8 @@
 - A runner's own calls need only workspace read: all of it.
 - A claim asks for the device's next job: the defaults for `runnerId` and the lease, and the filter on `kinds`.
 - Asking for work marks the device's runner as listening: the 30-second spacing, the cut of `version`, and the 404.
+- A claimed agent job carries its own token when asked: a token that cannot be made.
+- A run's token ends with the run: revoking it on a move.
 - A claimed automation job carries its secrets: all of it.
 - A report sends progress or the result: the 404.
 - Each report renews the lease: the 300-second default and `leaseSeconds`.
