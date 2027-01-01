@@ -21,6 +21,7 @@
 - `packages/backend/server/src/core/entitlement/service.ts`: `resolveBestEntitlement`, `builtinFree`: which plan a user or workspace has.
 - `packages/backend/server/src/models/blob.ts`: the blob records, `totalSize`, `listPendingExpired`.
 - `packages/backend/server/src/base/storage/providers/index.ts`: the `fs`, `aws-s3` and `cloudflare-r2` providers.
+- `packages/backend/server/src/base/storage/providers/range.ts`: reading a `Range` header and fitting it to a blob's size; `fs.ts` beside it sends the bytes.
 - `packages/backend/server/src/base/utils/stream.ts`: `readBuffer`, the check while bytes arrive.
 - `packages/backend/server/src/server.ts`: the 100 MiB and 32 files limits on uploads.
 - `packages/common/nbstore/src/impls/cloud/blob.ts`: `CloudBlobStorage`: the client's upload methods, fallback and size check.
@@ -29,7 +30,8 @@
 ## Tests
 
 - `packages/backend/server/src/__tests__/workspace/blobs.e2e.ts`: `setBlob`, listing, the pending upload and its completion, the key mismatch, sizes, the two limits.
-- `packages/backend/server/src/__tests__/workspace/controller.spec.ts`: reading blobs of public, shared-page and private workspaces, the 404.
+- `packages/backend/server/src/__tests__/workspace/controller.spec.ts`: reading blobs of public, shared-page and private workspaces, the 404, a range and one past the end.
+- `packages/backend/server/src/base/storage/__tests__/fs.spec.ts`: part of a file, and the headers that are ignored.
 - `packages/backend/server/src/__tests__/storage/blob-upload-cleanup.spec.ts`: cleaning expired pending uploads.
 - `packages/backend/server/src/__tests__/e2e/storage/r2-proxy.spec.ts`: the R2 proxy: signatures, expiry, multipart, resume.
 - `packages/backend/server/src/core/quota/__tests__/state.spec.ts`: the quota state, owner storage, the self-hosted plan, the seat cap on cloud and its absence when self-hosted.

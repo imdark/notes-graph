@@ -155,6 +155,15 @@ Each range edge SHALL leave 30 to 200 ms, both ends included, between itself and
 - **WHEN** `render` is called with `fit=pad` and no `profile`
 - **THEN** it fails with "fit needs a profile"
 
+### Requirement: The cut list is uploaded with its preview
+
+The instructions SHALL tell the agent to upload, with each preview of an edit, the `edit/edl.json` it was rendered from, so the run window can show the cuts.
+
+#### Scenario: A preview of an edit
+
+- **WHEN** the agent uploads `edit/preview.mp4`
+- **THEN** its instructions have it upload `edit/edl.json` too
+
 ### Requirement: Cut report after a render
 
 After a render the tool SHALL print a report: one filmstrip image per cut at `edit/verify/<name>_cut_NN.png` showing 1.5 s either side, the rendered length against the cut list's (marked CHECK when they differ by more than 0.1 s plus 0.05 s per range), and loudness against a target of −14 LUFS and −1 dBFS true peak (marked CHECK when more than 1 LU from the target or when the peak is above −0.5 dBFS). A problem in the report, or the report failing, MUST NOT fail the render.

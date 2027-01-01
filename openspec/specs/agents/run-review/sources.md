@@ -7,13 +7,15 @@
 - `packages/backend/server/src/plugins/registry/log-patterns.ts`: `redact`, the redaction the copy goes through.
 - `packages/backend/server/src/base/utils/secret-patterns.ts`: the secrets `redact` replaces and what with.
 - `packages/backend/server/src/plugins/registry/controller.ts`: the `changes`, `rating` and `artifacts` routes and their permission checks.
-- `packages/backend/server/src/plugins/registry/jobs.ts`: `changes`, `rate`, `listArtifacts`, `toArtifactDto`, and `toJobDto`, which puts `rating` and `changes` in a job's answer and leaves `artifacts` out.
+- `packages/backend/server/src/plugins/registry/jobs.ts`: `changes`, `rate`, `listArtifacts`, `toArtifactDto`, and `toJobDto`, which puts `rating`, `changes` and, on a single-job read, `artifacts` in a job's answer.
 - `packages/backend/server/src/models/registry-job.ts`: `report` keeps `changes` only on an ending report; `setRating`; `listArtifacts`.
 - `tools/agent-runner/src/changes.ts`: `ChangeRecorder`, `gitChanges`, `collectChanges` and their caps.
 - `tools/agent-runner/src/run-job.ts`: where the cloud runner records tool calls and reports the changes with the run's end.
 - `packages/frontend/core/src/modules/agents/services/run-changes.ts`: the record's shape in the app, `changesAreEmpty`, `parsePatch`.
 - `packages/frontend/core/src/desktop/pages/workspace/detail-page/tabs/agent-run-changes.tsx`: the Changes tab.
-- `packages/frontend/core/src/desktop/pages/workspace/detail-page/tabs/agent-run-log.tsx`: the run window: which tabs an ended run has, where Share and the rating are shown, and the Details tab's artifact list, which reads `artifacts` off the job read.
+- `packages/frontend/core/src/desktop/pages/workspace/detail-page/tabs/agent-run-log.tsx`: the run window: which tabs an ended run has, where Share and the rating are shown, and the Details tab's artifact list, which reads `artifacts` off the job read. The same list decides whether there is a Cuts tab.
+- `packages/frontend/core/src/desktop/pages/workspace/detail-page/tabs/agent-run-cuts.tsx`: the Cuts tab: the cards, their thumbnails, the player and its messages.
+- `packages/frontend/core/src/desktop/pages/workspace/detail-page/tabs/edl.ts`: which artifacts are the cut list and its video, `parseEdl`, where each cut is in the video, `matchesLength`.
 - `packages/frontend/core/src/modules/agents/stores/agent-runs.ts`: `reviewPending`: when it is set (`finish`), cleared (`start`, `settleReview`), and the chat rows (`startAsk`, `latestAsk`, `resumeAsk`).
 - `packages/frontend/core/src/desktop/pages/workspace/detail-page/tabs/agent-review-card.tsx`: the review card and bar: Approve, Review changes, Ask, Undo.
 - `packages/frontend/core/src/components/hooks/notesgraph/use-agent-review-notification.tsx`: the notice and the system notification for a run that waits for review.
@@ -27,15 +29,17 @@
 - `packages/frontend/core/src/desktop/pages/workspace/detail-page/tabs/agent-run-share.tsx`: Share, copy, refresh, turn off.
 - `packages/frontend/core/src/desktop/pages/share-run/index.tsx`: the public `/share/run/:token` page.
 - `packages/frontend/core/src/desktop/router.tsx`: registers `/share/run/:token`.
-- `packages/frontend/core/src/modules/agents/services/remote-runner.ts`: the app's calls to the share and rating routes.
+- `packages/frontend/core/src/modules/agents/services/remote-runner.ts`: the app's calls to the share and rating routes, and `blobText`, which reads the cut list.
 - `packages/frontend/core/src/modules/agents/services/run-review.ts`: "Review recent runs": the note, the to-do, the agent template and its instructions.
 - `packages/frontend/core/src/desktop/pages/workspace/agents/index.tsx`: the "Review recent runs" button and the review cards on the Agents page.
-- `packages/frontend/core/src/modules/feature-flag/constant.ts`: `enable_run_rating`, `enable_run_review`.
+- `packages/frontend/core/src/modules/feature-flag/constant.ts`: `enable_run_rating`, `enable_run_review`, `enable_cuts_tab`.
 
 ## Tests
 
 - `packages/backend/server/src/plugins/registry/__tests__/job-rating.spec.ts`: rating, taking it back, the refusals, a stray stored value.
-- `packages/backend/server/src/plugins/registry/__tests__/artifacts.spec.ts`: an artifact's key, mime, size and URL, and the listing.
+- `packages/backend/server/src/plugins/registry/__tests__/artifacts.spec.ts`: an artifact's key, mime, size and URL, the listing, and the list on a single-job read.
+- `packages/frontend/core/src/desktop/pages/workspace/detail-page/tabs/edl.spec.ts`: picking the files, reading a cut list, the cuts' places in the video.
+- `packages/frontend/core/src/desktop/pages/workspace/detail-page/tabs/agent-run-cuts.spec.tsx`: the cards, playing and stopping, pausing midway, each message, Try again.
 - `packages/backend/server/src/plugins/registry/__tests__/jobs.spec.ts`: `changes` on a single-job read and not on a listing.
 - `packages/backend/server/src/plugins/registry/__tests__/log-patterns.spec.ts`: `redact`.
 - `packages/backend/server/src/base/utils/__tests__/secret-patterns.spec.ts`: each kind of secret through `redact`.
@@ -81,7 +85,8 @@
 - Continuing is refused when the agent or the target is gone: the two messages.
 - Only the starter rates, and only an ended run: the order of the checks, and a `moved` run.
 - A rating's note is short and kept only with a rating: the 2,000 character cut and the blank note.
-- The files a run sent back are listed with the run: the route's permission, and the single-job read that leaves the list out.
+- The files a run sent back are listed with the run: the route's permission.
+- A video run's cut list is shown as cards: when the run window has the tab, its flag, and the thumbnails.
 - A run's starter can make a public link to it.
 - A link shows a copy taken when it was shared.
 - The copy is redacted before it is stored: that sharing calls the redaction. The redaction itself is tested.
@@ -101,5 +106,4 @@
 - Deleting a link is allowed while the workspace's sharing is off; making one is not.
 - A link has no expiry: its copy stays until someone who may share the run turns it off, or the job's row is deleted.
 - The app has no caller of the `changes` route: it reads the record from the single-job read.
-- The run window's Details tab has a list of the files a run sent back, by name and size, read from `artifacts` on the single-job read. The server looks the list up for that read but does not put it in the answer, and the app never calls the `artifacts` route, so the list stays empty. Which side is meant to change?
 - A `moved` job counts as ended for a rating, so the first half of a moved run can be rated apart from its continuation. Is that meant?

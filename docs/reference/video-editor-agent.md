@@ -63,8 +63,9 @@ the backend for WhisperX/Parakeet before editing anything commercial.
    SKILL.md: nothing is cut before the user confirms.** The profile's gate
    enforces it: `render` is refused until the user has picked "Approve".
 5. It renders a 720p preview (`render` checks the cut list first and makes a
-   filmstrip of every cut), uploads it, and asks "Approve / Revise / Try the other take" **with the
-   preview attached to the question**. The phone shows the video inline.
+   filmstrip of every cut), uploads it with its `edl.json`, and asks "Approve / Revise / Try the other take" **with the
+   preview attached to the question**. The phone shows the video inline, and
+   the run's **Cuts** tab shows the cut list as cards that each play their cut.
 6. The user answers or steers ("make the hook shorter"). Repeat 5.
 7. On approval it renders `final.mp4`, uploads it, links it under the
    project note, and appends the session to the note's _Edit log_ (the
