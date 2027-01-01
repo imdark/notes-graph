@@ -649,7 +649,7 @@ describe('running a job', () => {
     expect(options.systemPrompt).toEqual({
       type: 'preset',
       preset: 'claude_code',
-      append: 'Be the agent.',
+      append: expect.stringMatching(/^Be the agent\.\n\n## Available here\n/),
     });
     expect(options.allowedTools).toEqual([
       'mcp__notesgraph',
@@ -1649,7 +1649,8 @@ describe('credential proxy', () => {
         say: line => lines.push(line),
         signal: new AbortController().signal,
         fetchImpl: (async (url: string) => {
-          hits.push(url);
+          // Headroom's calls only: every run also asks NotesGraph for its tools.
+          if (!url.endsWith('/mcp')) hits.push(url);
           return new Response('ok');
         }) as unknown as typeof fetch,
         credentialProxy,
@@ -1682,7 +1683,8 @@ describe('Headroom', () => {
   };
   const answering = (hits: string[]) =>
     (async (url: string) => {
-      hits.push(url);
+      // Headroom's calls only: every run also asks NotesGraph for its tools.
+      if (!url.endsWith('/mcp')) hits.push(url);
       return new Response('ok');
     }) as unknown as typeof fetch;
 

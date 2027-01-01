@@ -19,11 +19,28 @@ export interface AutomationTool extends AutomationStep {
   paid?: { usdPerMin: number; minutes: string };
 }
 
+/** A command the profile needs; setup has already tried to install it. */
+export interface ToolRequirement {
+  command: string;
+  also?: string[];
+  minVersion?: string;
+  for: string;
+  optional?: boolean;
+}
+
 export interface Automation {
   setup: AutomationStep[];
   tools: AutomationTool[];
   teardown: AutomationStep[];
   cwd?: string;
+  requires?: ToolRequirement[];
+}
+
+/** What the server knows of where the run is; see plugins/registry/run-surroundings.ts. */
+export interface RunSurroundings {
+  device: { key: string; name?: string };
+  commands: Array<{ command: string; skills: string[] }>;
+  secrets: Array<{ name: string; skills: string[]; saved: boolean | null }>;
 }
 
 /** How the server says to run a job; see plugins/registry/agent-profiles.ts. */
@@ -48,6 +65,8 @@ export interface AgentProfile {
   routing?: ModelRoute;
   /** Tools held back until the person approves (approval-gate.ts). */
   gates?: ToolGate[];
+  /** Absent from a server that predates the "Available here" block. */
+  surroundings?: RunSurroundings;
 }
 
 /** Each call of `tool` is refused until the person answers `answer` to a question about it. */
