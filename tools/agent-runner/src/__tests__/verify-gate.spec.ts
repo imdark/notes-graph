@@ -1,17 +1,30 @@
+import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { HookCallback, HookInput } from '@anthropic-ai/claude-agent-sdk';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { checksIn, covers, isCheckCommand } from '../check-command';
-import { isCodeFile, MAX_ROUNDS, mergeHooks, VerifyGate } from '../verify-gate';
+import {
+  type GateState,
+  isCodeFile,
+  MAX_ROUNDS,
+  mergeHooks,
+  VerifyGate,
+} from '../verify-gate';
 
 const cwd = '/work/repo';
 const base = { session_id: 's', transcript_path: '/tmp/t.jsonl', cwd };
 
-function gate() {
-  const g = new VerifyGate(cwd);
+function gate(before?: Partial<GateState>) {
+  const g = new VerifyGate(cwd, before);
   const hooks = g.hooks()!;
+  const at = { transcript_path: base.transcript_path };
   const call = (cb: HookCallback, input: HookInput) =>
-    cb(input, undefined, { signal: new AbortController().signal });
+    cb({ ...input, ...at }, undefined, {
+      signal: new AbortController().signal,
+    });
   const ok = (
     tool: string,
     input: unknown,
@@ -44,7 +57,7 @@ function gate() {
       last_assistant_message: last,
       ...extra,
     }) as Promise<{ decision?: string; reason?: string }>;
-  return { g, ok, fail, stop };
+  return { g, at, ok, fail, stop };
 }
 
 describe('verify gate', () => {
@@ -259,6 +272,162 @@ describe('verify gate', () => {
         background_tasks: [{ id: 'b1', status: 'running' }],
       })
     ).toEqual({});
+  });
+
+  /** A command left running, told of as Claude Code tells it in its transcript. */
+  async function background(run: ReturnType<typeof gate>, command: string) {
+    const dir = await mkdtemp(join(tmpdir(), 'verify-gate-'));
+    onTestFinished(() => rm(dir, { recursive: true }));
+    const output = join(dir, 'b1.output');
+    run.at.transcript_path = join(dir, 'transcript.jsonl');
+    await writeFile(run.at.transcript_path, '');
+    await run.ok(
+      'Bash',
+      { command, run_in_background: true },
+      { stdout: '', stderr: '', backgroundTaskId: 'b1' }
+    );
+    return async (status: string, summary: string, printed = '') => {
+      await writeFile(output, printed);
+      const content =
+        `<task-notification>\n<task-id>b1</task-id>\n<output-file>${output}</output-file>\n` +
+        `<status>${status}</status>\n<summary>Background command "Run it" ${summary}</summary>\n</task-notification>`;
+      const row = { type: 'queue-operation', operation: 'enqueue', content };
+      await appendFile(run.at.transcript_path, `${JSON.stringify(row)}\n`);
+    };
+  }
+
+  test('a check in the background passes only once it ended well', async () => {
+    const run = gate();
+    await run.ok('Edit', edit);
+    const ends = await background(run, 'yarn test');
+    expect((await run.stop()).reason).toContain('you edited src/a.ts');
+    await ends('completed', 'completed (exit code 0)', '12 passed, 0 failed');
+    expect(await run.stop()).toEqual({});
+    expect(run.g.unverified).toBeNull();
+  });
+
+  test.each([
+    ['failed', 'failed with exit code 1', ''],
+    ['completed', 'completed (exit code 0)', '2 failed, 3 passed'],
+  ])(
+    'a check in the background that %s with "%s" and printed "%s" is failing',
+    async (status, summary, printed) => {
+      const run = gate();
+      await run.ok('Edit', edit);
+      const ends = await background(run, 'yarn test | tail -5');
+      await ends(status, summary, printed);
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        const out = await run.stop('Not verified: flaky.');
+        expect(out.reason).toContain('`yarn test` failed');
+      }
+      expect(await run.stop()).toEqual({});
+      expect(run.g.unverified).toContain('`yarn test` failed');
+    }
+  );
+
+  test.each([
+    ['killed', 'was stopped'],
+    ['failed', 'failed with exit code 127'],
+  ])(
+    'a check in the background that %s with "%s" neither passed nor failed',
+    async (status, summary) => {
+      const run = gate();
+      await run.ok('Edit', edit);
+      const ends = await background(run, 'yarn test');
+      await ends(status, summary);
+      const { reason } = await run.stop();
+      expect(reason).toContain('you edited src/a.ts');
+      expect(reason).not.toContain('`yarn test` failed');
+    }
+  );
+
+  test('code edited while a check ran is not checked by it', async () => {
+    const run = gate();
+    const ends = await background(run, 'yarn test');
+    await run.ok('Edit', edit);
+    await ends('completed', 'completed (exit code 0)');
+    expect((await run.stop()).reason).toContain('you edited src/a.ts');
+  });
+
+  test('a background failure is made good by the check passing after it', async () => {
+    const run = gate();
+    await run.ok('Edit', edit);
+    const ends = await background(run, 'yarn test');
+    await ends('failed', 'failed with exit code 1');
+    await run.ok('Bash', { command: 'yarn test' }, green);
+    expect(await run.stop()).toEqual({});
+  });
+
+  test.each([
+    'yarn test > out.log 2>&1 &',
+    'yarn test | tee out.log & sleep 1',
+    'cd x && yarn test & echo started',
+    'yarn test |& tee out.log &',
+  ])('a check the shell left running did not pass: %s', async command => {
+    const { ok, stop } = gate();
+    await ok('Edit', edit);
+    await ok('Bash', { command }, { stdout: '[1] 4242' });
+    expect((await stop()).reason).toContain('you edited src/a.ts');
+  });
+
+  test.each([
+    'yarn test |& tee out.log',
+    'sleep 1 & yarn test',
+    'yarn build && yarn test &> out.log',
+    'node server.js &\nyarn test',
+    'yarn test && echo ok',
+    'yarn test; sleep 1 & echo started',
+  ])('a check the shell waited for counts: %s', async command => {
+    const { ok, stop } = gate();
+    await ok('Edit', edit);
+    await ok('Bash', { command }, green);
+    expect(await stop()).toEqual({});
+  });
+
+  const PASS = 'Looks good.\n\nVERDICT: PASS';
+
+  test('a review passing code it never saw a check pass on is sent back MAX_ROUNDS times', async () => {
+    const { g, ok, stop } = gate({ reviews: true });
+    await ok('Read', edit);
+    const said = [PASS, `Not verified: no docker here.\n\n${PASS}`];
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      const answer = said[round % said.length];
+      const { reason } = await stop(answer);
+      expect(reason).toContain(`round ${round + 1} of ${MAX_ROUNDS}`);
+      expect(reason).toContain('your verdict is PASS but no test');
+      expect(g.unbackedPass(answer)).toBe(true);
+    }
+    expect(await stop(PASS)).toEqual({});
+    expect(g.unverified).toContain('your verdict is PASS but no test');
+  });
+
+  test('a review may pass once a check of its own passed, in the background too', async () => {
+    const run = gate({ reviews: true });
+    const ends = await background(run, 'yarn test');
+    expect((await run.stop(PASS)).decision).toBe('block');
+    await ends('completed', 'completed (exit code 0)');
+    expect(await run.stop(PASS)).toEqual({});
+    expect(run.g.unbackedPass(PASS)).toBe(false);
+  });
+
+  test("a review's last verdict is the one that counts, as the server reads it", async () => {
+    const { g, stop } = gate({ reviews: true });
+    const failed =
+      'I first wrote:\nVERDICT: PASS\nbut it breaks.\n\n**VERDICT: FAIL**';
+    expect(await stop(failed)).toEqual({});
+    expect(g.unbackedPass(failed)).toBe(false);
+    const passed = 'My last one was\nVERDICT: FAIL\n\n**VERDICT: PASS**';
+    expect((await stop(passed)).decision).toBe('block');
+  });
+
+  test('a review keeps across a suspension what it is and what passed', async () => {
+    const { g, ok, stop } = gate({ reviews: true });
+    await stop(PASS);
+    const again = gate(JSON.parse(JSON.stringify(g.state())));
+    expect((await again.stop(PASS)).reason).toContain('round 2 of');
+    await ok('Bash', { command: 'yarn test' }, green);
+    const checked = gate(JSON.parse(JSON.stringify(g.state())));
+    expect(await checked.stop(PASS)).toEqual({});
   });
 
   test('a run stopped from NotesGraph is not sent back', async () => {
