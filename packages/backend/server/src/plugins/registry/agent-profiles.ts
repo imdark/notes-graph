@@ -809,10 +809,11 @@ export function fetchSourceTool(
       "Download a public http(s) URL (a PDF, a dataset, a page) into this run's sources " +
       'folder and return where it was saved, so you can Read it. Follows up to ' +
       `${MAX_REDIRECTS} redirects; addresses on the runner's own network are refused.`,
+    // $((…)) drops the spaces macOS's wc puts before its number.
     run:
       'cd {job_dir}/sources && name="$(basename "${ARG_URL%%\\?*}")" && ' +
       `python3 -I -c '${fetchSourceScript(blocked)}' "\${name:-source}" && ` +
-      'echo "saved {job_dir}/sources/${name:-source} ($(wc -c < "${name:-source}") bytes)"',
+      'echo "saved {job_dir}/sources/${name:-source} ($(($(wc -c < "${name:-source}"))) bytes)"',
     params: {
       url: { description: 'The http(s) URL to download.', required: true },
     },
