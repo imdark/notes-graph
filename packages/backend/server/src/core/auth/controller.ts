@@ -32,6 +32,7 @@ import { MagicLinkAuthService } from './magic-link';
 import { AuthMethodsService } from './methods';
 import { SessionExchangeService } from './native-exchange';
 import { OpenAppAuthService } from './open-app';
+import { RunPermission } from './run-permissions';
 import { AuthService, sessionUser } from './service';
 import { CurrentUser, Session } from './session';
 import { SessionIssuer } from './session-issuer';
@@ -206,6 +207,7 @@ export class AuthController {
 
   @Public()
   @UseNamedGuard('version')
+  @RunPermission('credential.change')
   @Post('/open-app/sign-in-code')
   async openAppSignInCode(@CurrentUser() user?: CurrentUser) {
     if (!user) throw new ActionForbidden();

@@ -1,5 +1,6 @@
 import {
   Args,
+  Context,
   Field,
   Mutation,
   ObjectType,
@@ -21,11 +22,13 @@ import {
   Throttle,
   URLHelper,
 } from '../../base';
+import type { GraphqlContext } from '../../base/graphql';
 import { Models, TokenType } from '../../models';
 import { Admin } from '../common';
 import { UserType } from '../user/types';
 import { validators } from '../utils/validators';
 import { Public } from './guard';
+import { assertRunMay, RunPermission } from './run-permissions';
 import { AuthService } from './service';
 import { CurrentUser } from './session';
 
@@ -67,8 +70,10 @@ export class AuthResolver {
   })
   async clientToken(
     @CurrentUser() currentUser: CurrentUser,
-    @Parent() user: UserType
+    @Parent() user: UserType,
+    @Context() { req }: GraphqlContext
   ): Promise<ClientTokenType> {
+    await assertRunMay(req.token?.name, 'credential.change');
     if (user.id !== currentUser.id) {
       throw new ActionForbidden();
     }
@@ -113,6 +118,7 @@ export class AuthResolver {
   }
 
   @Mutation(() => UserType)
+  @RunPermission('credential.change')
   async changeEmail(
     @CurrentUser() user: CurrentUser,
     @Args('token') token: string,
@@ -141,6 +147,7 @@ export class AuthResolver {
   }
 
   @Mutation(() => Boolean)
+  @RunPermission('credential.change')
   async sendChangePasswordEmail(
     @CurrentUser() user: CurrentUser,
     @Args('callbackUrl') callbackUrl: string,
@@ -165,6 +172,7 @@ export class AuthResolver {
   }
 
   @Mutation(() => Boolean)
+  @RunPermission('credential.change')
   async sendSetPasswordEmail(
     @CurrentUser() user: CurrentUser,
     @Args('callbackUrl') callbackUrl: string,
@@ -185,6 +193,7 @@ export class AuthResolver {
   // 5. user click confirm button
   // 6. send notification email
   @Mutation(() => Boolean)
+  @RunPermission('credential.change')
   async sendChangeEmail(
     @CurrentUser() user: CurrentUser,
     @Args('callbackUrl') callbackUrl: string
@@ -204,6 +213,7 @@ export class AuthResolver {
   }
 
   @Mutation(() => Boolean)
+  @RunPermission('credential.change')
   async sendVerifyChangeEmail(
     @CurrentUser() user: CurrentUser,
     @Args('token') token: string,
@@ -291,6 +301,7 @@ export class AuthResolver {
   }
 
   @Admin()
+  @RunPermission('credential.change')
   @Mutation(() => String, {
     description: 'Create change password url',
   })

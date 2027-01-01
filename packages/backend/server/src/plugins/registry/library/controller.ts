@@ -13,7 +13,7 @@ import type { Response } from 'express';
 
 import { Config } from '../../../base';
 import type { CurrentUser as CurrentUserType } from '../../../core/auth';
-import { CurrentUser } from '../../../core/auth';
+import { CurrentUser, RunPermission } from '../../../core/auth';
 import { PermissionAccess } from '../../../core/permission';
 import { LibraryService } from './service';
 
@@ -90,6 +90,7 @@ export class LibraryController {
   }
 
   /** Approve permissions for every run given the item: {permissions}. */
+  @RunPermission('run.approve')
   @Post('/:id/permissions')
   async approve(
     @CurrentUser() user: CurrentUserType,

@@ -13,7 +13,7 @@ import {
 import type { Request, Response } from 'express';
 
 import { Throttle } from '../../../base';
-import { CurrentUser } from '../../../core/auth';
+import { CurrentUser, runOfToken } from '../../../core/auth';
 import { WorkspaceMcpProvider, type WorkspaceMcpServer } from './provider';
 
 type JsonRpcId = string | number | null;
@@ -74,7 +74,12 @@ export class WorkspaceMcpController {
 
     try {
       // An agent run's runner names the run, so its edits' stamps link to it.
-      const run = req.header(RUN_HEADER)?.trim() || undefined;
+      // A run's own token says which run it is, whatever the header says.
+      const own = runOfToken(req.token?.name);
+      const run =
+        own?.kind === 'agent'
+          ? own.jobId
+          : req.header(RUN_HEADER)?.trim() || undefined;
       // Every MCP client sends its protocol version after the handshake. A
       // call without one is a script posting tools/call itself, such as
       // `wf notes edit --append`, which writes back what it read: an outline
