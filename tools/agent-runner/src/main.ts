@@ -8,12 +8,13 @@ import { join } from 'node:path';
 
 import { getSessionInfo, query } from '@anthropic-ai/claude-agent-sdk';
 
+import { AgentUser, isolationGap } from './agent-user';
 import { NotesGraphApi } from './api';
 import { allowHosts, parsePolicy } from './credential-policy';
 import {
   cachedReader,
   CredentialProxy,
-  keychainReader,
+  secretReader,
 } from './credential-proxy';
 import { canStartWorkflows, ghCli, repoFromUrl } from './github';
 import { LoginRouter } from './login-router';
@@ -106,6 +107,16 @@ const workRoot = process.env.RUNNER_WORK_ROOT?.trim() || '/work';
 const omniseekUrl = process.env.OMNISEEK_URL?.trim() || undefined;
 
 /**
+ * RUNNER_ISOLATE=1: runs get their own user, shut in behind the credential
+ * proxy. start.sh, as root, has made the firewall rule and the folders.
+ */
+const isolate = process.env.RUNNER_ISOLATE?.trim() === '1';
+if (isolate) required('RUNNER_CREDENTIAL_PROXY');
+const agentUser = isolate
+  ? AgentUser.find('agent', join(workRoot, 'agent'))
+  : undefined;
+
+/**
  * The credential proxy, off unless RUNNER_CREDENTIAL_PROXY names a policy
  * file (credential-policy.ts). NotesGraph's and OmniSeek's hosts are allowed
  * through untouched: Claude Code reaches their MCP endpoints through it too.
@@ -117,25 +128,58 @@ async function credentialProxy(): Promise<CredentialProxy | undefined> {
     parsePolicy(JSON.parse(await readFile(file, 'utf8'))),
     [api.url, omniseekUrl]
   );
-  if (process.platform !== 'darwin') {
+  const keychainOnly = policy.rules.filter(rule => rule.keychain);
+  if (process.platform !== 'darwin' && keychainOnly.length) {
     log(
-      'warning: the credential proxy reads keys from the macOS Keychain; on this host every injected request will get 503'
+      `warning: ${keychainOnly.map(rule => rule.host).join(', ')}: the key is in the macOS Keychain, which this host doesn't have, so requests there will get 503. Give the rule "env" instead.`
     );
   }
   const proxy = new CredentialProxy({
     policy,
     dir: join(workRoot, 'credential-proxy'),
-    readSecret: cachedReader(keychainReader),
+    readSecret: cachedReader(secretReader(process.env)),
     log,
+    ...(isolate
+      ? {
+          // The one address start.sh's firewall rule lets a run reach.
+          port: Number(process.env.RUNNER_CREDENTIAL_PROXY_PORT || 3128),
+          publicCa: join(workRoot, 'credential-proxy-ca.pem'),
+          forwardHttp: true,
+        }
+      : {}),
   });
   await proxy.start();
   log(
     `credential proxy on ${proxy.url}: ${policy.rules.length} host rule(s); ` +
-      'runs that ignore HTTPS_PROXY are not stopped'
+      (isolate
+        ? "it is a run's only way out"
+        : 'runs that ignore HTTPS_PROXY are not stopped')
   );
   return proxy;
 }
 const proxy = await credentialProxy();
+
+if (agentUser) {
+  const ng = new URL(api.url);
+  const gap = await isolationGap(agentUser, {
+    host: ng.hostname,
+    port: Number(ng.port) || (ng.protocol === 'https:' ? 443 : 80),
+  });
+  if (gap) {
+    console.error(
+      `agent-runner: RUNNER_ISOLATE=1, but a run is not shut in: ${gap}`
+    );
+    process.exit(2);
+  }
+  log(`runs are isolated: user ${agentUser.name} (uid ${agentUser.uid})`);
+}
+
+/** Exits 0 if the conversation is there, 3 if not. */
+const FIND_SESSION = `
+import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk';
+const [id, dir] = process.argv.slice(1);
+process.exit((await getSessionInfo(id, { dir })) ? 0 : 3);
+`;
 
 log(`serving ${deviceKey} for ${workspaces.length} workspace(s)`);
 await serve({
@@ -144,8 +188,12 @@ await serve({
   deviceKey,
   runnerId: `cloud-${hostname()}-${Math.floor(Date.now() / 1000)}`,
   query,
+  // In the agent's own home, which the runner has no business reading.
   findSession: async (sessionId, dir) =>
-    !!(await getSessionInfo(sessionId, { dir })),
+    agentUser
+      ? (await agentUser.node(FIND_SESSION, [sessionId, dir], { cwd: '/app' }))
+          .code === 0
+      : !!(await getSessionInfo(sessionId, { dir })),
   // One at a time: two typechecks don't fit in the runner's 4 GB.
   maxJobs: Number(process.env.RUNNER_MAX_JOBS ?? 1),
   // Automations run workspace code here; RUNNER_AUTOMATIONS=0 turns them off.
@@ -160,6 +208,7 @@ await serve({
     omniseekToken: process.env.OMNISEEK_TOKEN?.trim() || undefined,
     ...claudeLogin(),
     ghToken,
+    agentUser,
     headroomUrl: process.env.RUNNER_HEADROOM_URL?.trim() || undefined,
   },
   credentialProxy: proxy,

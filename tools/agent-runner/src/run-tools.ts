@@ -3,7 +3,6 @@
  * it, and putting a tool call to them for permission. The cloud twin of wf's
  * agent_mcp.py, in-process instead of a stdio MCP server.
  */
-import fs from 'node:fs/promises';
 import { basename } from 'node:path';
 
 import {
@@ -14,6 +13,7 @@ import {
 } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 
+import { FileTooLarge, type JobFiles, ownFiles } from './agent-user';
 import {
   isLostClaim,
   type NotesGraphApi,
@@ -60,6 +60,8 @@ export interface RunContext {
   paidApproved?: Set<string>;
   /** Rows in the decision log so far, the agent's and the paid gate's. */
   decisions?: number;
+  /** Reads the files the agent names, as whoever the job runs as. */
+  files?: JobFiles;
 }
 
 const sleep = (ms: number, signal?: AbortSignal) =>
@@ -347,17 +349,18 @@ export function runServer(
           if (localOnly) return text(localOnly, true);
           let bytes: Uint8Array;
           try {
-            const stat = await fs.stat(path);
-            if (!stat.isFile()) return text(`${path} is not a file`, true);
-            if (stat.size > MAX_ARTIFACT_BYTES) {
+            bytes = await (ctx.files ?? ownFiles).read(
+              path,
+              MAX_ARTIFACT_BYTES
+            );
+          } catch (err) {
+            if (err instanceof FileTooLarge) {
               return text(
-                `${path} is ${Math.round(stat.size / 1_048_576)} MB; the cap is 100 MB. ` +
+                `${path} is ${Math.round(err.size / 1_048_576)} MB; the cap is 100 MB. ` +
                   'Render a shorter or lower-resolution preview (render.py --preview) and send that.',
                 true
               );
             }
-            bytes = await fs.readFile(path);
-          } catch (err) {
             return text(`Could not read ${path}: ${err}`, true);
           }
           try {

@@ -21,11 +21,11 @@
  *
  * wf keeps the same rules for runs on a device (workflow/deploy/loop_gate.py).
  */
-import { readFile } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve } from 'node:path';
 
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 
+import { type JobFiles, ownFiles } from './agent-user';
 import { type Check, checksIn, covers } from './check-command';
 import { short } from './narrate';
 
@@ -120,11 +120,12 @@ const backgroundTask = (response: unknown) => {
  * queues a notice for the model, and the transcript has it whether the run was
  * waiting or at work.
  */
-async function endedTasks(transcript: string): Promise<Map<string, string>> {
+async function endedTasks(
+  transcript: string,
+  files: JobFiles
+): Promise<Map<string, string>> {
   const ended = new Map<string, string>();
-  const lines = (await readFile(transcript, 'utf8').catch(() => '')).split(
-    '\n'
-  );
+  const lines = (await textOf(transcript, files)).split('\n');
   for (const line of lines) {
     if (!line.includes('<task-notification>')) continue;
     let row: { type?: unknown; content?: unknown };
@@ -141,6 +142,13 @@ async function endedTasks(transcript: string): Promise<Map<string, string>> {
   }
   return ended;
 }
+
+/** A file the run wrote, whatever its size; nothing when it can't be read. */
+const textOf = (path: string, files: JobFiles) =>
+  files.read(path, Infinity).then(
+    bytes => bytes.toString(),
+    () => ''
+  );
 
 const TASK_PASSED = /<status>completed<\/status>[\s\S]*\(exit code 0\)/;
 const TASK_FAILED = /<status>failed<\/status>/;
@@ -212,7 +220,9 @@ export class VerifyGate {
   constructor(
     private readonly cwd: string,
     /** Where a suspended run's gate stood (suspend.ts), or what a new run is. */
-    before?: Partial<GateState>
+    before?: Partial<GateState>,
+    /** Reads what the run wrote, as the user the run has. */
+    private readonly files: JobFiles = ownFiles
   ) {
     // Partial: a run suspended by an older runner lacks the newer fields.
     this.editedSinceCheck = before?.editedSinceCheck ?? null;
@@ -292,12 +302,10 @@ export class VerifyGate {
   /** Count the background checks that have ended since the last hook. */
   private async settle(transcript: string) {
     if (!this.background.size) return;
-    for (const [task, told] of await endedTasks(transcript)) {
+    for (const [task, told] of await endedTasks(transcript, this.files)) {
       if (!this.background.has(task)) continue;
       const output = TASK_OUTPUT.exec(told)?.[1];
-      const printed = output
-        ? await readFile(output, 'utf8').catch(() => '')
-        : '';
+      const printed = output ? await textOf(output, this.files) : '';
       // Taken after the read: a hook running beside this one may have had it.
       const run = this.background.get(task);
       if (!run) continue;

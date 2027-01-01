@@ -21,7 +21,7 @@ import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { type Job, NotesGraphApi } from '../api';
-import { gitWith } from '../plan-work';
+import { gitFor } from '../plan-work';
 import { APPROVE, PushGuard, REFUSE, teardownWithin } from '../push-guard';
 import { runClaimed, type ServeOptions } from '../serve';
 import { readSuspended } from '../suspend';
@@ -222,7 +222,7 @@ describe('what a run left unpushed', () => {
       steps,
       folders,
       held,
-      gitWith(env),
+      gitFor({ env }),
       async (name, bytes) =>
         sent.push({ name, body: Buffer.from(bytes).toString() }),
       line => lines.push(line)
