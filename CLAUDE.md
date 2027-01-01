@@ -55,6 +55,12 @@ The same script renames a symbol (`--rename addDoc` prints the diff,
 (`--unused`: "Yes", "No" with the references, or "Not certain" with what to
 check). Read the places a rename lists as left alone, then typecheck.
 
+Before you change shared code, and before you choose which tests to run,
+`node scripts/affected.mjs` lists the files and tests that use what this
+branch changed (or `… <file>#<Name>` before you edit). `--pieces a=<files>
+b=<files>` says whether two pieces of work can be done at the same time. It
+takes about 5 s, follows TS and JS imports only, and each PR gets its report.
+
 ## Rules for some files: `.claude/rules/`
 
 Claude Code loads each of these when you read a file its `paths:` match. If

@@ -2,6 +2,11 @@
 
 ## Code
 
+- `scripts/affected.mjs`: what a change affects: the options, the changed files read from git, the starts and the pieces.
+- `scripts/lib/affected.mjs`: reads a file's names and imports, compares two versions of it, and follows the imports backwards.
+- `scripts/lib/affected-pieces.mjs`: which pieces of work share files or use each other.
+- `scripts/lib/affected-report.mjs`: the text, the pull request report and its marker.
+- `.github/workflows/build-test.yml`: the job `affected`, which comments on the pull request.
 - `scripts/release.sh`: the release command: what ships, the confirm, the fast-forward push, starting and watching the deploy.
 - `.github/workflows/deploy-prod.yml`: the deploy and rollback workflow: its input, title, concurrency group, steps, Verify and the APK start.
 - `.github/workflows/build-apk.yml`: the APK workflow: the change check, the build gates, the GitHub release, the download page and the manifest.
@@ -44,6 +49,7 @@
 
 ## Tests
 
+- `scripts/lib/affected.test.mjs`: each kind of import and change on a small repo, the depth, the pieces, the pull request report, the exit codes.
 - `packages/backend/server/src/plugins/registry/releases/__tests__/service.spec.ts`: no token, the server's token, the sync (DEPLOYED, MERGED, marks, rollback, first sync, a run still going), the APK state, starting an APK build and its refusals.
 - `packages/backend/server/src/plugins/registry/releases/__tests__/release-state.spec.ts`: next release, readiness, checks, run steps, rollback titles, each run's pull requests, production status.
 - `packages/backend/server/src/plugins/registry/releases/__tests__/github.spec.ts`: error names, the pinned merge commit, close, fast-forward without force, dispatch inputs, deleting a branch already gone.
@@ -74,6 +80,7 @@
 
 ## Requirements with no test
 
+- A pull request shows what it affects: the report's text is tested; the workflow's comment step is not.
 - The release command lists what ships.
 - The release command refuses a diverged main.
 - The release command asks before releasing.

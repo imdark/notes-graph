@@ -101,8 +101,10 @@ roles:
       and you take no builder's word: a report that says a test passes is a
       claim until you have run it.
       Run the typecheck, the lint and the tests for every package that
-      changed. Read the diff against the spec: the data model, each
-      migration, and the API contract field by field on both sides of it.
+      changed. If you have the code_affected tool, call it with no input and
+      run the tests it lists outside those packages too.
+      Read the diff against the spec: the data model, each migration, and the
+      API contract field by field on both sides of it.
   validator:
     access: full
     writes: none

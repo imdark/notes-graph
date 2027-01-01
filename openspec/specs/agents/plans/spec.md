@@ -493,6 +493,15 @@ On a FAIL the server SHALL set each step named in a Fix section to run again, gi
 - **WHEN** a check with 2 rounds fails a third time naming `frontend`
 - **THEN** the run is `failed` and the check's error is "Still failing after 2 rounds of fixes (frontend)…"
 
+### Requirement: The step that splits the work is told to check its pieces
+
+The step that writes a Work split SHALL be told to give its pieces to the `code_affected` tool, if it has it, before it gives one step two lines. It SHALL be told to make two pieces one line where one uses the other, or to say in both lines the names and types they agree on. Nothing checks that it did.
+
+#### Scenario: the spec writer's instructions
+
+- **WHEN** a step that other steps are `split` by starts
+- **THEN** its instructions name `code_affected` and its `pieces` input
+
 ### Requirement: A document's Work split decides how many agents a split step gets
 
 The step that writes a document other steps are `split` by SHALL be told to end it with a section headed "Work split" with a line "- <step>: <what to build>" for each, and SHALL be sent back when the section is missing, leaves a step out, names another step or gives one more than 6 lines. A step given "none" SHALL NOT run and is listed `skipped`. With one line it runs once, told that line. With several there is one step per line, `<step>-1`, `<step>-2`, …, each with its own document and branch.
