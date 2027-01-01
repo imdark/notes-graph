@@ -302,10 +302,7 @@ export class VerifyGate {
   /** Count the background checks that have ended since the last hook. */
   private async settle(transcript: string) {
     if (!this.background.size) return;
-    for (const [task, told] of await endedTasks(
-      transcript,
-      this.files
-    )) {
+    for (const [task, told] of await endedTasks(transcript, this.files)) {
       if (!this.background.has(task)) continue;
       const output = TASK_OUTPUT.exec(told)?.[1];
       const printed = output ? await textOf(output, this.files) : '';

@@ -718,11 +718,7 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
     if (route) say(routeLine(route));
 
     const maxTurns = turnLimit(job);
-    const gate = new VerifyGate(
-      cwd,
-      before ? before.gate : { reviews },
-      files
-    );
+    const gate = new VerifyGate(cwd, before ? before.gate : { reviews }, files);
     // The conversation a suspended run goes on in, if it is still there.
     const session =
       before?.sessionId &&
