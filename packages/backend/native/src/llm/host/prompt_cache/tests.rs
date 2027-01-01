@@ -153,7 +153,8 @@ fn blocks(body: &Value) -> Vec<(String, bool)> {
   entries
 }
 
-/// The bytes a request asks the provider to cache: all blocks up to its last mark.
+/// The bytes a request asks the provider to cache: all blocks up to its last
+/// mark.
 fn cached_prefix(body: &Value) -> String {
   let blocks = blocks(body);
   let end = blocks
@@ -429,7 +430,8 @@ fn replay(bodies: &[Value]) -> Vec<Cost> {
 }
 
 /// Prints the input cost of each turn. Run it before and after a change here:
-/// `cargo test -p notesgraph_server_native measure_input_cost -- --ignored --nocapture`
+/// `cargo test -p notesgraph_server_native measure_input_cost -- --ignored
+/// --nocapture`
 #[test]
 #[ignore = "a measurement, not a check"]
 fn measure_input_cost_per_turn() {

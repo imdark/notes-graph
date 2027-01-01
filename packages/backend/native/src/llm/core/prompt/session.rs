@@ -148,8 +148,8 @@ fn take_session_turns(
 }
 
 /// Trims history a quarter of the budget at a time. Dropping just enough would
-/// move the first turn on every request once a chat is over budget, and a prompt
-/// cache can't read anything after the first difference.
+/// move the first turn on every request once a chat is over budget, and a
+/// prompt cache can't read anything after the first difference.
 fn first_kept_turn(turns: &[PromptMessageContract], sizes: &[u32], budget: u32) -> usize {
   let excess = sizes.iter().sum::<u32>().saturating_sub(budget);
   if excess == 0 {
