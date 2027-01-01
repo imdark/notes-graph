@@ -36,7 +36,7 @@ A note `read_document` gives whole SHALL come as four text items: the untrusted-
 
 ### Requirement: A long note is answered with its outline
 
-`read_document` takes `docId` and optionally `full`. A note over 20 000 characters SHALL come back as its outline (each heading with its size and block id, indented by depth) and its intro, cut at 4 000 characters. That answer carries no `revision` and says never to write it back. The whole note SHALL be returned when `full` is true, when it has no headings, or when the outline and intro would be more than half of it.
+`read_document` takes `docId` and optionally `full` and `offset`. Without an `offset`, a note over 20 000 characters SHALL come back as its outline (each heading with its size and block id, indented by depth) and its intro, cut at 4 000 characters. That answer carries no `revision` and says never to write it back. The whole note SHALL be returned when `full` is true, when it has no headings, or when the outline and intro would be more than half of it.
 
 #### Scenario: A long note with headings
 
@@ -46,12 +46,31 @@ A note `read_document` gives whole SHALL come as four text items: the untrusted-
 #### Scenario: The whole note asked for
 
 - **WHEN** the client passes `full: true` for the same note
-- **THEN** the second text item is the note's whole markdown and the revision follows
+- **THEN** the second text item is the note's whole markdown and the revision follows, or its first page when it does not fit in one result
 
 #### Scenario: An outline that would not help
 
 - **WHEN** the note is short, has no headings, or is nearly all headings
 - **THEN** it is returned whole
+
+### Requirement: A note too big for one answer is read in pages
+
+Markdown that `read_document` or `read_section` cannot fit in one result (the limit is in `mcp/mcp-server`) SHALL come in pages: the text from character `offset` (default 0) that fits, ending after a whole line where it can. The fourth text item then names the characters shown, the total, and the next `offset` or that this is the last part. A page MUST NOT carry a `revision`, and says never to write it back. An `offset` past the end is refused.
+
+#### Scenario: Following the offsets
+
+- **WHEN** an MCP client reads a note of 2000 paragraphs, each time with the `offset` the last page named
+- **THEN** every page is within the limit, none has a `revision:` line, and joined they equal the note's markdown
+
+#### Scenario: Offset 0 on a note that fits
+
+- **WHEN** a client passes `offset: 0` for a note over 20 000 characters that fits in one result
+- **THEN** the whole note and its revision are returned, not its outline
+
+#### Scenario: Past the end
+
+- **WHEN** a client passes an `offset` beyond the note's length
+- **THEN** the result is an error that says so
 
 ### Requirement: A script that posts its own calls gets whole notes
 
@@ -78,7 +97,7 @@ A request without the `mcp-protocol-version` header SHALL be taken as a script's
 
 ### Requirement: Read one section
 
-`read_section` takes `docId` and a `blockId` or a `heading`, and SHALL answer the markdown from that heading up to the next heading of the same or a higher level (from the intro block: up to the first heading), in the four-item shape of `read_document`. Each top-level block is preceded by `<!-- block_id=<id> flavour=<flavour> -->`. The revision MUST be the whole note's. An unknown block is refused with `Doc <docId> has no top-level block <blockId>; get heading blockIds from doc_outline.`.
+`read_section` takes `docId`, `blockId` or `heading`, and optionally `offset`, and SHALL answer the markdown up to the next heading of the same or a higher level (from the intro block: up to the first heading), in the four items of `read_document`. Each top-level block is preceded by `<!-- block_id=<id> flavour=<flavour> -->`. The revision MUST be the whole note's. An unknown block is refused with `Doc <docId> has no top-level block <blockId>; get heading blockIds from doc_outline.`.
 
 #### Scenario: A section with a subheading
 

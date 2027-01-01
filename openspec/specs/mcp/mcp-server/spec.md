@@ -174,6 +174,29 @@ A tool that refuses or fails SHALL answer a normal JSON-RPC result with `isError
 - **WHEN** a caller runs `read_url` with `urls` set to an empty array
 - **THEN** the result has `isError` true and the page reader is not asked for anything
 
+### Requirement: Tool results are cut to a size a client takes
+
+The text of a tool result SHALL be at most 50 000 bytes of UTF-8, or the number in the environment variable `NOTESGRAPH_MCP_MAX_RESULT_BYTES`; a value that is not a whole number of at least 2 000 is ignored. A longer result MUST be cut between two characters. Images are neither cut nor counted. A request without the `mcp-protocol-version` header is a script's, and its results are not cut.
+
+#### Scenario: An outline over the limit
+
+- **WHEN** an MCP client runs `doc_outline` on a note with 900 long headings
+- **THEN** the result is at most 50 000 bytes, and its last text item names `read_section`
+
+### Requirement: A cut result says how to go on
+
+A cut result SHALL end with a text item that begins `[Result cut: the first <n> of <m> bytes are shown.`. For a tool that reads, the item says how to ask for less. For any other tool it says not to repeat the call, or, when the call failed, that the rest of the error is left out. `isError` is kept. An untrusted wrapping the cut left open MUST be closed before that item.
+
+#### Scenario: A cut inside wrapped text
+
+- **WHEN** the cut falls inside an `untrusted_comment` tag
+- **THEN** the shown text ends with that tag's closing tag and its nonce, before the hint
+
+#### Scenario: A long answer from a tool that writes
+
+- **WHEN** `update_document` answers more than the limit
+- **THEN** the last text item says the call was carried out and not to repeat it
+
 ### Requirement: Unknown arguments are refused
 
 Every tool MUST refuse a call that passes an argument its input schema does not list, before doing anything, with one line: `Invalid arguments: unknown argument '<key>' (valid: <names>; did you mean <name>?)`. The suggestion names the nearest valid argument, ignoring case and underscores, and is left out when none is close. Several unknown arguments are named together. A key is shown cut to 60 characters. For a tool with no arguments the bracket reads `(this tool takes no arguments)`.
