@@ -4,6 +4,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import {
   autoMetadata,
+  type ByteRangeRequest,
   Config,
   EventBus,
   type GetObjectMetadata,
@@ -83,8 +84,13 @@ export class WorkspaceBlobStorage {
     });
   }
 
-  async get(workspaceId: string, key: string, signedUrl?: boolean) {
-    return this.provider.get(`${workspaceId}/${key}`, signedUrl);
+  async get(
+    workspaceId: string,
+    key: string,
+    signedUrl?: boolean,
+    range?: ByteRangeRequest
+  ) {
+    return this.provider.get(`${workspaceId}/${key}`, signedUrl, range);
   }
 
   async presignPut(

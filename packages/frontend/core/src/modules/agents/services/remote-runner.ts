@@ -798,6 +798,33 @@ export class RemoteAgentRunnerService extends Service {
     return new URL(path, server.baseUrl).toString();
   }
 
+  /** What a text artifact (a cut list) holds. */
+  async blobText(
+    workspaceId: string,
+    key: string,
+    signal?: AbortSignal
+  ): Promise<string> {
+    const fetchService = this.fetchService;
+    if (!fetchService) {
+      throw new Error('This workspace is local, so it has no server to ask.');
+    }
+    // A store with signed URLs is asked for the URL rather than redirected to:
+    // the redirect would carry this request's headers, which it may refuse.
+    let response = await fetchService.fetch(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/blobs/${encodeURIComponent(key)}?redirect=manual`,
+      { signal }
+    );
+    // The server sends a JSON file as text/json, so this is only ever the URL.
+    if (response.headers.get('content-type')?.startsWith('application/json')) {
+      const { url } = (await response.json()) as { url: string };
+      response = await fetch(url, { signal });
+    }
+    if (!response.ok) {
+      throw new Error(`the server answered ${response.status}.`);
+    }
+    return response.text();
+  }
+
   private async json<T>(url: string, init?: RequestInit): Promise<T> {
     const fetchService = this.fetchService;
     if (!fetchService) {
@@ -1335,8 +1362,9 @@ export class RemoteAgentRunnerService extends Service {
 
   /**
    * Poll a job to completion, yielding whenever its status or title changes,
-   * its transcript grows, or what it is waiting to be answered changes. Only
-   * the new part of the transcript is fetched each time.
+   * its transcript grows, it sends a file, or what it is waiting to be
+   * answered changes. Only the new part of the transcript is fetched each
+   * time.
    *
    * With `cancelOnAbort` (the default — the tab that started the run), an
    * abort cancels the job server-side before returning: leaving a device
@@ -1359,6 +1387,7 @@ export class RemoteAgentRunnerService extends Service {
     let lastState: string | undefined;
     let lastOpen = '';
     let lastWaiting = '';
+    let lastFiles = '';
     let lastTitle: string | null | undefined;
     let lastAllowAll: boolean | undefined;
     let lastMoveTo: string | null | undefined;
@@ -1395,6 +1424,7 @@ export class RemoteAgentRunnerService extends Service {
         const waiting = waitingSteers(job)
           .map(s => s.id)
           .join(',');
+        const files = (job.artifacts ?? []).map(a => a.id).join(',');
         const now = Date.now();
         // Counted from when this watch saw it queued and free to run (not
         // held for a session limit), so a hold's wait is not counted.
@@ -1408,6 +1438,7 @@ export class RemoteAgentRunnerService extends Service {
           logDelta ||
           open !== lastOpen ||
           waiting !== lastWaiting ||
+          files !== lastFiles ||
           job.title !== lastTitle ||
           job.allowAllTools !== lastAllowAll ||
           job.moveTo !== lastMoveTo ||
@@ -1417,6 +1448,7 @@ export class RemoteAgentRunnerService extends Service {
           lastState = job.state;
           lastOpen = open;
           lastWaiting = waiting;
+          lastFiles = files;
           lastTitle = job.title;
           lastAllowAll = job.allowAllTools;
           lastMoveTo = job.moveTo;

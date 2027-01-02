@@ -296,12 +296,49 @@ With the `enable_run_rating` flag on, the Log tab of an ended device or cloud ru
 
 ### Requirement: The files a run sent back are listed with the run
 
-`GET /api/registry/workspaces/:workspaceId/jobs/:jobId/artifacts` SHALL answer `{artifacts}`, oldest first, to a user with `Workspace.Read`, and 404 for an unknown job. Each artifact SHALL carry `id`, `key`, `name`, `mime`, `size` in bytes, `createdAt` in epoch seconds and `url`, which is `/api/workspaces/:workspaceId/blobs/<key>` with the key URL-encoded. A read of one job SHALL NOT carry the list.
+`GET /api/registry/workspaces/:workspaceId/jobs/:jobId/artifacts` SHALL answer `{artifacts}`, oldest first, to a user with `Workspace.Read`, and 404 for an unknown job. Each artifact SHALL carry `id`, `key`, `name`, `mime`, `size` in bytes, `createdAt` in epoch seconds and `url`, which is `/api/workspaces/:workspaceId/blobs/<key>` with the key URL-encoded. A read of one job SHALL carry the same list as `artifacts`; a listing of jobs SHALL NOT.
 
 #### Scenario: one file sent
 
 - **WHEN** a running job sent `preview.mp4` of 9 bytes and its artifacts are listed
 - **THEN** the list holds one artifact whose key starts `agent-`, ends `-preview.mp4` and has no `/`, with `size` 9 and a `url` under the workspace's blobs
+
+### Requirement: A video run's cut list is shown as cards
+
+With the `enable_cuts_tab` flag on, the run window SHALL have a Cuts tab when the run sent a cut list: the newest JSON file with the word `edl` in its name, such as `edl.json` or `edit-edl.json`. The tab SHALL show one card per cut, in the list's order, with a frame from the middle of the cut, its number and beat, source, in and out points, and reason.
+
+#### Scenario: a preview sent while the window is open
+
+- **WHEN** a running run's cut list is on screen without a video and the run then sends `preview.mp4`, writing nothing to its log
+- **THEN** the video appears and the cards can be pressed, without a reload
+
+#### Scenario: a run with no cut list
+
+- **WHEN** a run sent a video and no cut list
+- **THEN** its window has no Cuts tab
+
+### Requirement: A cut's card plays its part of the preview
+
+Pressing a card SHALL play its part of the newest video with `preview` in its name, or else the newest video, and pause at the cut's end, also when the reader pauses midway and plays on. Moving the video out of the cut, or playing it with its own controls, SHALL let it run on, with the card of the cut on screen marked.
+
+#### Scenario: a card is pressed
+
+- **WHEN** the cuts last 2, 3 and 4 seconds and the reader presses the second card
+- **THEN** the preview plays from 2 to 5 seconds and pauses
+
+### Requirement: The Cuts tab says when its cards can't be trusted or played
+
+When the video's length differs from the cuts' total by more than 0.1 seconds plus 0.05 seconds per cut, the tab SHALL give both lengths and say the cards may play the wrong part. With no video, or one that will not play, the tab SHALL say so and show the cards disabled. A cut list that can't be fetched or read SHALL be reported with the reason and Try again, and one with no cuts SHALL say it has none yet.
+
+#### Scenario: a preview of another cut
+
+- **WHEN** the cuts last 9 seconds and the preview lasts 5
+- **THEN** the tab gives both lengths and says the preview may be from another cut list
+
+#### Scenario: a cut list cut off midway
+
+- **WHEN** the newest cut list is not valid JSON
+- **THEN** the tab reads "Couldn't read edl.json: it is not valid JSON." with Try again
 
 ### Requirement: A run's starter can make a public link to it
 

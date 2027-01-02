@@ -38,6 +38,14 @@ Runs without a real device (checked 2026-12-22), on a local backend:
    (`rm -rf x`). Claim and report the chat's job as the device to answer it.
    Its `payload.forkOf`, `access` and `allowAllTools` match the run's.
 
+Give a queued run a `docId`: the app skips jobs on no note. It looks for new
+ones once a minute, so `?job=<id>` can take that long to open the first time.
+
+The Cuts tab (checked 2027-01-01) needs the run's files. Between claim and the
+final report, POST each file's bytes as `application/octet-stream` to
+`/jobs/<id>/artifacts?name=preview.mp4` and `?name=edl.json`. Make the preview
+with ffmpeg, one plain colour per cut, so a screenshot shows which cut plays.
+
 `launch mobile` after `cleanup` needs the sign-in again; open the workspace by
 its URL. Only a workspace made in the app opens there: one made with
 `debug-local-server.sh workspace` has no root doc and stays on the skeleton.

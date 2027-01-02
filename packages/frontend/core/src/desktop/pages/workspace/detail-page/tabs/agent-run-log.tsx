@@ -38,6 +38,7 @@ import { AgentQuestionCard } from './agent-question';
 import { AgentReviewBar } from './agent-review-card';
 import { AgentRunChanges } from './agent-run-changes';
 import { AgentRunChat } from './agent-run-chat';
+import { AgentRunCuts } from './agent-run-cuts';
 import { AgentRunDeploy } from './agent-run-deploy';
 import { AgentRunFix } from './agent-run-fix';
 import { AgentRunMove } from './agent-run-move';
@@ -47,6 +48,7 @@ import { formatDuration } from './agent-run-row';
 import { AgentRunShare } from './agent-run-share';
 import { AgentRunSteer } from './agent-run-steer';
 import * as styles from './agents.css';
+import { findCutList } from './edl';
 
 interface RunLogState {
   log: string;
@@ -314,6 +316,14 @@ const ENDED_TABS = [
 ];
 /** A chat about a run changed nothing; its Ask tab goes on with it. */
 const ASK_ROW_TABS = [...TABS, { value: ASK_TAB, label: 'Ask' }];
+/** Only a run that sent back a cut list has this one, before its log. */
+const CUTS_TAB = 'cuts';
+const withCuts = (tabs: typeof TABS) =>
+  tabs.flatMap(tab =>
+    tab.value === LOG_TAB ? [{ value: CUTS_TAB, label: 'Cuts' }, tab] : [tab]
+  );
+const TABS_WITH_CUTS = withCuts(TABS);
+const ENDED_TABS_WITH_CUTS = withCuts(ENDED_TABS);
 
 /**
  * What a run was set up with: the blocks it read, where it ran and on what.
@@ -466,8 +476,12 @@ export const AgentRunLogDialog = ({
     moveTo,
     rating,
   } = useRunLog(run ?? undefined);
-  const ratingOn = useLiveData(
-    useService(FeatureFlagService).flags.enable_run_rating.$
+  const { flags } = useService(FeatureFlagService);
+  const ratingOn = useLiveData(flags.enable_run_rating.$);
+  const cutsOn = useLiveData(flags.enable_cuts_tab.$);
+  const cutList = useMemo(
+    () => (cutsOn ? findCutList(artifacts) : null),
+    [artifacts, cutsOn]
   );
   // For a chat about a run, that run: the chat goes on with its context.
   const parentRunId = run?.parentRunId;
@@ -655,7 +669,17 @@ export const AgentRunLogDialog = ({
             value={tab}
             onChange={setTab}
             items={
-              askRow ? (ended ? ASK_ROW_TABS : TABS) : ended ? ENDED_TABS : TABS
+              askRow
+                ? ended
+                  ? ASK_ROW_TABS
+                  : TABS
+                : ended
+                  ? cutList
+                    ? ENDED_TABS_WITH_CUTS
+                    : ENDED_TABS
+                  : cutList
+                    ? TABS_WITH_CUTS
+                    : TABS
             }
             data-testid="agent-run-log-tabs"
           />
@@ -665,6 +689,8 @@ export const AgentRunLogDialog = ({
         {run?.remoteJobId ? <AgentRunShare jobId={run.remoteJobId} /> : null}
         {run && tab === DETAILS_TAB ? (
           <RunDetails run={run} artifacts={artifacts} />
+        ) : run && !askRow && cutList && tab === CUTS_TAB ? (
+          <AgentRunCuts edl={cutList.edl} video={cutList.video} />
         ) : run && askRow && ended && tab === ASK_TAB ? (
           parent ? (
             <AgentRunChat

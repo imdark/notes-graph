@@ -190,6 +190,7 @@ export const StorageJSONSchema: JSONSchema = {
 };
 
 export type * from './provider';
+export { type ByteRangeRequest, parseByteRange } from './range';
 export {
   applyAttachHeaders,
   autoMetadata,

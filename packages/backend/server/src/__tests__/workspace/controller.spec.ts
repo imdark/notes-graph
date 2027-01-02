@@ -209,6 +209,39 @@ test('should be able to get permission granted workspace', async t => {
   t.is(res.text, 'blob');
 });
 
+test('should send part of a blob when the storage reads a range', async t => {
+  const { app, storage } = t.context;
+  const url = '/api/workspaces/public/blobs/test';
+
+  storage.get.resolves({
+    ...blob(),
+    body: Readable.from(Buffer.from('lo')),
+    range: { start: 1, end: 2, size: 4 },
+  });
+  let res = await app.GET(url).set('range', 'bytes=1-2');
+
+  t.is(res.status, HttpStatus.PARTIAL_CONTENT);
+  t.is(res.get('content-range'), 'bytes 1-2/4');
+  t.is(res.get('content-length'), '2');
+  t.is(res.get('accept-ranges'), 'bytes');
+  t.is(res.text, 'lo');
+  t.deepEqual(storage.get.lastCall.args[3], { start: 1, end: 2 });
+
+  storage.get.resolves({ unsatisfiableSize: 4 });
+  res = await app.GET(url).set('range', 'bytes=9-');
+
+  t.is(res.status, HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
+  t.is(res.get('content-range'), 'bytes */4');
+
+  // a storage that cannot read a range sends the whole blob
+  storage.get.resolves(blob());
+  res = await app.GET(url).set('range', 'bytes=1-2');
+
+  t.is(res.status, HttpStatus.OK);
+  t.is(res.get('content-range'), undefined);
+  t.is(res.text, 'blob');
+});
+
 test('should return 404 if blob not found', async t => {
   const { app, storage } = t.context;
 

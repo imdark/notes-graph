@@ -198,6 +198,42 @@ describe('RemoteAgentRunnerService.watch', () => {
     ]);
   });
 
+  test('a file sent while the run is otherwise quiet is an update', async () => {
+    const quiet = { log: '', logFrom: 0, logEnd: 0 };
+    const file = (id: string, name: string) => ({
+      id,
+      key: `key-${id}`,
+      name,
+      mime: 'application/octet-stream',
+      size: 1,
+      url: `/blobs/key-${id}`,
+      createdAt: 1,
+    });
+    const edl = file('a1', 'edl.json');
+    const preview = file('a2', 'preview.mp4');
+    const { runner } = createRunner([
+      () => job({ ...quiet, artifacts: [edl] }),
+      () => job({ ...quiet, artifacts: [edl] }),
+      () => job({ ...quiet, artifacts: [edl, preview] }),
+      () => job({ ...quiet, artifacts: [edl, preview], status: 'done' }),
+    ]);
+
+    const names = [];
+    for await (const update of runner.watch(
+      'ws-1',
+      'job-1',
+      new AbortController().signal
+    )) {
+      names.push([update.job.status, update.job.artifacts?.map(a => a.name)]);
+    }
+
+    expect(names).toEqual([
+      ['running', ['edl.json']],
+      ['running', ['edl.json', 'preview.mp4']],
+      ['done', ['edl.json', 'preview.mp4']],
+    ]);
+  }, 10_000);
+
   test('a new lifecycle record alone is an update', async () => {
     const quiet = { log: '', logFrom: 0, logEnd: 0 };
     const { runner } = createRunner([

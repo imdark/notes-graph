@@ -148,6 +148,15 @@ The GraphQL fields `currentUser.quota` and `workspace.quota` SHALL return the pl
 - **WHEN** a member asks for a blob name the workspace does not have
 - **THEN** the answer is 404
 
+### Requirement: Part of a stored blob can be asked for
+
+From file system storage, a `GET` whose `Range` header asks for one range of bytes SHALL be answered 206 with only those bytes and a `content-range`, or 416 when the blob has none of them. Any other `Range` header SHALL be ignored and the whole blob sent.
+
+#### Scenario: a player seeks in a video
+
+- **WHEN** a member asks for bytes 2 to 5 of a 10 byte blob
+- **THEN** the answer is 206 with those 4 bytes and `content-range: bytes 2-5/10`
+
 ### Requirement: Deleted blobs are kept until released
 
 The mutation `deleteBlob(workspaceId, key)` SHALL mark a blob deleted, which removes it from the list and from used storage, or SHALL remove it from storage at once with `permanently: true`. `releaseDeletedBlobs(workspaceId)` SHALL remove every blob marked deleted from storage. Both need `Workspace.Blobs.Write`. Deleting a workspace SHALL remove all of its blobs from storage.

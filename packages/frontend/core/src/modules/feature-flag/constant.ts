@@ -826,6 +826,15 @@ export const NOTESGRAPH_FLAGS = {
     configurable: true,
     defaultState: true,
   },
+  enable_cuts_tab: {
+    commit: '55555a30ebbe3500716be2a0ee9b74181097d67a',
+    category: 'notesgraph',
+    displayName: 'Cuts tab on video runs',
+    description:
+      'A run that sent back a cut list (edl.json) has a Cuts tab: one card per cut with its thumbnail, source, in and out points, beat and reason. Pressing a card plays that part of the preview.',
+    configurable: true,
+    defaultState: true,
+  },
 } satisfies { [key in string]: FlagInfo };
 
 // oxlint-disable-next-line no-redeclare
