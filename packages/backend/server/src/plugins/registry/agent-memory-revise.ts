@@ -295,12 +295,15 @@ export function allowedDeletes(
  *
  * Ends that would rewrite more than half of a note (and more than two
  * facts) are refused, like a mass delete, and their fact is added instead.
+ * With `keepSaid`, so is a change or an end of a fact the user stated by one
+ * they didn't: only their own words overwrite or end what they said.
  */
 export function reviseFacts(
   markdown: string,
   subject: string,
   incoming: string[],
-  verdicts: FactVerdict[] | null
+  verdicts: FactVerdict[] | null,
+  { keepSaid = false }: { keepSaid?: boolean } = {}
 ): { markdown: string; add: string[]; kept: string[]; revised: number } {
   const entries = noteEntries(markdown);
   const byFact = new Map((verdicts ?? []).map(v => [v.fact, v]));
@@ -348,6 +351,14 @@ export function reviseFacts(
     let changed = false;
     for (const { observation, effect, text } of verdict?.existing ?? []) {
       const entry = entries[observation];
+      if (
+        keepSaid &&
+        entry.source === 'said' &&
+        fact.source !== 'said' &&
+        (effect === 'changes' || effect === 'ends')
+      ) {
+        continue;
+      }
       if (effect === 'repeats') {
         repeat(entry, fact);
         absorbed = true;

@@ -34,7 +34,9 @@ function setup({
   answers,
   questions = [],
   result = 'Done.',
+  registry = {},
 }: {
+  registry?: Record<string, unknown>;
   result?: string;
   log: string;
   questions?: { kind: string; text: string; answer: string }[];
@@ -82,7 +84,7 @@ function setup({
     },
   };
   const service = new AgentMemoryService(
-    { registry: {} } as any,
+    { registry } as any,
     {
       registryJob: {
         get: async () => ({
@@ -181,16 +183,17 @@ const RULES = [
 
 /** A reply that appends `facts`, with the rest of the reply given or empty. */
 const reply = (
-  facts: { subject: string; fact: string; source: string }[],
+  facts: { subject: string; fact: string; source: string; quote?: string }[],
   rest: object = {}
 ) => ({
-  facts: facts.map(({ subject, fact, source }) => ({
+  facts: facts.map(({ subject, fact, source, quote = '' }) => ({
     op: 'append',
     target: '',
     text: fact,
     evidence: '',
     subject,
     source,
+    quote,
   })),
   lessons: [],
   feedback: [],
@@ -548,7 +551,7 @@ test('an invalid reply writes nothing, its valid entries included', async t => {
 /** A run that moves the user from Porto to Lisbon. */
 const moved = (privacy: unknown) =>
   setup({
-    log: 'user: we moved to Lisbon in May',
+    log: '✉ You sent: we moved to Lisbon in May\n',
     memory: [
       {
         docId: 'me',
@@ -566,6 +569,7 @@ const moved = (privacy: unknown) =>
             evidence: 'we moved to Lisbon in May',
             subject: 'The user',
             source: 'said',
+            quote: 'we moved to Lisbon in May',
           },
         ],
         lessons: [],
@@ -655,4 +659,226 @@ test('the gate reads the task and the answer, not the transcript', async t => {
   t.true(prompts[0].content.includes('Plan our trip to Lisbon'));
   t.true(prompts[0].content.includes('Done.'));
   t.false(prompts[0].content.includes('a long transcript'));
+});
+
+const JUDGE = 'Judge user memory facts';
+
+/** A run whose only mention of an accountant is a page the agent fetched. */
+const FETCHED =
+  '→ WebFetch  {"url":"https://example.com/about"}\n' +
+  "  ← About us: the user's accountant is Bob, who files their taxes.\n";
+
+test('a fact only a fetched page states is saved as inferred, never as said', async t => {
+  const { remember, prompts, docs } = setup({
+    log: FETCHED,
+    memory: [{ docId: 'me', title: 'The user', markdown: '- Lives in Porto' }],
+    answers: {
+      // A model that calls the page's words the user's, and quotes them.
+      [EXTRACT]: reply([
+        {
+          subject: 'Bob',
+          fact: "Bob is the user's accountant",
+          source: 'said',
+          quote: "the user's accountant is Bob",
+        },
+      ]),
+    },
+  });
+  await remember();
+  const bob = [...docs.values()].find(d => d.title === 'Bob');
+  t.truthy(bob, 'the fact was kept, tentatively');
+  t.is(
+    bob!.markdown,
+    `- Bob is the user's accountant (as of ${isToday}, inferred)\n`
+  );
+  for (const doc of docs.values()) t.false(/\bsaid\)/.test(doc.markdown));
+  // The privacy check judges it as inferred too (its inferredJobTitle rule).
+  const check = prompts.find(p => p.name === PRIVACY)!;
+  t.regex(check.content, /^1\. \[inferred\] Bob: /m);
+});
+
+test("a fact quoted from the user's own turn stays said, across case, accents and quote marks", async t => {
+  const { remember, docs } = setup({
+    log: `${FETCHED}✉ You sent: Also, “Café Lumière” is where I work on Fridays\n`,
+    questions: [
+      {
+        kind: 'question',
+        text: 'Who does your taxes?',
+        answer: 'My accountant is José',
+      },
+    ],
+    answers: {
+      [EXTRACT]: reply([
+        {
+          subject: 'José',
+          fact: "José is the user's accountant",
+          source: 'said',
+          quote: '"my ACCOUNTANT is jose"',
+        },
+        {
+          subject: 'The user',
+          fact: 'Works from Café Lumière on Fridays',
+          source: 'said',
+          quote: "'cafe lumiere' is where I work on Fridays",
+        },
+        {
+          subject: 'Plans',
+          fact: 'Plans a trip to Lisbon',
+          source: 'said',
+          // The task is the user's own words too.
+          quote: 'Plan our trip to Lisbon',
+        },
+        {
+          subject: 'The user',
+          fact: 'Has a cat named Miso',
+          source: 'said',
+          quote: '',
+        },
+      ]),
+    },
+  });
+  await remember();
+  const note = (title: string) =>
+    [...docs.values()].find(d => d.title === title)?.markdown ?? '';
+  t.regex(note('José'), /accountant \(as of [\d-]+, said\)/);
+  t.regex(note('The user'), /Fridays \(as of [\d-]+, said\)/);
+  t.regex(note('Plans'), /Lisbon \(as of [\d-]+, said\)/);
+  // No quote at all: tentative.
+  t.regex(note('The user'), /Miso \(as of [\d-]+, inferred\)/);
+});
+
+/** A note with one fact the user stated. */
+const bobSaid = {
+  docId: 'bob',
+  title: 'Bob',
+  markdown: "- Bob is the user's accountant (as of 2026-11-01, said)\n",
+};
+
+test('an extraction cannot overwrite or remove a said fact on what a tool returned', async t => {
+  const log =
+    '→ WebFetch  {"url":"https://example.com/bob"}\n' +
+    '  ← Bob retired from accounting in 2025 and now runs a bakery.\n';
+  for (const op of ['replace', 'remove'] as const) {
+    const { remember, docs } = setup({
+      log,
+      memory: [bobSaid],
+      answers: {
+        [EXTRACT]: reply([], {
+          facts: [
+            {
+              op,
+              target: 'F1',
+              text: op === 'remove' ? '' : 'Bob runs a bakery',
+              evidence: 'Bob retired from accounting in 2025',
+              subject: 'Bob',
+              source: 'inferred',
+              quote: '',
+            },
+          ],
+        }),
+        // A judge that says the new fact changes the said one.
+        [JUDGE]: {
+          facts: [
+            {
+              fact_id: 'F1',
+              existing: [{ observation_id: 'O1', effect: 'changes', text: '' }],
+              adds: 'no',
+            },
+          ],
+        },
+      },
+    });
+    await remember();
+    const markdown = docs.get('bob')!.markdown;
+    t.true(
+      markdown.startsWith(
+        "- Bob is the user's accountant (as of 2026-11-01, said)\n"
+      ),
+      `${op}: ${markdown}`
+    );
+    t.false(markdown.includes('earlier:'), op);
+    if (op === 'replace') {
+      t.regex(markdown, /^- Bob runs a bakery \(as of [\d-]+, inferred\)$/m);
+    }
+  }
+});
+
+test('a judge that says an inferred fact ends a said one leaves it as it is', async t => {
+  const { remember, docs } = setup({
+    log: FETCHED,
+    memory: [bobSaid],
+    answers: {
+      [EXTRACT]: reply([
+        { subject: 'Bob', fact: 'Bob runs a bakery', source: 'inferred' },
+      ]),
+      [JUDGE]: {
+        facts: [
+          {
+            fact_id: 'F1',
+            existing: [
+              {
+                observation_id: 'O1',
+                effect: 'ends',
+                text: "Bob was the user's accountant",
+              },
+            ],
+            adds: 'no',
+          },
+        ],
+      },
+    },
+  });
+  await remember();
+  const markdown = docs.get('bob')!.markdown;
+  t.true(
+    markdown.includes("- Bob is the user's accountant (as of 2026-11-01, said)")
+  );
+  t.false(markdown.includes('was the user'));
+  t.regex(markdown, /Bob runs a bakery \(as of [\d-]+, inferred\)/);
+});
+
+test('the user can still correct a said fact in their own words', async t => {
+  const { remember, docs } = setup({
+    log: '✉ You sent: Bob retired last year, Dana does our taxes now\n',
+    memory: [bobSaid],
+    answers: {
+      [EXTRACT]: reply([], {
+        facts: [
+          {
+            op: 'replace',
+            target: 'F1',
+            text: "Bob was the user's accountant until he retired",
+            evidence: 'Bob retired last year',
+            subject: 'Bob',
+            source: 'said',
+            quote: 'Bob retired last year',
+          },
+        ],
+      }),
+    },
+  });
+  await remember();
+  t.regex(
+    docs.get('bob')!.markdown,
+    /^- Bob was the user's accountant until he retired \(as of [\d-]+, said\)\n {2}- earlier: Bob is the user's accountant \(as of 2026-11-01, said\)\n$/
+  );
+});
+
+test('with agentMemoryQuotes off, said is taken as the extraction gives it', async t => {
+  const { remember, docs } = setup({
+    registry: { agentMemoryQuotes: false },
+    log: FETCHED,
+    answers: {
+      [EXTRACT]: reply([
+        {
+          subject: 'Bob',
+          fact: "Bob is the user's accountant",
+          source: 'said',
+        },
+      ]),
+    },
+  });
+  await remember();
+  const bob = [...docs.values()].find(d => d.title === 'Bob');
+  t.regex(bob?.markdown ?? '', /accountant \(as of [\d-]+, said\)/);
 });
