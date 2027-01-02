@@ -1447,6 +1447,7 @@ export class RegistryJobService {
       kind?: string;
       finishedSince?: Date;
       createdSince?: Date;
+      createdUntil?: Date;
       docId?: string;
       agentId?: string;
       text?: string;
@@ -1459,6 +1460,7 @@ export class RegistryJobService {
       kind: options.kind,
       finishedSince: options.finishedSince,
       createdSince: options.createdSince,
+      createdUntil: options.createdUntil,
       docId: options.docId,
       agentId: options.agentId,
       text: options.text,

@@ -255,8 +255,10 @@ description stays empty. Emptying the field later does not start another.
   automation run from a line (`input.docId`, `input.blockIds`) shows its
   result there.
 - `GET /api/registry/workspaces/:id/jobs?kind=agent&since=<iso>&limit=200`:
-  runs, newest first; `GET .../jobs/:jobId?logFrom=0` for one run with its
-  transcript and questions.
+  runs, newest first, at most 500. For the next page add
+  `createdUntil=<iso>` with the last run's `createdAt`; that run comes back
+  again, so drop ids already seen. `GET .../jobs/:jobId?logFrom=0` for one
+  run with its transcript and questions.
 
 ## Fix it on a failed run
 
@@ -285,7 +287,9 @@ nightly passes live there as code the person can read and change:
 - **Learn from agent runs nightly** (cron `0 4 * * *`): the counting half of
   `wf learn` (see `wf-learn.md`) over the last 14 days of runs, kept as
   to-dos in "Proposed harness changes" under `ai / proposals`, the ones that
-  cost the most time first. Proposals only.
+  cost the most time first. Infrastructure failures are not counted, and what
+  a rule, a lesson or an open task already says is not filed again. Proposals
+  only.
 
 A third is weekly:
 
