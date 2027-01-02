@@ -35,6 +35,16 @@ const whole = (name, text, fallback, least = 1) => {
   return number;
 };
 
+// A line about every five seconds, and one at the end.
+function progress() {
+  let said = 0;
+  return ({ done, of, alive }) => {
+    if (done !== of && Date.now() - said < 5000) return;
+    said = Date.now();
+    console.error(`  ${done} of ${of} edits run, ${alive} survived`);
+  };
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -63,8 +73,7 @@ async function main() {
     seed: whole('seed', values.seed, DEFAULTS.seed, 0),
     timeoutSec: whole('timeout', values.timeout, null),
     keep: values.keep,
-    onProgress: ({ done, of, alive }) =>
-      console.error(`  ${done} of ${of} edits run, ${alive} survived`),
+    onProgress: progress(),
   });
   if (result.kept) console.error(`The copy is kept at ${result.kept}`);
   if (result.error) {

@@ -1,14 +1,19 @@
 // node --test scripts/lib/mutate.test.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 
 import { apply, changedLines, limitOf, measure, parseDiff, sample, SCORE_LINE, scoreLine, sitesOf } from './mutate.mjs';
 
 const script = resolve(import.meta.dirname, '../mutate.mjs');
+
+const made = [];
+after(() => {
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
 
 const write = (dir, files) => {
   for (const [path, text] of Object.entries(files)) {
@@ -21,6 +26,7 @@ const git = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'u
 // A repo on branch `base` with `before`, then the working tree changed to `after`.
 function repo(before, after) {
   const dir = mkdtempSync(join(tmpdir(), 'mutate-test-'));
+  made.push(dir);
   git(dir, 'init', '--quiet', '--initial-branch=base');
   git(dir, 'config', 'user.email', 'test@example.com');
   git(dir, 'config', 'user.name', 'test');
@@ -149,6 +155,7 @@ test('the checkout is not touched, and untracked files are copied', async () => 
   write(dir, { '.gitignore': 'ignored.txt\n', 'ignored.txt': 'x' });
   const before = git(dir, 'status', '--porcelain');
   const result = await measure(dir, { changed: changedIn(dir), test: 'test -f extra.mjs && test ! -f ignored.txt && node pay.test.mjs', keep: true });
+  made.push(dirname(result.kept));
   assert.equal(result.error, undefined);
   assert.equal(readFileSync(join(dir, 'pay.mjs'), 'utf8'), PAY_AFTER);
   assert.equal(git(dir, 'status', '--porcelain'), before);
