@@ -591,6 +591,15 @@ When a run with no open check stops and its last call that changes something fai
 - **WHEN** the run's last call is an `update_block` that failed, and it stops twice
 - **THEN** the first stop is sent back with the error, and the second is let through, marked not verified
 
+### Requirement: The answer ends with the run's mutation check score
+
+When a run's shell command that runs `mutate.mjs` prints a line starting "mutate: killed N of M", in the foreground or the background, the runner SHALL keep the last such line, across a suspension, and end the run's result with "Mutation check (scripts/mutate.mjs): <line>." A run that printed no such line SHALL get no such ending. The score SHALL NOT send the run back.
+
+#### Scenario: a run that measured its tests
+
+- **WHEN** a run's `node scripts/mutate.mjs --changed --test "yarn t"` prints "mutate: killed 7 of 9 (77.8%), 2 survived" and the run answers "done"
+- **THEN** the result is "done", a blank line, and "Mutation check (scripts/mutate.mjs): mutate: killed 7 of 9 (77.8%), 2 survived."
+
 ### Requirement: A PASS verdict is sent back while a check the run made is failing
 
 An answer whose last verdict line is "VERDICT: PASS" SHALL be sent back, up to the same 3 times, while a check the run made is failing, even when the run edited nothing. An answer whose last verdict is "VERDICT: FAIL" SHALL NOT be sent back for that check: reporting it is the work.

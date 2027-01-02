@@ -949,13 +949,18 @@ export async function runJob(job: Job, deps: RunDeps): Promise<RunOutcome> {
       if (unverified) say(`! Not verified: ${unverified}`);
       const open = queryLog?.leftOpen();
       if (open) say(`! Open gaps: ${open}`);
+      const mutation = gate.mutation;
+      if (mutation) say(`Mutation check: ${mutation}`);
       const result =
         narrator.result +
         (cutShort
           ? `\n\nCut short: the run reached its ${maxTurns}-turn ` +
             'limit, so this answer covers what it found by then.'
           : '') +
-        (open ? `\n\nOpen gaps: ${open}.` : '');
+        (open ? `\n\nOpen gaps: ${open}.` : '') +
+        (mutation
+          ? `\n\nMutation check (scripts/mutate.mjs): ${mutation}.`
+          : '');
       return {
         result: unverified
           ? `${result}\n\nNot verified: ${unverified}.`

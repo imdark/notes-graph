@@ -19,6 +19,9 @@
  * A check left running in the background counts when it ends, with the exit
  * code Claude Code gives it, not when it starts.
  *
+ * It also keeps the score of the last mutation check (scripts/mutate.mjs) the
+ * run did, for its answer. The score does not send the run back.
+ *
  * wf keeps the same rules for runs on a device (workflow/deploy/loop_gate.py).
  */
 import { extname, isAbsolute, relative, resolve } from 'node:path';
@@ -67,6 +70,14 @@ const WRITE_VERB =
 
 /** A tool's own check: the automation's run_tests / typecheck / lint. */
 const CHECK_TOOL = /__(run_tests|typecheck|lint|test)$/;
+
+/** The mutation check, and the score it prints last (scripts/lib/mutate.mjs). */
+const MUTATE_COMMAND = /\bmutate\.mjs\b/;
+const MUTATE_SCORE = /^mutate: killed \d+ of \d+\b.*$/gm;
+
+/** The last score a mutation check printed, or null when it printed none. */
+export const mutationScore = (printed: string) =>
+  [...printed.matchAll(MUTATE_SCORE)].at(-1)?.[0].trim() ?? null;
 
 /** The answer the send-back asks for when a check can't run here. */
 const NOT_VERIFIED = /\bnot verified\b\W*:/i;
@@ -193,6 +204,8 @@ export interface GateState {
   reviews: boolean;
   /** Whether a check has passed in it at all. */
   checked: boolean;
+  /** The last mutation check's score line, as it printed it. */
+  mutation: string | null;
 }
 
 export class VerifyGate {
@@ -208,6 +221,10 @@ export class VerifyGate {
   private rounds = 0;
   private readonly reviews: boolean;
   private checked: boolean;
+  /** The last mutation check's score line: said in the answer, never a send-back. */
+  mutation: string | null;
+  /** Mutation checks left running in the background, by task. */
+  private readonly mutating = new Set<string>();
   /**
    * Checks still running, by task, and whether code was edited meanwhile. Not
    * in the state: they end with the process a suspended run leaves behind.
@@ -232,6 +249,7 @@ export class VerifyGate {
     this.rounds = before?.rounds ?? 0;
     this.reviews = before?.reviews ?? false;
     this.checked = before?.checked ?? false;
+    this.mutation = before?.mutation ?? null;
   }
 
   state(): GateState {
@@ -243,6 +261,7 @@ export class VerifyGate {
       rounds: this.rounds,
       reviews: this.reviews,
       checked: this.checked,
+      mutation: this.mutation,
     };
   }
 
@@ -301,11 +320,14 @@ export class VerifyGate {
 
   /** Count the background checks that have ended since the last hook. */
   private async settle(transcript: string) {
-    if (!this.background.size) return;
+    if (!this.background.size && !this.mutating.size) return;
     for (const [task, told] of await endedTasks(transcript, this.files)) {
-      if (!this.background.has(task)) continue;
+      if (!this.background.has(task) && !this.mutating.has(task)) continue;
       const output = TASK_OUTPUT.exec(told)?.[1];
       const printed = output ? await textOf(output, this.files) : '';
+      if (this.mutating.delete(task)) {
+        this.mutation = mutationScore(printed) ?? this.mutation;
+      }
       // Taken after the read: a hook running beside this one may have had it.
       const run = this.background.get(task);
       if (!run) continue;
@@ -328,6 +350,13 @@ export class VerifyGate {
     const { tool_name: tool, tool_input: toolInput } = input;
     const checks = checksOf(tool, toolInput);
     const task = backgroundTask(input.tool_response);
+    if (tool === 'Bash' && MUTATE_COMMAND.test(commandOf(toolInput))) {
+      if (task) this.mutating.add(task);
+      else {
+        const score = mutationScore(responseText(input.tool_response));
+        this.mutation = score ?? this.mutation;
+      }
+    }
     if (FILE_TOOLS.has(tool)) {
       const path = fileOf(toolInput);
       if (isCodeFile(path, this.cwd)) {

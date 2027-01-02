@@ -14,7 +14,8 @@
 - `tools/agent-runner/src/code-runner.ts`: automation code in a worker, its limits and the `notesgraph` helper.
 - `tools/agent-runner/src/suspend.ts`: suspending a waiting run, `suspended.json`, resuming, the clean-up sweep.
 - `tools/agent-runner/src/changes.ts`: what a run changed in notes, files and git.
-- `tools/agent-runner/src/verify-gate.ts`: sending back a run whose checks are failing or missing, the 3 rounds, the verdict of a review.
+- `tools/agent-runner/src/verify-gate.ts`: sending back a run whose checks are failing or missing, the 3 rounds, the verdict of a review, the last mutation check score.
+- `scripts/lib/mutate.mjs`: the mutation check a run may do on its changed lines, and the "mutate: killed N of M" line the gate reads.
 - `tools/agent-runner/src/check-command.ts`: which checks a shell command runs, and when one passing makes up for another that failed.
 - `tools/agent-runner/src/verify-urls.ts`: fetching and judging the pages `verify_sources` checks.
 - `tools/agent-runner/src/fetch-guard.ts`: refusing a site that failed twice.
@@ -42,7 +43,8 @@
 - `tools/agent-runner/src/__tests__/code-runner.spec.ts`: automation code, its limits and the `notesgraph` helper.
 - `tools/agent-runner/src/__tests__/suspend.spec.ts`: suspending, resuming and cleaning up.
 - `tools/agent-runner/src/__tests__/changes.spec.ts`: the record of what a run changed.
-- `tools/agent-runner/src/__tests__/verify-gate.spec.ts`: the verify gate, which commands are checks and which check covers which.
+- `tools/agent-runner/src/__tests__/verify-gate.spec.ts`: the verify gate, which commands are checks and which check covers which, the mutation score in the foreground and the background.
+- `scripts/lib/mutate.test.mjs`: the mutation check: changed lines, the edits, the red baseline, timeouts, the copy, the score line.
 - `tools/agent-runner/src/__tests__/loop-stop.spec.ts`: whole runs of plan steps that review code, and what counts as merged code.
 - `tools/agent-runner/src/__tests__/verify-urls.spec.ts`: page text, dead pages, redirects.
 - `tools/agent-runner/src/__tests__/fetch-guard.spec.ts`: the fetch guard.

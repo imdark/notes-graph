@@ -918,6 +918,41 @@ describe('running a job', () => {
     });
   });
 
+  test('the answer ends with the score of the mutation check the run did', async () => {
+    const score = 'mutate: killed 7 of 9 (77.8%), 2 survived';
+    const query = ((params: { options: Options }) =>
+      (async function* () {
+        for (const { hooks } of params.options.hooks!.PostToolUse!) {
+          for (const hook of hooks) {
+            await hook(
+              {
+                hook_event_name: 'PostToolUse',
+                tool_name: 'Bash',
+                tool_input: {
+                  command: 'node scripts/mutate.mjs --changed --test "yarn t"',
+                },
+                tool_response: { stdout: `${score}\n`, stderr: '' },
+              } as any,
+              't1',
+              { signal: new AbortController().signal }
+            );
+          }
+        }
+        yield success('done');
+      })()) as any;
+    const outcome = await runJob(job(), {
+      api: api(),
+      workspaceId: 'ws-1',
+      settings: settings(),
+      query,
+      say: () => {},
+      signal: new AbortController().signal,
+    });
+    expect(outcome.result).toBe(
+      `done\n\nMutation check (scripts/mutate.mjs): ${score}.`
+    );
+  });
+
   describe('the query log', () => {
     type Servers = ReturnType<typeof profile>['mcpServers'];
 
