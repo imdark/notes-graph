@@ -977,6 +977,19 @@
             "vendor": "zod"
           }
         },
+        "agentMemoryQuotes": {
+          "type": "boolean",
+          "description": "Save an Agent memory fact as said only when it quotes the user's own words; facts from tool output (web, email, files) save as inferred, and never overwrite or retire a said fact.\n@default true\n@environment `NOTESGRAPH_AGENT_MEMORY_QUOTES`",
+          "_def": {
+            "typeName": "ZodBoolean",
+            "coerce": false
+          },
+          "default": true,
+          "~standard": {
+            "version": 1,
+            "vendor": "zod"
+          }
+        },
         "researchReviews": {
           "type": "boolean",
           "description": "After an agent run writes a research note, start three short read-only runs that review it (sources, new to us, already in code) and add their findings to the note.\n@default true\n@environment `NOTESGRAPH_RESEARCH_REVIEWS`",

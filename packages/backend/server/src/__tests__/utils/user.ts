@@ -1,3 +1,5 @@
+import type { Response } from 'supertest';
+
 import { PublicUserType } from '../../core/user';
 import { TestingApp } from './testing-app';
 
@@ -124,7 +126,7 @@ export async function updateAvatar(
   app: TestingApp,
   avatar: Buffer,
   options: { filename?: string; contentType?: string } = {}
-) {
+): Promise<Response> {
   return app
     .POST('/graphql')
     .field(

@@ -151,6 +151,11 @@ export function factFromLine(line: string): string | null {
   return text;
 }
 
+/** Whether a fact's line says the user stated it: "(as of …, said)". */
+export function isSaid(text: string): boolean {
+  return /\(as of \d{4}-\d{2}-\d{2},\s*said\b/i.test(text);
+}
+
 /** Whether `line` is an earlier value: indented, "earlier: …". */
 export function isEarlier(line: string): boolean {
   return (
@@ -365,13 +370,15 @@ function coveredBy(a: string, b: string, subject: string): boolean {
  * in full (the same wording with another date, or a shorter version of a
  * longer line) is dropped, keeping the fuller one, and of two equal ones
  * the newer. Nothing is reworded, and no more than half of the note's facts
- * go in one pass, so a bad match can't empty it.
+ * go in one pass, so a bad match can't empty it. With `keepSaid`, a fact the
+ * user stated is never dropped for one they didn't.
  */
 export function consolidateFacts(
   markdown: string,
-  subject: string
+  subject: string,
+  { keepSaid = false }: { keepSaid?: boolean } = {}
 ): { markdown: string; merged: number } {
-  return consolidate(markdown, subject, () => true);
+  return consolidate(markdown, subject, () => true, keepSaid);
 }
 
 /**
@@ -405,7 +412,8 @@ function retiredAt(lines: string[]): number {
 function consolidate(
   markdown: string,
   subject: string,
-  mergeable: (text: string) => boolean
+  mergeable: (text: string) => boolean,
+  keepSaid = false
 ): { markdown: string; merged: number } {
   const lines = markdown.split('\n');
   const facts = lines
@@ -426,6 +434,7 @@ function consolidate(
     if (hasEarlier(lines, fact.index)) continue;
     for (const other of facts) {
       if (other === fact || drop.has(other.index)) continue;
+      if (keepSaid && isSaid(fact.text) && !isSaid(other.text)) continue;
       if (!coveredBy(fact.text, other.text, subject)) continue;
       // Two of the same: the newer stays (the later line on a tie).
       const same = factKey(fact.text, subject) === factKey(other.text, subject);

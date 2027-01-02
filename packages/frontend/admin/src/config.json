@@ -340,6 +340,11 @@
       "desc": "Save what agent runs learn about the user into the \"Agent memory\" notes, and recall it into later runs.",
       "env": "NOTESGRAPH_AGENT_MEMORY"
     },
+    "agentMemoryQuotes": {
+      "type": "Boolean",
+      "desc": "Save an Agent memory fact as said only when it quotes the user's own words; facts from tool output (web, email, files) save as inferred, and never overwrite or retire a said fact.",
+      "env": "NOTESGRAPH_AGENT_MEMORY_QUOTES"
+    },
     "researchReviews": {
       "type": "Boolean",
       "desc": "After an agent run writes a research note, start three short read-only runs that review it (sources, new to us, already in code) and add their findings to the note.",

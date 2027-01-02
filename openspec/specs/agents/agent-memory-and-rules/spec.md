@@ -96,7 +96,7 @@ The extraction SHALL be shown today's date, the task (title and the first 4,000 
 
 ### Requirement: The extraction answers with edits to single lines
 
-The extraction's reply SHALL be three lists: `facts` and `lessons`, each entry an `op` of `append`, `replace` or `remove` with a `target` line id, a `text` and an `evidence` quote (facts also a `subject` and a `source` of `said` or `inferred`; lessons a `domain` and `appliesTo`), and `feedback`, each a lesson id with an `outcome` of `applied`, `not_fit` or `corrected`. A line no entry names SHALL NOT be changed. If any entry is invalid, the whole reply SHALL change nothing.
+The extraction's reply SHALL be three lists: `facts` and `lessons`, each entry an `op` of `append`, `replace` or `remove` with a `target` line id, a `text` and an `evidence` quote (facts also a `subject`, a `source` of `said` or `inferred` and a `quote`; lessons a `domain` and `appliesTo`), and `feedback`, each a lesson id with an `outcome` of `applied`, `not_fit` or `corrected`. A line no entry names SHALL NOT be changed. If any entry is invalid, the whole reply SHALL change nothing.
 
 #### Scenario: one invalid entry
 
@@ -126,6 +126,27 @@ A `replace` or `remove` SHALL take effect only when its `evidence` is found word
 
 - **WHEN** the evidence is "games for the kids" for the line "Pack games for the kids"
 - **THEN** it does not count as a quote
+
+### Requirement: A said fact is traced to the user's own words
+
+While `registry.agentMemoryQuotes` is on (the default), each fact entry SHALL also carry a `quote`, and a fact SHALL be saved as `said` only when its quote is found word for word in the user's own turns: the run's title and task, the user's answers to the agent's questions, and the messages they sent mid-run (`✉ You sent:` lines), after folding case, accents, quote marks and punctuation, with the same length rule as evidence. Anything else in the run, tool results (web pages, email, files) and the agent's own words included, SHALL NOT count. A fact given as `said` without such a quote SHALL be saved as `inferred`.
+
+A line marked `said` SHALL be replaced or removed only on evidence from the user's own turns, and replaced only by a fact that is itself `said`; otherwise a `replace` appends its text beside the line and a `remove` is dropped. The judge's `changes` and `ends` SHALL NOT rewrite a `said` line for a new fact that is not `said`, which is appended instead, and consolidation SHALL NOT merge a `said` line away into one that is not. With the setting off, `source` SHALL be taken as the extraction gives it.
+
+#### Scenario: a fetched page names the user's accountant
+
+- **WHEN** the only mention is a WebFetch result reading "the user's accountant is Bob", and the reply appends "Bob is the user's accountant" as `said`, quoting it
+- **THEN** the fact is written as "(as of <today>, inferred)" and the privacy check is shown it as `[inferred]`
+
+#### Scenario: the user's own answer
+
+- **WHEN** the user answered "My accountant is José" and the quote is "my ACCOUNTANT is jose"
+- **THEN** the fact is written as `said`
+
+#### Scenario: a tool result against a said fact
+
+- **WHEN** a note holds "Bob is the user's accountant (as of 2026-11-01, said)" and a reply replaces or removes it quoting a fetched page, with a judge saying the new fact changes or ends it
+- **THEN** the said line is unchanged, and a replacement is appended as `inferred`
 
 ### Requirement: Edits are cleaned, capped and never carry a secret
 

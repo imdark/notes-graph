@@ -51,6 +51,7 @@ import {
   parseReply,
   runRecord,
   surelyRead,
+  userWords,
 } from './agent-memory-ops';
 import {
   allowedDeletes,
@@ -110,6 +111,8 @@ const EXTRACTION_SCHEMA = {
       ...LINE_OP,
       subject: { type: 'string' },
       source: { type: 'string', enum: ['said', 'inferred'] },
+      /** For "said": the user's words that state it, copied from their turn. */
+      quote: { type: 'string' },
     }),
     lessons: list({
       ...LINE_OP,
@@ -283,6 +286,11 @@ export class AgentMemoryService {
     return this.config.registry.agentMemory !== false;
   }
 
+  /** Whether a said fact must quote the user's own turn (config.ts). */
+  private get quotesRequired() {
+    return this.config.registry.agentMemoryQuotes !== false;
+  }
+
   @OnEvent('registry.job.finished')
   async onJobFinished(event: Events['registry.job.finished']) {
     // An automation runs code, not an agent: there is nobody to learn about.
@@ -389,7 +397,8 @@ export class AgentMemoryService {
       note.markdown,
       note.subject,
       group.create,
-      withReplacements(verdicts, group.replaces, entries, note.subject)
+      withReplacements(verdicts, group.replaces, entries, note.subject),
+      { keepSaid: this.quotesRequired }
     );
     if (revised.revised) {
       this.logger.log(
@@ -470,7 +479,8 @@ export class AgentMemoryService {
     const reply = parseReply(
       output.value,
       knownMemory(facts, kept).lines,
-      record
+      record,
+      this.quotesRequired ? userWords(run) : undefined
     );
     if ('invalid' in reply) {
       this.logger.warn(
@@ -482,6 +492,11 @@ export class AgentMemoryService {
     if (edits.unproven) {
       this.logger.log(
         `job ${jobId}: ${edits.unproven} memory edit(s) quoted nothing against their line; it was kept`
+      );
+    }
+    if (edits.unquoted) {
+      this.logger.log(
+        `job ${jobId}: ${edits.unquoted} fact(s) given as said quoted none of the user's words; kept as inferred`
       );
     }
     const ops: MemoryOps = {
@@ -762,7 +777,9 @@ export class AgentMemoryService {
         );
         // Repeats merged as the note is written, so it doesn't fill up
         // with the same fact under different dates.
-        const merged = consolidateFacts(applied.markdown, note.subject);
+        const merged = consolidateFacts(applied.markdown, note.subject, {
+          keepSaid: this.quotesRequired,
+        });
         if (
           !revised.revised &&
           !applied.created &&

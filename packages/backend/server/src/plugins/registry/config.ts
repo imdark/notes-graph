@@ -19,6 +19,13 @@ export interface RegistryConfig {
    */
   agentMemory: boolean;
   /**
+   * Hold what Agent memory saves as "said" to the user's own words: a fact
+   * is said only with a quote from the user's turns (task, answers, messages
+   * sent), so text a tool returned saves as inferred; and a said fact is
+   * overwritten, ended or merged away only by another said one.
+   */
+  agentMemoryQuotes: boolean;
+  /**
    * After a run writes a research note, have three short read-only runs review
    * it and add their findings to the note. Each run costs up to $0.90.
    */
@@ -57,6 +64,7 @@ declare global {
       maxDevicesPerWorkspace: ConfigItem<number>;
       fcmServiceAccount: ConfigItem<string>;
       agentMemory: ConfigItem<boolean>;
+      agentMemoryQuotes: ConfigItem<boolean>;
       researchReviews: ConfigItem<boolean>;
       suspendWaitingMinutes: ConfigItem<number>;
       githubToken: ConfigItem<string>;
@@ -109,6 +117,12 @@ defineModuleConfig('registry', {
     default: true,
     schema: z.boolean(),
     env: ['NOTESGRAPH_AGENT_MEMORY', 'boolean'],
+  },
+  agentMemoryQuotes: {
+    desc: "Save an Agent memory fact as said only when it quotes the user's own words; facts from tool output (web, email, files) save as inferred, and never overwrite or retire a said fact.",
+    default: true,
+    schema: z.boolean(),
+    env: ['NOTESGRAPH_AGENT_MEMORY_QUOTES', 'boolean'],
   },
   researchReviews: {
     desc: 'After an agent run writes a research note, start three short read-only runs that review it (sources, new to us, already in code) and add their findings to the note.',

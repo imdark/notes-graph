@@ -53,7 +53,10 @@ async function waitForConnect(socket: SocketIOClient) {
   );
 }
 
-export async function createRealtimeClient(app: TestingApp, user: MockedUser) {
+export async function createRealtimeClient(
+  app: TestingApp,
+  user: MockedUser
+): Promise<SocketIOClient> {
   const login = await app.login(user);
   const socket = io(app.url, {
     transports: ['websocket'],

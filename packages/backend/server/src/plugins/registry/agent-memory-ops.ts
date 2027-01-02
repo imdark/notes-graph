@@ -18,6 +18,7 @@
 import { findSecret, maskSecrets } from '../copilot/mcp/secret-guard';
 import {
   type FactSource,
+  isSaid,
   type LessonFeedback,
   type LessonNote,
   type LessonOp,
@@ -118,6 +119,8 @@ export interface MemoryEdits {
   feedback: LessonFeedback[];
   /** Replaces and removes that quoted nothing in the run against their line. */
   unproven: number;
+  /** Facts given as said whose quote is in none of the user's turns. */
+  unquoted: number;
 }
 
 /** Words only, one space apart, so a quote matches across markup and case. */
@@ -126,6 +129,45 @@ export function plain(text: string): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
+}
+
+/** `plain`, with accents off too: "José" is "jose". */
+function folded(text: string): string {
+  return plain(text.normalize('NFKD').replace(/\p{M}/gu, ''));
+}
+
+/**
+ * Whether `quote` is in the user's own words word for word ("…" may skip
+ * some), after folding case, accents, quote marks and other punctuation.
+ * Adapted from Nod's memory-ops (github.com/n8n-io/nod, src/server/memory-ops.ts).
+ */
+export function quotedFrom(quote: string, words: string): boolean {
+  const parts = quote
+    .split(/…|\.{3,}/)
+    .map(folded)
+    .filter(Boolean);
+  const all = parts.join(' ');
+  if (all.length < (/^[a-z0-9 ]*$/.test(all) ? 6 : 2)) return false;
+  const text = ` ${folded(words)} `;
+  return parts.every(part => text.includes(` ${part} `));
+}
+
+/**
+ * What the user themselves wrote in a run: the task they gave, their
+ * answers to the agent's questions and the messages they sent mid-run. Not
+ * the agent's questions, its answer or anything a tool returned (a page, an
+ * email, a file), so a fact the user never stated can't be quoted as theirs.
+ */
+export function userWords(run: RunInput): string {
+  const sent = [...run.log.matchAll(new RegExp(`${SENT.source}(.*)$`, 'gm'))];
+  return maskSecrets(
+    [
+      run.title ?? '',
+      run.instructions,
+      ...run.questions.map(q => q.answer),
+      ...sent.map(match => match[1]),
+    ].join('\n\n')
+  ).text;
 }
 
 /**
@@ -174,14 +216,23 @@ function list(value: unknown, where: string): Record<string, unknown>[] {
  * The extraction's reply as edits, or why it is invalid. An edit that is
  * well formed but may not be kept (it carries a secret, or files under the
  * memory note itself) is left out, with the line it named left as it was.
+ *
+ * With `words` (the user's turns, `userWords`), what the user said is held
+ * to their words:
+ * - a fact is said only when its quote is in `words`; otherwise it is kept
+ *   as inferred, tentative;
+ * - a said line is replaced only by a said fact, and replaced or removed
+ *   only on evidence from `words`: what a tool returned can't overwrite or
+ *   retire what the user stated.
  */
 export function parseReply(
   value: unknown,
   lines: Map<string, KnownLine>,
-  record: string
+  record: string,
+  words?: string
 ): { edits: MemoryEdits } | { invalid: string } {
   try {
-    return { edits: read(value, lines, record) };
+    return { edits: read(value, lines, record, words) };
   } catch (err) {
     if (err instanceof InvalidReply) return { invalid: err.message };
     throw err;
@@ -191,7 +242,8 @@ export function parseReply(
 function read(
   value: unknown,
   lines: Map<string, KnownLine>,
-  record: string
+  record: string,
+  words: string | undefined
 ): MemoryEdits {
   if (!value || typeof value !== 'object') invalid('reply', 'not an object');
   const reply = value as Record<string, unknown>;
@@ -200,6 +252,7 @@ function read(
     lessons: { create: [], remove: [] },
     feedback: [],
     unproven: 0,
+    unquoted: 0,
   };
   const edited = new Set<string>();
 
@@ -221,9 +274,16 @@ function read(
     const { key, line } = known(item.target, kind, where);
     if (edited.has(key)) return invalid(where, 'line edited twice');
     edited.add(key);
+    // A line the user stated is only edited on their own words.
+    const guarded = words !== undefined && kind === 'fact' && isSaid(line.text);
     return {
       ...line,
-      proven: cites(String(item.evidence ?? ''), record, line.text),
+      guarded,
+      proven: cites(
+        String(item.evidence ?? ''),
+        guarded ? words : record,
+        line.text
+      ),
     };
   };
 
@@ -240,16 +300,29 @@ function read(
     const fact = text(item.text, MAX_TEXT, where);
     if (item.source !== 'said' && item.source !== 'inferred')
       invalid(where, 'unknown source');
+    let source = item.source as FactSource;
+    if (
+      source === 'said' &&
+      words !== undefined &&
+      !quotedFrom(String(item.quote ?? ''), words)
+    ) {
+      source = 'inferred';
+      edits.unquoted++;
+    }
     if (
       subject.toLowerCase() === MEMORY_ROOT_TITLE.toLowerCase() ||
       findSecret(`${subject}\n${fact}`)
     )
       return;
+    // A said line is replaced by a said fact only; anything else is added
+    // beside it.
+    const replaces = old?.proven && (!old.guarded || source === 'said');
+    if (old?.proven && !replaces) edits.unproven++;
     edits.facts.create.push({
       subject,
       fact,
-      source: item.source as FactSource,
-      ...(old?.proven ? { replaces: old.text } : {}),
+      source,
+      ...(replaces ? { replaces: old.text } : {}),
     });
   });
 
