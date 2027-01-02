@@ -19,6 +19,7 @@ import {
   submitTranscriptTaskMutation,
   updateCopilotSessionMutation,
 } from '@notesgraph/graphql';
+import type { Response } from 'supertest';
 
 import { ContextCategories } from '../../models';
 import { TestingApp } from './testing-app';
@@ -679,7 +680,7 @@ export async function chatWithStreamObject(
 export async function unsplashSearch(
   app: TestingApp,
   params: Record<string, string> = {}
-) {
+): Promise<Response> {
   const query = new URLSearchParams(params);
   const res = await app.GET(`/api/copilot/unsplash/photos?${query}`);
   return res;

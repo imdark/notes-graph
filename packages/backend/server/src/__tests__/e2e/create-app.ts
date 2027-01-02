@@ -7,7 +7,7 @@ import { gqlFetcherFactory } from '@notesgraph/graphql';
 import { PrismaClient } from '@prisma/client';
 import cookieParser from 'cookie-parser';
 import graphqlUploadExpress from 'graphql-upload/graphqlUploadExpress.mjs';
-import supertest from 'supertest';
+import supertest, { type Response } from 'supertest';
 
 import {
   CacheInterceptor,
@@ -182,7 +182,7 @@ export class TestingApp extends NestApplication {
     return user;
   }
 
-  async login(user: MockedUser) {
+  async login(user: MockedUser): Promise<Response> {
     this.resetRateLimit();
     return await this.POST('/api/auth/sign-in').send({
       email: user.email,
