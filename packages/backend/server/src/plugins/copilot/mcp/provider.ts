@@ -102,6 +102,7 @@ import {
   repoTag,
   taskLine,
 } from './journal-file';
+import { backlinksAsOf, endOfDay, linksAsOf } from './links-as-of';
 import {
   DEFAULT_STALE_DAYS,
   DEFAULT_STUB_CHARS,
@@ -1681,25 +1682,34 @@ export class WorkspaceMcpProvider {
       },
     });
 
+    const asOfArgument = {
+      type: 'string',
+      description:
+        'A past day, YYYY-MM-DD: answer with the links at the end of that UTC day, from the notes’ history. Titles and read permissions are today’s; notes deleted or in the trash today are left out as sources.',
+    } as const;
+
     const getBacklinks = defineTool({
       name: 'get_backlinks',
       title: 'Get Backlinks',
       description:
-        'List documents that link to the given document (its "parents" in the graph — NotesGraph has no single fixed parent, a doc can have several). Use this to understand where a document sits in the graph before you decide where to file something new.',
-      parser: z.object({ docId: z.string() }),
+        'List documents that link to the given document (its "parents" in the graph — NotesGraph has no single fixed parent, a doc can have several). Use this to understand where a document sits in the graph before you decide where to file something new. Pass asOf for the links there were on a past day. Then unknown, when present, counts the notes changed since whose version from that day is no longer kept, and linkToday lists those of them that link here now.',
+      parser: z.object({ docId: z.string(), asOf: z.string().optional() }),
       inputSchema: {
         type: 'object',
-        properties: { docId: { type: 'string' } },
+        properties: { docId: { type: 'string' }, asOf: asOfArgument },
         required: ['docId'],
         additionalProperties: false,
       },
-      execute: async ({ docId }, options) => {
+      execute: async ({ docId, asOf }, options) => {
         const accessible = await this.ac
           .user(userId)
           .workspace(workspaceId)
           .doc(docId)
           .can('Doc.Read');
         if (!accessible) return toolError(`Doc with id ${docId} not found.`);
+
+        const day = asOf === undefined ? null : endOfDay(asOf);
+        if (day && 'error' in day) return toolError(day.error);
 
         const result = await this.indexer.aggregate({
           table: SearchTable.block,
@@ -1729,6 +1739,54 @@ export class WorkspaceMcpProvider {
         const candidates = result.buckets
           .filter(bucket => bucket.key !== docId)
           .map(bucket => ({ docId: bucket.key }));
+
+        if (day) {
+          const then = await backlinksAsOf(
+            this.models,
+            workspaceId,
+            docId,
+            day.before,
+            candidates.map(d => d.docId),
+            options.signal
+          );
+          const abortedAfterHistory = abortIfNeeded(options.signal);
+          if (abortedAfterHistory) return abortedAfterHistory;
+
+          const readableThen = await this.ac
+            .user(userId)
+            .workspace(workspaceId)
+            .docs(
+              [...then.linkedFrom, ...then.notKept].map(id => ({ docId: id })),
+              'Doc.Read'
+            );
+          // A note in the trash is not in the index, and is left out here as
+          // it is without asOf.
+          const titles = await this.indexedTitles(
+            workspaceId,
+            readableThen.map(d => d.docId)
+          );
+          const shown = (ids: string[]) =>
+            ids
+              .filter(id => titles.has(id))
+              .map(id => ({ docId: id, title: titles.get(id) || 'Untitled' }));
+          const unknown = shown(then.notKept);
+          const linkNow = new Set(candidates.map(d => d.docId));
+          return toolText(
+            JSON.stringify({
+              asOf,
+              backlinks: shown(then.linkedFrom),
+              ...(unknown.length
+                ? {
+                    unknown: {
+                      notes: unknown.length,
+                      linkToday: unknown.filter(d => linkNow.has(d.docId)),
+                    },
+                  }
+                : {}),
+            })
+          );
+        }
+
         const readable = await this.ac
           .user(userId)
           .workspace(workspaceId)
@@ -1749,21 +1807,66 @@ export class WorkspaceMcpProvider {
       name: 'get_links',
       title: 'Get Outbound Links',
       description:
-        'List documents that the given document links to (its "children"/references). Use this together with get_backlinks to walk the graph outward from a starting document.',
-      parser: z.object({ docId: z.string() }),
+        'List documents that the given document links to (its "children"/references). Use this together with get_backlinks to walk the graph outward from a starting document. Pass asOf for the links it had on a past day; the answer\'s version is when the version of the note it was read from was last edited.',
+      parser: z.object({ docId: z.string(), asOf: z.string().optional() }),
       inputSchema: {
         type: 'object',
-        properties: { docId: { type: 'string' } },
+        properties: { docId: { type: 'string' }, asOf: asOfArgument },
         required: ['docId'],
         additionalProperties: false,
       },
-      execute: async ({ docId }, options) => {
+      execute: async ({ docId, asOf }, options) => {
         const accessible = await this.ac
           .user(userId)
           .workspace(workspaceId)
           .doc(docId)
           .can('Doc.Read');
         if (!accessible) return toolError(`Doc with id ${docId} not found.`);
+
+        if (asOf !== undefined) {
+          const day = endOfDay(asOf);
+          if ('error' in day) return toolError(day.error);
+          const then = await linksAsOf(
+            this.models,
+            workspaceId,
+            docId,
+            day.before
+          );
+          if (then.state === 'not-kept') {
+            return toolError(
+              `No version of this note from ${asOf} or earlier is kept any more, so its links then are unknown.`
+            );
+          }
+          if (then.state === 'not-created') {
+            return toolText(
+              JSON.stringify({
+                asOf,
+                links: [],
+                createdAt: new Date(then.createdAt).toISOString(),
+              })
+            );
+          }
+          const readable = await this.ac
+            .user(userId)
+            .workspace(workspaceId)
+            .docs(
+              then.links.map(id => ({ docId: id })),
+              'Doc.Read'
+            );
+          const links = await this.titlesFor(
+            workspaceId,
+            readable.map(d => d.docId)
+          );
+          const aborted = abortIfNeeded(options.signal);
+          if (aborted) return aborted;
+          return toolText(
+            JSON.stringify({
+              asOf,
+              version: new Date(then.versionAt).toISOString(),
+              links,
+            })
+          );
+        }
 
         const result = await this.indexer.search({
           table: SearchTable.block,
@@ -5550,43 +5653,53 @@ export class WorkspaceMcpProvider {
 
   /** Best-effort title lookup for a batch of docIds (used to annotate link results). */
   private async titlesFor(workspaceId: string, docIds: string[]) {
-    if (docIds.length === 0) return [];
-    const result = await this.indexer.search({
-      table: SearchTable.doc,
-      query: {
-        type: SearchQueryType.boolean,
-        occur: SearchQueryOccur.must,
-        queries: [
-          {
-            type: SearchQueryType.match,
-            field: 'workspaceId',
-            match: workspaceId,
-          },
-          {
-            type: SearchQueryType.boolean,
-            occur: SearchQueryOccur.should,
-            queries: docIds.map(docId => ({
-              type: SearchQueryType.match,
-              field: 'docId',
-              match: docId,
-            })),
-          },
-        ],
-      },
-      options: {
-        fields: ['docId', 'title'],
-        pagination: { limit: docIds.length },
-      },
-    });
-    const titleByDocId = new Map(
-      result.nodes.map(node => [
-        first(node.fields.docId),
-        first(node.fields.title),
-      ])
-    );
+    const titleByDocId = await this.indexedTitles(workspaceId, docIds);
     return docIds.map(docId => ({
       docId,
       title: titleByDocId.get(docId) || 'Untitled',
     }));
+  }
+
+  /**
+   * The titles of those of `docIds` the search index holds. Notes in the trash
+   * and the workspace's own docs are not in it, so they have no entry.
+   */
+  private async indexedTitles(workspaceId: string, docIds: string[]) {
+    const titles = new Map<string, string>();
+    const batchSize = 200;
+    for (let at = 0; at < docIds.length; at += batchSize) {
+      const batch = docIds.slice(at, at + batchSize);
+      const result = await this.indexer.search({
+        table: SearchTable.doc,
+        query: {
+          type: SearchQueryType.boolean,
+          occur: SearchQueryOccur.must,
+          queries: [
+            {
+              type: SearchQueryType.match,
+              field: 'workspaceId',
+              match: workspaceId,
+            },
+            {
+              type: SearchQueryType.boolean,
+              occur: SearchQueryOccur.should,
+              queries: batch.map(docId => ({
+                type: SearchQueryType.match,
+                field: 'docId',
+                match: docId,
+              })),
+            },
+          ],
+        },
+        options: {
+          fields: ['docId', 'title'],
+          pagination: { limit: batch.length },
+        },
+      });
+      for (const node of result.nodes) {
+        titles.set(first(node.fields.docId), first(node.fields.title));
+      }
+    }
+    return titles;
   }
 }

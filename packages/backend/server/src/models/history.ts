@@ -164,6 +164,57 @@ export class HistoryModel extends BaseModel {
   }
 
   /**
+   * The docs changed at or after `before`, each with its newest history from
+   * earlier than that, if one is kept: the version the doc had at `before`.
+   *
+   * `mentions` says whether that version holds the text `mention` (a doc id)
+   * anywhere. Postgres looks for it, so the blobs stay in the database.
+   */
+  async findVersionsOfChanged(
+    workspaceId: string,
+    before: number,
+    mention: string
+  ): Promise<
+    {
+      docId: string;
+      createdAt: number;
+      version: { timestamp: number; mentions: boolean } | null;
+    }[]
+  > {
+    const at = new Date(before);
+    const rows = await this.db.$queryRaw<
+      {
+        docId: string;
+        createdAt: Date;
+        timestamp: Date | null;
+        mentions: boolean | null;
+      }[]
+    >`
+      SELECT s."guid" AS "docId", s."created_at" AS "createdAt",
+             h."timestamp", h."mentions"
+      FROM "snapshots" s
+      LEFT JOIN LATERAL (
+        SELECT "timestamp",
+               position(${Buffer.from(mention)}::bytea IN "blob") > 0 AS "mentions"
+        FROM "snapshot_histories"
+        WHERE "workspace_id" = s."workspace_id" AND "guid" = s."guid"
+          AND "timestamp" < ${at}
+        ORDER BY "timestamp" DESC
+        LIMIT 1
+      ) h ON true
+      WHERE s."workspace_id" = ${workspaceId} AND s."updated_at" >= ${at}
+      ORDER BY s."guid"
+    `;
+    return rows.map(row => ({
+      docId: row.docId,
+      createdAt: row.createdAt.getTime(),
+      version: row.timestamp
+        ? { timestamp: row.timestamp.getTime(), mentions: !!row.mentions }
+        : null,
+    }));
+  }
+
+  /**
    * Clean expired histories.
    */
   async cleanExpired() {
