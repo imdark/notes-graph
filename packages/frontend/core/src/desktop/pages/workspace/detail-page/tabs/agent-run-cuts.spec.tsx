@@ -169,6 +169,19 @@ describe('the cuts of a video run', () => {
     expect(video.paused).toBe(false);
   });
 
+  test('a cut stops at its end in a hidden tab, which draws no frames', async () => {
+    render(<AgentRunCuts edl={file('edl.json')} video={file('preview.mp4')} />);
+    const cards = await screen.findAllByTestId('agent-run-cut');
+    const video = fakePlayer(6);
+    fireEvent.click(cards[1]);
+    frames = [];
+    playTo(video, 5.2);
+    expect(video.paused).toBe(true);
+    // Back on the cut's own last frame, not in the next cut.
+    expect(video.currentTime).toBeCloseTo(4.96);
+    expect(current()).toBe(1);
+  });
+
   test('played from its own controls, the video runs on and marks each cut', async () => {
     render(<AgentRunCuts edl={file('edl.json')} video={file('preview.mp4')} />);
     await screen.findAllByTestId('agent-run-cut');

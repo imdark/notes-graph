@@ -98,17 +98,20 @@ const CutBoard = ({
   // `timeupdate` comes about four times a second, which would run well into
   // the next cut; a frame callback stops on time.
   const frame = useRef(0);
+  const stopAtEnd = () => {
+    const video = player.current;
+    const cut = playing.current;
+    if (!video || !cut || video.paused || video.seeking) return;
+    if (video.currentTime < cut.end - LAST_FRAME) return;
+    playing.current = null;
+    video.pause();
+    if (video.currentTime > cut.end) video.currentTime = cut.end - LAST_FRAME;
+  };
   const watchEnd = () => {
     cancelAnimationFrame(frame.current);
     const tick = () => {
-      const video = player.current;
-      const cut = playing.current;
-      if (!video || !cut || video.paused) return;
-      if (!video.seeking && video.currentTime >= cut.end - LAST_FRAME) {
-        playing.current = null;
-        video.pause();
-        return;
-      }
+      stopAtEnd();
+      if (!playing.current || player.current?.paused !== false) return;
       frame.current = requestAnimationFrame(tick);
     };
     tick();
@@ -137,6 +140,8 @@ const CutBoard = ({
   };
 
   const onTime = () => {
+    // A hidden tab gets no frame callbacks, but it still gets these.
+    stopAtEnd();
     const video = player.current;
     if (!video || !video.duration) return;
     // At its very end the video is past the last cut, which just played.
