@@ -12,6 +12,7 @@
 - `packages/frontend/core/src/modules/agents/services/cloud-runner.ts`: `CloudAgentRunnerService.available`, whether the server lists the Copilot feature.
 - `packages/frontend/core/src/modules/agents/services/remote-runner.ts`: `RESEARCH_MODEL` and `CLOUD_DEVICE_KEY`.
 - `packages/backend/server/src/plugins/registry/agent-profiles.ts`: `RESEARCH_SYSTEM_PROMPT`, the method a research run on a runner is told, and `WEB_READING_MODELS`.
+- `packages/backend/server/src/plugins/registry/fan-out.ts`: `FAN_OUT_TOOLS` (`plan_fan_out`, `submit_answer`, `check_fan_out`), `FAN_OUT_SCRIPT` (the prompts, the schema check, the report) and `FAN_OUT_LIMITS`.
 - `packages/backend/server/src/plugins/registry/web-read.ts`: `readsPublicWeb`, `readOnlyCurlHosts`, `shellWords`, `CURL_SWITCHES`, `SHORT_SWITCHES`, `CURL_OPTIONS`, `JQ_UNSEEN`, `publicHost`, `PRIVATE_RANGES`, `LOCAL_NAME`.
 - `packages/backend/server/src/plugins/registry/jobs.ts`: `ask`, where a research run's `Allow Bash?` question is checked with `readsPublicWeb`.
 - `tools/agent-runner/src/query-log.ts`: `QueryLog`, `lookupsOf`, `isGap`, open and closed gaps, the rounds of searching again, the rendered table and `query-log.md`.
@@ -28,6 +29,7 @@
 - `packages/backend/server/src/plugins/research/__tests__/controller.spec.ts`: the research API: off until configured, read access, the allowlist, args.
 - `packages/backend/server/src/plugins/research/__tests__/omniseek.spec.ts`: JSON and event-stream replies, result text, the 40,000 character cap.
 - `packages/frontend/core/src/modules/agents/services/executor.spec.ts`: "AgentExecutorService research runs": the tool loop, the run without a server model, unknown tools, searches run together and not repeated.
+- `packages/backend/server/src/plugins/registry/__tests__/fan-out.spec.ts`: the three fan-out tools, run as the runner runs them, and the profile's words on them.
 - `packages/backend/server/src/plugins/registry/__tests__/web-read.spec.ts`: which curl commands are a read of a public page.
 - `packages/backend/server/src/plugins/registry/__tests__/jobs.spec.ts`: the research method in the profile's instructions, and a research run's curl in the question path.
 - `tools/agent-runner/src/__tests__/query-log.spec.ts`: rows for each kind of look-up, the rendered log, the research loop and what closes a gap.
@@ -67,6 +69,9 @@
 - Look-ups in one reply run together and a repeated search is not run again: a repeat inside one reply, a tool named for "gather", and the `q` argument.
 - A research run on a runner is told the research method: the confidence tags.
 - A research run is told to keep a gap ledger and a list of dropped ideas: the words on `mcp__run__query_log`.
+- A fan-out plan that could not be checked is refused: the limits on an item's, the prompt's and the schema's length.
+- Every value in a helper's answer has evidence: a row with no values.
+- A fan-out schema uses only keywords that are checked: `const`, `minLength`, `maxLength`, `minItems`, `maximum` and `additionalProperties: true`.
 - A research run is told how to read pages and check its sources.
 - A jq that could read the environment or load a file is not a read: `import`, `include`, `-L`, `--from-file` and `--library-path` are in no tested command.
 - A reading curl uses only switches that send and write nothing: only `--silent`, `--head` and `--compressed` are in a tested command.

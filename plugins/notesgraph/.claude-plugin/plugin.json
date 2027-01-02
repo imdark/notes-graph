@@ -1,0 +1,41 @@
+{
+  "name": "notesgraph",
+  "displayName": "NotesGraph",
+  "description": "Search, read and write your NotesGraph notes from Claude Code, with skills that file a source into your notes and check them for problems.",
+  "author": {
+    "name": "NotesGraph"
+  },
+  "homepage": "https://notesgraph.com",
+  "repository": "https://github.com/imdark/notes-graph",
+  "keywords": ["notes", "knowledge-base", "mcp"],
+  "userConfig": {
+    "workspace_id": {
+      "type": "string",
+      "title": "Workspace ID",
+      "description": "The part of a note's address after /workspace/, up to the next slash.",
+      "required": true
+    },
+    "access_token": {
+      "type": "string",
+      "title": "Access token",
+      "description": "In NotesGraph: Settings > Integrations > MCP Server > Create New. NotesGraph shows it once.",
+      "sensitive": true,
+      "required": true
+    },
+    "server_url": {
+      "type": "string",
+      "title": "Server address",
+      "description": "Change this only if you run your own NotesGraph server. No slash at the end.",
+      "default": "https://app.notesgraph.com"
+    }
+  },
+  "mcpServers": {
+    "notesgraph": {
+      "type": "http",
+      "url": "${user_config.server_url}/api/workspaces/${user_config.workspace_id}/mcp",
+      "headers": {
+        "Authorization": "Bearer ${user_config.access_token}"
+      }
+    }
+  }
+}

@@ -6,6 +6,8 @@
  */
 import { spawn } from 'node:child_process';
 
+import type { Wrap } from './agent-user';
+
 const PYTHON = process.env.RUNNER_WF_PYTHON || '/opt/wf/bin/python';
 const TIMEOUT_MS = 120_000;
 
@@ -55,7 +57,9 @@ export interface WfRules {
   pushed(
     cwd: string,
     command: string | null,
-    env: Record<string, string | undefined>
+    env: Record<string, string | undefined>,
+    /** Runs git in the checkout as whoever the job runs as. */
+    wrap?: Wrap
   ): Promise<PushedFiles>;
   /** A skill's text without the header fields that grant tools or run hooks. */
   withoutGrants(text: string): Promise<string>;
@@ -63,11 +67,13 @@ export interface WfRules {
 
 function askWf(
   request: unknown,
-  env: Record<string, string | undefined>
+  env: Record<string, string | undefined>,
+  wrap: Wrap = (command, args) => [command, args]
 ): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     // -P keeps the run's own folder off Python's import path.
-    const child = spawn(PYTHON, ['-P', '-c', SCRIPT], {
+    const [command, args] = wrap(PYTHON, ['-P', '-c', SCRIPT]);
+    const child = spawn(command, args, {
       env: { PATH: env.PATH, HOME: env.HOME, LANG: 'C.UTF-8' } as any,
       stdio: ['pipe', 'pipe', 'pipe'],
       timeout: TIMEOUT_MS,
@@ -95,8 +101,8 @@ function askWf(
 }
 
 export const wfRules: WfRules = {
-  async pushed(cwd, command, env) {
-    const reply = await askWf({ cwd, command }, env);
+  async pushed(cwd, command, env, wrap) {
+    const reply = await askWf({ cwd, command }, env, wrap);
     if (typeof reply.error === 'string') throw new Error(reply.error);
     return reply as unknown as PushedFiles;
   },

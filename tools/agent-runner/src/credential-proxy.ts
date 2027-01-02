@@ -12,8 +12,11 @@
  * 407 for a run it doesn't know, 403 for a host no rule allows, 503 when the
  * secret can't be read, 502 when the host can't be reached.
  *
- * Nothing makes a run use the proxy: a process that ignores HTTPS_PROXY goes
- * straight out. Enforcing it (pf rules, a separate user) is a follow-up.
+ * By itself nothing makes a run use the proxy: a process that ignores
+ * HTTPS_PROXY goes straight out. RUNNER_ISOLATE=1 (start.sh, agent-user.ts)
+ * closes that on Linux: runs get their own user, and a firewall rule lets
+ * that user reach only this proxy. NotesGraph and OmniSeek, plain HTTP next
+ * door, then go through it too (`forwardHttp`).
  */
 import { execFile } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -23,6 +26,7 @@ import {
   createServer,
   type IncomingHttpHeaders,
   type IncomingMessage,
+  request as httpRequest,
   type Server,
   type ServerResponse,
 } from 'node:http';
@@ -65,11 +69,26 @@ export const keychainReader: SecretReader = async rule => {
   return secret;
 };
 
+/** Secrets from this process's environment, for rules with `env`. */
+export const envReader =
+  (env: Record<string, string | undefined>): SecretReader =>
+  async rule => {
+    const secret = env[rule.env!]?.trim();
+    if (!secret) throw new Error(`${rule.env} is not set`);
+    return secret;
+  };
+
+/** Each rule's secret from wherever the rule says it is. */
+export const secretReader =
+  (env: Record<string, string | undefined>): SecretReader =>
+  rule =>
+    rule.env ? envReader(env)(rule) : keychainReader(rule);
+
 /** Keeps each secret a minute, so a busy run doesn't spawn `security` per call. */
 export function cachedReader(read: SecretReader, ttlMs = 60_000): SecretReader {
   const cache = new Map<string, { secret: string; until: number }>();
   return async rule => {
-    const key = `${rule.keychain}\0${rule.account ?? ''}`;
+    const key = `${rule.env ?? ''}\0${rule.keychain ?? ''}\0${rule.account ?? ''}`;
     const hit = cache.get(key);
     if (hit && hit.until > Date.now()) return hit.secret;
     const secret = await read(rule);
@@ -200,6 +219,15 @@ export interface CredentialProxyOptions {
   readSecret: SecretReader;
   /** The runner's own log. */
   log?: (line: string) => void;
+  /** The port to listen on, when a firewall rule names it; any by default. */
+  port?: number;
+  /**
+   * Where to put a copy of the CA's certificate for runs to read, when `dir`
+   * is closed to them.
+   */
+  publicCa?: string;
+  /** Forward plain HTTP to hosts with a tunnel-only rule, not just HTTPS. */
+  forwardHttp?: boolean;
   /** Extra TLS options for calls to the real hosts; tests trust their own CA. */
   upstreamTls?: ConnectionOptions;
 }
@@ -214,6 +242,9 @@ const HOP = new Set([
   'trailer',
   'upgrade',
 ]);
+
+const endToEnd = (headers: IncomingHttpHeaders): IncomingHttpHeaders =>
+  Object.fromEntries(Object.entries(headers).filter(([key]) => !HOP.has(key)));
 
 function refuse(socket: Socket, status: number, reason: string, extra = '') {
   if (socket.destroyed) return;
@@ -258,21 +289,31 @@ export class CredentialProxy {
     this.inner = createServer((req, res) => void this.forward(req, res));
   }
 
+  private get caPath() {
+    return this.opts.publicCa ?? this.ca.caPath;
+  }
+
   get url() {
     return `http://127.0.0.1:${this.port}`;
   }
 
   async start(): Promise<void> {
     await this.ca.ensure();
-    const server = createServer((_req, res) =>
-      answer(res, 403, 'only HTTPS through CONNECT goes through this proxy')
-    );
+    if (this.opts.publicCa) {
+      await writeFile(this.opts.publicCa, await readFile(this.ca.caPath));
+      await chmod(this.opts.publicCa, 0o644);
+    }
+    const server = createServer((req, res) => {
+      if (this.opts.forwardHttp) this.plain(req, res);
+      else
+        answer(res, 403, 'only HTTPS through CONNECT goes through this proxy');
+    });
     server.on('connect', (req, socket: Socket, head) =>
       this.connect(req, socket, head)
     );
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
-      server.listen(0, '127.0.0.1', () => resolve());
+      server.listen(this.opts.port ?? 0, '127.0.0.1', () => resolve());
     });
     const address = server.address();
     this.port = typeof address === 'object' && address ? address.port : 0;
@@ -302,10 +343,20 @@ export class CredentialProxy {
       env: {
         HTTPS_PROXY: proxy,
         https_proxy: proxy,
+        ...(this.opts.forwardHttp
+          ? {
+              HTTP_PROXY: proxy,
+              http_proxy: proxy,
+              // Node and Yarn don't read the names above by themselves.
+              NODE_USE_ENV_PROXY: '1',
+              YARN_HTTP_PROXY: proxy,
+              YARN_HTTPS_PROXY: proxy,
+            }
+          : {}),
         // The runner's local services (Headroom, a local OmniSeek) stay direct.
         NO_PROXY: 'localhost,127.0.0.1,::1',
         no_proxy: 'localhost,127.0.0.1,::1',
-        NODE_EXTRA_CA_CERTS: this.ca.caPath,
+        NODE_EXTRA_CA_CERTS: this.caPath,
         ...placeholderEnv(this.opts.policy),
       },
       dispose: () => {
@@ -383,6 +434,55 @@ export class CredentialProxy {
     );
   }
 
+  /** A plain `GET http://host/…`, sent on as it is. No secret goes in one. */
+  private plain(req: IncomingMessage, res: ServerResponse) {
+    const entry = this.authenticate(req.headers['proxy-authorization']);
+    if (!entry) {
+      res.setHeader('Proxy-Authenticate', 'Basic realm="agent-runs"');
+      return answer(res, 407, 'Proxy Authentication Required');
+    }
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '');
+    } catch {
+      return answer(res, 400, 'not a proxy request');
+    }
+    const rule =
+      url.protocol === 'http:' && matchRule(this.opts.policy, url.hostname);
+    if (!rule) {
+      entry.say(
+        `! Credential proxy: refused ${url.origin} (no rule in the policy allows it)`
+      );
+      return answer(res, 403, 'Forbidden');
+    }
+    if (rule.header) {
+      entry.say(
+        `! Credential proxy: refused ${url.origin} (its key goes over HTTPS only)`
+      );
+      return answer(res, 403, 'this host takes HTTPS only');
+    }
+    const upstream = httpRequest(
+      {
+        host: url.hostname.replace(/^\[|\]$/g, ''),
+        port: url.port || 80,
+        method: req.method,
+        path: `${url.pathname}${url.search}`,
+        headers: { ...endToEnd(req.headers), host: url.host },
+      },
+      response => {
+        res.writeHead(response.statusCode ?? 502, endToEnd(response.headers));
+        response.pipe(res);
+      }
+    );
+    upstream.on('error', err => {
+      this.opts.log?.(`credential proxy: ${url.host}: ${err.message}`);
+      answer(res, 502, `${url.hostname} could not be reached`);
+    });
+    // A closed event stream must not stay open upstream.
+    res.on('close', () => upstream.destroy());
+    req.pipe(upstream);
+  }
+
   private tunnel(
     socket: Socket,
     head: Buffer,
@@ -414,13 +514,9 @@ export class CredentialProxy {
       secret = await this.opts.readSecret(rule);
     } catch (err) {
       entry.say(
-        `! Credential proxy: couldn't read ${rule.keychain} for ${host} (${err instanceof Error ? err.message : err})`
+        `! Credential proxy: couldn't read ${rule.env ?? rule.keychain} for ${host} (${err instanceof Error ? err.message : err})`
       );
       return answer(res, 503, 'the credential provider is unavailable');
-    }
-    const headers: IncomingHttpHeaders = {};
-    for (const [key, value] of Object.entries(req.headers)) {
-      if (!HOP.has(key)) headers[key] = value;
     }
     const upstream = httpsRequest(
       {
@@ -431,14 +527,10 @@ export class CredentialProxy {
         servername: host,
         method: req.method,
         path: req.url,
-        headers: injectSecret(headers, rule, secret),
+        headers: injectSecret(endToEnd(req.headers), rule, secret),
       },
       response => {
-        const out: IncomingHttpHeaders = {};
-        for (const [key, value] of Object.entries(response.headers)) {
-          if (!HOP.has(key)) out[key] = value;
-        }
-        res.writeHead(response.statusCode ?? 502, out);
+        res.writeHead(response.statusCode ?? 502, endToEnd(response.headers));
         response.pipe(res);
       }
     );

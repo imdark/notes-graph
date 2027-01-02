@@ -7,6 +7,9 @@
 import { execFile } from 'node:child_process';
 import { isAbsolute, relative } from 'node:path';
 
+import { asJob } from './agent-user';
+import type { ShellEnv } from './automation';
+
 export interface RunChanges {
   notes: {
     created: { docId: string; title: string }[];
@@ -292,19 +295,26 @@ function fit(changes: RunChanges): RunChanges {
   return changes;
 }
 
+/** Whom the run's git runs as, and with what environment. */
+type JobShell = Pick<ShellEnv, 'env' | 'user'>;
+const AS_RUNNER: JobShell = { env: {} };
+
 /** Runs git; its output, or null if it failed (exit 1 is allowed when `okExit1`). */
 function git(
   cwd: string,
-  args: string[],
+  gitArgs: string[],
+  shell: JobShell,
   okExit1 = false
 ): Promise<string | null> {
   return new Promise(resolve => {
     try {
+      const { command, args, env } = asJob(shell, 'git', gitArgs);
       execFile(
-        'git',
+        command,
         args,
         {
           cwd,
+          env,
           timeout: GIT_TIMEOUT_MS,
           maxBuffer: 32 * 1024 * 1024,
           encoding: 'utf8',
@@ -322,8 +332,11 @@ function git(
 }
 
 /** The commit a run starts from in `cwd`, or undefined outside a git checkout. */
-export async function gitBase(cwd: string): Promise<string | undefined> {
-  const out = await git(cwd, ['rev-parse', '--verify', 'HEAD']);
+export async function gitBase(
+  cwd: string,
+  shell = AS_RUNNER
+): Promise<string | undefined> {
+  const out = await git(cwd, ['rev-parse', '--verify', 'HEAD'], shell);
   return out?.trim() || undefined;
 }
 
@@ -334,28 +347,29 @@ export async function gitBase(cwd: string): Promise<string | undefined> {
  */
 export async function gitChanges(
   cwd: string,
-  base: string
+  base: string,
+  shell = AS_RUNNER
 ): Promise<GitChanges | undefined> {
   try {
-    const head = (await git(cwd, ['rev-parse', '--verify', 'HEAD']))?.trim();
+    const head = (
+      await git(cwd, ['rev-parse', '--verify', 'HEAD'], shell)
+    )?.trim();
     if (!head) return undefined;
     const branch = (
-      await git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])
+      await git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], shell)
     )?.trim();
-    const log = await git(cwd, [
-      'log',
-      '--reverse',
-      '--format=%h%x00%s',
-      `${base}..HEAD`,
-    ]);
-    const numstat = await git(cwd, ['diff', '--numstat', base]);
-    let patch = await git(cwd, ['diff', base]);
-    const others = await git(cwd, [
-      'ls-files',
-      '--others',
-      '--exclude-standard',
-      '-z',
-    ]);
+    const log = await git(
+      cwd,
+      ['log', '--reverse', '--format=%h%x00%s', `${base}..HEAD`],
+      shell
+    );
+    const numstat = await git(cwd, ['diff', '--numstat', base], shell);
+    let patch = await git(cwd, ['diff', base], shell);
+    const others = await git(
+      cwd,
+      ['ls-files', '--others', '--exclude-standard', '-z'],
+      shell
+    );
     if (log === null || numstat === null || patch === null || others === null)
       return undefined;
 
@@ -386,6 +400,7 @@ export async function gitChanges(
         (await git(
           cwd,
           ['diff', '--no-index', '--', '/dev/null', file],
+          shell,
           true
         )) ?? '';
       const added = diff
@@ -415,10 +430,11 @@ export async function gitChanges(
 export async function collectChanges(
   recorder: ChangeRecorder,
   cwd: string,
-  base: string | undefined
+  base: string | undefined,
+  shell = AS_RUNNER
 ): Promise<RunChanges | undefined> {
   try {
-    const gitPart = base ? await gitChanges(cwd, base) : undefined;
+    const gitPart = base ? await gitChanges(cwd, base, shell) : undefined;
     return recorder.build(gitPart);
   } catch {
     return undefined;

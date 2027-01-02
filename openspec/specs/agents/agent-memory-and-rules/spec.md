@@ -452,6 +452,58 @@ When at least one scoped section matched the run, the text before the rules SHAL
 - **WHEN** the note is the single line "* w1"
 - **THEN** the prompt holds the rule without that sentence
 
+### Requirement: A review quotes the rule behind a finding or calls it an opinion
+
+Whenever the rules are added to a prompt, the text before them SHALL tell the agent how to back what it finds when it reviews work: a finding that something should be different has the rule it rests on under it, copied exactly, on one line as `Agent rule: "…"`, or starts with "OPINION:" when no rule says it. A finding of fact SHALL need neither, and shows its evidence.
+
+#### Scenario: any run with rules
+
+- **WHEN** an agent job is claimed and the "Agent rules" note has text for it
+- **THEN** its prompt holds that instruction just before `<agent-rules>`
+
+### Requirement: A rule quoted in a reported answer is checked against the note
+
+When a runner reports an answer, the server SHALL look for each `Agent rule:` label that starts a line (after list, quote or emphasis marks) or is followed by a quotation mark. Unless the quote is found in the rules that apply to the run, the label SHALL be replaced by `OPINION (not a line in the "Agent rules" note):`, leaving the other words. The answer SHALL be saved unchanged when there is no readable note or the check fails.
+
+#### Scenario: an exact quote
+
+- **WHEN** the note holds "* Commit after each step that passes." and the answer has the line `Agent rule: "Commit after each step that passes."`
+- **THEN** the line is saved as it is
+
+#### Scenario: a made-up rule
+
+- **WHEN** the answer has the line `Agent rule: "Never commit on a Friday."` and no rule says that
+- **THEN** it is saved as `OPINION (not a line in the "Agent rules" note): "Never commit on a Friday."`
+
+#### Scenario: a rule of another project
+
+- **WHEN** a run in the project atlas quotes a line from the section "For project: borealis"
+- **THEN** the line is relabelled as an opinion
+
+#### Scenario: the note cannot be read
+
+- **WHEN** the answer quotes a rule and the note is missing or fails to load
+- **THEN** the answer is saved unchanged
+
+#### Scenario: a finding with neither label
+
+- **WHEN** an answer says something should be different with no `Agent rule:` and no "OPINION:"
+- **THEN** it is saved as it is; the server does not detect it
+
+### Requirement: A quoted rule matches in its words and their case
+
+A quote SHALL count as found when it is at least 12 characters long and lies within one line of the rules. Markdown emphasis, backslashes, quotation mark style and repeated spaces SHALL NOT count as a difference; case and wording SHALL.
+
+#### Scenario: emphasis in the note
+
+- **WHEN** the note holds "Open a file with the **Read** tool before you Edit it" and the answer quotes "Open a file with the Read tool"
+- **THEN** the quote is found
+
+#### Scenario: two rules joined
+
+- **WHEN** a quote runs from the end of one rule into the next
+- **THEN** it is not found
+
 ### Requirement: A run's projects, tags and agent are read from the job
 
 For the scoped sections the server SHALL take the run's agent from the job's agent name and id; its projects from the project the job's note is in and from each `Project: <name> (projectId: <id>)` line of the job's context; and its tags from the inline `#tag`s of the context (not `#key:value` properties) and the tags on the job's note. What cannot be read SHALL be left out without failing the claim.

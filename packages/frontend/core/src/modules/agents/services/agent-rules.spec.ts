@@ -10,6 +10,7 @@ import {
   inlineTags,
   isAgentRulesTitle,
   MAX_AGENT_RULES_CHARS,
+  REVIEW_FINDINGS_SENTENCE,
   SCOPED_RULES_SENTENCE,
 } from './agent-rules';
 
@@ -114,6 +115,14 @@ describe('agentRulesSection', () => {
     expect(
       agentRulesSection('## For agent: Other\n* o', { agents: ['Me'] })
     ).toBeNull();
+  });
+
+  test('tells a review to quote the rule or say OPINION', () => {
+    expect(agentRulesSection('* w1')).toContain(
+      `\n${REVIEW_FINDINGS_SENTENCE}\n\n<agent-rules>\n`
+    );
+    expect(REVIEW_FINDINGS_SENTENCE).toContain('`Agent rule: "');
+    expect(REVIEW_FINDINGS_SENTENCE).toContain('"OPINION:"');
   });
 
   test('cuts what is left after filtering', () => {

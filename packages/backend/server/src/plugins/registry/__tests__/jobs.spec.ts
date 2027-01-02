@@ -1300,7 +1300,7 @@ test('a claimed job carries how to run it, the same for every runner', async t =
   }
   t.deepEqual(
     research?.profile?.automation.tools.map(tool => tool.name),
-    ['fetch_source']
+    ['fetch_source', 'plan_fan_out', 'submit_answer', 'check_fan_out']
   );
 
   // antislop, pinned to a release, with its terminal-only steps settled up front.

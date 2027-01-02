@@ -1,6 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { request as httpRequest } from 'node:http';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import {
+  createServer as createHttpServer,
+  request as httpRequest,
+} from 'node:http';
 import { createServer, request as httpsRequest, type Server } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -14,6 +17,7 @@ import {
   cachedReader,
   CertAuthority,
   CredentialProxy,
+  secretReader,
 } from '../credential-proxy';
 
 const hasOpenssl = (() => {
@@ -214,7 +218,118 @@ describe.skipIf(!hasOpenssl)('CredentialProxy', () => {
     expect(JSON.parse(reply.body).headers['x-api-key']).toBe('mine');
     run.dispose();
   });
+
+  test('plain HTTP is refused unless forwarding it is on', async () => {
+    const run = proxy.register('job-7');
+    const reply = await plain(run.env.HTTPS_PROXY, 'http://127.0.0.1:1/');
+    expect(reply.status).toBe(403);
+    expect(run.env.HTTP_PROXY).toBeUndefined();
+    run.dispose();
+  });
+
+  describe('for runs the firewall shuts in', () => {
+    let shut: CredentialProxy;
+    let notes: ReturnType<typeof createHttpServer>;
+    let notesUrl: string;
+
+    beforeAll(async () => {
+      notes = createHttpServer((req, res) => {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ headers: req.headers, url: req.url }));
+      });
+      await new Promise<void>(r => notes.listen(0, '127.0.0.1', r));
+      notesUrl = `http://127.0.0.1:${(notes.address() as AddressInfo).port}`;
+      // A port the system had free a moment ago.
+      const free = createHttpServer();
+      await new Promise<void>(r => free.listen(0, '127.0.0.1', r));
+      const port = (free.address() as AddressInfo).port;
+      await new Promise(r => free.close(r));
+      shut = new CredentialProxy({
+        dir: join(dir, 'shut'),
+        port,
+        publicCa: join(dir, 'public-ca.pem'),
+        forwardHttp: true,
+        policy: parsePolicy({
+          rules: [
+            { host: 'localhost', header: 'x-api-key', env: 'THE_KEY' },
+            { host: '127.0.0.1' },
+          ],
+        }),
+        readSecret: secretReader({ THE_KEY: 'from-the-env' }),
+        upstreamTls: { ca: upstreamCa },
+      });
+      await shut.start();
+      expect(new URL(shut.url).port).toBe(String(port));
+    });
+
+    afterAll(async () => {
+      await shut?.close();
+      await new Promise(r => notes?.close(r));
+    });
+
+    test("the key comes from the runner's environment, the CA from its public copy", async () => {
+      const run = shut.register('job-1');
+      expect(run.env.NODE_EXTRA_CA_CERTS).toBe(join(dir, 'public-ca.pem'));
+      expect((await stat(run.env.NODE_EXTRA_CA_CERTS)).mode & 0o777).toBe(
+        0o644
+      );
+      const reply = await call(run.env.HTTPS_PROXY, 'localhost', {
+        ca: await readFile(run.env.NODE_EXTRA_CA_CERTS),
+      });
+      expect(JSON.parse(reply.body).headers['x-api-key']).toBe('from-the-env');
+      run.dispose();
+    });
+
+    test('plain HTTP goes on to an allowed host, without the sign-in', async () => {
+      const run = shut.register('job-2');
+      const reply = await plain(run.env.HTTP_PROXY, `${notesUrl}/mcp?a=1`);
+      expect(reply.status).toBe(200);
+      const seen = JSON.parse(reply.body);
+      expect(seen.url).toBe('/mcp?a=1');
+      expect(seen.headers['proxy-authorization']).toBeUndefined();
+      expect(seen.headers.host).toBe(new URL(notesUrl).host);
+      run.dispose();
+    });
+
+    test('plain HTTP is refused to a run that ended, a host no rule allows, and one with a key', async () => {
+      const lines: string[] = [];
+      const run = shut.register('job-3', line => lines.push(line));
+      const url = run.env.HTTP_PROXY;
+      expect((await plain(url, 'http://example.invalid/')).status).toBe(403);
+      expect(lines.at(-1)).toMatch(/no rule in the policy/);
+      expect((await plain(url, 'http://localhost:1/')).status).toBe(403);
+      expect(lines.at(-1)).toMatch(/HTTPS only/);
+      run.dispose();
+      expect((await plain(url, `${notesUrl}/mcp`)).status).toBe(407);
+    });
+  });
 });
+
+/** A plain HTTP request the way a run makes it: absolute, through HTTP_PROXY. */
+function plain(proxyUrl: string, target: string): Promise<Reply> {
+  const url = new URL(proxyUrl);
+  const auth = Buffer.from(`${url.username}:${url.password}`);
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: url.hostname,
+        port: url.port,
+        path: target,
+        headers: {
+          host: new URL(target).host,
+          'Proxy-Authorization': `Basic ${auth.toString('base64')}`,
+        },
+      },
+      res => {
+        let body = '';
+        res.on('data', chunk => (body += chunk));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+      }
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
 
 test('cachedReader reads a secret once a minute', async () => {
   let reads = 0;
@@ -223,4 +338,6 @@ test('cachedReader reads a secret once a minute', async () => {
   expect(await read(rule)).toBe('s1');
   expect(await read(rule)).toBe('s1');
   expect(await read({ ...rule, keychain: 'other' })).toBe('s2');
+  expect(await read({ host: 'a.com', header: 'x', env: 'K' })).toBe('s3');
+  expect(await read({ host: 'a.com', header: 'x', env: 'L' })).toBe('s4');
 });

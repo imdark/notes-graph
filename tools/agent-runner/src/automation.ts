@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 
+import type { AgentUser } from './agent-user';
 import type { Automation, AutomationStep, AutomationTool } from './api';
 import type { PaidGate } from './paid';
 
@@ -41,6 +42,10 @@ export interface ShellEnv {
   cwd: string;
   env: Record<string, string | undefined>;
   signal?: AbortSignal;
+  /** Whom it runs as, when not the runner itself (agent-user.ts). */
+  user?: AgentUser;
+  /** Ends what the shell was given for its time: a sign-in to the proxy. */
+  close?: () => void;
 }
 
 /** Run one command with `sh -c`, stdout and stderr together, up to a timeout. */
@@ -50,7 +55,9 @@ export function runCommand(
   shell: ShellEnv
 ): Promise<CommandResult> {
   return new Promise(resolve => {
-    const child = spawn('sh', ['-c', command], {
+    const script = ['-c', command];
+    const [file, args] = shell.user?.wrap('sh', script) ?? ['sh', script];
+    const child = spawn(file, args, {
       cwd: shell.cwd,
       env: shell.env as NodeJS.ProcessEnv,
       stdio: ['ignore', 'pipe', 'pipe'],

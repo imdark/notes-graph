@@ -8,6 +8,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 
 import type { Query, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
 
+import type { Wrap } from './agent-user';
 import { type Spent, tokensOf } from './narrate';
 
 const STDERR_CHARS = 4000;
@@ -21,9 +22,13 @@ export class ClaudeProcess {
   private child: ChildProcess | null = null;
   private stderr = '';
 
+  /** `wrap`: starts it as the agent's own user (agent-user.ts). */
+  constructor(private readonly wrap?: Wrap) {}
+
   /** The SDK's `spawnClaudeCodeProcess`. */
   readonly spawn = ({ command, args, cwd, env, signal }: SpawnOptions) => {
-    const child = spawn(command, args, {
+    const [file, argv] = this.wrap?.(command, args) ?? [command, args];
+    const child = spawn(file, argv, {
       cwd,
       env: env as NodeJS.ProcessEnv,
       signal,

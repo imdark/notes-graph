@@ -185,6 +185,79 @@ The `research` profile's instructions SHALL tell the run to brief each helper ag
 - **WHEN** the `research` profile is read
 - **THEN** its instructions hold "write literally NO HIT and briefly say what you tried" and "Dropped ideas"; the `claude-code` profile holds neither "NO HIT" nor "Dropped ideas"
 
+### Requirement: A research run is told to fan out with generated prompts
+
+The `research` profile's instructions SHALL tell the run, when each of about four or more items needs reading and judgement, to plan with `plan_fan_out`, to start one helper per item with the prompt it gives, never to write or change a helper's prompt by hand, to call `check_fan_out` until no item is missing or invalid, and to write up only rows from its report. They SHALL say that the check is of form, not of whether a page says what is claimed.
+
+#### Scenario: the profile's words on helpers
+
+- **WHEN** the `research` profile is read
+- **THEN** its instructions hold "Never write or change a helper's prompt by hand" and "only rows from its report"
+
+### Requirement: A fan-out plan writes one prompt per item
+
+`plan_fan_out` SHALL take a plan name (lower-case letters, digits and dashes, at most 40), a JSON list of items, a prompt with `{item}` in it and the JSON Schema of one row. It SHALL write one prompt file per item under `{job_dir}/fan-out/<plan>/prompts`, the same but for the item, each with the schema, the evidence rules and how to call `submit_answer` added.
+
+#### Scenario: three items
+
+- **WHEN** a plan is made for three items
+- **THEN** there are three prompt files that differ only in the item, and the tool prints the one line to start a helper with
+
+### Requirement: A fan-out plan that could not be checked is refused
+
+`plan_fan_out` SHALL write nothing, and print the problems (20 at most), when an item is repeated (without regard to case or spacing) or over 200 characters, there are over 100 items, the prompt has no `{item}`, the prompt or schema is over 20,000 characters, or the schema cannot be used. It SHALL refuse a plan that already has answers.
+
+#### Scenario: a repeated item and no placeholder
+
+- **WHEN** the items are "Qdrant" and " qdrant " and the prompt has no `{item}`
+- **THEN** the plan is refused, naming both problems
+
+#### Scenario: a plan that already has answers
+
+- **WHEN** `plan_fan_out` is called again for a plan with an answer
+- **THEN** it fails with "already has answers"
+
+### Requirement: A fan-out schema uses only keywords that are checked
+
+A schema SHALL have type `object` at the top and use only `type`, `enum`, `const`, `properties`, `required`, `additionalProperties` (true or false), `items`, `minItems`, `maxItems`, `minLength`, `maxLength`, `pattern`, `minimum` and `maximum`, besides the notes `title`, `description`, `default`, `examples`, `$schema` and `$comment`. Any other keyword SHALL be refused rather than passed over. A field the schema does not name SHALL be refused in an answer unless `additionalProperties` is true.
+
+#### Scenario: a keyword nobody checks
+
+- **WHEN** a field of the schema has `format: uri`
+- **THEN** the plan is refused with "uses format, which is not checked here"
+
+### Requirement: A helper's answer is saved only when it passes the check
+
+`submit_answer` SHALL take the plan, the item and either `answer` (`structured`, the row, and `grounding`, a list of `field`, `url` and `confidence`) or `no_hit` (what was tried), not both. It SHALL save an answer only when the row fits the schema and its evidence passes; otherwise it SHALL save nothing and print the problems, 20 at most. It SHALL refuse an item that is not in the plan. A later answer for an item SHALL replace the earlier one.
+
+#### Scenario: a wrong answer
+
+- **WHEN** an answer has a license outside the schema's `enum` and a value with no evidence
+- **THEN** both are named, nothing is saved and the tool fails
+
+### Requirement: Every value in a helper's answer has evidence
+
+Every value of the row that is not null or empty SHALL have a `grounding` entry with an http or https URL at its JSON pointer (or its list's, for a list of plain values). Every `field` SHALL point at such a value, and every confidence SHALL be `high`, `medium` or `low`. A row with no values SHALL be refused in favour of `no_hit`. The URLs are checked for form only and are not opened.
+
+#### Scenario: a value that was not found
+
+- **WHEN** a field the schema allows to be null is null and has no evidence
+- **THEN** the answer is saved
+
+### Requirement: The fan-out report holds only rows that pass
+
+`check_fan_out` SHALL check each saved answer again and write `rows.json` and `report.md` in the plan's folder: a table of the rows that pass with their sources, the NO HIT lines, the missing and invalid items, and the fields of low confidence. It SHALL fail, naming the items, while one is missing or invalid.
+
+#### Scenario: an answer written by hand
+
+- **WHEN** an answer file that breaks the schema was written without `submit_answer`
+- **THEN** its row is not in the table, and the tool fails and names the item and its first problem
+
+#### Scenario: every item is in
+
+- **WHEN** each item has a row that passes or a `no_hit`
+- **THEN** the tool succeeds
+
 ### Requirement: A research run is told how to read pages and check its sources
 
 The `research` profile's instructions SHALL say that `curl` runs without asking when it only reads a public http or https page, that `-L` is to be left out and a redirect's new address fetched by hand, and that a `curl` that sends data, writes a file or reaches a local address asks the user. They SHALL tell the run to check its claims with `mcp__run__verify_sources`, when it has it, before writing the findings into a note, and that a `[HIGH]` claim resting on a DEAD source drops to `[MED]`.
