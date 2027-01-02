@@ -93,6 +93,29 @@ A claimed agent job SHALL be the job as the server holds it (times in epoch seco
 - **WHEN** a job whose model is `command`, or none, is claimed
 - **THEN** its `profile` is `null`
 
+### Requirement: A claimed agent job carries its own token when asked
+
+A claim with `runToken` exactly `true` SHALL hand out an agent job with `runToken`, an access token for that run alone, which the runner gives the agent in place of its own. The token's owner SHALL be the user the runner signed in as, not the one who started the run. A claim that does not ask, or for which no token can be made, SHALL hand the job out without one. What the token may do is in `platform/access-tokens`.
+
+#### Scenario: a runner that asks
+
+- **WHEN** a runner signed in as one user claims, with `runToken: true`, an agent job another user started
+- **THEN** the job carries a `runToken` owned by the runner's user
+
+#### Scenario: a runner that does not ask
+
+- **WHEN** a runner claims an agent job without `runToken`
+- **THEN** the job has no `runToken` and no token is made
+
+### Requirement: A run's token ends with the run
+
+A `runToken` SHALL be in claims only and expire after 7 days. It SHALL be revoked when the run ends, is cancelled or moves to another device, and when the same job is claimed again with `runToken`.
+
+#### Scenario: the run ends
+
+- **WHEN** the run is reported `done`, or is cancelled
+- **THEN** its token stops signing requests in
+
 ### Requirement: A claimed automation job carries its secrets
 
 A claimed job of kind `automation` SHALL carry `secrets`: the workspace secrets its payload names, read at the claim, with names that have no secret left out, plus `NOTESGRAPH_WORKSPACE` and `NOTESGRAPH_TOKEN`, an access token for the automation's creator that expires 120 seconds after the run's timeout, which counts as at least 60 seconds. `secrets` SHALL be in claims only and never in a job read or listing.

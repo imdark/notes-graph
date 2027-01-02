@@ -7,7 +7,8 @@
 - `packages/backend/server/src/core/access-token/index.ts`: the module that registers the resolvers.
 - `packages/backend/server/src/models/access-token.ts`: making the value, hashing it, the lists, revoke by id and by name, the lookup with the expiry rule and the hash-on-first-use of old plain rows.
 - `packages/backend/server/schema.prisma`: the `access_tokens` table, its unique `token` column and the delete-with-user rule.
-- `packages/backend/server/src/core/auth/guard.ts`: the sign-in check: bearer value before cookie, session id before access token, the cookie fallback on a public endpoint, no client version check for a token, the websocket upgrade check.
+- `packages/backend/server/src/core/auth/guard.ts`: the sign-in check: bearer value before cookie, session id before access token, the cookie fallback on a public endpoint, no client version check for a token, the websocket upgrade check, and the check of a run's token against the action of the route.
+- `packages/backend/server/src/core/auth/run-permissions.ts`: the table of actions and what a run is granted, the names of run tokens, and the `@RunPermission` mark a route or mutation carries.
 - `packages/backend/server/src/base/websocket/adapter.ts`: refuses a socket whose upgrade check fails.
 - `packages/backend/server/src/core/auth/service.ts`: turning a bearer value into a token and its owner.
 - `packages/backend/server/src/core/auth/input.ts`: reading the bearer value out of the `Authorization` header.
@@ -31,6 +32,8 @@
 
 - `packages/backend/server/src/models/__tests__/access-token.spec.ts`: create with and without expiry, the stored hash, the two lists, revoke, lookup, an expired token.
 - `packages/backend/server/src/__tests__/auth/guard.spec.ts`: `GET /private` with a token, with a session id, with signed session tokens, and with nothing; the cookie fallback on `GET /public`; the client version check of a session id and a signed session token.
+- `packages/backend/server/src/__tests__/auth/run-permissions.spec.ts`: a run's token on its own and another run, a claim, an approval, a new token, a session and a socket; a person's token on the same; the kept names.
+- `packages/backend/server/src/plugins/registry/__tests__/run-permissions.spec.ts`: the table, and that every registry route that changes something carries an action or is listed as open.
 - `packages/backend/server/src/__tests__/nestjs/throttler.spec.ts`: no rate limit header for a token on an unprotected route.
 - `packages/backend/server/src/core/realtime/__tests__/registry.spec.ts`: the `user.access-tokens.get` answer, the room of `user.access-tokens.changed`, and its publish when a token is created.
 - `packages/frontend/core/src/modules/cloud/services/access-token.spec.ts`: the app's kept list holds no value for a new token.
@@ -56,6 +59,8 @@
 - Revoking a token: the mutation, and the case of an id the caller does not own, are not tested.
 - A bearer value replaces the session cookie: the case of a bad access token beside a good cookie is not tested. The cookie fallback on a public endpoint is.
 - A socket takes a token only from the Authorization header.
+- Some actions are never a run's: the marks on the secrets, automations, library and plan routes are not tested.
+- A run's token gets no wider sign-in: revoking a token, the sign-in code, and the email and password mutations are not tested.
 - A token of a deleted user stops working.
 - Token requests skip the client version check: the check of a session id and a signed session token is tested; a token with version control on is not.
 - Admin-only GraphQL operations refuse a token.
@@ -70,7 +75,7 @@
 
 ## Open questions
 
-- A token has no scope: any token acts with all of its owner's permissions in every workspace. "Scoping" today is the name, the expiry, and a few checks other features make on the sign-in type or the token's name. Is a real scope (workspace, read-only) wanted?
+- A person's token has no scope: it acts with all of its owner's permissions in every workspace. "Scoping" today is the name, the expiry, what a run's token is granted, and a few checks other features make on the sign-in type or the token's name. Is a real scope (workspace, read-only) wanted?
 - `generateUserAccessToken` accepts any name (empty, or one already used) and an `expiresAt` in the past, which makes a token that never works. Intended?
 - `revokeUserAccessToken` answers `true` and announces a change when no token matched. Should it say that nothing was revoked?
 - Expired tokens are never deleted and stay in the list with nothing marking them expired.

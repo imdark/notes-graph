@@ -60,5 +60,6 @@ export * from './methods';
 export { SessionExchangeService };
 export { OpenAppAuthService } from './open-app';
 export { ClientTokenType } from './resolver';
+export * from './run-permissions';
 export { AuthService, JwtSessionService, SessionIssuer };
 export * from './session';

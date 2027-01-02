@@ -23,12 +23,20 @@ import {
   UnsupportedClientVersion,
 } from '../../base';
 import { WEBSOCKET_OPTIONS } from '../../base/websocket';
+import { Models } from '../../models';
 import {
   extractTokenFromHeader,
   getSessionOptionsFromRequest,
   SessionIdSchema,
 } from './input';
 import { isLikelyJwt, JwtSessionService } from './jwt-session';
+import {
+  assertRunMay,
+  RUN_PERMISSION_SYMBOL,
+  type RunAction,
+  runOfToken,
+  type TokenRun,
+} from './run-permissions';
 import { AuthService } from './service';
 import { Session, TokenSession } from './session';
 
@@ -108,6 +116,16 @@ export class AuthGuard implements CanActivate, OnModuleInit {
 
     const authedUser = await this.signIn(req, res, isPublic);
 
+    const action = this.reflector.get<RunAction | undefined>(
+      RUN_PERMISSION_SYMBOL,
+      handler
+    );
+    if (action) {
+      await assertRunMay(req.token?.name, action, run =>
+        this.isOwnRun(run, req.params)
+      );
+    }
+
     if (isPublic) {
       return true;
     }
@@ -117,6 +135,20 @@ export class AuthGuard implements CanActivate, OnModuleInit {
     }
 
     return true;
+  }
+
+  /** Whether a route's job is the one the run's token was minted for. */
+  private async isOwnRun(run: TokenRun, params: Request['params']) {
+    const { workspaceId, jobId } = params ?? {};
+    if (typeof workspaceId !== 'string' || typeof jobId !== 'string') {
+      return false;
+    }
+    if (run.kind === 'agent') return run.jobId === jobId;
+    const job = await this.ref
+      .get(Models, { strict: false })
+      .registryJob.get(workspaceId, jobId);
+    const payload = job?.payload as { runId?: unknown } | null | undefined;
+    return job?.kind === 'automation' && payload?.runId === run.runId;
   }
 
   async signIn(
@@ -415,7 +447,9 @@ export const AuthWebsocketOptionsProvider: FactoryProvider = {
           }
         })();
 
-        return !!session;
+        // A run works over HTTP. What a socket can do (terminals on devices,
+        // for one) has no per-action check, so its token opens none.
+        return !!session && !runOfToken(upgradeReq.token?.name);
       },
     };
   },

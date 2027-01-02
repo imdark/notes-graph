@@ -92,6 +92,11 @@ export interface Job {
   /** For an automation: the workspace secrets its code names. Claims only. */
   secrets?: Record<string, string>;
   /**
+   * An agent run's own access token, which may act on that run only. Absent
+   * from a server older than it.
+   */
+  runToken?: string;
+  /**
    * The job this one goes on from, moved here from another device: its
    * checkpoint is restored before the agent starts (moved.ts).
    */
@@ -296,6 +301,7 @@ export class NotesGraphApi {
       runnerId,
       leaseSeconds,
       kinds,
+      runToken: true,
       // Which build is running, for the app's device page (the image's
       // source hash; unset outside the image).
       ...(process.env.RUNNER_VERSION
