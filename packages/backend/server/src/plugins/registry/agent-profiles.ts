@@ -74,6 +74,12 @@ export interface AutomationTool extends AutomationStep {
    * the estimate and their answer as a decision.
    */
   paid?: PaidUse;
+  /**
+   * Catalog skills (SKILL_CATALOG names) the tool can't be used well without.
+   * profileFor gives them to every run offered the tool, whatever skills the
+   * job names.
+   */
+  skills?: string[];
 }
 
 export interface PaidUse {
@@ -1135,6 +1141,7 @@ print(f"saved {sys.argv[1]}: {len(ranges)} ranges, {total:.1f}s of picture")' {j
           json: { description: 'The EDL as a JSON string.', required: true },
         },
         timeout: 60,
+        skills: [VIDEO_USE.name],
       },
       {
         name: 'render',
@@ -1455,8 +1462,9 @@ function withAccess(profile: AgentProfile, access: AccessLevel): AgentProfile {
 
 /**
  * The profile for a job's model; null for one that isn't a Claude agent. A
- * list of skill names replaces the model's default skills; names outside the
- * catalog are dropped, so a job can't point a runner at an arbitrary URL.
+ * list of skill names replaces the model's default skills, except those the
+ * profile's tools need (AutomationTool.skills); names outside the catalog are
+ * dropped, so a job can't point a runner at an arbitrary URL.
  * The one other kind it may name is a skill note (`note:<docId>`), and only
  * those in `noteSkills`: the job's own workspace's, looked up by the server
  * (skill-notes.ts).
@@ -1471,14 +1479,15 @@ export function profileFor(
   if (!profile) return null;
   const level = parseAccess(access);
   if (level) profile = withAccess(profile, level);
-  if (!Array.isArray(skills)) return profile;
+  const names = new Set<unknown>([
+    ...(Array.isArray(skills) ? skills : profile.skills.map(s => s.name)),
+    ...profile.automation.tools.flatMap(tool => tool.skills ?? []),
+  ]);
   return {
     ...profile,
     skills: [
-      ...SKILL_CATALOG.filter(skill => skills.includes(skill.name)),
-      ...noteSkills
-        .filter(note => skills.includes(note.ref))
-        .map(note => note.skill),
+      ...SKILL_CATALOG.filter(skill => names.has(skill.name)),
+      ...noteSkills.filter(note => names.has(note.ref)).map(note => note.skill),
     ],
   };
 }

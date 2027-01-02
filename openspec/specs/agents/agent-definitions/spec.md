@@ -234,7 +234,7 @@ The `research` profile SHALL also allow `mcp__omniseek` and `mcp__run__query_log
 
 ### Requirement: A job's skill list replaces its model's default skills
 
-When a job names a list of skills, the profile's skills SHALL be exactly the catalog skills whose names are in the list, plus the skill notes and library skills the server found for that job in its own workspace. Any other name SHALL be dropped, so a job cannot point a runner at its own address. The catalog SHALL be the six antislop skills, `ponytail`, `ponytail-review`, `ponytail-audit`, `ponytail-debt`, `loop-design-check`, `omniseek-investigate`, `video-use` and the four HyperFrames skills.
+When a job names a list of skills, the profile's skills SHALL be exactly the catalog skills in the list, those its tools need, and the skill notes and library skills the server found for it in its own workspace. Any other name SHALL be dropped, so a job cannot point a runner at its own address. The catalog SHALL be the six antislop skills, `ponytail`, `ponytail-review`, `ponytail-audit`, `ponytail-debt`, `loop-design-check`, `omniseek-investigate`, `video-use` and the four HyperFrames skills.
 
 #### Scenario: an empty list
 
@@ -245,6 +245,39 @@ When a job names a list of skills, the profile's skills SHALL be exactly the cat
 
 - **WHEN** a job's skills are `["antislop-ui", "made-up"]`
 - **THEN** its profile has the one skill `antislop-ui`
+
+### Requirement: A tool brings the skills it needs
+
+An automation tool MAY name catalog skills in `skills`. Every profile offered the tool SHALL hold those skills, once each, whatever skills the job names. `save_edl` of the `video-editor` profile SHALL name `video-use`, and `hyperframes` of the `video-maker` profile the four HyperFrames skills.
+
+#### Scenario: a video editor job with an empty skill list
+
+- **WHEN** a `video-editor` job is queued with `skills: []`
+- **THEN** its profile has the one skill `video-use`
+
+#### Scenario: a video maker job with an empty skill list
+
+- **WHEN** a `video-maker` job is queued with `skills: []`
+- **THEN** its profile's skills are `hyperframes`, `hyperframes-cli`, `media-use` and `hyperframes-registry`
+
+#### Scenario: a list that names other skills
+
+- **WHEN** a `video-editor` job's skills are `["antislop"]`
+- **THEN** its profile's skills are `antislop` and `video-use`
+
+### Requirement: Every catalog skill's URL is checked daily
+
+A GitHub workflow SHALL send a HEAD request to the URL of every catalog skill once a day, when started by hand, and on a pull request that changes the catalog or the check. It SHALL try a URL up to three times when the request fails or takes over 10 seconds, or the answer is 429 or 5xx, and SHALL fail naming the skill, the problem and the URL of each one that does not answer with a 2xx status.
+
+#### Scenario: a skill file was removed
+
+- **WHEN** one catalog URL answers 404
+- **THEN** the run fails with that skill's name, `404` and the URL, after one request to it
+
+#### Scenario: a passing failure
+
+- **WHEN** a URL answers 503 and then 200
+- **THEN** it is not reported
 
 ### Requirement: A permission level narrows or widens what runs without asking
 

@@ -1,0 +1,36 @@
+name: Check skill URLs
+
+# Agent runs fetch their catalog skills from other people's repositories, and a
+# run whose skill is gone goes on without it. This run fails instead, and
+# names each dead URL.
+
+on:
+  # GitHub runs schedules from the default branch only.
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/check-skill-urls.yml
+      - packages/backend/server/scripts/check-skill-urls.ts
+      - packages/backend/server/src/plugins/registry/agent-profiles.ts
+      - packages/backend/server/src/plugins/registry/skill-urls.ts
+      - packages/backend/server/src/plugins/registry/video-maker.ts
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check skill URLs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-node
+        with:
+          extra-flags: workspaces focus @notesgraph/monorepo @notesgraph/server
+          electron-install: false
+      - name: Send a HEAD request to every skill URL
+        run: node --import=./tools/cli/register.js packages/backend/server/scripts/check-skill-urls.ts

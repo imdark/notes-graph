@@ -5,6 +5,7 @@ import {
   type AgentProfile,
   PROFILE_MODELS,
   profileFor,
+  SKILL_CATALOG,
 } from '../agent-profiles';
 import { RegistryJobService } from '../jobs';
 
@@ -92,6 +93,46 @@ for (const model of PROFILE_MODELS) {
     t.deepEqual(missingTools(profile, await notesgraphTools()), []);
   });
 }
+
+const skillNames = (model: string, skills?: unknown) =>
+  profileFor(model, skills)!.skills.map(skill => skill.name);
+
+test('every skill a tool needs is in the catalog', t => {
+  const catalog = new Set(SKILL_CATALOG.map(skill => skill.name));
+  const unknown = PROFILE_MODELS.flatMap(model =>
+    profileFor(model)!.automation.tools.flatMap(tool =>
+      (tool.skills ?? [])
+        .filter(name => !catalog.has(name))
+        .map(name => `${model} ${tool.name}: ${name}`)
+    )
+  );
+  t.deepEqual(unknown, []);
+});
+
+test("a tool's skills come with it, whatever skills the job names", t => {
+  const hyperframes = [
+    'hyperframes',
+    'hyperframes-cli',
+    'media-use',
+    'hyperframes-registry',
+  ];
+  t.deepEqual(skillNames('video-editor', []), ['video-use']);
+  t.deepEqual(skillNames('video-maker', []), hyperframes);
+  t.deepEqual(skillNames('video-editor', ['antislop', 'made-up']), [
+    'antislop',
+    'video-use',
+  ]);
+  // Named by the job or a default as well, a skill still comes once.
+  t.deepEqual(skillNames('video-editor', ['video-use']), ['video-use']);
+  t.deepEqual(skillNames('video-editor'), ['video-use']);
+  t.deepEqual(skillNames('video-maker'), hyperframes);
+});
+
+test('a model whose tools need no skill gets exactly the ones named', t => {
+  t.deepEqual(skillNames('claude-code', []), []);
+  t.deepEqual(skillNames('research', []), []);
+  t.deepEqual(skillNames('research'), ['omniseek-investigate']);
+});
 
 test('a tool the run lacks is reported, whichever way it is missing', t => {
   const profile = {
