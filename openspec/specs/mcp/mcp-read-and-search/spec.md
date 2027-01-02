@@ -191,7 +191,7 @@ Each hit of `search` SHALL be a text item with JSON `{docId, title, via, passage
 
 ### Requirement: Keyword searches and lists answer from the search index
 
-`keyword_search`, `search_blocks`, `list_blocks`, `list_documents`, `get_links` and `get_backlinks` SHALL answer from the workspace's search index, which the server fills in the background after a note changes. A note, line or link that was just written MAY therefore be missing from their answers until its note has been indexed. `read_document` SHALL answer from the note itself.
+`keyword_search`, `search_blocks`, `list_blocks`, `list_documents`, `get_links` and `get_backlinks` SHALL answer from the workspace's search index, which the server fills in the background after a note changes. A note, line or link that was just written MAY therefore be missing from their answers until its note has been indexed. `read_document` SHALL answer from the note itself. With `asOf`, the two link tools also read stored versions of the notes (see "Links as of a past day").
 
 #### Scenario: A line looked for right after it was written
 
@@ -290,6 +290,48 @@ Dates SHALL be whole UTC days. A `+` or `-` word is looked for in each passage b
 
 - **WHEN** a caller runs `get_links` on a note that links to itself and to one other readable note
 - **THEN** `links` holds only the other note, with its title
+
+### Requirement: Links as of a past day
+
+`get_links` and `get_backlinks` take an optional `asOf`, a day written `YYYY-MM-DD`, and SHALL then answer with the links there were at the end of that UTC day, with `asOf` repeated in the answer. A note not changed since is answered by its current version, and a changed note by its newest history version last edited on or before that day. Titles and read permissions are today's.
+
+#### Scenario: A link removed since
+
+- **WHEN** a note linked to `hub` on 2026-12-01, the link was removed on 2026-12-10, and a caller runs `get_backlinks` on `hub` with `asOf` `2026-12-05`
+- **THEN** `backlinks` holds that note, and not the notes that first linked to `hub` after 2026-12-05
+
+#### Scenario: An edit made on the day itself
+
+- **WHEN** a note gained a link at 10:00 UTC on 2026-12-05 and a caller runs `get_links` on it with `asOf` `2026-12-05`
+- **THEN** `links` holds the new link and `version` is `2026-12-05T10:00:00.000Z`
+
+#### Scenario: A day that does not exist or has not begun
+
+- **WHEN** a caller passes `asOf` `2026-02-31`, or tomorrow's date
+- **THEN** the result is an error that says what is wrong with the date
+
+#### Scenario: An edit minutes after the last kept version
+
+- **WHEN** a note's version was kept at 23:50 UTC on a day, a link was added at 23:55, the note was edited again the next day, and a caller asks for the links as of the first day
+- **THEN** the answer can miss that link, because an edit within 10 minutes of the last kept version is not kept as a version of its own
+
+### Requirement: The links a note had on a past day
+
+With `asOf`, `get_links` SHALL read all the links of the version it uses and add `version`, when that version was last edited. For a note created after that day it answers no links and the note's `createdAt`. When no version from then is kept, it MUST answer an error, not today's links.
+
+#### Scenario: The version to read is gone
+
+- **WHEN** a note created before the day has changed since and has no history version from on or before it
+- **THEN** `get_links` on it answers an error whose text begins `No version of this note from`
+
+### Requirement: The links to a note on a past day
+
+With `asOf`, `get_backlinks` SHALL leave out linking notes that are deleted or in the trash today. When readable notes existed then, have changed since and have no version from then left, it adds `unknown`: `notes`, how many there are, and `linkToday`, those of them that link to the note now.
+
+#### Scenario: Two notes whose version is gone
+
+- **WHEN** two readable notes from before the day have changed since and have no version from then left, and one of them links to `hub` now
+- **THEN** `get_backlinks` on `hub` has `unknown` with `notes` 2 and that one note in `linkToday`
 
 ### Requirement: Neighbours of a note
 

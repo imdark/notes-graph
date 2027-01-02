@@ -84,7 +84,8 @@ function unquote(value: string): string {
   return trimmed.replace(/^"|"$/g, '').trim();
 }
 
-function dayStart(date: string): number | undefined {
+/** The start of a UTC day written YYYY-MM-DD; undefined if there is no such day. */
+export function dayStart(date: string): number | undefined {
   const time = Date.parse(`${date}T00:00:00.000Z`);
   if (Number.isNaN(time)) return undefined;
   // reject dates Date.parse rolls over, e.g. 2026-02-31
