@@ -1,7 +1,7 @@
 /**
- * Running an agent from Cmd/Ctrl+K leaves the note's selection as it was
- * (PERSONAL-644, 2026-12-30). Automations share the code but need a cloud
- * workspace, which this suite has none of.
+ * Running an agent or an automation from Cmd/Ctrl+K leaves the note's
+ * selection as it was (PERSONAL-644, PERSONAL-727). Automations live on a
+ * server, which this suite has none of, so its replies are stubbed.
  */
 import { test } from '@notesgraph-test/kit/playwright';
 import { openHomePage } from '@notesgraph-test/kit/utils/load-page';
@@ -12,6 +12,7 @@ import {
 import { expect, type Page } from '@playwright/test';
 
 const AGENT = 'Selection keeper';
+const AUTOMATION = 'Selection automaton';
 
 async function createAgent(page: Page) {
   await page.evaluate(() => {
@@ -64,6 +65,62 @@ async function runAgentFromPalette(page: Page) {
   await expect(page.getByTestId('sidebar-tab-content-agents')).toBeVisible();
   await page.waitForTimeout(500);
 }
+
+/** Answers the automations API with one automation, and records its runs. */
+async function stubAutomation(page: Page) {
+  await page.waitForFunction(
+    () =>
+      (document.querySelector('notesgraph-agent-assign-widget') as any)
+        ?._framework
+  );
+  await page.evaluate(async name => {
+    const framework = (
+      document.querySelector('notesgraph-agent-assign-widget') as any
+    )._framework;
+    const identifierName = [...framework.collection.components.values()]
+      .flatMap((services: any) => [...services.keys()])
+      .find((key: string) => /^AutomationsService(?![a-z])/i.test(key));
+    const service = framework.get({ identifierName, variant: 'default' });
+    const automation = {
+      id: 'keeper',
+      name,
+      enabled: true,
+      triggers: [{ type: 'manual' }],
+      deployments: [{ target: 'cloud', versionId: 'v1', deployedAt: 0 }],
+    };
+    const runs: unknown[] = ((window as any).automationRuns = []);
+    service.fetchService = () => ({
+      fetchRaw: async (path: string, init: RequestInit) => {
+        if (!path.endsWith('/keeper/run')) {
+          return Response.json({ automations: [automation] });
+        }
+        runs.push(JSON.parse(String(init.body)).input);
+        return Response.json({ run: { id: 'run-1', status: 'queued' } });
+      },
+    });
+    await service.revalidate();
+  }, AUTOMATION);
+}
+
+async function runAutomationFromPalette(page: Page) {
+  await page.keyboard.press('ControlOrMeta+k');
+  const palette = page.getByTestId('cmdk-quick-search');
+  await expect(palette).toBeVisible();
+  await page.keyboard.type(AUTOMATION);
+  await page
+    .locator('[cmdk-item]')
+    .filter({ hasText: `Run automation: ${AUTOMATION}` })
+    .first()
+    .click();
+  await expect(palette).toBeHidden();
+  // The toast comes after the run started; a selection lost late is lost by
+  // then.
+  await expect(page.getByText(`Started ${AUTOMATION}`)).toBeVisible();
+  await page.waitForTimeout(500);
+}
+
+const automationRuns = (page: Page) =>
+  page.evaluate(() => (window as any).automationRuns);
 
 test.beforeEach(async ({ page }) => {
   await openHomePage(page);
@@ -178,4 +235,45 @@ test('the caret stays where it was, ready to type', async ({ page }) => {
   await expect(page.locator('notesgraph-paragraph').nth(1)).toContainText(
     'Be-ta'
   );
+});
+
+test('selected text stays selected after running an automation', async ({
+  page,
+}) => {
+  await stubAutomation(page);
+  await page.keyboard.press('ControlOrMeta+a');
+  await expect
+    .poll(async () => (await readSelection(page)).highlighted)
+    .toBe('Beta');
+  const before = await readSelection(page);
+
+  await runAutomationFromPalette(page);
+
+  expect(await readSelection(page)).toEqual(before);
+  expect(await automationRuns(page)).toMatchObject([
+    { source: 'palette', text: 'Beta' },
+  ]);
+  // Keys still act on it.
+  await page.keyboard.type('Delta');
+  await expect(page.locator('notesgraph-paragraph').nth(1)).toContainText(
+    'Delta'
+  );
+  await expect(page.locator('editor-host')).not.toContainText('Beta');
+});
+
+test('selected blocks stay selected after running an automation', async ({
+  page,
+}) => {
+  await stubAutomation(page);
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ControlOrMeta+a');
+  await expect
+    .poll(async () => (await readSelection(page)).editor.length)
+    .toBeGreaterThan(1);
+  const before = await readSelection(page);
+
+  await runAutomationFromPalette(page);
+
+  expect((await readSelection(page)).editor).toEqual(before.editor);
+  await page.keyboard.press('Backspace');
+  await expect(page.locator('editor-host')).not.toContainText('Alpha');
 });
