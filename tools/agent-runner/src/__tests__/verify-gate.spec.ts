@@ -297,6 +297,39 @@ describe('verify gate', () => {
     };
   }
 
+  const mutate =
+    'node scripts/mutate.mjs --changed --test "node --test a.test.mjs"';
+  const score = 'mutate: killed 7 of 9 (77.8%), 2 survived';
+
+  test('keeps the last mutation score, and does not send the run back for it', async () => {
+    const { g, ok, stop } = gate();
+    await ok('Bash', { command: 'cat notes.txt' }, { stdout: score });
+    expect(g.mutation).toBeNull();
+    await ok(
+      'Bash',
+      { command: mutate },
+      { stdout: `Survivors:\n  a.ts:3\n\n${score}\n` }
+    );
+    expect(g.mutation).toBe(score);
+    // A run that ended without a score keeps the one before.
+    await ok(
+      'Bash',
+      { command: mutate },
+      { stdout: '', stderr: 'mutate: not measured: red' }
+    );
+    expect(g.mutation).toBe(score);
+    expect(await stop()).toEqual({});
+    expect(JSON.parse(JSON.stringify(g.state())).mutation).toBe(score);
+  });
+
+  test('takes the score of a mutation check left in the background', async () => {
+    const run = gate();
+    const ends = await background(run, mutate);
+    await ends('completed', 'completed (exit code 0)', `${score}\n`);
+    expect(await run.stop()).toEqual({});
+    expect(run.g.mutation).toBe(score);
+  });
+
   test('a check in the background passes only once it ended well', async () => {
     const run = gate();
     await run.ok('Edit', edit);
